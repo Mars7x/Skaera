@@ -970,6 +970,7 @@ impl Window {
                 window_min_size,
                 #[cfg(target_os = "macos")]
                 tabbing_identifier,
+                app_id: app_id.clone(),
             },
         )?;
 
@@ -1038,9 +1039,13 @@ impl Window {
 
                 // Keep presenting the current scene for 1 extra second since the
                 // last input to prevent the display from underclocking the refresh rate.
+                // macOS only: on a variable refresh rate display under Linux the
+                // duplicate frames hold the panel at its peak rate, then the abrupt
+                // stop drops it, which OLED panels show as a brightness flicker.
                 let needs_present = request_frame_options.require_presentation
                     || needs_present.get()
-                    || (active.get()
+                    || (cfg!(target_os = "macos")
+                        && active.get()
                         && last_input_timestamp.get().elapsed() < Duration::from_secs(1));
 
                 if invalidator.is_dirty() || request_frame_options.force_render {

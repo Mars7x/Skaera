@@ -161,7 +161,7 @@ impl WaylandWindowState {
             acknowledged_first_configure: false,
             surface,
             decoration,
-            app_id: None,
+            app_id: options.app_id.clone(),
             blur: None,
             toplevel,
             popup,
@@ -334,6 +334,12 @@ impl WaylandWindow {
             }
             if let Some(size) = params.window_min_size {
                 toplevel.set_min_size(size.width.0 as i32, size.height.0 as i32);
+            }
+            // In the same flush as `get_toplevel`: GNOME Shell matches a window to
+            // its app when the window is created, and the renderer set-up below
+            // round-trips to the compositor before `set_app_id` would run.
+            if let Some(app_id) = &params.app_id {
+                toplevel.set_app_id(app_id.clone());
             }
             if let Some(title) = params.titlebar.as_ref().and_then(|t| t.title.as_ref()) {
                 toplevel.set_title(title.to_string());

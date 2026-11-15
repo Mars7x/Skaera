@@ -1193,6 +1193,10 @@ pub(crate) struct WindowParams {
     pub window_min_size: Option<Size<Pixels>>,
     #[cfg(target_os = "macos")]
     pub tabbing_identifier: Option<String>,
+
+    /// Set before the window is announced, so the shell can match it to its app.
+    #[cfg_attr(not(feature = "wayland"), allow(dead_code))]
+    pub app_id: Option<String>,
 }
 
 /// Represents the status of how a window should be opened.
