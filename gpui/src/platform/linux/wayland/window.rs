@@ -335,6 +335,9 @@ impl WaylandWindow {
             if let Some(size) = params.window_min_size {
                 toplevel.set_min_size(size.width.0 as i32, size.height.0 as i32);
             }
+            if let Some(title) = params.titlebar.as_ref().and_then(|t| t.title.as_ref()) {
+                toplevel.set_title(title.to_string());
+            }
             (Some(toplevel), None)
         };
 
@@ -373,9 +376,8 @@ impl WaylandWindow {
             callbacks: Rc::new(RefCell::new(Callbacks::default())),
         });
 
-        // Kick things off
-        surface.commit();
-
+        // The initial commit waits for `map_window`, which runs after the app
+        // ID is set: the shell matches a window to its app when it is created.
         Ok((this, surface.id()))
     }
 }
@@ -478,8 +480,10 @@ impl WaylandWindowStatePtr {
             if request_frame_callback {
                 state.acknowledged_first_configure = true;
                 drop(state);
-                self.frame();
+                // Before the first buffer, as GTK does, so the shell maps the
+                // window already activated instead of activating it afterwards.
                 self.complete_startup();
+                self.frame();
             }
         }
     }
@@ -1016,6 +1020,12 @@ impl PlatformWindow for WaylandWindow {
         if let Some(toplevel) = &self.borrow().toplevel {
             toplevel.set_title(title.to_string());
         }
+    }
+
+    fn map_window(&mut self) -> anyhow::Result<()> {
+        // Kick things off
+        self.borrow().surface.commit();
+        Ok(())
     }
 
     fn set_app_id(&mut self, app_id: &str) {
