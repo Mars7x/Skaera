@@ -119,7 +119,11 @@ struct PathRasterizationVertex {
     xy_position: Point<ScaledPixels>,
     st_position: Point<f32>,
     color: Background,
+    /// Clip rectangle: the path bounds intersected with its content mask.
     bounds: Bounds<ScaledPixels>,
+    /// Gradient reference box: the whole path, so a clipped path keeps its
+    /// gradient stops where the unclipped path would have them.
+    gradient_bounds: Bounds<ScaledPixels>,
 }
 
 struct BladePipelines {
@@ -607,6 +611,7 @@ impl BladeRenderer {
                     st_position: v.st_position,
                     color: path.color,
                     bounds: path.clipped_bounds(),
+                    gradient_bounds: path.bounds,
                 }));
             }
             let vertex_buf = unsafe { self.instance_belt.alloc_typed(&vertices, &self.gpu) };

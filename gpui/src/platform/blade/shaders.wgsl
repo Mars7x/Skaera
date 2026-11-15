@@ -985,6 +985,7 @@ struct PathRasterizationVertex {
     st_position: vec2<f32>,
     color: Background,
     bounds: Bounds,
+    gradient_bounds: Bounds,
 }
 
 var<storage, read> b_path_vertices: array<PathRasterizationVertex>;
@@ -1019,7 +1020,8 @@ fn fs_path_rasterization(input: PathRasterizationVarying) -> @location(0) vec4<f
 
     let v = b_path_vertices[input.vertex_id];
     let background = v.color;
-    let bounds = v.bounds;
+    // Gradients span the whole path; `bounds` is only the clip rectangle.
+    let bounds = v.gradient_bounds;
 
     var alpha: f32;
     if (length(vec2<f32>(dx.x, dy.x)) < 0.001) {
