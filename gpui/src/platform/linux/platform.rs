@@ -40,6 +40,19 @@ pub(crate) const DOUBLE_CLICK_DISTANCE: Pixels = px(5.0);
 pub(crate) const KEYRING_LABEL: &str = "zed-github-account";
 
 #[cfg(any(feature = "wayland", feature = "x11"))]
+/// The startup notification token a launcher passed in `var`
+/// (`XDG_ACTIVATION_TOKEN` or `DESKTOP_STARTUP_ID`). Handed out once, so only
+/// the first window completes the launch; until one does, the shell keeps
+/// showing a busy cursor.
+pub(crate) fn take_startup_token(var: &str) -> Option<String> {
+    static TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if TAKEN.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
+    env::var(var).ok().filter(|token| !token.is_empty())
+}
+
+#[cfg(any(feature = "wayland", feature = "x11"))]
 const FILE_PICKER_PORTAL_MISSING: &str =
     "Couldn't open file picker due to missing xdg-desktop-portal implementation.";
 

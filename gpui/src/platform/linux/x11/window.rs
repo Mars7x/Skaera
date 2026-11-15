@@ -81,6 +81,7 @@ x11rb::atom_manager! {
         _GTK_FRAME_EXTENTS,
         _GTK_EDGE_CONSTRAINTS,
         _NET_CLIENT_LIST_STACKING,
+        _NET_STARTUP_ID,
     }
 }
 
@@ -529,6 +530,23 @@ impl X11WindowState {
                         xproto::AtomEnum::WM_NAME,
                         xproto::AtomEnum::STRING,
                         title.as_bytes(),
+                    ),
+                )?;
+            }
+
+            // The window manager ends the launch's startup notification (the
+            // busy cursor) when a window carrying its ID maps.
+            if params.kind == WindowKind::Normal
+                && let Some(id) = crate::platform::linux::take_startup_token("DESKTOP_STARTUP_ID")
+            {
+                check_reply(
+                    || "X11 ChangeProperty8 setting _NET_STARTUP_ID failed.",
+                    xcb.change_property8(
+                        xproto::PropMode::REPLACE,
+                        x_window,
+                        atoms._NET_STARTUP_ID,
+                        atoms.UTF8_STRING,
+                        id.as_bytes(),
                     ),
                 )?;
             }

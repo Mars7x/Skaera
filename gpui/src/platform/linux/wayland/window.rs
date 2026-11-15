@@ -479,7 +479,22 @@ impl WaylandWindowStatePtr {
                 state.acknowledged_first_configure = true;
                 drop(state);
                 self.frame();
+                self.complete_startup();
             }
+        }
+    }
+
+    /// Activates the first toplevel with the launcher's token, which ends
+    /// the launch's startup notification (the shell's busy cursor).
+    fn complete_startup(&self) {
+        let state = self.state.borrow();
+        if state.toplevel.is_none() {
+            return;
+        }
+        if let Some(activation) = &state.globals.activation
+            && let Some(token) = crate::platform::linux::take_startup_token("XDG_ACTIVATION_TOKEN")
+        {
+            activation.activate(token, &state.surface);
         }
     }
 
