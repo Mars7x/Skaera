@@ -156,6 +156,17 @@ fn to_device_position_transformed(unit_vertex: vec2<f32>, bounds: Bounds, transf
     return to_device_position_impl(transformed);
 }
 
+// A unit vertex moved one device pixel outward from `size`. Quads and images
+// shade their own antialiased edge from a signed distance field, but only the
+// pixels inside their rasterized rectangle are shaded: at a fractional
+// position the half-covered pixels just past the right and bottom edges were
+// never drawn, and those edges looked clipped. One pixel more on every side
+// lets the field fade them; pixels further out get no coverage.
+fn expand_unit_vertex(unit_vertex: vec2<f32>, size: vec2<f32>) -> vec2<f32> {
+    let safe = max(size, vec2<f32>(1e-4));
+    return (unit_vertex * (safe + 2.0) - 1.0) / safe;
+}
+
 fn to_tile_position(unit_vertex: vec2<f32>, tile: AtlasTile) -> vec2<f32> {
   let atlas_size = vec2<f32>(textureDimensions(t_sprite, 0));
   return (vec2<f32>(tile.bounds.origin) + unit_vertex * vec2<f32>(tile.bounds.size)) / atlas_size;
@@ -500,8 +511,11 @@ struct QuadVarying {
 
 @vertex
 fn vs_quad(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) instance_id: u32) -> QuadVarying {
-    let unit_vertex = vec2<f32>(f32(vertex_id & 1u), 0.5 * f32(vertex_id & 2u));
     let quad = b_quads[instance_id];
+    let unit_vertex = expand_unit_vertex(
+        vec2<f32>(f32(vertex_id & 1u), 0.5 * f32(vertex_id & 2u)),
+        vec2<f32>(quad.bounds.size),
+    );
 
     var out = QuadVarying();
     out.position = to_device_position(unit_vertex, quad.bounds);
@@ -1216,8 +1230,11 @@ struct PolySpriteVarying {
 
 @vertex
 fn vs_poly_sprite(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) instance_id: u32) -> PolySpriteVarying {
-    let unit_vertex = vec2<f32>(f32(vertex_id & 1u), 0.5 * f32(vertex_id & 2u));
     let sprite = b_poly_sprites[instance_id];
+    let unit_vertex = expand_unit_vertex(
+        vec2<f32>(f32(vertex_id & 1u), 0.5 * f32(vertex_id & 2u)),
+        vec2<f32>(sprite.bounds.size),
+    );
 
     var out = PolySpriteVarying();
     out.position = to_device_position(unit_vertex, sprite.bounds);
