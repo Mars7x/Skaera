@@ -1176,6 +1176,7 @@ struct MonoSpriteVarying {
     @builtin(position) position: vec4<f32>,
     @location(0) tile_position: vec2<f32>,
     @location(1) @interpolate(flat) color: vec4<f32>,
+    @location(2) @interpolate(flat) sprite_id: u32,
     @location(3) clip_distances: vec4<f32>,
 }
 
@@ -1189,13 +1190,20 @@ fn vs_mono_sprite(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index
 
     out.tile_position = to_tile_position(unit_vertex, sprite.tile);
     out.color = hsla_to_rgba(sprite.color);
+    out.sprite_id = instance_id;
     out.clip_distances = distance_from_clip_rect_transformed(unit_vertex, sprite.bounds, sprite.content_mask, sprite.transformation);
     return out;
 }
 
 @fragment
 fn fs_mono_sprite(input: MonoSpriteVarying) -> @location(0) vec4<f32> {
-    let sample = textureSample(t_sprite, s_sprite, input.tile_position).r;
+    // Clamp to this tile's texel centers, as polychrome sprites do: an icon
+    // or glyph at a fractional position must never sample its neighbour.
+    let tile = b_mono_sprites[input.sprite_id].tile;
+    let atlas_size = vec2<f32>(textureDimensions(t_sprite, 0));
+    let uv_min = (vec2<f32>(tile.bounds.origin) + vec2<f32>(0.5)) / atlas_size;
+    let uv_max = (vec2<f32>(tile.bounds.origin + tile.bounds.size) - vec2<f32>(0.5)) / atlas_size;
+    let sample = textureSample(t_sprite, s_sprite, clamp(input.tile_position, uv_min, uv_max)).r;
     let alpha_corrected = apply_contrast_and_gamma_correction(sample, input.color.rgb, grayscale_enhanced_contrast, gamma_ratios);
 
     // Alpha clip after using the derivatives.
