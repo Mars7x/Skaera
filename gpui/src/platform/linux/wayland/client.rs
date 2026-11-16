@@ -370,10 +370,22 @@ impl WaylandClientStatePtr {
             if width == 0 || height == 0 || width > 512 || height > 512 {
                 return None;
             }
-            let mut bytes = image.as_bytes(0)?.to_vec();
-            if bytes.len() != (width * height * 4) as usize {
+            let source = image.as_bytes(0)?;
+            if source.len() != (width * height * 4) as usize {
                 return None;
             }
+            // The surface has buffer scale 2, which requires even buffer
+            // dimensions (otherwise wl_surface error 2); pad odd ones with a
+            // transparent column or row.
+            let (padded_width, padded_height) = (width + width % 2, height + height % 2);
+            let mut bytes = vec![0u8; (padded_width * padded_height * 4) as usize];
+            for row in 0..height as usize {
+                let from = row * width as usize * 4;
+                let to = row * padded_width as usize * 4;
+                bytes[to..to + width as usize * 4]
+                    .copy_from_slice(&source[from..from + width as usize * 4]);
+            }
+            let (width, height) = (padded_width, padded_height);
             // wl_shm ARGB8888 uses premultiplied BGRA bytes on little-endian Linux.
             let radius = width as f32 * 0.125;
             for (index, pixel) in bytes.chunks_exact_mut(4).enumerate() {
