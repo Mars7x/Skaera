@@ -950,6 +950,7 @@ impl Window {
             window_decorations,
             #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
             tabbing_identifier,
+            popup_anchor,
         } = options;
 
         let bounds = window_bounds
@@ -971,6 +972,7 @@ impl Window {
                 #[cfg(target_os = "macos")]
                 tabbing_identifier,
                 app_id: app_id.clone(),
+                popup_anchor,
             },
         )?;
 

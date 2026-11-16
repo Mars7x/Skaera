@@ -301,14 +301,27 @@ impl WaylandWindow {
                 params.bounds.size.width.0.max(1.) as i32,
                 params.bounds.size.height.0.max(1.) as i32,
             );
-            positioner.set_anchor_rect(
-                (params.bounds.origin.x.0 - parent.inset().0).max(0.) as i32,
-                (params.bounds.origin.y.0 - parent.inset().0).max(0.) as i32,
-                1,
-                1,
-            );
-            positioner.set_anchor(xdg_positioner::Anchor::BottomRight);
-            positioner.set_gravity(xdg_positioner::Gravity::BottomRight);
+            if let Some(anchor) = params.popup_anchor {
+                // Below the anchor, right edges aligned; the compositor flips
+                // it above only when it would leave the screen.
+                positioner.set_anchor_rect(
+                    (anchor.origin.x.0 - parent.inset().0).max(0.) as i32,
+                    (anchor.origin.y.0 - parent.inset().0).max(0.) as i32,
+                    anchor.size.width.0.max(1.) as i32,
+                    anchor.size.height.0.max(1.) as i32,
+                );
+                positioner.set_anchor(xdg_positioner::Anchor::BottomRight);
+                positioner.set_gravity(xdg_positioner::Gravity::BottomLeft);
+            } else {
+                positioner.set_anchor_rect(
+                    (params.bounds.origin.x.0 - parent.inset().0).max(0.) as i32,
+                    (params.bounds.origin.y.0 - parent.inset().0).max(0.) as i32,
+                    1,
+                    1,
+                );
+                positioner.set_anchor(xdg_positioner::Anchor::BottomRight);
+                positioner.set_gravity(xdg_positioner::Gravity::BottomRight);
+            }
             positioner.set_constraint_adjustment(
                 (xdg_positioner::ConstraintAdjustment::FlipX
                     | xdg_positioner::ConstraintAdjustment::FlipY

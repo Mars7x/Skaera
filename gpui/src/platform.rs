@@ -1144,6 +1144,12 @@ pub struct WindowOptions {
 
     /// Tab group name, allows opening the window as a native tab on macOS 10.12+. Windows with the same tabbing identifier will be grouped together.
     pub tabbing_identifier: Option<String>,
+
+    /// For a popup, the rectangle in its parent it opens from: below it,
+    /// right edges aligned, flipped above only when the screen has no room.
+    /// Without one, a popup opens down and right of its bounds' origin.
+    /// Wayland only.
+    pub popup_anchor: Option<Bounds<Pixels>>,
 }
 
 /// The variables that can be configured when creating a new window
@@ -1197,6 +1203,10 @@ pub(crate) struct WindowParams {
     /// Set before the window is announced, so the shell can match it to its app.
     #[cfg_attr(not(feature = "wayland"), allow(dead_code))]
     pub app_id: Option<String>,
+
+    /// The rectangle a popup opens from; see [`WindowOptions::popup_anchor`].
+    #[cfg_attr(not(feature = "wayland"), allow(dead_code))]
+    pub popup_anchor: Option<Bounds<Pixels>>,
 }
 
 /// Represents the status of how a window should be opened.
@@ -1255,6 +1265,7 @@ impl Default for WindowOptions {
             window_min_size: None,
             window_decorations: None,
             tabbing_identifier: None,
+            popup_anchor: None,
         }
     }
 }
