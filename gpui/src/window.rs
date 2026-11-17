@@ -1680,6 +1680,13 @@ impl Window {
         self.invalidator.wake();
     }
 
+    /// Says whether a drop of the app's own native file drag would be taken
+    /// where the pointer is. Declined, the compositor counts the drop as
+    /// failed and animates the drag icon back to where it began.
+    pub fn set_drop_accepted(&self, accepted: bool) {
+        self.platform_window.set_drop_accepted(accepted);
+    }
+
     /// Schedule a frame to be drawn on the next animation frame.
     ///
     /// This is useful for elements that need to animate continuously, such as a video player or an animated GIF.

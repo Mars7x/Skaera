@@ -1235,6 +1235,11 @@ impl PlatformWindow for WaylandWindow {
         Some(self.0.redraw_waker())
     }
 
+    fn set_drop_accepted(&self, accepted: bool) {
+        let client = self.borrow().client.clone();
+        client.set_drop_accepted(accepted);
+    }
+
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
         let state = self.borrow();
         state.renderer.sprite_atlas().clone()

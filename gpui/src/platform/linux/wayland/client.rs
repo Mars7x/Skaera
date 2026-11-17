@@ -282,6 +282,12 @@ pub struct DragState {
     data_offer: Option<wl_data_offer::WlDataOffer>,
     window: Option<WaylandWindowStatePtr>,
     position: Point<Pixels>,
+    /// The offer's enter serial, for accepting or declining it later.
+    serial: u32,
+    /// Whether the app takes a drop where the pointer is, and whether the
+    /// offer currently says so.
+    wanted: bool,
+    accepting: bool,
 }
 
 pub struct ClickState {
@@ -312,7 +318,43 @@ pub(crate) enum PendingActivation {
 #[derive(Clone)]
 pub struct WaylandClientStatePtr(Weak<RefCell<WaylandClientState>>);
 
+/// Accepts the offer or declines it where the pointer is. Aera's own drag
+/// settles on a move, keeping the plain cursor (the app decides whether it
+/// moves or copies); a drag from another application stays a copy. Only the
+/// app's own drag is ever declined: the compositor then counts a drop there
+/// as failed and eases the icon back to where the drag began.
+fn set_drop_acceptance(state: &mut WaylandClientState, data_offer: &wl_data_offer::WlDataOffer) {
+    let accept = state.native_drag.is_none() || state.drag.wanted;
+    if accept == state.drag.accepting {
+        return;
+    }
+    state.drag.accepting = accept;
+    if accept {
+        data_offer.accept(state.drag.serial, Some(FILE_LIST_MIME_TYPE.into()));
+        let preferred = if state.native_drag.is_some() {
+            DndAction::Move
+        } else {
+            DndAction::Copy
+        };
+        data_offer.set_actions(DndAction::Copy | DndAction::Move, preferred);
+    } else {
+        data_offer.accept(state.drag.serial, None);
+        data_offer.set_actions(DndAction::empty(), DndAction::empty());
+    }
+}
+
 impl WaylandClientStatePtr {
+    /// The app's say on whether a drop where the pointer is would be taken.
+    pub fn set_drop_accepted(&self, accepted: bool) {
+        let client = self.get_client();
+        let Ok(mut state) = client.try_borrow_mut() else {
+            return;
+        };
+        state.drag.wanted = accepted;
+        if let Some(offer) = state.drag.data_offer.clone() {
+            set_drop_acceptance(&mut state, &offer);
+        }
+    }
     pub fn native_file_drag_active(&self) -> bool {
         self.get_client().borrow().native_drag.is_some()
     }
@@ -341,6 +383,9 @@ impl WaylandClientStatePtr {
         if state.native_drag.is_some() || state.button_pressed != Some(MouseButton::Left) {
             return false;
         }
+        // The drag begins over the dragged items, where a drop does nothing;
+        // the app says where it would take one as the pointer moves.
+        state.drag.wanted = false;
         let (Some(manager), Some(device), Some(window)) = (
             state.globals.data_device_manager.as_ref(),
             state.data_device.as_ref(),
@@ -779,6 +824,9 @@ impl WaylandClient {
                 data_offer: None,
                 window: None,
                 position: Point::default(),
+                serial: 0,
+                wanted: true,
+                accepting: true,
             },
             click: ClickState {
                 last_click: Instant::now(),
@@ -2175,16 +2223,9 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                         data_offer.accept(serial, None);
                         return;
                     }
-                    data_offer.accept(serial, Some(FILE_LIST_MIME_TYPE.into()));
-                    // Aera's own drag settles on a move, keeping the plain
-                    // cursor; the app decides whether it moves or copies.
-                    // A drag from another application stays a copy.
-                    let preferred = if state.native_drag.is_some() {
-                        DndAction::Move
-                    } else {
-                        DndAction::Copy
-                    };
-                    data_offer.set_actions(DndAction::Copy | DndAction::Move, preferred);
+                    state.drag.serial = serial;
+                    state.drag.accepting = false;
+                    set_drop_acceptance(&mut state, &data_offer);
 
                     let pipe = Pipe::new().unwrap();
                     data_offer.receive(FILE_LIST_MIME_TYPE.to_string(), unsafe {

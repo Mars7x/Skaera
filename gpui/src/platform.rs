@@ -505,6 +505,10 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn redraw_waker(&self) -> Option<Rc<dyn Fn()>> {
         None
     }
+    /// Whether a drop of the app's own native file drag would be taken where
+    /// the pointer is. Declined, the compositor counts the drop as failed and
+    /// animates its icon back to where the drag began.
+    fn set_drop_accepted(&self, _accepted: bool) {}
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas>;
 
     // macOS specific methods
