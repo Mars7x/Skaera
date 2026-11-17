@@ -509,6 +509,9 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     /// the pointer is. Declined, the compositor counts the drop as failed and
     /// animates its icon back to where the drag began.
     fn set_drop_accepted(&self, _accepted: bool) {}
+    /// Shows or hides the compositor's icon for the app's own native file
+    /// drag, for the app to draw the drag itself over its window.
+    fn set_drag_icon_visible(&self, _visible: bool) {}
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas>;
 
     // macOS specific methods

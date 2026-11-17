@@ -1680,6 +1680,13 @@ impl Window {
         self.invalidator.wake();
     }
 
+    /// Shows or hides the compositor's icon for the app's own native file
+    /// drag: hidden while the app draws the drag itself over its window, so
+    /// a drop or cancel there continues from what is on screen.
+    pub fn set_drag_icon_visible(&self, visible: bool) {
+        self.platform_window.set_drag_icon_visible(visible);
+    }
+
     /// Says whether a drop of the app's own native file drag would be taken
     /// where the pointer is. Declined, the compositor counts the drop as
     /// failed and animates the drag icon back to where it began.

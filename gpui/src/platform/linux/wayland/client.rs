@@ -208,6 +208,24 @@ struct NativeFileDrag {
     finished: Option<Box<dyn FnOnce(bool)>>,
     cancelled: bool,
     icon: Option<(wl_surface::WlSurface, wl_buffer::WlBuffer)>,
+    /// Whether the compositor shows the icon. Over the app's own window the
+    /// app draws the drag itself, so a drop or cancel there continues from
+    /// what is on screen; the icon carries the drag outside it.
+    icon_visible: bool,
+}
+impl NativeFileDrag {
+    fn show_icon(&mut self, visible: bool) {
+        let Some((surface, buffer)) = &self.icon else {
+            return;
+        };
+        if self.icon_visible == visible {
+            return;
+        }
+        self.icon_visible = visible;
+        surface.attach(visible.then_some(buffer), 0, 0);
+        surface.damage(0, 0, i32::MAX, i32::MAX);
+        surface.commit();
+    }
 }
 impl Drop for NativeFileDrag {
     fn drop(&mut self) {
@@ -491,6 +509,10 @@ impl WaylandClientStatePtr {
             }
             surface.damage(0, 0, i32::MAX, i32::MAX);
             surface.commit();
+            // The drag begins over the app's window, which draws it there:
+            // placed, then hidden before the compositor shows it.
+            surface.attach(None, 0, 0);
+            surface.commit();
         }
         let serial = state.serial_tracker.get(SerialKind::MouseEnter);
         state.cursor_style = Some(CursorStyle::Arrow);
@@ -516,8 +538,19 @@ impl WaylandClientStatePtr {
             portal_cancelled: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             finished: Some(finished),
             cancelled: true,
+            icon_visible: false,
         });
         true
+    }
+    /// Shows or hides the compositor's icon for the app's own drag.
+    pub fn set_drag_icon_visible(&self, visible: bool) {
+        let client = self.get_client();
+        let Ok(mut state) = client.try_borrow_mut() else {
+            return;
+        };
+        if let Some(drag) = &mut state.native_drag {
+            drag.show_icon(visible);
+        }
     }
 
     pub fn get_client(&self) -> Rc<RefCell<WaylandClientState>> {

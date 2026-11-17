@@ -1240,6 +1240,11 @@ impl PlatformWindow for WaylandWindow {
         client.set_drop_accepted(accepted);
     }
 
+    fn set_drag_icon_visible(&self, visible: bool) {
+        let client = self.borrow().client.clone();
+        client.set_drag_icon_visible(visible);
+    }
+
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
         let state = self.borrow();
         state.renderer.sprite_atlas().clone()
