@@ -552,13 +552,19 @@ fn fs_quad(input: QuadVarying) -> @location(0) vec4<f32> {
         quad.corner_radii.top_right == 0.0 &&
         quad.corner_radii.bottom_right == 0.0;
 
-    // Fast path when the quad is not rounded and doesn't have any border
+    // Fast path when the quad is not rounded and doesn't have any border.
+    // Quads are rasterized a pixel beyond their bounds for antialiasing, so
+    // even here coverage falls off at the edges: filled whole, the margin
+    // painted a pixel too far, showing as tabs where the clip met it.
     if (quad.border_widths.top == 0.0 &&
             quad.border_widths.left == 0.0 &&
             quad.border_widths.right == 0.0 &&
             quad.border_widths.bottom == 0.0 &&
             unrounded) {
-        return blend_color(background_color, 1.0);
+        let inside = input.position.xy - quad.bounds.origin;
+        let edge = min(inside, quad.bounds.size - inside);
+        let coverage = saturate(min(edge.x, edge.y) + 0.5);
+        return blend_color(background_color, coverage);
     }
 
     let size = quad.bounds.size;
