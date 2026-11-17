@@ -11,8 +11,8 @@ use crate::{
     MouseMoveEvent, MouseUpEvent, Path, Pixels, PlatformAtlas, PlatformDisplay, PlatformInput,
     PlatformInputHandler, PlatformWindow, Point, PolychromeSprite, PromptButton, PromptLevel, Quad,
     Render, RenderGlyphParams, RenderImage, RenderImageParams, RenderSvgParams, Replay, ResizeEdge,
-    SMOOTH_SVG_SCALE_FACTOR, SUBPIXEL_VARIANTS_X, SUBPIXEL_VARIANTS_Y, ScaledPixels, Scene, Shadow,
-    SharedString, Size, StrikethroughStyle, Style, SubscriberSet, Subscription, SystemWindowTab,
+    SUBPIXEL_VARIANTS_X, SUBPIXEL_VARIANTS_Y, ScaledPixels, Scene, Shadow, SharedString, Size,
+    StrikethroughStyle, Style, SubscriberSet, Subscription, SystemWindowTab,
     SystemWindowTabController, TabStopMap, TaffyLayoutEngine, Task, TextStyle, TextStyleRefinement,
     TransformationMatrix, Underline, UnderlineStyle, WindowAppearance, WindowBackgroundAppearance,
     WindowBounds, WindowControls, WindowDecorations, WindowOptions, WindowParams, WindowTextSystem,
@@ -3140,12 +3140,17 @@ impl Window {
         let element_opacity = self.element_opacity();
         let scale_factor = self.scale_factor();
 
+        // Icons are rasterized at exactly their size in device pixels and
+        // placed on whole device pixels, so each texel lands on one pixel.
+        // Rendered at twice the size and drawn back at half through a linear
+        // sampler, or between pixels, their edges were filtered a second
+        // time and came out soft.
         let bounds = bounds.scale(scale_factor);
         let params = RenderSvgParams {
             path,
-            size: bounds.size.map(|pixels| {
-                DevicePixels::from((pixels.0 * SMOOTH_SVG_SCALE_FACTOR).ceil() as i32)
-            }),
+            size: bounds
+                .size
+                .map(|pixels| DevicePixels::from(pixels.0.round().max(1.) as i32)),
         };
 
         let Some(tile) =
@@ -3160,16 +3165,13 @@ impl Window {
             return Ok(());
         };
         let content_mask = self.content_mask().scale(scale_factor);
+        let tile_size = tile.bounds.size.map(|value| value.0 as f32);
         let svg_bounds = Bounds {
-            origin: bounds.center()
-                - Point::new(
-                    ScaledPixels(tile.bounds.size.width.0 as f32 / SMOOTH_SVG_SCALE_FACTOR / 2.),
-                    ScaledPixels(tile.bounds.size.height.0 as f32 / SMOOTH_SVG_SCALE_FACTOR / 2.),
-                ),
-            size: tile
-                .bounds
-                .size
-                .map(|value| ScaledPixels(value.0 as f32 / SMOOTH_SVG_SCALE_FACTOR)),
+            origin: Point::new(
+                ScaledPixels((bounds.center().x.0 - tile_size.width / 2.).round()),
+                ScaledPixels((bounds.center().y.0 - tile_size.height / 2.).round()),
+            ),
+            size: tile_size.map(ScaledPixels),
         };
 
         self.next_frame.scene.insert_primitive(MonochromeSprite {
