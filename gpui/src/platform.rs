@@ -499,6 +499,12 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn on_appearance_changed(&self, callback: Box<dyn FnMut()>);
     fn draw(&self, scene: &Scene);
     fn completed_frame(&self) {}
+    /// Called when the window needs drawing: for a platform whose frames
+    /// are paced by the compositor, which may withhold them from a window it
+    /// considers hidden, so the window can still draw and stay current.
+    fn redraw_waker(&self) -> Option<Rc<dyn Fn()>> {
+        None
+    }
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas>;
 
     // macOS specific methods

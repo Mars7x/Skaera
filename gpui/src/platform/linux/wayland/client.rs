@@ -916,6 +916,7 @@ impl LinuxClient for WaylandClient {
             state.globals.clone(),
             &state.gpu_context,
             WaylandClientStatePtr(Rc::downgrade(&self.0)),
+            state.loop_handle.clone(),
             params,
             state.common.appearance,
             parent,

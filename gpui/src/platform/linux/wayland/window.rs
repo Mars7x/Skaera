@@ -1,9 +1,15 @@
 use std::{
-    cell::{Ref, RefCell, RefMut},
+    cell::{Cell, Ref, RefCell, RefMut},
     ffi::c_void,
     ptr::NonNull,
     rc::Rc,
     sync::Arc,
+    time::{Duration, Instant},
+};
+
+use calloop::{
+    LoopHandle,
+    timer::{TimeoutAction, Timer},
 };
 
 use blade_graphics as gpu;
@@ -36,6 +42,21 @@ use crate::{
     },
 };
 use crate::{WindowKind, scene::Scene};
+
+/// Frames come when the compositor asks for them, and it stops asking while
+/// it considers the window hidden: covered, on another workspace, or only
+/// shown in an overview. A window that needs drawing then draws on a timer,
+/// so it is current whenever it is seen.
+pub(crate) struct Pacing {
+    last_frame: Cell<Option<Instant>>,
+    scheduled: Cell<bool>,
+    loop_handle: LoopHandle<'static, WaylandClientStatePtr>,
+}
+/// How long without a frame before the compositor counts as holding them
+/// back; it asks every refresh while the window shows.
+const FRAMES_WITHHELD: Duration = Duration::from_millis(50);
+/// The pace of frames drawn while the compositor holds them back.
+const WITHHELD_FRAME: Duration = Duration::from_millis(33);
 
 #[derive(Default)]
 pub(crate) struct Callbacks {
@@ -118,6 +139,7 @@ pub struct WaylandWindowState {
 pub struct WaylandWindowStatePtr {
     state: Rc<RefCell<WaylandWindowState>>,
     callbacks: Rc<RefCell<Callbacks>>,
+    pacing: Rc<Pacing>,
 }
 
 impl WaylandWindowState {
@@ -282,6 +304,7 @@ impl WaylandWindow {
         globals: Globals,
         gpu_context: &BladeContext,
         client: WaylandClientStatePtr,
+        loop_handle: LoopHandle<'static, WaylandClientStatePtr>,
         params: WindowParams,
         appearance: WindowAppearance,
         parent: Option<WaylandWindowStatePtr>,
@@ -393,6 +416,11 @@ impl WaylandWindow {
                 params,
             )?)),
             callbacks: Rc::new(RefCell::new(Callbacks::default())),
+            pacing: Rc::new(Pacing {
+                last_frame: Cell::new(None),
+                scheduled: Cell::new(false),
+                loop_handle,
+            }),
         });
 
         // The initial commit waits for `map_window`, which runs after the app
@@ -423,11 +451,70 @@ impl WaylandWindowStatePtr {
         state.surface.frame(&state.globals.qh, state.surface.id());
         state.resize_throttle = false;
         drop(state);
+        self.pacing.last_frame.set(Some(Instant::now()));
 
         let mut cb = self.callbacks.borrow_mut();
         if let Some(fun) = cb.request_frame.as_mut() {
             fun(Default::default());
         }
+    }
+
+    /// Draws a frame the compositor hasn't asked for, its own request still
+    /// waiting.
+    fn withheld_frame(&self) {
+        let Ok(mut cb) = self.callbacks.try_borrow_mut() else {
+            return;
+        };
+        if let Some(fun) = cb.request_frame.as_mut() {
+            fun(Default::default());
+        }
+    }
+
+    /// Schedules a frame when the window needs one and the compositor is
+    /// holding them back.
+    fn redraw_waker(&self) -> Rc<dyn Fn()> {
+        let pacing = Rc::downgrade(&self.pacing);
+        let state = Rc::downgrade(&self.state);
+        let callbacks = Rc::downgrade(&self.callbacks);
+        Rc::new(move || {
+            let Some(pacing) = pacing.upgrade() else {
+                return;
+            };
+            let withheld = pacing
+                .last_frame
+                .get()
+                .is_some_and(|at| at.elapsed() >= FRAMES_WITHHELD);
+            if pacing.scheduled.get() || !withheld {
+                return;
+            }
+            pacing.scheduled.set(true);
+            let (state, callbacks, waiting) = (state.clone(), callbacks.clone(), Rc::downgrade(&pacing));
+            let _ = pacing
+                .loop_handle
+                .insert_source(Timer::from_duration(WITHHELD_FRAME), move |_, _, _| {
+                    let (Some(state), Some(callbacks), Some(pacing)) =
+                        (state.upgrade(), callbacks.upgrade(), waiting.upgrade())
+                    else {
+                        return TimeoutAction::Drop;
+                    };
+                    pacing.scheduled.set(false);
+                    // A frame the compositor sent in the meantime drew it.
+                    if pacing
+                        .last_frame
+                        .get()
+                        .is_some_and(|at| at.elapsed() < FRAMES_WITHHELD)
+                    {
+                        return TimeoutAction::Drop;
+                    }
+                    WaylandWindowStatePtr {
+                        state,
+                        callbacks,
+                        pacing,
+                    }
+                    .withheld_frame();
+                    TimeoutAction::Drop
+                });
+        })
     }
 
     pub fn handle_xdg_surface_event(&self, event: xdg_surface::Event) {
@@ -1142,6 +1229,10 @@ impl PlatformWindow for WaylandWindow {
     fn completed_frame(&self) {
         let state = self.borrow();
         state.surface.commit();
+    }
+
+    fn redraw_waker(&self) -> Option<Rc<dyn Fn()>> {
+        Some(self.0.redraw_waker())
     }
 
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
