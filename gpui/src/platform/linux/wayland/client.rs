@@ -353,7 +353,9 @@ impl WaylandClientStatePtr {
         source.offer("application/vnd.portal.filetransfer".into());
         source.offer("text/plain;charset=utf-8".into());
         source.offer("text/plain".into());
-        source.set_actions(DndAction::Copy);
+        // Move as well as copy, so a drop on Aera itself can settle on a
+        // move: GNOME shows its copy cursor, with a plus, for a copy.
+        source.set_actions(DndAction::Copy | DndAction::Move);
         let icon_offset = image.as_ref().map_or((0, 0), |image| {
             let size = image.size(0);
             (
@@ -2174,8 +2176,15 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                         return;
                     }
                     data_offer.accept(serial, Some(FILE_LIST_MIME_TYPE.into()));
-                    const ACTIONS: DndAction = DndAction::Copy;
-                    data_offer.set_actions(ACTIONS, ACTIONS);
+                    // Aera's own drag settles on a move, keeping the plain
+                    // cursor; the app decides whether it moves or copies.
+                    // A drag from another application stays a copy.
+                    let preferred = if state.native_drag.is_some() {
+                        DndAction::Move
+                    } else {
+                        DndAction::Copy
+                    };
+                    data_offer.set_actions(DndAction::Copy | DndAction::Move, preferred);
 
                     let pipe = Pipe::new().unwrap();
                     data_offer.receive(FILE_LIST_MIME_TYPE.to_string(), unsafe {
