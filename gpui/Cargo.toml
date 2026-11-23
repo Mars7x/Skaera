@@ -228,6 +228,12 @@ path = "examples/window_shadow.rs"
 name = "action_macros"
 path = "tests/action_macros.rs"
 
+[dependencies.accesskit]
+version = "0.24.0"
+
+[dependencies.async-channel]
+version = "2"
+
 [dependencies.anyhow]
 version = "1.0.86"
 
@@ -451,6 +457,9 @@ version = "1.10"
 version = "0.2.2"
 features = ["test-support"]
 package = "gpui_util"
+
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.accesskit_unix]
+version = "0.21.0"
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.as-raw-xcb-connection]
 version = "1"
