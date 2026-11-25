@@ -33,7 +33,7 @@ use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, delegate_noop,
     protocol::{
         wl_buffer, wl_compositor, wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_shm,
-        wl_shm_pool, wl_surface,
+        wl_shm_pool, wl_surface, wl_touch,
     },
 };
 use wayland_protocols::wp::linux_dmabuf::zv1::client::{
@@ -66,6 +66,7 @@ use wayland_protocols::xdg::decoration::zv1::client::{
 };
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 use wayland_protocols_plasma::blur::client::{org_kde_kwin_blur, org_kde_kwin_blur_manager};
+use crate::platform::linux::touch::{self, Gesture, Touch};
 use crate::platform::linux::xkb::{self, Keycode};
 
 use super::{
@@ -259,6 +260,12 @@ pub(crate) struct WaylandClientState {
     gpu_context: BladeContext,
     wl_seat: wl_seat::WlSeat, // TODO: Multi seat support
     wl_pointer: Option<wl_pointer::WlPointer>,
+    /// Aera: the touchscreen, its finger, and the window it's on.
+    wl_touch: Option<wl_touch::WlTouch>,
+    touch: Touch,
+    touch_window: Option<WaylandWindowStatePtr>,
+    /// Aera: the last press was a finger's.
+    touch_pressed: bool,
     wl_keyboard: Option<wl_keyboard::WlKeyboard>,
     cursor_shape_device: Option<wp_cursor_shape_device_v1::WpCursorShapeDeviceV1>,
     data_device: Option<wl_data_device::WlDataDevice>,
@@ -845,6 +852,10 @@ impl WaylandClient {
             gpu_context,
             wl_seat: seat,
             wl_pointer: None,
+            wl_touch: None,
+            touch: Touch::default(),
+            touch_window: None,
+            touch_pressed: false,
             wl_keyboard: None,
             cursor_shape_device: None,
             data_device,
@@ -997,9 +1008,11 @@ impl LinuxClient for WaylandClient {
         }
         let (popup_serial, keyboard_popup) = input.unwrap_or((0, false));
         let parent = if params.kind == crate::WindowKind::PopUp && !keyboard_popup {
+            // Aera: or the window a finger is on, for a long press.
             state
                 .mouse_focused_window
                 .clone()
+                .or_else(|| state.touch_window.clone())
                 .or_else(|| state.keyboard_focused_window.clone())
         } else {
             state.keyboard_focused_window.clone()
@@ -1014,7 +1027,10 @@ impl LinuxClient for WaylandClient {
             params,
             state.common.appearance,
             parent,
-            popup_serial,
+            // Aera: a popup a finger opened takes no grab. Mutter 51 crashes
+            // granting one for a touch (an assertion in its grab code), and
+            // Aera closes its menus on presses in its own window anyway.
+            (!state.touch_pressed).then_some(popup_serial),
         )?;
         state.windows.insert(surface_id, window.0.clone());
 
@@ -1577,6 +1593,17 @@ impl Dispatch<wl_seat::WlSeat, ()> for WaylandClientStatePtr {
 
                 state.wl_keyboard = Some(keyboard);
             }
+            // Aera: touchscreens, read as taps, pans and long presses. A
+            // touchscreen that goes away is let go, and asked for anew when
+            // one comes back.
+            if capabilities.contains(wl_seat::Capability::Touch) {
+                if state.wl_touch.is_none() {
+                    state.wl_touch = Some(seat.get_touch(qh, ()));
+                }
+            } else if let Some(touch) = state.wl_touch.take() {
+                touch.release();
+                state.touch.cancel();
+            }
             if capabilities.contains(wl_seat::Capability::Pointer) {
                 let pointer = seat.get_pointer(qh, ());
                 state.cursor_shape_device = state
@@ -1709,6 +1736,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                 ..
             } => {
                 state.serial_tracker.update(SerialKind::KeyPress, serial);
+                state.touch_pressed = false;
 
                 let focused_window = state.keyboard_focused_window.clone();
                 let Some(focused_window) = focused_window else {
@@ -1925,6 +1953,131 @@ fn linux_button_to_gpui(button: u32) -> Option<MouseButton> {
     })
 }
 
+/// Aera: a touch gesture, given to `window` as the pointer input it means.
+fn touch_gesture(window: &WaylandWindowStatePtr, gesture: Gesture, modifiers: Modifiers) {
+    let at = |position| {
+        PlatformInput::MouseMove(MouseMoveEvent {
+            position,
+            pressed_button: None,
+            modifiers,
+        })
+    };
+    let press = |position, button, click_count| {
+        [
+            PlatformInput::MouseDown(MouseDownEvent {
+                button,
+                position,
+                modifiers,
+                click_count,
+                first_mouse: false,
+            }),
+            PlatformInput::MouseUp(MouseUpEvent {
+                button,
+                position,
+                modifiers,
+                click_count,
+            }),
+        ]
+    };
+    match gesture {
+        Gesture::Click { position, count } => {
+            window.handle_input(at(position));
+            for input in press(position, MouseButton::Left, count) {
+                window.handle_input(input);
+            }
+            // A finger leaves nothing hovered: the pointer GPUI follows is
+            // taken off the window.
+            let away = point(px(-10000.), px(-10000.));
+            window.handle_input(at(away));
+            window.handle_input(PlatformInput::MouseExited(MouseExitEvent {
+                position: away,
+                pressed_button: None,
+                modifiers,
+            }));
+        }
+        Gesture::Scroll { position, delta } => {
+            window.handle_input(PlatformInput::ScrollWheel(ScrollWheelEvent {
+                position,
+                delta: ScrollDelta::Pixels(delta),
+                modifiers,
+                touch_phase: TouchPhase::Moved,
+            }));
+        }
+        Gesture::ContextMenu { position } => {
+            window.handle_input(at(position));
+            for input in press(position, MouseButton::Right, 1) {
+                window.handle_input(input);
+            }
+        }
+    }
+}
+
+impl Dispatch<wl_touch::WlTouch, ()> for WaylandClientStatePtr {
+    fn event(
+        this: &mut Self,
+        _: &wl_touch::WlTouch,
+        event: wl_touch::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let client = this.get_client();
+        let mut state = client.borrow_mut();
+        let now = Instant::now();
+        let gesture = match event {
+            wl_touch::Event::Down {
+                serial,
+                surface,
+                id,
+                x,
+                y,
+                ..
+            } => {
+                let position = point(px(x as f32), px(y as f32));
+                if !state.touch.down(id, position, now) {
+                    return;
+                }
+                // Popups and window moves take the touch as a press.
+                state.serial_tracker.update(SerialKind::MousePress, serial);
+                state.touch_pressed = true;
+                state.touch_window = get_window(&mut state, &surface.id());
+                // Still down and still after a while: the context menu.
+                state
+                    .loop_handle
+                    .insert_source(Timer::from_duration(touch::LONG_PRESS), |_, _, this| {
+                        let client = this.get_client();
+                        let mut state = client.borrow_mut();
+                        let gesture = state.touch.long_press(Instant::now());
+                        let window = state.touch_window.clone();
+                        let modifiers = state.modifiers;
+                        drop(state);
+                        if let (Some(gesture), Some(window)) = (gesture, window) {
+                            touch_gesture(&window, gesture, modifiers);
+                        }
+                        TimeoutAction::Drop
+                    })
+                    .ok();
+                None
+            }
+            wl_touch::Event::Motion { id, x, y, .. } => {
+                state.touch.motion(id, point(px(x as f32), px(y as f32)))
+            }
+            wl_touch::Event::Up { id, .. } => state.touch.up(id, now),
+            wl_touch::Event::Cancel => {
+                state.touch.cancel();
+                None
+            }
+            _ => None,
+        };
+        let window = state.touch_window.clone();
+        let modifiers = state.modifiers;
+        drop(state);
+        if let (Some(gesture), Some(window)) = (gesture, window) {
+            touch_gesture(&window, gesture, modifiers);
+        }
+    }
+}
+
 impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
     fn event(
         this: &mut Self,
@@ -2025,6 +2178,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                 ..
             } => {
                 state.serial_tracker.update(SerialKind::MousePress, serial);
+                state.touch_pressed = false;
                 let button = linux_button_to_gpui(button);
                 let Some(button) = button else { return };
                 if state.mouse_focused_window.is_none() {

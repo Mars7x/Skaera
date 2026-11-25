@@ -418,7 +418,7 @@ impl WaylandWindow {
         params: WindowParams,
         appearance: WindowAppearance,
         parent: Option<WaylandWindowStatePtr>,
-        popup_serial: u32,
+        popup_serial: Option<u32>,
     ) -> anyhow::Result<(Self, ObjectId)> {
         let surface = globals.compositor.create_surface(&globals.qh, ());
         let xdg_surface = globals
@@ -470,7 +470,9 @@ impl WaylandWindow {
                 surface.id(),
             );
             positioner.destroy();
-            popup.grab(&globals.seat, popup_serial);
+            if let Some(serial) = popup_serial {
+                popup.grab(&globals.seat, serial);
+            }
             (None, Some(popup))
         } else {
             let toplevel = xdg_surface.get_toplevel(&globals.qh, surface.id());
