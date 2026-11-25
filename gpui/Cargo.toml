@@ -65,7 +65,7 @@ wayland = [
     "blade-macros",
     "blade-util",
     "bytemuck",
-    "ashpd/wayland",
+    "ashpd",
     "cosmic-text",
     "calloop-wayland-source",
     "wayland-backend",
@@ -279,6 +279,10 @@ package = "gpui-macros"
 
 [dependencies.url]
 version = "2.5"
+
+[target.'cfg(target_os = "linux")'.dependencies.rustix]
+version = "1"
+features = ["fs"]
 
 [dependencies.image]
 version = "0.25.1"
@@ -513,10 +517,6 @@ optional = true
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.wayland-backend]
 version = "0.3.3"
-features = [
-    "client_system",
-    "dlopen",
-]
 optional = true
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.wayland-client]

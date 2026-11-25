@@ -24,7 +24,9 @@ impl BladeContext {
         let gpu = Arc::new(
             unsafe {
                 gpu::Context::init(gpu::ContextDesc {
-                    presentation: true,
+                    // Aera: no Vulkan window surfaces on Linux; frames are
+                    // handed to the compositor as dma-bufs or shared memory.
+                    presentation: cfg!(not(target_os = "linux")),
                     validation: false,
                     device_id: device_id_forced.unwrap_or(0),
                     ..Default::default()
@@ -33,6 +35,12 @@ impl BladeContext {
             .map_err(|e| anyhow::anyhow!("{e:?}"))?,
         );
         Ok(Self { gpu })
+    }
+
+    /// Aera: whether frames can be exported as dma-bufs.
+    #[cfg(target_os = "linux")]
+    pub fn supports_dma_buf(&self) -> bool {
+        self.gpu.supports_dma_buf()
     }
 }
 

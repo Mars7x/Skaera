@@ -16,10 +16,13 @@ use blade_graphics as gpu;
 use collections::HashMap;
 use futures::channel::oneshot::Receiver;
 
-use raw_window_handle as rwh;
 use wayland_backend::client::ObjectId;
 use wayland_client::WEnum;
-use wayland_client::{Proxy, protocol::wl_surface};
+use wayland_client::{
+    Proxy,
+    protocol::{wl_buffer, wl_shm, wl_surface},
+};
+use wayland_protocols::wp::linux_dmabuf::zv1::client::zwp_linux_buffer_params_v1;
 use wayland_protocols::wp::fractional_scale::v1::client::wp_fractional_scale_v1;
 use wayland_protocols::wp::viewporter::client::wp_viewport;
 use wayland_protocols::xdg::decoration::zv1::client::zxdg_toplevel_decoration_v1;
@@ -71,25 +74,6 @@ pub(crate) struct Callbacks {
     appearance_changed: Option<Box<dyn FnMut()>>,
 }
 
-struct RawWindow {
-    window: *mut c_void,
-    display: *mut c_void,
-}
-
-impl rwh::HasWindowHandle for RawWindow {
-    fn window_handle(&self) -> Result<rwh::WindowHandle<'_>, rwh::HandleError> {
-        let window = NonNull::new(self.window).unwrap();
-        let handle = rwh::WaylandWindowHandle::new(window);
-        Ok(unsafe { rwh::WindowHandle::borrow_raw(handle.into()) })
-    }
-}
-impl rwh::HasDisplayHandle for RawWindow {
-    fn display_handle(&self) -> Result<rwh::DisplayHandle<'_>, rwh::HandleError> {
-        let display = NonNull::new(self.display).unwrap();
-        let handle = rwh::WaylandDisplayHandle::new(display);
-        Ok(unsafe { rwh::DisplayHandle::borrow_raw(handle.into()) })
-    }
-}
 
 #[derive(Debug)]
 struct InProgressConfigure {
@@ -115,6 +99,11 @@ pub struct WaylandWindowState {
     display: Option<(ObjectId, Output)>,
     globals: Globals,
     renderer: BladeRenderer,
+    /// Aera: the compositor's buffer for each of the renderer's frames,
+    /// with the set of frames it was made for.
+    frame_buffers: [Option<(u64, wl_buffer::WlBuffer)>; crate::platform::blade::FRAMES],
+    /// Aera: shared memory holding shm frames, for one set of frames.
+    shm_frames: Option<(u64, std::fs::File)>,
     bounds: Bounds<Pixels>,
     scale: f32,
     input_handler: Option<PlatformInputHandler>,
@@ -143,6 +132,120 @@ pub struct WaylandWindowStatePtr {
     pacing: Rc<Pacing>,
 }
 
+/// Aera: a compositor buffer for one of a window's frames, so its release
+/// frees that frame to draw into again.
+pub(crate) struct FrameBuffer {
+    pub surface: ObjectId,
+    pub drawn: crate::platform::blade::Drawn,
+}
+
+/// DRM and wl_shm formats: ARGB8888 with alpha, XRGB8888 without.
+const ARGB8888: u32 = 0x3432_5241;
+const XRGB8888: u32 = 0x3432_5258;
+
+impl WaylandWindowState {
+    /// Aera: attaches the frame the renderer drew last, ready for the
+    /// commit that completes the frame.
+    fn attach_drawn(&mut self) {
+        let Some(drawn) = self.renderer.take_drawn() else {
+            return;
+        };
+        match self.frame_buffer(drawn) {
+            Some(buffer) => {
+                self.surface.attach(Some(&buffer), 0, 0);
+                self.surface.damage_buffer(0, 0, i32::MAX, i32::MAX);
+            }
+            None => {
+                self.renderer.release(drawn);
+            }
+        }
+    }
+
+    /// The compositor's buffer for `drawn`, made once for each set of
+    /// frames; an shm frame is copied into its shared memory first.
+    fn frame_buffer(&mut self, drawn: crate::platform::blade::Drawn) -> Option<wl_buffer::WlBuffer> {
+        use crate::platform::blade::{FRAMES, Sharing};
+        let frames = self.renderer.frames();
+        let (width, height) = frames.size();
+        let format = if frames.transparent() { ARGB8888 } else { XRGB8888 };
+        let bytes = width as usize * height as usize * 4;
+        if frames.sharing() == Sharing::Shm {
+            if self.shm_frames.as_ref().map(|(g, _)| *g) != Some(drawn.generation) {
+                let file = shm_file(bytes * FRAMES)?;
+                self.shm_frames = Some((drawn.generation, file));
+            }
+            let (_, file) = self.shm_frames.as_ref()?;
+            let pixels = frames.pixels(drawn.index)?;
+            use std::os::unix::fs::FileExt;
+            file.write_all_at(pixels, (drawn.index * bytes) as u64).ok()?;
+        }
+        if let Some((generation, buffer)) = &self.frame_buffers[drawn.index]
+            && *generation == drawn.generation
+        {
+            return Some(buffer.clone());
+        }
+        if let Some((_, old)) = self.frame_buffers[drawn.index].take() {
+            old.destroy();
+        }
+        let qh = &self.globals.qh;
+        let data = FrameBuffer {
+            surface: self.surface.id(),
+            drawn,
+        };
+        let buffer = match frames.sharing() {
+            Sharing::DmaBuf => {
+                let dmabuf = self.globals.dmabuf.as_ref()?;
+                let (fd, offset, stride) = frames.dma_buf(drawn.index)?;
+                let params = dmabuf.create_params(qh, ());
+                // One plane, laid out linearly (modifier 0).
+                params.add(fd, 0, offset, stride, 0, 0);
+                let buffer = params.create_immed(
+                    width as i32,
+                    height as i32,
+                    format,
+                    zwp_linux_buffer_params_v1::Flags::empty(),
+                    qh,
+                    data,
+                );
+                params.destroy();
+                buffer
+            }
+            Sharing::Shm => {
+                let (_, file) = self.shm_frames.as_ref()?;
+                let pool = self.globals.shm.create_pool(
+                    std::os::fd::AsFd::as_fd(file),
+                    (bytes * FRAMES) as i32,
+                    qh,
+                    (),
+                );
+                let buffer = pool.create_buffer(
+                    (drawn.index * bytes) as i32,
+                    width as i32,
+                    height as i32,
+                    width as i32 * 4,
+                    if format == ARGB8888 {
+                        wl_shm::Format::Argb8888
+                    } else {
+                        wl_shm::Format::Xrgb8888
+                    },
+                    qh,
+                    data,
+                );
+                pool.destroy();
+                buffer
+            }
+        };
+        self.frame_buffers[drawn.index] = Some((drawn.generation, buffer.clone()));
+        Some(buffer)
+    }
+
+    /// The compositor let go of a frame; true when a skipped frame should
+    /// be drawn now.
+    pub(crate) fn release_frame(&mut self, drawn: crate::platform::blade::Drawn) -> bool {
+        self.renderer.release(drawn)
+    }
+}
+
 impl WaylandWindowState {
     pub(crate) fn new(
         handle: AnyWindowHandle,
@@ -158,16 +261,18 @@ impl WaylandWindowState {
         gpu_context: &BladeContext,
         options: WindowParams,
     ) -> anyhow::Result<Self> {
+        // Aera: frames reach the compositor as dma-bufs, or copied into
+        // shared memory where the GPU or compositor can't share them; no
+        // Vulkan window surface, which needs libwayland-client.
+        let sharing = if globals.dmabuf.is_some()
+            && gpu_context.supports_dma_buf()
+            && std::env::var_os("AERA_SHM_FRAMES").is_none()
+        {
+            crate::platform::blade::Sharing::DmaBuf
+        } else {
+            crate::platform::blade::Sharing::Shm
+        };
         let renderer = {
-            let raw_window = RawWindow {
-                window: surface.id().as_ptr().cast::<c_void>(),
-                display: surface
-                    .backend()
-                    .upgrade()
-                    .unwrap()
-                    .display_ptr()
-                    .cast::<c_void>(),
-            };
             let config = BladeSurfaceConfig {
                 size: gpu::Extent {
                     width: options.bounds.size.width.0 as u32,
@@ -176,7 +281,7 @@ impl WaylandWindowState {
                 },
                 transparent: true,
             };
-            BladeRenderer::new(gpu_context, &raw_window, config)?
+            BladeRenderer::new(gpu_context, sharing, config)?
         };
 
         Ok(Self {
@@ -193,6 +298,8 @@ impl WaylandWindowState {
             outputs: HashMap::default(),
             display: None,
             renderer,
+            frame_buffers: Default::default(),
+            shm_frames: None,
             bounds: options.bounds,
             scale: 1.0,
             input_handler: None,
@@ -260,6 +367,9 @@ impl Drop for WaylandWindow {
         let surface_id = state.surface.id();
         let client = state.client.clone();
 
+        for (_, buffer) in state.frame_buffers.iter_mut().filter_map(Option::take) {
+            buffer.destroy();
+        }
         state.renderer.destroy();
         if let Some(decoration) = &state.decoration {
             decoration.destroy();
@@ -432,6 +542,15 @@ impl WaylandWindow {
 }
 
 impl WaylandWindowStatePtr {
+    /// Aera: the compositor let go of one of this window's frames.
+    pub(crate) fn release_frame(&self, drawn: crate::platform::blade::Drawn) {
+        let skipped = self.state.borrow_mut().release_frame(drawn);
+        if skipped {
+            // The frame skipped while every image was held, drawn now.
+            self.withheld_frame();
+        }
+    }
+
     pub fn handle(&self) -> AnyWindowHandle {
         self.state.borrow().handle
     }
@@ -966,30 +1085,22 @@ where
         .flat_map(S::try_from)
 }
 
-impl rwh::HasWindowHandle for WaylandWindow {
-    fn window_handle(&self) -> Result<rwh::WindowHandle<'_>, rwh::HandleError> {
-        let surface = self.0.surface().id().as_ptr() as *mut libc::c_void;
-        let c_ptr = NonNull::new(surface).ok_or(rwh::HandleError::Unavailable)?;
-        let handle = rwh::WaylandWindowHandle::new(c_ptr);
-        let raw_handle = rwh::RawWindowHandle::Wayland(handle);
-        Ok(unsafe { rwh::WindowHandle::borrow_raw(raw_handle) })
+
+// Aera: with the Wayland protocol spoken in Rust there are no libwayland
+// pointers to give; nothing in Aera asks for them.
+impl raw_window_handle::HasWindowHandle for WaylandWindow {
+    fn window_handle(
+        &self,
+    ) -> Result<raw_window_handle::WindowHandle<'_>, raw_window_handle::HandleError> {
+        Err(raw_window_handle::HandleError::Unavailable)
     }
 }
 
-impl rwh::HasDisplayHandle for WaylandWindow {
-    fn display_handle(&self) -> Result<rwh::DisplayHandle<'_>, rwh::HandleError> {
-        let display = self
-            .0
-            .surface()
-            .backend()
-            .upgrade()
-            .ok_or(rwh::HandleError::Unavailable)?
-            .display_ptr() as *mut libc::c_void;
-
-        let c_ptr = NonNull::new(display).ok_or(rwh::HandleError::Unavailable)?;
-        let handle = rwh::WaylandDisplayHandle::new(c_ptr);
-        let raw_handle = rwh::RawDisplayHandle::Wayland(handle);
-        Ok(unsafe { rwh::DisplayHandle::borrow_raw(raw_handle) })
+impl raw_window_handle::HasDisplayHandle for WaylandWindow {
+    fn display_handle(
+        &self,
+    ) -> Result<raw_window_handle::DisplayHandle<'_>, raw_window_handle::HandleError> {
+        Err(raw_window_handle::HandleError::Unavailable)
     }
 }
 
@@ -1231,6 +1342,7 @@ impl PlatformWindow for WaylandWindow {
     fn draw(&self, scene: &Scene) {
         let mut state = self.borrow_mut();
         state.renderer.draw(scene);
+        state.attach_drawn();
     }
 
     fn completed_frame(&self) {
@@ -1540,4 +1652,12 @@ fn inset_by_tiling(mut bounds: Bounds<Pixels>, inset: Pixels, tiling: Tiling) ->
     }
 
     bounds
+}
+
+/// Aera: anonymous shared memory of `len` bytes, for shm frames.
+fn shm_file(len: usize) -> Option<std::fs::File> {
+    let fd = rustix::fs::memfd_create("aera-frames", rustix::fs::MemfdFlags::CLOEXEC).ok()?;
+    let file = std::fs::File::from(fd);
+    file.set_len(len as u64).ok()?;
+    Some(file)
 }

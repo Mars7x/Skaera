@@ -36,6 +36,10 @@ use wayland_client::{
         wl_shm_pool, wl_surface,
     },
 };
+use wayland_protocols::wp::linux_dmabuf::zv1::client::{
+    zwp_linux_buffer_params_v1, zwp_linux_dmabuf_v1,
+};
+use wayland_protocols::xdg::foreign::zv2::client::{zxdg_exported_v2, zxdg_exporter_v2};
 use wayland_protocols::wp::cursor_shape::v1::client::{
     wp_cursor_shape_device_v1, wp_cursor_shape_manager_v1,
 };
@@ -116,6 +120,10 @@ pub struct Globals {
     pub decoration_manager: Option<zxdg_decoration_manager_v1::ZxdgDecorationManagerV1>,
     pub blur_manager: Option<org_kde_kwin_blur_manager::OrgKdeKwinBlurManager>,
     pub text_input_manager: Option<zwp_text_input_manager_v3::ZwpTextInputManagerV3>,
+    /// Aera: for handing frames to the compositor as dma-bufs.
+    pub dmabuf: Option<zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1>,
+    /// Aera: for exporting a window's handle to portal dialogs.
+    pub exporter: Option<zxdg_exporter_v2::ZxdgExporterV2>,
     pub executor: ForegroundExecutor,
 }
 
@@ -153,6 +161,8 @@ impl Globals {
             decoration_manager: globals.bind(&qh, 1..=1, ()).ok(),
             blur_manager: globals.bind(&qh, 1..=1, ()).ok(),
             text_input_manager: globals.bind(&qh, 1..=1, ()).ok(),
+            dmabuf: globals.bind(&qh, 3..=4, ()).ok(),
+            exporter: globals.bind(&qh, 1..=1, ()).ok(),
             executor,
             qh,
         }
@@ -264,6 +274,9 @@ pub(crate) struct WaylandClientState {
     outputs: HashMap<ObjectId, Output>,
     in_progress_outputs: HashMap<ObjectId, InProgressOutput>,
     keyboard_layout: LinuxKeyboardLayout,
+    /// Aera: the window last exported to a portal dialog, kept so its
+    /// handle stays valid while the dialog is open.
+    exported: Option<zxdg_exported_v2::ZxdgExportedV2>,
     keymap_state: Option<xkb::State>,
     compose_state: Option<xkb::Compose>,
     drag: DragState,
@@ -846,6 +859,7 @@ impl WaylandClient {
             windows: HashMap::default(),
             common,
             keyboard_layout: LinuxKeyboardLayout::new(UNKNOWN_KEYBOARD_LAYOUT_NAME),
+            exported: None,
             keymap_state: None,
             compose_state: None,
             drag: DragState {
@@ -1166,18 +1180,51 @@ impl LinuxClient for WaylandClient {
         "Wayland"
     }
 
+    /// Aera: the focused window's handle for portal dialogs, exported over
+    /// xdg_foreign in Rust rather than through libwayland.
     fn window_identifier(&self) -> impl Future<Output = Option<WindowIdentifier>> + Send + 'static {
-        async fn inner(surface: Option<wl_surface::WlSurface>) -> Option<WindowIdentifier> {
-            if let Some(surface) = surface {
-                ashpd::WindowIdentifier::from_wayland(&surface).await
-            } else {
-                None
+        let (sender, receiver) = futures::channel::oneshot::channel();
+        let mut state = self.0.borrow_mut();
+        if let (Some(window), Some(exporter)) = (
+            state.keyboard_focused_window.as_ref(),
+            state.globals.exporter.as_ref(),
+        ) {
+            let exported = exporter.export_toplevel(
+                &window.surface(),
+                &state.globals.qh,
+                ExportedHandle(std::sync::Mutex::new(Some(sender))),
+            );
+            if let Some(old) = state.exported.replace(exported) {
+                old.destroy();
             }
         }
+        drop(state);
+        async move {
+            let handle = receiver.await.ok()?;
+            // A portal's parent window as "wayland:<handle>"; ashpd carries
+            // it in its X11 variant, whose type parses that form.
+            Some(WindowIdentifier::X11(format!("wayland:{handle}").parse().ok()?))
+        }
+    }
+}
 
-        let client_state = self.0.borrow();
-        let active_window = client_state.keyboard_focused_window.as_ref();
-        inner(active_window.map(|aw| aw.surface()))
+/// Aera: where an exported window's handle goes once the compositor sends it.
+pub(crate) struct ExportedHandle(std::sync::Mutex<Option<futures::channel::oneshot::Sender<String>>>);
+
+impl Dispatch<zxdg_exported_v2::ZxdgExportedV2, ExportedHandle> for WaylandClientStatePtr {
+    fn event(
+        _: &mut Self,
+        _: &zxdg_exported_v2::ZxdgExportedV2,
+        event: zxdg_exported_v2::Event,
+        data: &ExportedHandle,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let zxdg_exported_v2::Event::Handle { handle } = event
+            && let Some(sender) = data.0.lock().ok().and_then(|mut s| s.take())
+        {
+            let _ = sender.send(handle);
+        }
     }
 }
 
@@ -1245,6 +1292,31 @@ delegate_noop!(WaylandClientStatePtr: ignore zwp_primary_selection_device_manage
 delegate_noop!(WaylandClientStatePtr: ignore wl_shm::WlShm);
 delegate_noop!(WaylandClientStatePtr: ignore wl_shm_pool::WlShmPool);
 delegate_noop!(WaylandClientStatePtr: ignore wl_buffer::WlBuffer);
+delegate_noop!(WaylandClientStatePtr: ignore zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1);
+delegate_noop!(WaylandClientStatePtr: ignore zwp_linux_buffer_params_v1::ZwpLinuxBufferParamsV1);
+delegate_noop!(WaylandClientStatePtr: ignore zxdg_exporter_v2::ZxdgExporterV2);
+
+/// Aera: a window's frame let go by the compositor, free to draw into again.
+impl Dispatch<wl_buffer::WlBuffer, super::window::FrameBuffer> for WaylandClientStatePtr {
+    fn event(
+        this: &mut Self,
+        _: &wl_buffer::WlBuffer,
+        event: wl_buffer::Event,
+        data: &super::window::FrameBuffer,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_buffer::Event::Release = event {
+            let client = this.get_client();
+            let mut state = client.borrow_mut();
+            let window = get_window(&mut state, &data.surface);
+            drop(state);
+            if let Some(window) = window {
+                window.release_frame(data.drawn);
+            }
+        }
+    }
+}
 delegate_noop!(WaylandClientStatePtr: ignore wl_region::WlRegion);
 delegate_noop!(WaylandClientStatePtr: ignore wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1);
 delegate_noop!(WaylandClientStatePtr: ignore zxdg_decoration_manager_v1::ZxdgDecorationManagerV1);

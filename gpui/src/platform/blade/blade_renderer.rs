@@ -330,7 +330,11 @@ pub struct BladeSurfaceConfig {
 // the format and alpha mode.
 pub struct BladeRenderer {
     gpu: Arc<gpu::Context>,
+    #[cfg(not(target_os = "linux"))]
     surface: gpu::Surface,
+    /// Aera: on Linux, images handed to the compositor, not a Vulkan surface.
+    #[cfg(target_os = "linux")]
+    surface: super::blade_frames::Frames,
     surface_config: gpu::SurfaceConfig,
     command_encoder: gpu::CommandEncoder,
     last_sync_point: Option<gpu::SyncPoint>,
@@ -348,24 +352,52 @@ pub struct BladeRenderer {
 }
 
 impl BladeRenderer {
+    #[cfg(not(target_os = "linux"))]
     pub fn new<I: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle>(
         context: &BladeContext,
         window: &I,
         config: BladeSurfaceConfig,
     ) -> anyhow::Result<Self> {
-        let surface_config = gpu::SurfaceConfig {
+        let surface_config = Self::surface_config(&config);
+        let surface = context
+            .gpu
+            .create_surface_configured(window, surface_config)
+            .map_err(|err| anyhow::anyhow!("Failed to create surface: {err:?}"))?;
+        Self::with_surface(context, surface, surface_config, config)
+    }
+
+    /// Aera: a renderer drawing into images for the compositor, shared as
+    /// `sharing` says.
+    #[cfg(target_os = "linux")]
+    pub fn new(
+        context: &BladeContext,
+        sharing: super::Sharing,
+        config: BladeSurfaceConfig,
+    ) -> anyhow::Result<Self> {
+        let surface_config = Self::surface_config(&config);
+        let surface = super::blade_frames::Frames::new(&context.gpu, surface_config, sharing);
+        Self::with_surface(context, surface, surface_config, config)
+    }
+
+    fn surface_config(config: &BladeSurfaceConfig) -> gpu::SurfaceConfig {
+        gpu::SurfaceConfig {
             size: config.size,
             usage: gpu::TextureUsage::TARGET,
             display_sync: gpu::DisplaySync::Recent,
             color_space: gpu::ColorSpace::Srgb,
             allow_exclusive_full_screen: false,
             transparent: config.transparent,
-        };
-        let surface = context
-            .gpu
-            .create_surface_configured(window, surface_config)
-            .map_err(|err| anyhow::anyhow!("Failed to create surface: {err:?}"))?;
+        }
+    }
 
+    fn with_surface(
+        context: &BladeContext,
+        #[cfg(not(target_os = "linux"))] surface: gpu::Surface,
+        #[cfg(target_os = "linux")] surface: super::blade_frames::Frames,
+        surface_config: gpu::SurfaceConfig,
+        config: BladeSurfaceConfig,
+    ) -> anyhow::Result<Self> {
+        let _ = &config;
         let command_encoder = context.gpu.create_command_encoder(gpu::CommandEncoderDesc {
             name: "main",
             buffer_count: 2,
@@ -481,8 +513,7 @@ impl BladeRenderer {
         if always_resize || gpu_size != self.surface_config.size {
             self.wait_for_gpu();
             self.surface_config.size = gpu_size;
-            self.gpu
-                .reconfigure_surface(&mut self.surface, self.surface_config);
+            self.reconfigure();
             self.gpu.destroy_texture(self.path_intermediate_texture);
             self.gpu
                 .destroy_texture_view(self.path_intermediate_texture_view);
@@ -515,12 +546,39 @@ impl BladeRenderer {
         }
     }
 
+    fn reconfigure(&mut self) {
+        #[cfg(not(target_os = "linux"))]
+        self.gpu
+            .reconfigure_surface(&mut self.surface, self.surface_config);
+        #[cfg(target_os = "linux")]
+        self.surface.reconfigure(self.surface_config);
+    }
+
+    /// Aera: the frame drawn last, to attach; the compositor holds it from
+    /// here until `release`.
+    #[cfg(target_os = "linux")]
+    pub fn take_drawn(&mut self) -> Option<super::Drawn> {
+        self.surface.take_drawn()
+    }
+
+    /// Aera: the compositor let go of a frame; true when a skipped frame
+    /// should be drawn now.
+    #[cfg(target_os = "linux")]
+    pub fn release(&mut self, drawn: super::Drawn) -> bool {
+        self.surface.release(drawn.index, drawn.generation)
+    }
+
+    /// Aera: the frames, to make the compositor's buffers from.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn frames(&self) -> &super::blade_frames::Frames {
+        &self.surface
+    }
+
     pub fn update_transparency(&mut self, transparent: bool) {
         if transparent != self.surface_config.transparent {
             self.wait_for_gpu();
             self.surface_config.transparent = transparent;
-            self.gpu
-                .reconfigure_surface(&mut self.surface, self.surface_config);
+            self.reconfigure();
             self.pipelines.destroy(&self.gpu);
             self.pipelines = BladePipelines::new(
                 &self.gpu,
@@ -633,7 +691,10 @@ impl BladeRenderer {
         self.instance_belt.destroy(&self.gpu);
         self.gpu.destroy_command_encoder(&mut self.command_encoder);
         self.pipelines.destroy(&self.gpu);
+        #[cfg(not(target_os = "linux"))]
         self.gpu.destroy_surface(&mut self.surface);
+        #[cfg(target_os = "linux")]
+        self.surface.destroy();
         self.gpu.destroy_texture(self.path_intermediate_texture);
         self.gpu
             .destroy_texture_view(self.path_intermediate_texture_view);
@@ -646,13 +707,22 @@ impl BladeRenderer {
     }
 
     pub fn draw(&mut self, scene: &Scene) {
+        // Aera: an image the compositor isn't holding; with none, the
+        // frame waits for the next request.
+        #[cfg(target_os = "linux")]
+        let Some(index) = self.surface.acquire() else {
+            return;
+        };
         self.command_encoder.start();
         self.atlas.before_frame(&mut self.command_encoder);
 
+        #[cfg(not(target_os = "linux"))]
         let frame = {
             profiling::scope!("acquire frame");
             self.surface.acquire_frame()
         };
+        #[cfg(target_os = "linux")]
+        let frame = self.surface.frame(index);
         self.command_encoder.init_texture(frame.texture());
 
         let globals = GlobalParams {
@@ -911,7 +981,10 @@ impl BladeRenderer {
         }
         drop(pass);
 
+        #[cfg(not(target_os = "linux"))]
         self.command_encoder.present(frame);
+        #[cfg(target_os = "linux")]
+        self.surface.record_readback(&mut self.command_encoder, index);
         let sync_point = self.gpu.submit(&mut self.command_encoder);
 
         profiling::scope!("finish");
@@ -919,6 +992,12 @@ impl BladeRenderer {
         self.atlas.after_frame(&sync_point);
 
         self.wait_for_gpu();
+        // Aera: the compositor gets the image once the GPU has finished it:
+        // nothing synchronises the two otherwise.
+        #[cfg(target_os = "linux")]
+        if self.gpu.wait_for(&sync_point, MAX_FRAME_TIME_MS) {
+            self.surface.finish(index);
+        }
         self.last_sync_point = Some(sync_point);
     }
 }
