@@ -10,6 +10,6 @@ mod blade_renderer;
 pub(crate) use apple_compat::*;
 pub(crate) use blade_atlas::*;
 #[cfg(target_os = "linux")]
-pub(crate) use blade_frames::{Drawn, FRAMES, Sharing};
+pub(crate) use blade_frames::{Drawn, FRAMES, Layouts, Sharing};
 pub(crate) use blade_context::*;
 pub(crate) use blade_renderer::*;

@@ -372,10 +372,12 @@ impl BladeRenderer {
     pub fn new(
         context: &BladeContext,
         sharing: super::Sharing,
+        layouts: super::Layouts,
         config: BladeSurfaceConfig,
     ) -> anyhow::Result<Self> {
         let surface_config = Self::surface_config(&config);
-        let surface = super::blade_frames::Frames::new(&context.gpu, surface_config, sharing);
+        let surface =
+            super::blade_frames::Frames::new(&context.gpu, surface_config, sharing, layouts);
         Self::with_surface(context, surface, surface_config, config)
     }
 

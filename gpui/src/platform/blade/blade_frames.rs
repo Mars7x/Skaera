@@ -22,6 +22,14 @@ pub(crate) enum Sharing {
     Shm,
 }
 
+/// The tiled layouts (DRM format modifiers) the compositor takes dma-bufs
+/// in, for ARGB8888 and XRGB8888 frames; linear is always taken.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Layouts {
+    pub argb: Vec<u64>,
+    pub xrgb: Vec<u64>,
+}
+
 /// One image to draw a frame into: handles, copied freely.
 #[derive(Clone, Copy)]
 pub(crate) struct Frame {
@@ -114,6 +122,9 @@ pub(crate) struct Frames {
     sharing: Sharing,
     frames: Vec<Frame>,
     rotation: Rotation,
+    /// The compositor's tiled layouts, and those of them the GPU can draw
+    /// into and share.
+    layouts: Layouts,
 }
 
 /// The images' format: 8 bits a channel, blue first in memory, as Wayland's
@@ -122,13 +133,39 @@ pub(crate) struct Frames {
 const FORMAT: gpu::TextureFormat = gpu::TextureFormat::Bgra8Unorm;
 
 impl Frames {
-    pub(crate) fn new(gpu: &Arc<gpu::Context>, config: gpu::SurfaceConfig, sharing: Sharing) -> Self {
+    pub(crate) fn new(
+        gpu: &Arc<gpu::Context>,
+        config: gpu::SurfaceConfig,
+        sharing: Sharing,
+        compositor: Layouts,
+    ) -> Self {
+        // Tiled layouts both the GPU and the compositor take, unless asked
+        // for linear frames (`AERA_LINEAR_FRAMES`).
+        let layouts = if sharing == Sharing::DmaBuf
+            && std::env::var_os("AERA_LINEAR_FRAMES").is_none()
+        {
+            let gpu_layouts = gpu.dma_buf_modifiers(FORMAT);
+            let shared = |wanted: &[u64]| -> Vec<u64> {
+                gpu_layouts
+                    .iter()
+                    .copied()
+                    .filter(|m| wanted.contains(m))
+                    .collect()
+            };
+            Layouts {
+                argb: shared(&compositor.argb),
+                xrgb: shared(&compositor.xrgb),
+            }
+        } else {
+            Layouts::default()
+        };
         let mut frames = Self {
             gpu: Arc::clone(gpu),
             config,
             sharing,
             frames: Vec::new(),
             rotation: Rotation::default(),
+            layouts,
         };
         frames.create();
         frames
@@ -142,7 +179,7 @@ impl Frames {
         };
         let dma_buf = self.sharing == Sharing::DmaBuf;
         for i in 0..FRAMES {
-            let texture = self.gpu.create_texture(gpu::TextureDesc {
+            let desc = || gpu::TextureDesc {
                 name: "window frame",
                 format: FORMAT,
                 size,
@@ -152,7 +189,17 @@ impl Frames {
                 dimension: gpu::TextureDimension::D2,
                 usage: gpu::TextureUsage::TARGET | gpu::TextureUsage::COPY,
                 external: dma_buf.then_some(gpu::ExternalMemorySource::Dma(None)),
-            });
+            };
+            // A tiled layout where both sides take one, else linear.
+            let tiled = if self.config.transparent {
+                &self.layouts.argb
+            } else {
+                &self.layouts.xrgb
+            };
+            let texture = (dma_buf && !tiled.is_empty())
+                .then(|| self.gpu.create_dma_buf_texture(desc(), tiled))
+                .flatten()
+                .unwrap_or_else(|| self.gpu.create_texture(desc()));
             let view = self.gpu.create_texture_view(
                 texture,
                 gpu::TextureViewDesc {
@@ -268,6 +315,11 @@ impl Frames {
 
     pub(crate) fn transparent(&self) -> bool {
         self.config.transparent
+    }
+
+    /// A dma-buf image's layout: its DRM format modifier, 0 for linear.
+    pub(crate) fn modifier(&self, index: usize) -> u64 {
+        self.gpu.dma_buf_modifier(self.frames[index].texture)
     }
 
     /// A dma-buf image's descriptor, the offset of its pixels and its row

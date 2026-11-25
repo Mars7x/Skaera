@@ -195,8 +195,16 @@ impl WaylandWindowState {
                 let dmabuf = self.globals.dmabuf.as_ref()?;
                 let (fd, offset, stride) = frames.dma_buf(drawn.index)?;
                 let params = dmabuf.create_params(qh, ());
-                // One plane, laid out linearly (modifier 0).
-                params.add(fd, 0, offset, stride, 0, 0);
+                // One plane, in its layout (modifier 0 is linear).
+                let modifier = frames.modifier(drawn.index);
+                params.add(
+                    fd,
+                    0,
+                    offset,
+                    stride,
+                    (modifier >> 32) as u32,
+                    modifier as u32,
+                );
                 let buffer = params.create_immed(
                     width as i32,
                     height as i32,
@@ -279,7 +287,7 @@ impl WaylandWindowState {
                 },
                 transparent: true,
             };
-            BladeRenderer::new(gpu_context, sharing, config)?
+            BladeRenderer::new(gpu_context, sharing, globals.dmabuf_layouts.borrow().clone(), config)?
         };
 
         Ok(Self {

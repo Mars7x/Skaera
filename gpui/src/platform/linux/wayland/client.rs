@@ -121,8 +121,10 @@ pub struct Globals {
     pub decoration_manager: Option<zxdg_decoration_manager_v1::ZxdgDecorationManagerV1>,
     pub blur_manager: Option<org_kde_kwin_blur_manager::OrgKdeKwinBlurManager>,
     pub text_input_manager: Option<zwp_text_input_manager_v3::ZwpTextInputManagerV3>,
-    /// Aera: for handing frames to the compositor as dma-bufs.
+    /// Aera: for handing frames to the compositor as dma-bufs, and the
+    /// tiled layouts it takes them in (sent as it's bound).
     pub dmabuf: Option<zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1>,
+    pub dmabuf_layouts: Rc<RefCell<crate::platform::blade::Layouts>>,
     /// Aera: for exporting a window's handle to portal dialogs.
     pub exporter: Option<zxdg_exporter_v2::ZxdgExporterV2>,
     pub executor: ForegroundExecutor,
@@ -162,7 +164,9 @@ impl Globals {
             decoration_manager: globals.bind(&qh, 1..=1, ()).ok(),
             blur_manager: globals.bind(&qh, 1..=1, ()).ok(),
             text_input_manager: globals.bind(&qh, 1..=1, ()).ok(),
-            dmabuf: globals.bind(&qh, 3..=4, ()).ok(),
+            // Version 3, which lists the layouts as events.
+            dmabuf: globals.bind(&qh, 3..=3, ()).ok(),
+            dmabuf_layouts: Default::default(),
             exporter: globals.bind(&qh, 1..=1, ()).ok(),
             executor,
             qh,
@@ -924,6 +928,13 @@ impl WaylandClient {
             event_loop: Some(event_loop),
         }));
 
+        // Aera: the events binding sent (the layouts dma-bufs are taken in,
+        // the seat), in before the first window is made.
+        let mut event_queue = event_queue;
+        if let Err(error) = event_queue.roundtrip(&mut WaylandClientStatePtr(Rc::downgrade(&state))) {
+            log::error!("Wayland roundtrip failed: {error}");
+        }
+
         WaylandSource::new(conn, event_queue)
             .insert(handle)
             .unwrap();
@@ -1308,7 +1319,36 @@ delegate_noop!(WaylandClientStatePtr: ignore zwp_primary_selection_device_manage
 delegate_noop!(WaylandClientStatePtr: ignore wl_shm::WlShm);
 delegate_noop!(WaylandClientStatePtr: ignore wl_shm_pool::WlShmPool);
 delegate_noop!(WaylandClientStatePtr: ignore wl_buffer::WlBuffer);
-delegate_noop!(WaylandClientStatePtr: ignore zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1);
+/// Aera: the layouts the compositor takes dma-bufs in.
+impl Dispatch<zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1, ()> for WaylandClientStatePtr {
+    fn event(
+        this: &mut Self,
+        _: &zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1,
+        event: zwp_linux_dmabuf_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        const ARGB8888: u32 = 0x3432_5241;
+        const XRGB8888: u32 = 0x3432_5258;
+        if let zwp_linux_dmabuf_v1::Event::Modifier {
+            format,
+            modifier_hi,
+            modifier_lo,
+        } = event
+        {
+            let modifier = (u64::from(modifier_hi) << 32) | u64::from(modifier_lo);
+            let client = this.get_client();
+            let state = client.borrow();
+            let mut layouts = state.globals.dmabuf_layouts.borrow_mut();
+            match format {
+                ARGB8888 => layouts.argb.push(modifier),
+                XRGB8888 => layouts.xrgb.push(modifier),
+                _ => {}
+            }
+        }
+    }
+}
 delegate_noop!(WaylandClientStatePtr: ignore zwp_linux_buffer_params_v1::ZwpLinuxBufferParamsV1);
 delegate_noop!(WaylandClientStatePtr: ignore zxdg_exporter_v2::ZxdgExporterV2);
 
