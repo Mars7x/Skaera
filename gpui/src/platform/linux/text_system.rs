@@ -414,7 +414,7 @@ impl CosmicTextSystemState {
         // glyph lands on the pixel grid and draws equally crisp, and a pair
         // of letters is always the same distance apart.
         let shifts = crate::whole_pixel_shifts(layout.glyphs.iter().map(|g| g.w));
-        let width = layout.w + shifts.last().copied().unwrap_or(0.);
+        let width = crate::laid_out_width(layout.w, shifts.last().copied().unwrap_or(0.));
 
         let mut runs: Vec<ShapedRun> = Vec::new();
         for (glyph, shift) in layout.glyphs.iter().zip(&shifts) {

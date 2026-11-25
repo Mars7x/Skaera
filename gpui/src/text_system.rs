@@ -41,6 +41,14 @@ pub struct FontId(pub usize);
 #[derive(Hash, PartialEq, Eq, Clone, Copy, Debug)]
 pub struct FontFamilyId(pub usize);
 
+/// Aera: the room a line takes, from its exact width and how far its end
+/// moved with its advances rounded. Drawn, each glyph moves to the nearest
+/// whole pixel, up to half a pixel from where it's laid out: the line takes
+/// that much more, rounded up to a whole pixel, so a box clipped to it never
+/// cuts its last letter.
+pub fn laid_out_width(exact: f32, end_shift: f32) -> f32 {
+    (exact + end_shift + 0.5).ceil()
+}
 /// How far each glyph moves when every advance is rounded to a whole pixel:
 /// the difference between the sums of the rounded and the exact advances
 /// before it. One more entry than glyphs: the last is how far the line's end
