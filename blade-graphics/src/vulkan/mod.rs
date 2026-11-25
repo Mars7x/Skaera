@@ -4,6 +4,8 @@ use ash::{
 };
 use std::{mem, num::NonZeroU32, path::PathBuf, ptr, sync::Mutex};
 
+#[cfg(target_os = "linux")]
+mod aera_dma_buf;
 mod command;
 mod descriptor;
 mod init;
@@ -65,6 +67,8 @@ struct Device {
     external_memory: Option<ash::khr::external_memory_fd::Device>,
     /// Aera: exports a submission's completion as a sync file.
     external_semaphore: Option<khr::external_semaphore_fd::Device>,
+    /// Aera: images laid out by DRM format modifiers.
+    drm_format_modifier: Option<ash::ext::image_drm_format_modifier::Device>,
     command_scope: Option<CommandScopeDevice>,
     timing: Option<TimingDevice>,
     workarounds: Workarounds,
@@ -132,6 +136,7 @@ impl Frame {
             target_size: self.swapchain.target_size,
             format: self.swapchain.format,
             external: None,
+            drm_modifier: None,
         }
     }
 
@@ -202,6 +207,8 @@ pub struct Texture {
     target_size: [u16; 2],
     format: crate::TextureFormat,
     external: Option<crate::ExternalMemorySource>,
+    /// Aera: the DRM format modifier of an image laid out by one.
+    drm_modifier: Option<u64>,
 }
 
 impl Default for Texture {
@@ -212,6 +219,7 @@ impl Default for Texture {
             target_size: [0; 2],
             format: crate::TextureFormat::Rgba8Unorm,
             external: None,
+            drm_modifier: None,
         }
     }
 }

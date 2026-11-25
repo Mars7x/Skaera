@@ -2,16 +2,16 @@ use ash::vk;
 use gpu_alloc_ash::AshMemoryDevice;
 use std::{mem, ptr};
 
-struct Allocation {
-    memory: vk::DeviceMemory,
-    offset: u64,
+pub(super) struct Allocation {
+    pub(super) memory: vk::DeviceMemory,
+    pub(super) offset: u64,
     data: *mut u8,
-    handle: usize,
+    pub(super) handle: usize,
     memory_type: crate::Memory,
 }
 
 impl super::Context {
-    fn allocate_memory(
+    pub(super) fn allocate_memory(
         &self,
         requirements: vk::MemoryRequirements,
         memory: crate::Memory,
@@ -277,6 +277,13 @@ impl super::Context {
         buffer
     }
 
+    /// Aera: an exported dma-buf texture's DRM format modifier: its own,
+    /// or linear (0).
+    #[cfg(target_os = "linux")]
+    pub fn dma_buf_modifier(&self, texture: super::Texture) -> u64 {
+        texture.drm_modifier.unwrap_or(0)
+    }
+
     /// Aera: an exported dma-buf texture's file descriptor, and its pixels'
     /// offset and row pitch in bytes.
     #[cfg(target_os = "linux")]
@@ -284,11 +291,17 @@ impl super::Context {
         let Some(crate::ExternalMemorySource::Dma(Some(fd))) = texture.external else {
             return None;
         };
+        // An image laid out by a modifier is read as its memory plane.
+        let aspect_mask = if texture.drm_modifier.is_some() {
+            vk::ImageAspectFlags::MEMORY_PLANE_0_EXT
+        } else {
+            vk::ImageAspectFlags::COLOR
+        };
         let layout = unsafe {
             self.device.core.get_image_subresource_layout(
                 texture.raw,
                 vk::ImageSubresource {
-                    aspect_mask: vk::ImageAspectFlags::COLOR,
+                    aspect_mask,
                     mip_level: 0,
                     array_layer: 0,
                 },
@@ -467,6 +480,7 @@ impl crate::traits::ResourceDevice for super::Context {
             target_size: [desc.size.width as u16, desc.size.height as u16],
             format: desc.format,
             external: fetch_external_source(&self.device, allocation),
+            drm_modifier: None,
         }
     }
 
@@ -719,7 +733,7 @@ fn external_source_handle_type(
     }
 }
 
-fn fetch_external_source(
+pub(super) fn fetch_external_source(
     device: &super::Device,
     allocation: Allocation,
 ) -> Option<crate::ExternalMemorySource> {

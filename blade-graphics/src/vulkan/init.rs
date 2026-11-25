@@ -53,6 +53,8 @@ struct AdapterCapabilities {
     dma_buf: bool,
     /// Aera: a submission's completion can be exported as a sync file.
     sync_file: bool,
+    /// Aera: images can be laid out by DRM format modifiers, for dma-bufs.
+    drm_format_modifier: bool,
     timing: bool,
     bugs: SystemBugs,
 }
@@ -205,6 +207,9 @@ unsafe fn inspect_adapter(
     let dma_buf = cfg!(target_os = "linux")
         && external_memory
         && supported_extensions.contains(&vk::EXT_EXTERNAL_MEMORY_DMA_BUF_NAME);
+    let drm_format_modifier = dma_buf
+        && api_version >= vk::API_VERSION_1_2
+        && supported_extensions.contains(&vk::EXT_IMAGE_DRM_FORMAT_MODIFIER_NAME);
     let sync_file = cfg!(target_os = "linux")
         && supported_extensions.contains(&vk::KHR_EXTERNAL_SEMAPHORE_FD_NAME)
         && {
@@ -302,6 +307,7 @@ unsafe fn inspect_adapter(
         external_memory,
         dma_buf,
         sync_file,
+        drm_format_modifier,
         timing,
         bugs,
     })
@@ -510,6 +516,9 @@ impl super::Context {
             if capabilities.sync_file {
                 device_extensions.push(vk::KHR_EXTERNAL_SEMAPHORE_FD_NAME);
             }
+            if capabilities.drm_format_modifier {
+                device_extensions.push(vk::EXT_IMAGE_DRM_FORMAT_MODIFIER_NAME);
+            }
 
             let str_pointers = device_extensions
                 .iter()
@@ -612,6 +621,9 @@ impl super::Context {
             } else {
                 None
             },
+            drm_format_modifier: capabilities.drm_format_modifier.then(|| {
+                ash::ext::image_drm_format_modifier::Device::new(&instance.core, &device_core)
+            }),
             external_semaphore: capabilities
                 .sync_file
                 .then(|| khr::external_semaphore_fd::Device::new(&instance.core, &device_core)),

@@ -1,0 +1,147 @@
+//! Aera: dma-buf images laid out by DRM format modifiers, the GPU's own
+//! tiled layouts, which it draws into faster than a linear one. Only
+//! single-plane layouts are offered: a compressed layout's extra planes
+//! would each have to be shared and described too.
+
+use ash::vk;
+
+impl super::Context {
+    /// The tiled layouts (DRM format modifiers, besides linear) `format` can
+    /// be drawn into and exported as a single-plane dma-buf with.
+    pub fn dma_buf_modifiers(&self, format: crate::TextureFormat) -> Vec<u64> {
+        if self.device.drm_format_modifier.is_none() {
+            return Vec::new();
+        }
+        let vk_format = super::map_texture_format(format);
+        let count = {
+            let mut list = vk::DrmFormatModifierPropertiesListEXT::default();
+            let mut properties = vk::FormatProperties2::default().push_next(&mut list);
+            unsafe {
+                self.instance.core.get_physical_device_format_properties2(
+                    self.physical_device,
+                    vk_format,
+                    &mut properties,
+                )
+            };
+            list.drm_format_modifier_count as usize
+        };
+        let mut modifiers = vec![vk::DrmFormatModifierPropertiesEXT::default(); count];
+        {
+            let mut list = vk::DrmFormatModifierPropertiesListEXT::default()
+                .drm_format_modifier_properties(&mut modifiers);
+            let mut properties = vk::FormatProperties2::default().push_next(&mut list);
+            unsafe {
+                self.instance.core.get_physical_device_format_properties2(
+                    self.physical_device,
+                    vk_format,
+                    &mut properties,
+                )
+            };
+        }
+        modifiers
+            .iter()
+            .filter(|m| {
+                m.drm_format_modifier != 0
+                    && m.drm_format_modifier_plane_count == 1
+                    && m.drm_format_modifier_tiling_features
+                        .contains(vk::FormatFeatureFlags::COLOR_ATTACHMENT)
+                    && self.exportable(vk_format, m.drm_format_modifier)
+            })
+            .map(|m| m.drm_format_modifier)
+            .collect()
+    }
+
+    /// Whether an image of `format` laid out by `modifier` can be drawn
+    /// into and exported as a dma-buf.
+    fn exportable(&self, format: vk::Format, modifier: u64) -> bool {
+        let mut modifier_info = vk::PhysicalDeviceImageDrmFormatModifierInfoEXT::default()
+            .drm_format_modifier(modifier)
+            .sharing_mode(vk::SharingMode::EXCLUSIVE);
+        let mut external_info = vk::PhysicalDeviceExternalImageFormatInfo::default()
+            .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
+        let info = vk::PhysicalDeviceImageFormatInfo2::default()
+            .format(format)
+            .ty(vk::ImageType::TYPE_2D)
+            .tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
+            .usage(vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC)
+            .push_next(&mut modifier_info)
+            .push_next(&mut external_info);
+        let mut external = vk::ExternalImageFormatProperties::default();
+        let mut properties = vk::ImageFormatProperties2::default().push_next(&mut external);
+        let supported = unsafe {
+            self.instance
+                .core
+                .get_physical_device_image_format_properties2(
+                    self.physical_device,
+                    &info,
+                    &mut properties,
+                )
+                .is_ok()
+        };
+        supported
+            && external
+                .external_memory_properties
+                .external_memory_features
+                .contains(vk::ExternalMemoryFeatureFlags::EXPORTABLE)
+    }
+
+    /// An exported dma-buf texture laid out by one of `modifiers`, the
+    /// driver's pick; None if it can't be made.
+    pub fn create_dma_buf_texture(
+        &self,
+        desc: crate::TextureDesc,
+        modifiers: &[u64],
+    ) -> Option<super::Texture> {
+        let extension = self.device.drm_format_modifier.as_ref()?;
+        if modifiers.is_empty() {
+            return None;
+        }
+        let mut list =
+            vk::ImageDrmFormatModifierListCreateInfoEXT::default().drm_format_modifiers(modifiers);
+        let mut external = vk::ExternalMemoryImageCreateInfo::default()
+            .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
+        let info = vk::ImageCreateInfo::default()
+            .image_type(vk::ImageType::TYPE_2D)
+            .format(super::map_texture_format(desc.format))
+            .extent(super::map_extent_3d(&desc.size))
+            .mip_levels(1)
+            .array_layers(1)
+            .samples(vk::SampleCountFlags::TYPE_1)
+            .tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
+            .usage(super::resource::map_texture_usage(
+                desc.usage,
+                desc.format.aspects(),
+            ))
+            .sharing_mode(vk::SharingMode::EXCLUSIVE)
+            .initial_layout(vk::ImageLayout::UNDEFINED)
+            .push_next(&mut list)
+            .push_next(&mut external);
+        let raw = unsafe { self.device.core.create_image(&info, None) }.ok()?;
+        let mut chosen = vk::ImageDrmFormatModifierPropertiesEXT::default();
+        if unsafe { extension.get_image_drm_format_modifier_properties(raw, &mut chosen) }.is_err() {
+            unsafe { self.device.core.destroy_image(raw, None) };
+            return None;
+        }
+        let requirements = unsafe { self.device.core.get_image_memory_requirements(raw) };
+        let allocation = self.allocate_memory(
+            requirements,
+            crate::Memory::External(crate::ExternalMemorySource::Dma(None)),
+            Some(raw),
+        );
+        unsafe {
+            self.device
+                .core
+                .bind_image_memory(raw, allocation.memory, allocation.offset)
+                .ok()?
+        };
+        let memory_handle = allocation.handle;
+        Some(super::Texture {
+            raw,
+            memory_handle,
+            target_size: [desc.size.width as u16, desc.size.height as u16],
+            format: desc.format,
+            external: super::resource::fetch_external_source(&self.device, allocation),
+            drm_modifier: Some(chosen.drm_format_modifier),
+        })
+    }
+}
