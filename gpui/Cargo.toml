@@ -68,7 +68,6 @@ wayland = [
     "bytemuck",
     "ashpd/wayland",
     "cosmic-text",
-    "font-kit",
     "calloop-wayland-source",
     "wayland-backend",
     "wayland-client",

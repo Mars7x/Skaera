@@ -41,6 +41,75 @@ pub struct FontId(pub usize);
 #[derive(Hash, PartialEq, Eq, Clone, Copy, Debug)]
 pub struct FontFamilyId(pub usize);
 
+/// Aera: a font face's style, weight (100 to 900) and stretch (1.0 is
+/// normal width), for choosing among a family's faces.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FaceTraits {
+    /// Upright, italic or oblique.
+    pub style: FontStyle,
+    /// 400 is regular, 700 bold.
+    pub weight: f32,
+    /// Width as a fraction of normal: 0.5 ultra-condensed to 2.0 ultra-expanded.
+    pub stretch: f32,
+}
+
+/// Aera: the face among `faces` that best matches `wanted`, by the CSS font
+/// matching rules (CSS Fonts 3, 5.2): the nearest stretch, then the style
+/// (italic falls back to oblique, then upright, and the other way round),
+/// then the weight (from 400 to 500 the weights up to 500 come first, below
+/// 400 the lighter ones, above 500 the heavier ones). None for no faces.
+pub fn best_font_match(faces: &[FaceTraits], wanted: FaceTraits) -> Option<usize> {
+    let mut left: Vec<usize> = (0..faces.len()).collect();
+    // Stretch: an exact match, or the nearest on the preferred side.
+    let narrow_first = wanted.stretch <= 1.0;
+    let stretch_key = |s: f32| {
+        let d = s - wanted.stretch;
+        let preferred = if narrow_first { d <= 0.0 } else { d >= 0.0 };
+        (if preferred { 0 } else { 1 }, d.abs())
+    };
+    let best = left
+        .iter()
+        .map(|&i| stretch_key(faces[i].stretch))
+        .min_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))?;
+    left.retain(|&i| stretch_key(faces[i].stretch) == best);
+    // Style: the wanted one, then its fallbacks in order.
+    let order = match wanted.style {
+        FontStyle::Italic => [FontStyle::Italic, FontStyle::Oblique, FontStyle::Normal],
+        FontStyle::Oblique => [FontStyle::Oblique, FontStyle::Italic, FontStyle::Normal],
+        FontStyle::Normal => [FontStyle::Normal, FontStyle::Oblique, FontStyle::Italic],
+    };
+    let style = order
+        .into_iter()
+        .find(|style| left.iter().any(|&i| faces[i].style == *style))?;
+    left.retain(|&i| faces[i].style == style);
+    // Weight: exact, else by which side is tried first, nearest first.
+    let w = wanted.weight;
+    let weight_key = |x: f32| -> (u8, f32) {
+        if x == w {
+            (0, 0.0)
+        } else if (400.0..=500.0).contains(&w) {
+            if x > w && x <= 500.0 {
+                (1, x - w)
+            } else if x < w {
+                (2, w - x)
+            } else {
+                (3, x - w)
+            }
+        } else if w < 400.0 {
+            if x < w { (1, w - x) } else { (2, x - w) }
+        } else if x > w {
+            (1, x - w)
+        } else {
+            (2, w - x)
+        }
+    };
+    left.into_iter().min_by(|&a, &b| {
+        weight_key(faces[a].weight)
+            .partial_cmp(&weight_key(faces[b].weight))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    })
+}
+
 /// Aera: the room a line takes, from its exact width and how far its end
 /// moved with its advances rounded. Drawn, each glyph moves to the nearest
 /// whole pixel, up to half a pixel from where it's laid out: the line takes

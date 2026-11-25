@@ -91,7 +91,6 @@ impl PlatformTextSystem for CosmicTextSystem {
     }
 
     fn font_id(&self, font: &Font) -> Result<FontId> {
-        // todo(linux): Do we need to use CosmicText's Font APIs? Can we consolidate this to use font_kit?
         let mut state = self.0.write();
         let key = FontKey::new(font.family.clone(), font.features.clone());
         let candidates = if let Some(font_ids) = state.font_ids_by_family_cache.get(&key) {
@@ -102,7 +101,8 @@ impl PlatformTextSystem for CosmicTextSystem {
             state.font_ids_by_family_cache[&key].as_ref()
         };
 
-        // todo(linux) ideally we would make fontdb's `find_best_match` pub instead of using font-kit here
+        // Aera: matched by the CSS rules in `best_font_match`, without font-kit
+        // and the FreeType and fontconfig it brings.
         let candidate_properties = candidates
             .iter()
             .map(|font_id| {
@@ -112,9 +112,8 @@ impl PlatformTextSystem for CosmicTextSystem {
             })
             .collect::<SmallVec<[_; 4]>>();
 
-        let ix =
-            font_kit::matching::find_best_match(&candidate_properties, &font_into_properties(font))
-                .context("requested font family contains no font matching the other parameters")?;
+        let ix = crate::best_font_match(&candidate_properties, font_into_properties(font))
+            .context("requested font family contains no font matching the other parameters")?;
 
         Ok(candidates[ix])
     }
@@ -543,40 +542,25 @@ impl From<FontStyle> for cosmic_text::Style {
     }
 }
 
-fn font_into_properties(font: &crate::Font) -> font_kit::properties::Properties {
-    font_kit::properties::Properties {
-        style: match font.style {
-            crate::FontStyle::Normal => font_kit::properties::Style::Normal,
-            crate::FontStyle::Italic => font_kit::properties::Style::Italic,
-            crate::FontStyle::Oblique => font_kit::properties::Style::Oblique,
-        },
-        weight: font_kit::properties::Weight(font.weight.0),
-        stretch: Default::default(),
+fn font_into_properties(font: &crate::Font) -> crate::FaceTraits {
+    crate::FaceTraits {
+        style: font.style,
+        weight: font.weight.0,
+        stretch: 1.0,
     }
 }
 
-fn face_info_into_properties(
-    face_info: &cosmic_text::fontdb::FaceInfo,
-) -> font_kit::properties::Properties {
-    font_kit::properties::Properties {
+fn face_info_into_properties(face_info: &cosmic_text::fontdb::FaceInfo) -> crate::FaceTraits {
+    crate::FaceTraits {
         style: match face_info.style {
-            cosmic_text::Style::Normal => font_kit::properties::Style::Normal,
-            cosmic_text::Style::Italic => font_kit::properties::Style::Italic,
-            cosmic_text::Style::Oblique => font_kit::properties::Style::Oblique,
+            cosmic_text::Style::Normal => crate::FontStyle::Normal,
+            cosmic_text::Style::Italic => crate::FontStyle::Italic,
+            cosmic_text::Style::Oblique => crate::FontStyle::Oblique,
         },
-        // both libs use the same values for weight
-        weight: font_kit::properties::Weight(face_info.weight.0.into()),
-        stretch: match face_info.stretch {
-            cosmic_text::Stretch::Condensed => font_kit::properties::Stretch::CONDENSED,
-            cosmic_text::Stretch::Expanded => font_kit::properties::Stretch::EXPANDED,
-            cosmic_text::Stretch::ExtraCondensed => font_kit::properties::Stretch::EXTRA_CONDENSED,
-            cosmic_text::Stretch::ExtraExpanded => font_kit::properties::Stretch::EXTRA_EXPANDED,
-            cosmic_text::Stretch::Normal => font_kit::properties::Stretch::NORMAL,
-            cosmic_text::Stretch::SemiCondensed => font_kit::properties::Stretch::SEMI_CONDENSED,
-            cosmic_text::Stretch::SemiExpanded => font_kit::properties::Stretch::SEMI_EXPANDED,
-            cosmic_text::Stretch::UltraCondensed => font_kit::properties::Stretch::ULTRA_CONDENSED,
-            cosmic_text::Stretch::UltraExpanded => font_kit::properties::Stretch::ULTRA_EXPANDED,
-        },
+        weight: face_info.weight.0.into(),
+        // CSS's widths for the nine OpenType width classes.
+        stretch: [0.5, 0.625, 0.75, 0.875, 1.0, 1.125, 1.25, 1.5, 2.0]
+            [usize::from(face_info.stretch.to_number()).clamp(1, 9) - 1],
     }
 }
 
