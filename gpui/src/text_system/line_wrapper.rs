@@ -136,31 +136,43 @@ impl LineWrapper {
         truncation_suffix: &str,
         runs: &mut Vec<TextRun>,
     ) -> SharedString {
-        let mut width = px(0.);
-        let mut suffix_width = truncation_suffix
-            .chars()
-            .map(|c| self.width_for_char(c))
-            .fold(px(0.0), |a, x| a + x);
-        let mut char_indices = line.char_indices();
-        let mut truncate_ix = 0;
-        for (ix, c) in char_indices {
-            if width + suffix_width < truncate_width {
-                truncate_ix = ix;
-            }
-
-            let char_width = self.width_for_char(c);
-            width += char_width;
-
-            if width.floor() > truncate_width {
-                let result =
-                    SharedString::from(format!("{}{}", &line[..truncate_ix], truncation_suffix));
-                update_runs_after_truncation(&result, truncation_suffix, runs);
-
-                return result;
-            }
-        }
-
-        line
+        // Aera: measured as one laid-out line, where letters sit at their
+        // positions on the line. Summing each letter laid out alone added
+        // the whole-pixel rounding of a line's end once per letter, a pixel
+        // each, and cut labels that fit.
+        let layout = self.platform_text_system.layout_line(
+            &line,
+            self.font_size,
+            &[FontRun {
+                len: line.len(),
+                font_id: self.font_id,
+            }],
+        );
+        let suffix_width = if truncation_suffix.is_empty() {
+            px(0.)
+        } else {
+            self.platform_text_system
+                .layout_line(
+                    truncation_suffix,
+                    self.font_size,
+                    &[FontRun {
+                        len: truncation_suffix.len(),
+                        font_id: self.font_id,
+                    }],
+                )
+                .width
+        };
+        let Some(truncate_ix) = truncation_point(
+            layout.width,
+            line.char_indices().map(|(ix, _)| (ix, layout.x_for_index(ix))),
+            truncate_width,
+            suffix_width,
+        ) else {
+            return line;
+        };
+        let result = SharedString::from(format!("{}{}", &line[..truncate_ix], truncation_suffix));
+        update_runs_after_truncation(&result, truncation_suffix, runs);
+        result
     }
 
     /// Any character in this list should be treated as a word character,
@@ -222,6 +234,30 @@ impl LineWrapper {
             )
             .width
     }
+}
+
+/// Aera: where a line is cut to fit `truncate_width` with a suffix
+/// `suffix_width` wide, from the line's laid-out width and where each
+/// character starts on it: `None` when the whole line fits, else the byte
+/// index to cut at. A line that fits as laid out is never cut.
+pub fn truncation_point(
+    line_width: Pixels,
+    starts: impl Iterator<Item = (usize, Pixels)>,
+    truncate_width: Pixels,
+    suffix_width: Pixels,
+) -> Option<usize> {
+    if line_width.floor() <= truncate_width {
+        return None;
+    }
+    let mut cut = 0;
+    for (ix, x) in starts {
+        if x + suffix_width < truncate_width {
+            cut = ix;
+        } else {
+            break;
+        }
+    }
+    Some(cut)
 }
 
 fn update_runs_after_truncation(result: &str, ellipsis: &str, runs: &mut Vec<TextRun>) {
