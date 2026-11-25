@@ -15,6 +15,7 @@ impl super::Context {
         &self,
         requirements: vk::MemoryRequirements,
         memory: crate::Memory,
+        dedicated: Option<vk::Image>,
     ) -> Allocation {
         let mut manager = self.memory.lock().unwrap();
         let device_address_usage = if self.device.ray_tracing.is_some() {
@@ -45,7 +46,15 @@ impl super::Context {
                         .core
                         .get_physical_device_memory_properties(self.physical_device)
                 };
-                let memory_type_index = memory_types.ilog2();
+                // Aera: device-local memory where the image allows it.
+                let memory_type_index = (0..32)
+                    .filter(|i| memory_types & (1 << i) != 0)
+                    .find(|&i| {
+                        memory_properties.memory_types[i as usize]
+                            .property_flags
+                            .contains(vk::MemoryPropertyFlags::DEVICE_LOCAL)
+                    })
+                    .unwrap_or_else(|| memory_types.ilog2());
                 let memory_type: vk::MemoryType =
                     memory_properties.memory_types[memory_type_index as usize];
 
@@ -86,12 +95,21 @@ impl super::Context {
                     },
                 };
 
-                let allocation_info = vk::MemoryAllocateInfo {
+                // Aera: an exported image has memory of its own, as drivers
+                // require to share it.
+                let mut dedicated_info = dedicated.map(|image| vk::MemoryDedicatedAllocateInfo {
+                    image,
+                    ..Default::default()
+                });
+                let mut allocation_info = vk::MemoryAllocateInfo {
                     allocation_size: requirements.size,
                     memory_type_index,
                     ..vk::MemoryAllocateInfo::default()
                 }
                 .push_next(external_info);
+                if let Some(dedicated_info) = dedicated_info.as_mut() {
+                    allocation_info = allocation_info.push_next(dedicated_info);
+                }
 
                 let memory = unsafe {
                     self.device
@@ -259,6 +277,26 @@ impl super::Context {
         buffer
     }
 
+    /// Aera: an exported dma-buf texture's file descriptor, and its pixels'
+    /// offset and row pitch in bytes.
+    #[cfg(target_os = "linux")]
+    pub fn dma_buf_layout(&self, texture: super::Texture) -> Option<(i32, u64, u64)> {
+        let Some(crate::ExternalMemorySource::Dma(Some(fd))) = texture.external else {
+            return None;
+        };
+        let layout = unsafe {
+            self.device.core.get_image_subresource_layout(
+                texture.raw,
+                vk::ImageSubresource {
+                    aspect_mask: vk::ImageAspectFlags::COLOR,
+                    mip_level: 0,
+                    array_layer: 0,
+                },
+            )
+        };
+        Some((fd, layout.offset, layout.row_pitch))
+    }
+
     pub fn get_external_texture_source(
         &self,
         texture: super::Texture,
@@ -314,7 +352,7 @@ impl crate::traits::ResourceDevice for super::Context {
         let raw = unsafe { self.device.core.create_buffer(&vk_info, None).unwrap() };
         let mut requirements = unsafe { self.device.core.get_buffer_memory_requirements(raw) };
         requirements.alignment = requirements.alignment.max(self.min_buffer_alignment);
-        let allocation = self.allocate_memory(requirements, desc.memory);
+        let allocation = self.allocate_memory(requirements, desc.memory, None);
 
         log::info!(
             "Creating buffer {:?} of size {}, name '{}', handle {:?}",
@@ -376,7 +414,13 @@ impl crate::traits::ResourceDevice for super::Context {
             mip_levels: desc.mip_level_count,
             array_layers: desc.array_layer_count,
             samples: vk::SampleCountFlags::from_raw(desc.sample_count),
-            tiling: vk::ImageTiling::OPTIMAL,
+            // Aera: an image exported as a dma-buf is laid out linearly, so the
+            // compositor can read it without format modifiers.
+            tiling: if matches!(desc.external, Some(crate::ExternalMemorySource::Dma(None))) {
+                vk::ImageTiling::LINEAR
+            } else {
+                vk::ImageTiling::OPTIMAL
+            },
             usage: map_texture_usage(desc.usage, desc.format.aspects()),
             sharing_mode: vk::SharingMode::EXCLUSIVE,
             ..Default::default()
@@ -396,6 +440,7 @@ impl crate::traits::ResourceDevice for super::Context {
             requirements,
             desc.external
                 .map_or(crate::Memory::Device, crate::Memory::External),
+            desc.external.map(|_| raw),
         );
 
         log::info!(
@@ -520,7 +565,7 @@ impl crate::traits::ResourceDevice for super::Context {
 
         let buffer = unsafe { self.device.core.create_buffer(&buffer_info, None).unwrap() };
         let requirements = unsafe { self.device.core.get_buffer_memory_requirements(buffer) };
-        let allocation = self.allocate_memory(requirements, crate::Memory::Device);
+        let allocation = self.allocate_memory(requirements, crate::Memory::Device, None);
 
         unsafe {
             self.device

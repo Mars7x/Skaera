@@ -49,6 +49,8 @@ struct AdapterCapabilities {
     shader_info: bool,
     full_screen_exclusive: bool,
     external_memory: bool,
+    /// Aera: images can be exported as dma-bufs, to hand to the compositor.
+    dma_buf: bool,
     timing: bool,
     bugs: SystemBugs,
 }
@@ -198,6 +200,9 @@ unsafe fn inspect_adapter(
         } else {
             &vk::KHR_EXTERNAL_MEMORY_FD_NAME
         });
+    let dma_buf = cfg!(target_os = "linux")
+        && external_memory
+        && supported_extensions.contains(&vk::EXT_EXTERNAL_MEMORY_DMA_BUF_NAME);
 
     let timing = if properties.limits.timestamp_compute_and_graphics == vk::FALSE {
         log::info!("No timing because of queue support");
@@ -279,6 +284,7 @@ unsafe fn inspect_adapter(
         shader_info,
         full_screen_exclusive,
         external_memory,
+        dma_buf,
         timing,
         bugs,
     })
@@ -480,6 +486,9 @@ impl super::Context {
                 } else {
                     vk::KHR_EXTERNAL_MEMORY_FD_NAME
                 });
+            }
+            if capabilities.dma_buf {
+                device_extensions.push(vk::EXT_EXTERNAL_MEMORY_DMA_BUF_NAME);
             }
 
             let str_pointers = device_extensions
@@ -744,7 +753,14 @@ impl super::Context {
                     .framebuffer_depth_sample_counts,
             instance,
             entry,
+            dma_buf: capabilities.dma_buf,
         })
+    }
+
+    /// Aera: whether textures can be exported as dma-bufs
+    /// (`ExternalMemorySource::Dma(None)`).
+    pub fn supports_dma_buf(&self) -> bool {
+        self.dma_buf
     }
 
     pub(super) fn set_object_name<T: vk::Handle>(&self, object: T, name: &str) {

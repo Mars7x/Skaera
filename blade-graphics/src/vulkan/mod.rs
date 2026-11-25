@@ -160,6 +160,7 @@ pub struct Context {
     sample_count_flags: vk::SampleCountFlags,
     instance: Instance,
     entry: ash::Entry,
+    dma_buf: bool,
 }
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq)]
