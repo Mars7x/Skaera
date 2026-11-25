@@ -47,12 +47,10 @@ pub(crate) struct Drawn {
     pub generation: u64,
 }
 
-/// A window's images.
-pub(crate) struct Frames {
-    gpu: Arc<gpu::Context>,
-    config: gpu::SurfaceConfig,
-    sharing: Sharing,
-    frames: Vec<Frame>,
+/// Which images are free: the compositor holds those it was given until it
+/// lets them go, and the one drawn last waits to be shown.
+#[derive(Debug, Default)]
+pub(crate) struct Rotation {
     /// Images the compositor holds.
     held: [bool; FRAMES],
     /// The image drawn last, not yet shown.
@@ -62,6 +60,60 @@ pub(crate) struct Frames {
     generation: u64,
     /// A frame was due while the compositor held every image.
     skipped: bool,
+}
+
+impl Rotation {
+    /// A new set of images, all free.
+    pub(crate) fn renew(&mut self) {
+        self.held = [false; FRAMES];
+        self.drawn = None;
+        self.generation += 1;
+    }
+
+    /// An image free to draw into, or None while the compositor holds all
+    /// (noted, so the frame is drawn once one comes back).
+    pub(crate) fn acquire(&mut self) -> Option<usize> {
+        let free = (0..FRAMES).find(|&i| !self.held[i] && self.drawn != Some(i));
+        self.skipped = free.is_none();
+        free
+    }
+
+    /// Notes that `index` is drawn, the GPU done with it.
+    pub(crate) fn finish(&mut self, index: usize) {
+        self.drawn = Some(index);
+    }
+
+    /// The frame drawn last, to show; from here the compositor holds it.
+    pub(crate) fn take_drawn(&mut self) -> Option<Drawn> {
+        let index = self.drawn.take()?;
+        self.held[index] = true;
+        Some(Drawn {
+            index,
+            generation: self.generation,
+        })
+    }
+
+    /// The compositor let go of an image. True when a frame was skipped
+    /// for want of one, and should be drawn now.
+    pub(crate) fn release(&mut self, index: usize, generation: u64) -> bool {
+        if generation == self.generation && index < FRAMES {
+            self.held[index] = false;
+        }
+        std::mem::take(&mut self.skipped)
+    }
+
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation
+    }
+}
+
+/// A window's images.
+pub(crate) struct Frames {
+    gpu: Arc<gpu::Context>,
+    config: gpu::SurfaceConfig,
+    sharing: Sharing,
+    frames: Vec<Frame>,
+    rotation: Rotation,
 }
 
 /// The images' format: 8 bits a channel, blue first in memory, as Wayland's
@@ -76,10 +128,7 @@ impl Frames {
             config,
             sharing,
             frames: Vec::new(),
-            held: [false; FRAMES],
-            drawn: None,
-            generation: 0,
-            skipped: false,
+            rotation: Rotation::default(),
         };
         frames.create();
         frames
@@ -127,9 +176,7 @@ impl Frames {
             });
             let _ = i;
         }
-        self.held = [false; FRAMES];
-        self.drawn = None;
-        self.generation += 1;
+        self.rotation.renew();
     }
 
     fn destroy_frames(&mut self) {
@@ -167,12 +214,9 @@ impl Frames {
         self.create();
     }
 
-    /// An image free to draw into, or None while the compositor holds all
-    /// (noted, so the frame is drawn once one comes back).
+    /// An image free to draw into (see `Rotation::acquire`).
     pub(crate) fn acquire(&mut self) -> Option<usize> {
-        let free = (0..self.frames.len()).find(|&i| !self.held[i] && self.drawn != Some(i));
-        self.skipped = free.is_none();
-        free
+        self.rotation.acquire()
     }
 
     pub(crate) fn frame(&self, index: usize) -> Frame {
@@ -196,26 +240,17 @@ impl Frames {
 
     /// Notes that `index` is drawn, the GPU done with it.
     pub(crate) fn finish(&mut self, index: usize) {
-        self.drawn = Some(index);
+        self.rotation.finish(index);
     }
 
-    /// The frame drawn last, to show; from here the compositor holds it.
+    /// The frame drawn last, to show (see `Rotation::take_drawn`).
     pub(crate) fn take_drawn(&mut self) -> Option<Drawn> {
-        let index = self.drawn.take()?;
-        self.held[index] = true;
-        Some(Drawn {
-            index,
-            generation: self.generation,
-        })
+        self.rotation.take_drawn()
     }
 
-    /// The compositor let go of an image. True when a frame was skipped
-    /// for want of one, and should be drawn now.
+    /// The compositor let go of an image (see `Rotation::release`).
     pub(crate) fn release(&mut self, index: usize, generation: u64) -> bool {
-        if generation == self.generation && index < FRAMES {
-            self.held[index] = false;
-        }
-        std::mem::take(&mut self.skipped)
+        self.rotation.release(index, generation)
     }
 
     pub(crate) fn sharing(&self) -> Sharing {
@@ -223,7 +258,7 @@ impl Frames {
     }
 
     pub(crate) fn generation(&self) -> u64 {
-        self.generation
+        self.rotation.generation()
     }
 
     /// The images' size in pixels.
@@ -255,5 +290,49 @@ impl Frames {
 
     pub(crate) fn destroy(&mut self) {
         self.destroy_frames();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Drawn, FRAMES, Rotation};
+
+    #[test]
+    fn images_rotate_and_wait_for_the_compositor() {
+        let mut r = Rotation::default();
+        r.renew();
+        let g = r.generation();
+        // Draw and show each image in turn: the compositor holds them all.
+        for expected in 0..FRAMES {
+            let i = r.acquire().unwrap();
+            assert_eq!(i, expected);
+            r.finish(i);
+            assert_eq!(r.take_drawn(), Some(Drawn { index: i, generation: g }));
+        }
+        // None free: the frame is skipped, and drawn once one comes back.
+        assert_eq!(r.acquire(), None);
+        assert!(r.release(1, g));
+        assert_eq!(r.acquire(), Some(1));
+        // A release for an old set of images frees nothing.
+        r.renew();
+        let new = r.generation();
+        for _ in 0..FRAMES {
+            let i = r.acquire().unwrap();
+            r.finish(i);
+            r.take_drawn();
+        }
+        assert!(!r.release(0, g));
+        assert_eq!(r.acquire(), None);
+        r.release(2, new);
+        assert_eq!(r.acquire(), Some(2));
+    }
+
+    #[test]
+    fn a_drawn_image_is_not_drawn_over_before_it_is_shown() {
+        let mut r = Rotation::default();
+        r.renew();
+        let first = r.acquire().unwrap();
+        r.finish(first);
+        assert_ne!(r.acquire(), Some(first));
     }
 }

@@ -35,10 +35,9 @@ repository = "https://github.com/zed-industries/zed"
 resolver = "2"
 
 [features]
+# Aera: Wayland alone, as Aera builds it; X11 and font-kit aren't kept up.
 default = [
-    "font-kit",
     "wayland",
-    "x11",
     "windows-manifest",
 ]
 inspector = ["gpui_macros/inspector"]

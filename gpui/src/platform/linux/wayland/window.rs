@@ -1,7 +1,5 @@
 use std::{
     cell::{Cell, Ref, RefCell, RefMut},
-    ffi::c_void,
-    ptr::NonNull,
     rc::Rc,
     sync::Arc,
     time::{Duration, Instant},

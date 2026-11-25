@@ -260,6 +260,86 @@ impl Compose {
 
 #[cfg(test)]
 mod tests {
+    use super::{Compose, Keycode, State, Status, keysym_get_name, syms};
+
+    /// A US and German keymap, as a compositor would send it; None where
+    /// the system has no XKB data.
+    fn keymap() -> Option<State> {
+        if !std::path::Path::new("/usr/share/X11/xkb/symbols/us").exists() {
+            return None;
+        }
+        let groups = [
+            kbvm::xkb::rmlvo::Group { layout: "us", variant: "" },
+            kbvm::xkb::rmlvo::Group { layout: "de", variant: "" },
+        ];
+        let keymap = kbvm::xkb::Context::default().keymap_from_names(
+            kbvm::xkb::diagnostic::WriteToLog,
+            None,
+            None,
+            Some(&groups),
+            None,
+        );
+        let text = format!("{}\0", keymap.format());
+        Some(State::from_text(text.as_bytes()).unwrap())
+    }
+
+    // XKB codes: evdev's plus 8.
+    const A: Keycode = Keycode(30 + 8);
+    const Y: Keycode = Keycode(21 + 8);
+    const ESCAPE: Keycode = Keycode(1 + 8);
+    // Wayland's modifier bits in a standard keymap.
+    const SHIFT: u32 = 1;
+    const CAPS: u32 = 2;
+    const CTRL: u32 = 4;
+
+    #[test]
+    fn keys_type_their_characters_with_the_modifiers_in_effect() {
+        let Some(mut state) = keymap() else { return };
+        assert_eq!(state.key_get_one_sym(A), syms::a);
+        assert_eq!(state.key_get_utf8(A), "a");
+        state.update_mask(SHIFT, 0, 0, 0);
+        assert!(state.shift());
+        assert_eq!(state.key_get_utf8(A), "A");
+        // Caps Lock, locked, is reported and capitalises.
+        state.update_mask(0, 0, CAPS, 0);
+        assert!(state.caps_lock() && !state.shift());
+        assert_eq!(state.key_get_utf8(A), "A");
+        // Ctrl gives the control character, as libxkbcommon did.
+        state.update_mask(CTRL, 0, 0, 0);
+        assert!(state.control());
+        assert_eq!(state.key_get_utf32(A), 1);
+        state.update_mask(0, 0, 0, 0);
+        assert_eq!(state.key_get_one_sym(ESCAPE), syms::Escape);
+        assert_eq!(keysym_get_name(syms::Escape), "Escape");
+    }
+
+    #[test]
+    fn the_second_layout_is_named_and_used() {
+        let Some(mut state) = keymap() else { return };
+        assert_eq!(state.layout_name(0), "English (US)");
+        assert_eq!(state.layout_name(1), "German");
+        assert_eq!(state.key_get_utf8(Y), "y");
+        // German swaps Y and Z.
+        state.update_mask(0, 0, 0, 1);
+        assert_eq!(state.layout(), 1);
+        assert_eq!(state.key_get_utf8(Y), "z");
+    }
+
+    #[test]
+    fn dead_keys_compose() {
+        let Some(mut compose) = Compose::from_locale() else {
+            return;
+        };
+        compose.feed(syms::dead_acute);
+        assert_eq!(compose.status(), Status::Composing);
+        compose.feed(syms::e);
+        assert_eq!(compose.status(), Status::Composed);
+        assert_eq!(compose.utf8().as_deref(), Some("é"));
+        // A key outside any sequence does nothing.
+        compose.feed(syms::Escape);
+        assert_eq!(compose.status(), Status::Nothing);
+    }
+
     #[test]
     fn layout_names_come_from_the_keymap() {
         let text = b"xkb_symbols \"pc+us+de:2\" {\n  name[Group1]=\"English (US)\";\n  name[Group2]=\"German\";\n};\0";
