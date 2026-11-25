@@ -985,17 +985,29 @@ impl BladeRenderer {
         self.command_encoder.present(frame);
         #[cfg(target_os = "linux")]
         self.surface.record_readback(&mut self.command_encoder, index);
+        #[cfg(not(target_os = "linux"))]
         let sync_point = self.gpu.submit(&mut self.command_encoder);
+        // Aera: a dma-buf frame's drawing also comes back as a sync file.
+        #[cfg(target_os = "linux")]
+        let (sync_point, fence) = if self.surface.sharing() == super::Sharing::DmaBuf {
+            self.gpu.submit_with_sync_file(&mut self.command_encoder)
+        } else {
+            (self.gpu.submit(&mut self.command_encoder), None)
+        };
 
         profiling::scope!("finish");
         self.instance_belt.flush(&sync_point);
         self.atlas.after_frame(&sync_point);
 
         self.wait_for_gpu();
-        // Aera: the compositor gets the image once the GPU has finished it:
-        // nothing synchronises the two otherwise.
+        // Aera: the compositor gets the image once the GPU has finished it.
+        // With the drawing's sync file attached to the dma-buf, the
+        // compositor waits for that itself; otherwise (shm frames, older
+        // kernels) the CPU waits here.
         #[cfg(target_os = "linux")]
-        if self.gpu.wait_for(&sync_point, MAX_FRAME_TIME_MS) {
+        if fence.is_some_and(|fence| self.surface.attach_fence(index, fence))
+            || self.gpu.wait_for(&sync_point, MAX_FRAME_TIME_MS)
+        {
             self.surface.finish(index);
         }
         self.last_sync_point = Some(sync_point);

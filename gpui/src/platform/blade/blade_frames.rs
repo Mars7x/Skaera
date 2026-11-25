@@ -279,6 +279,31 @@ impl Frames {
         Some((fd, offset as u32, stride as u32))
     }
 
+    /// Makes `fence` (the frame's drawing, as a sync file) part of the
+    /// image's dma-buf, so whoever reads it waits for the GPU to finish,
+    /// as a Vulkan swapchain image's reader would. False where the kernel
+    /// can't (before Linux 6.0), when the CPU has to wait instead.
+    pub(crate) fn attach_fence(&self, index: usize, fence: std::os::fd::OwnedFd) -> bool {
+        use std::os::fd::AsRawFd;
+        let Some((dma_buf, ..)) = self.dma_buf(index) else {
+            return false;
+        };
+        #[repr(C)]
+        struct ImportSyncFile {
+            flags: u32,
+            fd: i32,
+        }
+        // DMA_BUF_IOCTL_IMPORT_SYNC_FILE, as a write: readers wait for it.
+        const IMPORT_SYNC_FILE: libc::c_ulong = 0x4008_6203;
+        const SYNC_WRITE: u32 = 2;
+        let mut arg = ImportSyncFile {
+            flags: SYNC_WRITE,
+            fd: fence.as_raw_fd(),
+        };
+        let ret = unsafe { libc::ioctl(dma_buf.as_raw_fd(), IMPORT_SYNC_FILE, &mut arg) };
+        ret == 0
+    }
+
     /// An shm frame's pixels, rows packed tightly, once drawn.
     pub(crate) fn pixels(&self, index: usize) -> Option<&[u8]> {
         let buffer = self.frames[index].readback?;
