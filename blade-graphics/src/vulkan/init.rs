@@ -51,6 +51,8 @@ struct AdapterCapabilities {
     external_memory: bool,
     /// Aera: images can be exported as dma-bufs, to hand to the compositor.
     dma_buf: bool,
+    /// Aera: a submission's completion can be exported as a sync file.
+    sync_file: bool,
     timing: bool,
     bugs: SystemBugs,
 }
@@ -203,6 +205,20 @@ unsafe fn inspect_adapter(
     let dma_buf = cfg!(target_os = "linux")
         && external_memory
         && supported_extensions.contains(&vk::EXT_EXTERNAL_MEMORY_DMA_BUF_NAME);
+    let sync_file = cfg!(target_os = "linux")
+        && supported_extensions.contains(&vk::KHR_EXTERNAL_SEMAPHORE_FD_NAME)
+        && {
+            let mut properties = vk::ExternalSemaphoreProperties::default();
+            instance.core.get_physical_device_external_semaphore_properties(
+                phd,
+                &vk::PhysicalDeviceExternalSemaphoreInfo::default()
+                    .handle_type(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD),
+                &mut properties,
+            );
+            properties
+                .external_semaphore_features
+                .contains(vk::ExternalSemaphoreFeatureFlags::EXPORTABLE)
+        };
 
     let timing = if properties.limits.timestamp_compute_and_graphics == vk::FALSE {
         log::info!("No timing because of queue support");
@@ -285,6 +301,7 @@ unsafe fn inspect_adapter(
         full_screen_exclusive,
         external_memory,
         dma_buf,
+        sync_file,
         timing,
         bugs,
     })
@@ -490,6 +507,9 @@ impl super::Context {
             if capabilities.dma_buf {
                 device_extensions.push(vk::EXT_EXTERNAL_MEMORY_DMA_BUF_NAME);
             }
+            if capabilities.sync_file {
+                device_extensions.push(vk::KHR_EXTERNAL_SEMAPHORE_FD_NAME);
+            }
 
             let str_pointers = device_extensions
                 .iter()
@@ -592,6 +612,9 @@ impl super::Context {
             } else {
                 None
             },
+            external_semaphore: capabilities
+                .sync_file
+                .then(|| khr::external_semaphore_fd::Device::new(&instance.core, &device_core)),
             external_memory: if capabilities.external_memory {
                 #[cfg(not(target_os = "windows"))]
                 use khr::external_memory_fd::Device;
@@ -718,6 +741,17 @@ impl super::Context {
             .core
             .create_semaphore(&timeline_semaphore_create_info, None)
             .unwrap();
+        // Aera: a binary semaphore whose signal is exported as a sync file.
+        let sync_semaphore = if capabilities.sync_file {
+            let mut export = vk::ExportSemaphoreCreateInfo::default()
+                .handle_types(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
+            device
+                .core
+                .create_semaphore(&vk::SemaphoreCreateInfo::default().push_next(&mut export), None)
+                .unwrap_or(vk::Semaphore::null())
+        } else {
+            vk::Semaphore::null()
+        };
 
         let mut naga_flags = spv::WriterFlags::FORCE_POINT_SIZE;
         let shader_debug_path = if desc.validation || desc.capture {
@@ -737,6 +771,7 @@ impl super::Context {
             queue: Mutex::new(super::Queue {
                 raw: queue,
                 timeline_semaphore,
+                sync_semaphore,
                 last_progress,
             }),
             physical_device,
@@ -801,6 +836,11 @@ impl Drop for super::Context {
                 self.device
                     .core
                     .destroy_semaphore(queue.timeline_semaphore, None);
+                if queue.sync_semaphore != vk::Semaphore::null() {
+                    self.device
+                        .core
+                        .destroy_semaphore(queue.sync_semaphore, None);
+                }
             }
             self.device.core.destroy_device(None);
             self.instance.core.destroy_instance(None);

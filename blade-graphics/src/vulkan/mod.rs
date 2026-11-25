@@ -63,6 +63,8 @@ struct Device {
     external_memory: Option<ash::khr::external_memory_win32::Device>,
     #[cfg(not(target_os = "windows"))]
     external_memory: Option<ash::khr::external_memory_fd::Device>,
+    /// Aera: exports a submission's completion as a sync file.
+    external_semaphore: Option<khr::external_semaphore_fd::Device>,
     command_scope: Option<CommandScopeDevice>,
     timing: Option<TimingDevice>,
     workarounds: Workarounds,
@@ -77,6 +79,8 @@ struct MemoryManager {
 struct Queue {
     raw: vk::Queue,
     timeline_semaphore: vk::Semaphore,
+    /// Aera: signalled by a submission whose completion is exported.
+    sync_semaphore: vk::Semaphore,
     last_progress: u64,
 }
 
@@ -480,54 +484,7 @@ impl crate::traits::CommandDevice for Context {
     }
 
     fn submit(&self, encoder: &mut CommandEncoder) -> SyncPoint {
-        let raw_cmd_buf = encoder.finish();
-        let mut queue = self.queue.lock().unwrap();
-        queue.last_progress += 1;
-        let progress = queue.last_progress;
-        let command_buffers = [raw_cmd_buf];
-        let wait_values_all = [0];
-        let mut wait_semaphores_all = [vk::Semaphore::null()];
-        let wait_stages = [vk::PipelineStageFlags::ALL_COMMANDS];
-        let mut signal_semaphores_all = [queue.timeline_semaphore, vk::Semaphore::null()];
-        let signal_values_all = [progress, 0];
-        let (num_wait_semaphores, num_signal_sepahores) = match encoder.present {
-            Some(ref presentation) => {
-                wait_semaphores_all[0] = presentation.acquire_semaphore;
-                signal_semaphores_all[1] = presentation.present_semaphore;
-                (1, 2)
-            }
-            None => (0, 1),
-        };
-        let mut timeline_info = vk::TimelineSemaphoreSubmitInfo::default()
-            .wait_semaphore_values(&wait_values_all[..num_wait_semaphores])
-            .signal_semaphore_values(&signal_values_all[..num_signal_sepahores]);
-        let vk_info = vk::SubmitInfo::default()
-            .command_buffers(&command_buffers)
-            .wait_semaphores(&wait_semaphores_all[..num_wait_semaphores])
-            .wait_dst_stage_mask(&wait_stages[..num_wait_semaphores])
-            .signal_semaphores(&signal_semaphores_all[..num_signal_sepahores])
-            .push_next(&mut timeline_info);
-        let ret = unsafe {
-            self.device
-                .core
-                .queue_submit(queue.raw, &[vk_info], vk::Fence::null())
-        };
-        encoder.check_gpu_crash(ret);
-
-        if let Some(presentation) = encoder.present.take() {
-            let khr_swapchain = self.device.swapchain.as_ref().unwrap();
-            let swapchains = [presentation.swapchain];
-            let image_indices = [presentation.image_index];
-            let wait_semaphores = [presentation.present_semaphore];
-            let present_info = vk::PresentInfoKHR::default()
-                .swapchains(&swapchains)
-                .image_indices(&image_indices)
-                .wait_semaphores(&wait_semaphores);
-            let ret = unsafe { khr_swapchain.queue_present(queue.raw, &present_info) };
-            let _ = encoder.check_gpu_crash(ret);
-        }
-
-        SyncPoint { progress }
+        self.submit_impl(encoder, false).0
     }
 
     fn wait_for(&self, sp: &SyncPoint, timeout_ms: u32) -> bool {
@@ -769,5 +726,100 @@ impl Device {
             _geometries: geometries.into_boxed_slice(),
             build_info,
         }
+    }
+}
+
+impl Context {
+    /// Aera: submits, also giving the work's completion as a sync file
+    /// where the device can export one.
+    pub fn submit_with_sync_file(
+        &self,
+        encoder: &mut CommandEncoder,
+    ) -> (SyncPoint, Option<std::os::fd::OwnedFd>) {
+        self.submit_impl(encoder, true)
+    }
+
+    fn submit_impl(
+        &self,
+        encoder: &mut CommandEncoder,
+        export_sync_file: bool,
+    ) -> (SyncPoint, Option<std::os::fd::OwnedFd>) {
+        let raw_cmd_buf = encoder.finish();
+
+        let mut queue = self.queue.lock().unwrap();
+        queue.last_progress += 1;
+        let progress = queue.last_progress;
+        let command_buffers = [raw_cmd_buf];
+        let wait_values_all = [0];
+        let mut wait_semaphores_all = [vk::Semaphore::null()];
+        let wait_stages = [vk::PipelineStageFlags::ALL_COMMANDS];
+        let mut signal_semaphores_all = [queue.timeline_semaphore, vk::Semaphore::null()];
+        let signal_values_all = [progress, 0];
+        let export = export_sync_file
+            && encoder.present.is_none()
+            && queue.sync_semaphore != vk::Semaphore::null()
+            && self.device.external_semaphore.is_some();
+        let (num_wait_semaphores, num_signal_sepahores) = match encoder.present {
+            Some(ref presentation) => {
+                wait_semaphores_all[0] = presentation.acquire_semaphore;
+                signal_semaphores_all[1] = presentation.present_semaphore;
+                (1, 2)
+            }
+            None if export => {
+                signal_semaphores_all[1] = queue.sync_semaphore;
+                (0, 2)
+            }
+            None => (0, 1),
+        };
+        let mut timeline_info = vk::TimelineSemaphoreSubmitInfo::default()
+            .wait_semaphore_values(&wait_values_all[..num_wait_semaphores])
+            .signal_semaphore_values(&signal_values_all[..num_signal_sepahores]);
+        let vk_info = vk::SubmitInfo::default()
+            .command_buffers(&command_buffers)
+            .wait_semaphores(&wait_semaphores_all[..num_wait_semaphores])
+            .wait_dst_stage_mask(&wait_stages[..num_wait_semaphores])
+            .signal_semaphores(&signal_semaphores_all[..num_signal_sepahores])
+            .push_next(&mut timeline_info);
+        let ret = unsafe {
+            self.device
+                .core
+                .queue_submit(queue.raw, &[vk_info], vk::Fence::null())
+        };
+        encoder.check_gpu_crash(ret);
+
+        if let Some(presentation) = encoder.present.take() {
+            let khr_swapchain = self.device.swapchain.as_ref().unwrap();
+            let swapchains = [presentation.swapchain];
+            let image_indices = [presentation.image_index];
+            let wait_semaphores = [presentation.present_semaphore];
+            let present_info = vk::PresentInfoKHR::default()
+                .swapchains(&swapchains)
+                .image_indices(&image_indices)
+                .wait_semaphores(&wait_semaphores);
+            let ret = unsafe { khr_swapchain.queue_present(queue.raw, &present_info) };
+            let _ = encoder.check_gpu_crash(ret);
+        }
+
+        // Aera: the completion as a sync file; exporting leaves the
+        // semaphore unsignalled, ready for the next submission.
+        let sync_file = if export {
+            let info = vk::SemaphoreGetFdInfoKHR::default()
+                .semaphore(queue.sync_semaphore)
+                .handle_type(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
+            unsafe {
+                self.device
+                    .external_semaphore
+                    .as_ref()
+                    .unwrap()
+                    .get_semaphore_fd(&info)
+            }
+            .ok()
+            .filter(|fd| *fd >= 0)
+            .map(|fd| unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fd) })
+        } else {
+            None
+        };
+
+        (SyncPoint { progress }, sync_file)
     }
 }
