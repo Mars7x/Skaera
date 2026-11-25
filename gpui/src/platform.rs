@@ -467,6 +467,11 @@ pub(crate) struct RequestFrameOptions {
     pub(crate) force_render: bool,
 }
 
+/// Aera: how far outside a client-decorated window's edge, into its
+/// shadow, presses still reach it (to resize it). Further out, the shadow
+/// passes them to whatever is behind, as GTK's windows do.
+pub const CLIENT_RESIZE_REACH: f32 = 8.0;
+
 pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn bounds(&self) -> Bounds<Pixels>;
     fn is_maximized(&self) -> bool;

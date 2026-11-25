@@ -887,6 +887,8 @@ impl WaylandWindowStatePtr {
                 viewport.set_destination(size.width.0 as i32, size.height.0 as i32);
             }
         }
+        // Aera: the input region follows the window's new size.
+        update_window(self.state.borrow_mut());
     }
 
     pub fn resize(&self, size: Size<Pixels>) {
@@ -1415,6 +1417,29 @@ fn update_window(mut state: RefMut<WaylandWindowState>) {
                 b.release()
             }
         }
+    }
+
+    // Aera: presses reach the window and a band just outside its edge, to
+    // resize it; the rest of its shadow lets them through to what's behind.
+    let inset = state.inset().0;
+    let input = if inset > 0.0 {
+        let area = state
+            .bounds
+            .map_origin(|_| px(0.0))
+            .map(|v| v.0 as i32)
+            .inset((inset - crate::CLIENT_RESIZE_REACH).max(0.0) as i32);
+        let input = state
+            .globals
+            .compositor
+            .create_region(&state.globals.qh, ());
+        input.add(area.origin.x, area.origin.y, area.size.width, area.size.height);
+        Some(input)
+    } else {
+        None
+    };
+    state.surface.set_input_region(input.as_ref());
+    if let Some(input) = input {
+        input.destroy();
     }
 
     region.destroy();
