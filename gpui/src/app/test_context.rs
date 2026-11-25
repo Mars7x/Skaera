@@ -804,6 +804,28 @@ impl VisualTestContext {
         self.simulate_window_resize(self.window, size)
     }
 
+    /// Aera: the window's accessibility nodes, as a screen reader has them:
+    /// each one's role, label, and toggled and selected states.
+    pub fn a11y_nodes(
+        &mut self,
+    ) -> Vec<(accesskit::Role, Option<String>, Option<accesskit::Toggled>, Option<bool>)> {
+        self.run_until_parked();
+        let window = self.cx.test_window(self.window);
+        let state = window.0.lock();
+        state
+            .a11y_nodes
+            .values()
+            .map(|node| {
+                (
+                    node.role(),
+                    node.label().map(str::to_owned),
+                    node.toggled(),
+                    node.is_selected(),
+                )
+            })
+            .collect()
+    }
+
     /// debug_bounds returns the bounds of the element with the given selector.
     pub fn debug_bounds(&mut self, selector: &'static str) -> Option<Bounds<Pixels>> {
         self.update(|window, _| window.rendered_frame.debug_bounds.get(selector).copied())

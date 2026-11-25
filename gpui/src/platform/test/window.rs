@@ -29,6 +29,9 @@ pub(crate) struct TestWindowState {
     moved_callback: Option<Box<dyn FnMut()>>,
     input_handler: Option<PlatformInputHandler>,
     is_fullscreen: bool,
+    /// Aera: the accessibility tree, as a screen reader would have it:
+    /// accessibility is switched on for test windows.
+    pub(crate) a11y_nodes: std::collections::HashMap<accesskit::NodeId, accesskit::Node>,
 }
 
 #[derive(Clone)]
@@ -74,6 +77,7 @@ impl TestWindow {
             moved_callback: None,
             input_handler: None,
             is_fullscreen: false,
+            a11y_nodes: Default::default(),
         })))
     }
 
@@ -114,6 +118,20 @@ impl TestWindow {
 impl PlatformWindow for TestWindow {
     fn bounds(&self) -> Bounds<Pixels> {
         self.0.lock().bounds
+    }
+
+    // Aera: as though a screen reader were listening, so tests can read
+    // the tree.
+    fn a11y_init(&self, callbacks: crate::A11yCallbacks) {
+        if let Some(tree) = (callbacks.activation)() {
+            self.a11y_tree_update(tree);
+        }
+    }
+
+    fn a11y_tree_update(&self, tree_update: accesskit::TreeUpdate) {
+        // Each frame's update is the whole tree.
+        let mut state = self.0.lock();
+        state.a11y_nodes = tree_update.nodes.into_iter().collect();
     }
 
     fn window_bounds(&self) -> WindowBounds {
