@@ -41,6 +41,21 @@ pub struct FontId(pub usize);
 #[derive(Hash, PartialEq, Eq, Clone, Copy, Debug)]
 pub struct FontFamilyId(pub usize);
 
+/// How far each glyph moves when every advance is rounded to a whole pixel:
+/// the difference between the sums of the rounded and the exact advances
+/// before it. One more entry than glyphs: the last is how far the line's end
+/// moves.
+pub fn whole_pixel_shifts(advances: impl Iterator<Item = f32>) -> Vec<f32> {
+    let (mut exact, mut rounded) = (0f32, 0f32);
+    let mut shifts = vec![0.];
+    for advance in advances {
+        exact += advance;
+        rounded += advance.round();
+        shifts.push(rounded - exact);
+    }
+    shifts
+}
+
 pub(crate) const SUBPIXEL_VARIANTS_X: u8 = 4;
 
 pub(crate) const SUBPIXEL_VARIANTS_Y: u8 =

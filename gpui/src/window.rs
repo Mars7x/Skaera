@@ -3133,7 +3133,14 @@ impl Window {
 
         let element_opacity = self.element_opacity();
         let scale_factor = self.scale_factor();
-        let glyph_origin = origin.scale(scale_factor);
+        let mut glyph_origin = origin.scale(scale_factor);
+        // Aera: on Linux a glyph is drawn on a whole device pixel, its
+        // advance rounded when laid out: every glyph equally crisp, where one
+        // at a fraction of a pixel drew softer and lighter than its
+        // neighbours.
+        if cfg!(target_os = "linux") {
+            glyph_origin.x = glyph_origin.x.round();
+        }
 
         let subpixel_variant = Point {
             x: (glyph_origin.x.0.fract() * SUBPIXEL_VARIANTS_X as f32).floor() as u8,

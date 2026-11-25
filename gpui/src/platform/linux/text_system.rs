@@ -410,9 +410,14 @@ impl CosmicTextSystemState {
             None,
         );
         let layout = layout_lines.first().unwrap();
+        // Aera: each glyph's advance is rounded to a whole pixel, so every
+        // glyph lands on the pixel grid and draws equally crisp, and a pair
+        // of letters is always the same distance apart.
+        let shifts = crate::whole_pixel_shifts(layout.glyphs.iter().map(|g| g.w));
+        let width = layout.w + shifts.last().copied().unwrap_or(0.);
 
         let mut runs: Vec<ShapedRun> = Vec::new();
-        for glyph in &layout.glyphs {
+        for (glyph, shift) in layout.glyphs.iter().zip(&shifts) {
             let mut font_id = FontId(glyph.metadata);
             let mut loaded_font = self.loaded_font(font_id);
             if loaded_font.font.id() != glyph.font_id {
@@ -428,7 +433,7 @@ impl CosmicTextSystemState {
 
             let shaped_glyph = ShapedGlyph {
                 id: GlyphId(glyph.glyph_id as u32),
-                position: point(glyph.x.into(), glyph.y.into()),
+                position: point((glyph.x + shift).into(), glyph.y.into()),
                 index: glyph.start,
                 is_emoji,
             };
@@ -448,7 +453,7 @@ impl CosmicTextSystemState {
 
         LineLayout {
             font_size,
-            width: layout.w.into(),
+            width: width.into(),
             ascent: layout.max_ascent.into(),
             descent: layout.max_descent.into(),
             runs,
