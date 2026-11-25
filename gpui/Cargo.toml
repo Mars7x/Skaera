@@ -59,7 +59,6 @@ test-support = [
     "rand",
     "util/test-support",
     "wayland",
-    "x11",
 ]
 wayland = [
     "blade-graphics",
@@ -75,7 +74,7 @@ wayland = [
     "wayland-protocols",
     "wayland-protocols-plasma",
     "filedescriptor",
-    "xkbcommon",
+    "kbvm",
     "open",
 ]
 windows-manifest = []
@@ -567,6 +566,11 @@ features = [
 ]
 optional = true
 package = "zed-xim"
+
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.kbvm]
+version = "0.2"
+features = ["compose"]
+optional = true
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.xkbcommon]
 version = "0.8.0"

@@ -62,8 +62,7 @@ use wayland_protocols::xdg::decoration::zv1::client::{
 };
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 use wayland_protocols_plasma::blur::client::{org_kde_kwin_blur, org_kde_kwin_blur_manager};
-use xkbcommon::xkb::ffi::XKB_KEYMAP_FORMAT_TEXT_V1;
-use xkbcommon::xkb::{self, KEYMAP_COMPILE_NO_FLAGS, Keycode};
+use crate::platform::linux::xkb::{self, Keycode};
 
 use super::{
     display::WaylandDisplay,
@@ -266,7 +265,7 @@ pub(crate) struct WaylandClientState {
     in_progress_outputs: HashMap<ObjectId, InProgressOutput>,
     keyboard_layout: LinuxKeyboardLayout,
     keymap_state: Option<xkb::State>,
-    compose_state: Option<xkb::compose::State>,
+    compose_state: Option<xkb::Compose>,
     drag: DragState,
     click: ClickState,
     repeat: KeyRepeat,
@@ -624,9 +623,7 @@ impl WaylandClientStatePtr {
         let client = self.get_client();
         let mut state = client.borrow_mut();
         let changed = if let Some(keymap_state) = &state.keymap_state {
-            let layout_idx = keymap_state.serialize_layout(xkbcommon::xkb::STATE_LAYOUT_EFFECTIVE);
-            let keymap = keymap_state.get_keymap();
-            let layout_name = keymap.layout_get_name(layout_idx);
+            let layout_name = keymap_state.layout_name(keymap_state.layout());
             let changed = layout_name != state.keyboard_layout.name();
             if changed {
                 state.keyboard_layout = LinuxKeyboardLayout::new(layout_name.to_string().into());
@@ -1552,21 +1549,27 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                     log::error!("Received keymap format {:?}, expected XkbV1", format);
                     return;
                 }
-                let xkb_context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
-                let keymap = unsafe {
-                    xkb::Keymap::new_from_fd(
-                        &xkb_context,
-                        fd,
-                        size as usize,
-                        XKB_KEYMAP_FORMAT_TEXT_V1,
-                        KEYMAP_COMPILE_NO_FLAGS,
-                    )
-                    .log_err()
-                    .flatten()
-                    .expect("Failed to create keymap")
+                // Aera: read and compiled in Rust (kbvm), not libxkbcommon.
+                let text = {
+                    use std::os::unix::fs::FileExt;
+                    let file = std::fs::File::from(fd);
+                    let mut text = vec![0; size as usize];
+                    match file.read_exact_at(&mut text, 0) {
+                        Ok(()) => text,
+                        Err(error) => {
+                            log::error!("Couldn't read the keymap: {error}");
+                            return;
+                        }
+                    }
                 };
-                state.keymap_state = Some(xkb::State::new(&keymap));
-                state.compose_state = get_xkb_compose_state(&xkb_context);
+                match xkb::State::from_text(&text) {
+                    Ok(keymap) => state.keymap_state = Some(keymap),
+                    Err(error) => {
+                        log::error!("Couldn't compile the keymap: {error}");
+                        return;
+                    }
+                }
+                state.compose_state = get_xkb_compose_state();
                 drop(state);
 
                 this.handle_keyboard_layout_change();
@@ -1607,9 +1610,8 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                 let focused_window = state.keyboard_focused_window.clone();
 
                 let keymap_state = state.keymap_state.as_mut().unwrap();
-                let old_layout =
-                    keymap_state.serialize_layout(xkbcommon::xkb::STATE_LAYOUT_EFFECTIVE);
-                keymap_state.update_mask(mods_depressed, mods_latched, mods_locked, 0, 0, group);
+                let old_layout = keymap_state.layout();
+                keymap_state.update_mask(mods_depressed, mods_latched, mods_locked, group);
                 state.modifiers = Modifiers::from_xkb(keymap_state);
                 let keymap_state = state.keymap_state.as_mut().unwrap();
                 state.capslock = Capslock::from_xkb(keymap_state);
@@ -1646,7 +1648,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                 let keysym = keymap_state.key_get_one_sym(keycode);
 
                 match key_state {
-                    wl_keyboard::KeyState::Pressed if !keysym.is_modifier_key() => {
+                    wl_keyboard::KeyState::Pressed if !keysym.is_modifier() => {
                         let mut keystroke =
                             Keystroke::from_xkb(keymap_state, state.modifiers, keycode);
                         if let Some(mut compose) = state.compose_state.take() {
@@ -1731,7 +1733,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                         drop(state);
                         focused_window.handle_input(input);
                     }
-                    wl_keyboard::KeyState::Released if !keysym.is_modifier_key() => {
+                    wl_keyboard::KeyState::Released if !keysym.is_modifier() => {
                         let input = PlatformInput::KeyUp(KeyUpEvent {
                             keystroke: Keystroke::from_xkb(keymap_state, state.modifiers, keycode),
                         });

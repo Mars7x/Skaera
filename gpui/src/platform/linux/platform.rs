@@ -19,8 +19,8 @@ use async_task::Runnable;
 use calloop::{LoopSignal, channel::Channel};
 use futures::channel::oneshot;
 use util::ResultExt as _;
-#[cfg(any(feature = "wayland", feature = "x11"))]
-use xkbcommon::xkb::{self, Keycode, Keysym, State};
+#[cfg(feature = "wayland")]
+use super::xkb::{self, Keycode, Keysym, State, syms};
 
 use crate::{
     Action, AnyWindowHandle, BackgroundExecutor, ClipboardItem, CursorStyle, DisplayId,
@@ -676,26 +676,9 @@ pub(super) fn is_within_click_distance(a: Point<Pixels>, b: Point<Pixels>) -> bo
     diff.x.abs() <= DOUBLE_CLICK_DISTANCE && diff.y.abs() <= DOUBLE_CLICK_DISTANCE
 }
 
-#[cfg(any(feature = "wayland", feature = "x11"))]
-pub(super) fn get_xkb_compose_state(cx: &xkb::Context) -> Option<xkb::compose::State> {
-    let mut locales = Vec::default();
-    if let Some(locale) = env::var_os("LC_CTYPE") {
-        locales.push(locale);
-    }
-    locales.push(OsString::from("C"));
-    let mut state: Option<xkb::compose::State> = None;
-    for locale in locales {
-        if let Ok(table) =
-            xkb::compose::Table::new_from_locale(cx, &locale, xkb::compose::COMPILE_NO_FLAGS)
-        {
-            state = Some(xkb::compose::State::new(
-                &table,
-                xkb::compose::STATE_NO_FLAGS,
-            ));
-            break;
-        }
-    }
-    state
+#[cfg(feature = "wayland")]
+pub(super) fn get_xkb_compose_state() -> Option<xkb::Compose> {
+    xkb::Compose::from_locale()
 }
 
 #[cfg(any(feature = "wayland", feature = "x11"))]
@@ -795,7 +778,7 @@ pub(super) fn log_cursor_icon_warning(message: impl std::fmt::Display) {
     }
 }
 
-#[cfg(any(feature = "wayland", feature = "x11"))]
+#[cfg(feature = "wayland")]
 fn guess_ascii(keycode: Keycode, shift: bool) -> Option<char> {
     let c = match (keycode.raw(), shift) {
         (24, _) => 'q',
@@ -849,7 +832,7 @@ fn guess_ascii(keycode: Keycode, shift: bool) -> Option<char> {
     Some(c)
 }
 
-#[cfg(any(feature = "wayland", feature = "x11"))]
+#[cfg(feature = "wayland")]
 impl crate::Keystroke {
     pub(super) fn from_xkb(
         state: &State,
@@ -861,73 +844,73 @@ impl crate::Keystroke {
         let key_sym = state.key_get_one_sym(keycode);
 
         let key = match key_sym {
-            Keysym::Return => "enter".to_owned(),
-            Keysym::Prior => "pageup".to_owned(),
-            Keysym::Next => "pagedown".to_owned(),
-            Keysym::ISO_Left_Tab => "tab".to_owned(),
-            Keysym::KP_Prior => "pageup".to_owned(),
-            Keysym::KP_Next => "pagedown".to_owned(),
-            Keysym::XF86_Back => "back".to_owned(),
-            Keysym::XF86_Forward => "forward".to_owned(),
-            Keysym::XF86_Cut => "cut".to_owned(),
-            Keysym::XF86_Copy => "copy".to_owned(),
-            Keysym::XF86_Paste => "paste".to_owned(),
-            Keysym::XF86_New => "new".to_owned(),
-            Keysym::XF86_Open => "open".to_owned(),
-            Keysym::XF86_Save => "save".to_owned(),
+            syms::Return => "enter".to_owned(),
+            syms::Prior => "pageup".to_owned(),
+            syms::Next => "pagedown".to_owned(),
+            syms::ISO_Left_Tab => "tab".to_owned(),
+            syms::KP_Prior => "pageup".to_owned(),
+            syms::KP_Next => "pagedown".to_owned(),
+            syms::XF86Back => "back".to_owned(),
+            syms::XF86Forward => "forward".to_owned(),
+            syms::XF86Cut => "cut".to_owned(),
+            syms::XF86Copy => "copy".to_owned(),
+            syms::XF86Paste => "paste".to_owned(),
+            syms::XF86New => "new".to_owned(),
+            syms::XF86Open => "open".to_owned(),
+            syms::XF86Save => "save".to_owned(),
 
-            Keysym::comma => ",".to_owned(),
-            Keysym::period => ".".to_owned(),
-            Keysym::less => "<".to_owned(),
-            Keysym::greater => ">".to_owned(),
-            Keysym::slash => "/".to_owned(),
-            Keysym::question => "?".to_owned(),
+            syms::comma => ",".to_owned(),
+            syms::period => ".".to_owned(),
+            syms::less => "<".to_owned(),
+            syms::greater => ">".to_owned(),
+            syms::slash => "/".to_owned(),
+            syms::question => "?".to_owned(),
 
-            Keysym::semicolon => ";".to_owned(),
-            Keysym::colon => ":".to_owned(),
-            Keysym::apostrophe => "'".to_owned(),
-            Keysym::quotedbl => "\"".to_owned(),
+            syms::semicolon => ";".to_owned(),
+            syms::colon => ":".to_owned(),
+            syms::apostrophe => "'".to_owned(),
+            syms::quotedbl => "\"".to_owned(),
 
-            Keysym::bracketleft => "[".to_owned(),
-            Keysym::braceleft => "{".to_owned(),
-            Keysym::bracketright => "]".to_owned(),
-            Keysym::braceright => "}".to_owned(),
-            Keysym::backslash => "\\".to_owned(),
-            Keysym::bar => "|".to_owned(),
+            syms::bracketleft => "[".to_owned(),
+            syms::braceleft => "{".to_owned(),
+            syms::bracketright => "]".to_owned(),
+            syms::braceright => "}".to_owned(),
+            syms::backslash => "\\".to_owned(),
+            syms::bar => "|".to_owned(),
 
-            Keysym::grave => "`".to_owned(),
-            Keysym::asciitilde => "~".to_owned(),
-            Keysym::exclam => "!".to_owned(),
-            Keysym::at => "@".to_owned(),
-            Keysym::numbersign => "#".to_owned(),
-            Keysym::dollar => "$".to_owned(),
-            Keysym::percent => "%".to_owned(),
-            Keysym::asciicircum => "^".to_owned(),
-            Keysym::ampersand => "&".to_owned(),
-            Keysym::asterisk => "*".to_owned(),
-            Keysym::parenleft => "(".to_owned(),
-            Keysym::parenright => ")".to_owned(),
-            Keysym::minus => "-".to_owned(),
-            Keysym::underscore => "_".to_owned(),
-            Keysym::equal => "=".to_owned(),
-            Keysym::plus => "+".to_owned(),
-            Keysym::space => "space".to_owned(),
-            Keysym::BackSpace => "backspace".to_owned(),
-            Keysym::Tab => "tab".to_owned(),
-            Keysym::Delete => "delete".to_owned(),
-            Keysym::Escape => "escape".to_owned(),
+            syms::grave => "`".to_owned(),
+            syms::asciitilde => "~".to_owned(),
+            syms::exclam => "!".to_owned(),
+            syms::at => "@".to_owned(),
+            syms::numbersign => "#".to_owned(),
+            syms::dollar => "$".to_owned(),
+            syms::percent => "%".to_owned(),
+            syms::asciicircum => "^".to_owned(),
+            syms::ampersand => "&".to_owned(),
+            syms::asterisk => "*".to_owned(),
+            syms::parenleft => "(".to_owned(),
+            syms::parenright => ")".to_owned(),
+            syms::minus => "-".to_owned(),
+            syms::underscore => "_".to_owned(),
+            syms::equal => "=".to_owned(),
+            syms::plus => "+".to_owned(),
+            syms::space => "space".to_owned(),
+            syms::BackSpace => "backspace".to_owned(),
+            syms::Tab => "tab".to_owned(),
+            syms::Delete => "delete".to_owned(),
+            syms::Escape => "escape".to_owned(),
 
-            Keysym::Left => "left".to_owned(),
-            Keysym::Right => "right".to_owned(),
-            Keysym::Up => "up".to_owned(),
-            Keysym::Down => "down".to_owned(),
-            Keysym::Home => "home".to_owned(),
-            Keysym::End => "end".to_owned(),
-            Keysym::Insert => "insert".to_owned(),
+            syms::Left => "left".to_owned(),
+            syms::Right => "right".to_owned(),
+            syms::Up => "up".to_owned(),
+            syms::Down => "down".to_owned(),
+            syms::Home => "home".to_owned(),
+            syms::End => "end".to_owned(),
+            syms::Insert => "insert".to_owned(),
 
             _ => {
                 let name = xkb::keysym_get_name(key_sym).to_lowercase();
-                if key_sym.is_keypad_key() {
+                if key_sym.is_keypad() {
                     name.replace("kp_", "")
                 } else if let Some(key) = key_utf8.chars().next()
                     && key_utf8.len() == 1
@@ -981,69 +964,67 @@ impl crate::Keystroke {
      */
     pub fn underlying_dead_key(keysym: Keysym) -> Option<String> {
         match keysym {
-            Keysym::dead_grave => Some("`".to_owned()),
-            Keysym::dead_acute => Some("´".to_owned()),
-            Keysym::dead_circumflex => Some("^".to_owned()),
-            Keysym::dead_tilde => Some("~".to_owned()),
-            Keysym::dead_macron => Some("¯".to_owned()),
-            Keysym::dead_breve => Some("˘".to_owned()),
-            Keysym::dead_abovedot => Some("˙".to_owned()),
-            Keysym::dead_diaeresis => Some("¨".to_owned()),
-            Keysym::dead_abovering => Some("˚".to_owned()),
-            Keysym::dead_doubleacute => Some("˝".to_owned()),
-            Keysym::dead_caron => Some("ˇ".to_owned()),
-            Keysym::dead_cedilla => Some("¸".to_owned()),
-            Keysym::dead_ogonek => Some("˛".to_owned()),
-            Keysym::dead_iota => Some("ͅ".to_owned()),
-            Keysym::dead_voiced_sound => Some("゙".to_owned()),
-            Keysym::dead_semivoiced_sound => Some("゚".to_owned()),
-            Keysym::dead_belowdot => Some("̣̣".to_owned()),
-            Keysym::dead_hook => Some("̡".to_owned()),
-            Keysym::dead_horn => Some("̛".to_owned()),
-            Keysym::dead_stroke => Some("̶̶".to_owned()),
-            Keysym::dead_abovecomma => Some("̓̓".to_owned()),
-            Keysym::dead_abovereversedcomma => Some("ʽ".to_owned()),
-            Keysym::dead_doublegrave => Some("̏".to_owned()),
-            Keysym::dead_belowring => Some("˳".to_owned()),
-            Keysym::dead_belowmacron => Some("̱".to_owned()),
-            Keysym::dead_belowcircumflex => Some("ꞈ".to_owned()),
-            Keysym::dead_belowtilde => Some("̰".to_owned()),
-            Keysym::dead_belowbreve => Some("̮".to_owned()),
-            Keysym::dead_belowdiaeresis => Some("̤".to_owned()),
-            Keysym::dead_invertedbreve => Some("̯".to_owned()),
-            Keysym::dead_belowcomma => Some("̦".to_owned()),
-            Keysym::dead_currency => None,
-            Keysym::dead_lowline => None,
-            Keysym::dead_aboveverticalline => None,
-            Keysym::dead_belowverticalline => None,
-            Keysym::dead_longsolidusoverlay => None,
-            Keysym::dead_a => None,
-            Keysym::dead_A => None,
-            Keysym::dead_e => None,
-            Keysym::dead_E => None,
-            Keysym::dead_i => None,
-            Keysym::dead_I => None,
-            Keysym::dead_o => None,
-            Keysym::dead_O => None,
-            Keysym::dead_u => None,
-            Keysym::dead_U => None,
-            Keysym::dead_small_schwa => Some("ə".to_owned()),
-            Keysym::dead_capital_schwa => Some("Ə".to_owned()),
-            Keysym::dead_greek => None,
+            syms::dead_grave => Some("`".to_owned()),
+            syms::dead_acute => Some("´".to_owned()),
+            syms::dead_circumflex => Some("^".to_owned()),
+            syms::dead_tilde => Some("~".to_owned()),
+            syms::dead_macron => Some("¯".to_owned()),
+            syms::dead_breve => Some("˘".to_owned()),
+            syms::dead_abovedot => Some("˙".to_owned()),
+            syms::dead_diaeresis => Some("¨".to_owned()),
+            syms::dead_abovering => Some("˚".to_owned()),
+            syms::dead_doubleacute => Some("˝".to_owned()),
+            syms::dead_caron => Some("ˇ".to_owned()),
+            syms::dead_cedilla => Some("¸".to_owned()),
+            syms::dead_ogonek => Some("˛".to_owned()),
+            syms::dead_iota => Some("ͅ".to_owned()),
+            syms::dead_voiced_sound => Some("゙".to_owned()),
+            syms::dead_semivoiced_sound => Some("゚".to_owned()),
+            syms::dead_belowdot => Some("̣̣".to_owned()),
+            syms::dead_hook => Some("̡".to_owned()),
+            syms::dead_horn => Some("̛".to_owned()),
+            syms::dead_stroke => Some("̶̶".to_owned()),
+            syms::dead_abovecomma => Some("̓̓".to_owned()),
+            syms::dead_abovereversedcomma => Some("ʽ".to_owned()),
+            syms::dead_doublegrave => Some("̏".to_owned()),
+            syms::dead_belowring => Some("˳".to_owned()),
+            syms::dead_belowmacron => Some("̱".to_owned()),
+            syms::dead_belowcircumflex => Some("ꞈ".to_owned()),
+            syms::dead_belowtilde => Some("̰".to_owned()),
+            syms::dead_belowbreve => Some("̮".to_owned()),
+            syms::dead_belowdiaeresis => Some("̤".to_owned()),
+            syms::dead_invertedbreve => Some("̯".to_owned()),
+            syms::dead_belowcomma => Some("̦".to_owned()),
+            syms::dead_currency => None,
+            syms::dead_lowline => None,
+            syms::dead_aboveverticalline => None,
+            syms::dead_belowverticalline => None,
+            syms::dead_longsolidusoverlay => None,
+            syms::dead_a => None,
+            syms::dead_A => None,
+            syms::dead_e => None,
+            syms::dead_E => None,
+            syms::dead_i => None,
+            syms::dead_I => None,
+            syms::dead_o => None,
+            syms::dead_O => None,
+            syms::dead_u => None,
+            syms::dead_U => None,
+            syms::dead_small_schwa => Some("ə".to_owned()),
+            syms::dead_capital_schwa => Some("Ə".to_owned()),
+            syms::dead_greek => None,
             _ => None,
         }
     }
 }
 
-#[cfg(any(feature = "wayland", feature = "x11"))]
+#[cfg(feature = "wayland")]
 impl crate::Modifiers {
     pub(super) fn from_xkb(keymap_state: &State) -> Self {
-        let shift = keymap_state.mod_name_is_active(xkb::MOD_NAME_SHIFT, xkb::STATE_MODS_EFFECTIVE);
-        let alt = keymap_state.mod_name_is_active(xkb::MOD_NAME_ALT, xkb::STATE_MODS_EFFECTIVE);
-        let control =
-            keymap_state.mod_name_is_active(xkb::MOD_NAME_CTRL, xkb::STATE_MODS_EFFECTIVE);
-        let platform =
-            keymap_state.mod_name_is_active(xkb::MOD_NAME_LOGO, xkb::STATE_MODS_EFFECTIVE);
+        let shift = keymap_state.shift();
+        let alt = keymap_state.alt();
+        let control = keymap_state.control();
+        let platform = keymap_state.logo();
         Self {
             shift,
             alt,
@@ -1054,10 +1035,10 @@ impl crate::Modifiers {
     }
 }
 
-#[cfg(any(feature = "wayland", feature = "x11"))]
+#[cfg(feature = "wayland")]
 impl crate::Capslock {
     pub(super) fn from_xkb(keymap_state: &State) -> Self {
-        let on = keymap_state.mod_name_is_active(xkb::MOD_NAME_CAPS, xkb::STATE_MODS_EFFECTIVE);
+        let on = keymap_state.caps_lock();
         Self { on }
     }
 }

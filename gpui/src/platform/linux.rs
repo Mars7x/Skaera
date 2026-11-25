@@ -6,6 +6,8 @@ mod platform;
 mod text_system;
 #[cfg(feature = "wayland")]
 mod wayland;
+#[cfg(feature = "wayland")]
+mod xkb;
 #[cfg(feature = "x11")]
 mod x11;
 
