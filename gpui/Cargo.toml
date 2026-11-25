@@ -380,9 +380,6 @@ features = ["union"]
 [dependencies.smol]
 version = "2.0"
 
-[dependencies.stacksafe]
-version = "0.1"
-
 [dependencies.strum]
 version = "0.27.2"
 features = ["derive"]
