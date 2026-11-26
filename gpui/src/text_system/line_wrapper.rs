@@ -9,7 +9,17 @@ pub struct LineWrapper {
     pub(crate) font_size: Pixels,
     cached_ascii_char_widths: [Option<Pixels>; 128],
     cached_other_char_widths: HashMap<char, Pixels>,
+    /// Aera: where each line was cut, by its text, width and suffix. A
+    /// label is truncated again every frame it's drawn, and shaping it each
+    /// time made pages of long names (Recent's) slow on every frame.
+    truncations: HashMap<(SharedString, u32, String), Option<usize>>,
+    /// Lines shaped to truncate them, for tests.
+    #[cfg(test)]
+    shaped: usize,
 }
+
+/// How many truncations a wrapper remembers before starting over.
+const TRUNCATIONS_KEPT: usize = 4096;
 
 impl LineWrapper {
     /// The maximum indent that can be applied to a line.
@@ -26,6 +36,9 @@ impl LineWrapper {
             font_size,
             cached_ascii_char_widths: [None; 128],
             cached_other_char_widths: HashMap::default(),
+            truncations: HashMap::default(),
+            #[cfg(test)]
+            shaped: 0,
         }
     }
 
@@ -136,6 +149,42 @@ impl LineWrapper {
         truncation_suffix: &str,
         runs: &mut Vec<TextRun>,
     ) -> SharedString {
+        let key = (
+            line.clone(),
+            f32::from(truncate_width).to_bits(),
+            truncation_suffix.to_owned(),
+        );
+        let truncate_ix = match self.truncations.get(&key) {
+            Some(ix) => *ix,
+            None => {
+                let ix = self.truncation_index(&line, truncate_width, truncation_suffix);
+                if self.truncations.len() >= TRUNCATIONS_KEPT {
+                    self.truncations.clear();
+                }
+                self.truncations.insert(key, ix);
+                ix
+            }
+        };
+        let Some(truncate_ix) = truncate_ix else {
+            return line;
+        };
+        let result = SharedString::from(format!("{}{}", &line[..truncate_ix], truncation_suffix));
+        update_runs_after_truncation(&result, truncation_suffix, runs);
+        result
+    }
+
+    /// Where `line` is cut to fit `truncate_width` with the suffix after
+    /// it; None if it fits whole.
+    fn truncation_index(
+        &mut self,
+        line: &str,
+        truncate_width: Pixels,
+        truncation_suffix: &str,
+    ) -> Option<usize> {
+        #[cfg(test)]
+        {
+            self.shaped += 1;
+        }
         // Aera: measured as one laid-out line, where letters sit at their
         // positions on the line. Summing each letter laid out alone added
         // the whole-pixel rounding of a line's end once per letter, a pixel
@@ -162,17 +211,12 @@ impl LineWrapper {
                 )
                 .width
         };
-        let Some(truncate_ix) = truncation_point(
+        truncation_point(
             layout.width,
             line.char_indices().map(|(ix, _)| (ix, layout.x_for_index(ix))),
             truncate_width,
             suffix_width,
-        ) else {
-            return line;
-        };
-        let result = SharedString::from(format!("{}{}", &line[..truncate_ix], truncation_suffix));
-        update_runs_after_truncation(&result, truncation_suffix, runs);
-        result
+        )
     }
 
     /// Any character in this list should be treated as a word character,
@@ -559,6 +603,33 @@ mod tests {
             "aa bbb cccc dddd......",
             "......",
         );
+    }
+
+    /// Aera: a label drawn again, frame after frame, is cut where it was
+    /// without being shaped again; a new width or suffix measures afresh.
+    #[test]
+    fn truncating_the_same_label_again_reuses_the_cut() {
+        let mut wrapper = build_wrapper();
+        let text = "aa bbb cccc ddddd eeee ffff gggg";
+        let mut cut = |wrapper: &mut LineWrapper, width: f32, suffix: &str| {
+            let mut runs = generate_test_runs(&[text.len()]);
+            let result = wrapper.truncate_line(text.into(), px(width), suffix, &mut runs);
+            assert_eq!(runs[0].len, result.len());
+            result
+        };
+        let first = cut(&mut wrapper, 220., "…");
+        assert_eq!(first, "aa bbb cccc ddddd eee…");
+        for _ in 0..10 {
+            assert_eq!(cut(&mut wrapper, 220., "…"), first);
+        }
+        assert_eq!(wrapper.shaped, 1);
+        assert_eq!(cut(&mut wrapper, 220., ""), "aa bbb cccc ddddd eeee");
+        assert_ne!(cut(&mut wrapper, 120., "…"), first);
+        assert_eq!(wrapper.shaped, 3);
+        // A line that fits is remembered as fitting.
+        cut(&mut wrapper, 2000., "…");
+        assert_eq!(cut(&mut wrapper, 2000., "…"), text);
+        assert_eq!(wrapper.shaped, 4);
     }
 
     #[test]
