@@ -695,7 +695,19 @@ impl LinuxClient for WaylandClient {
     ) -> anyhow::Result<Box<dyn PlatformWindow>> {
         let mut state = self.0.borrow_mut();
 
-        let parent = state.keyboard_focused_window.as_ref().map(|w| w.toplevel());
+        let input = state.serial_tracker.popup_input();
+        if params.kind == crate::WindowKind::PopUp && input.is_none() {
+            anyhow::bail!("Native popup requires an input serial");
+        }
+        let (popup_serial, keyboard_popup) = input.unwrap_or((0, false));
+        let parent = if params.kind == crate::WindowKind::PopUp && !keyboard_popup {
+            state
+                .mouse_focused_window
+                .clone()
+                .or_else(|| state.keyboard_focused_window.clone())
+        } else {
+            state.keyboard_focused_window.clone()
+        };
 
         let (window, surface_id) = WaylandWindow::new(
             handle,
@@ -705,6 +717,7 @@ impl LinuxClient for WaylandClient {
             params,
             state.common.appearance,
             parent,
+            popup_serial,
         )?;
         state.windows.insert(surface_id, window.0.clone());
 
@@ -1066,6 +1079,42 @@ impl Dispatch<xdg_surface::XdgSurface, ObjectId> for WaylandClientStatePtr {
         };
         drop(state);
         window.handle_xdg_surface_event(event);
+    }
+}
+
+impl Dispatch<wayland_protocols::xdg::shell::client::xdg_positioner::XdgPositioner, ()>
+    for WaylandClientStatePtr
+{
+    fn event(
+        _: &mut Self,
+        _: &wayland_protocols::xdg::shell::client::xdg_positioner::XdgPositioner,
+        _: wayland_protocols::xdg::shell::client::xdg_positioner::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+impl Dispatch<wayland_protocols::xdg::shell::client::xdg_popup::XdgPopup, ObjectId>
+    for WaylandClientStatePtr
+{
+    fn event(
+        this: &mut Self,
+        _: &wayland_protocols::xdg::shell::client::xdg_popup::XdgPopup,
+        event: wayland_protocols::xdg::shell::client::xdg_popup::Event,
+        surface_id: &ObjectId,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let client = this.get_client();
+        let mut state = client.borrow_mut();
+        let Some(window) = get_window(&mut state, surface_id) else {
+            return;
+        };
+        drop(state);
+        if window.handle_popup_event(event) {
+            window.close();
+        }
     }
 }
 

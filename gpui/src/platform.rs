@@ -1265,6 +1265,8 @@ pub enum WindowKind {
 
     /// A window that appears above all other windows, usually used for alerts or popups
     /// use sparingly!
+    // Wayland: pointer-anchored xdg_popup; bounds origin is relative to the parent surface.
+    // Must be opened during a valid pointer/key press so an explicit popup grab can use its serial.
     PopUp,
 
     /// A floating window that appears on top of its parent window
