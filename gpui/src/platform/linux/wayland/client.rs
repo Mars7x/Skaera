@@ -828,11 +828,18 @@ impl LinuxClient for WaylandClient {
             return;
         };
         if state.mouse_focused_window.is_some() || state.keyboard_focused_window.is_some() {
+            let files = item
+                .metadata()
+                .is_some_and(|m| m == "aera:files:cut" || m == "aera:files:copy");
             state.clipboard.set(item);
             let serial = state.serial_tracker.get(SerialKind::KeyPress);
             let data_source = data_device_manager.create_data_source(&state.globals.qh, ());
             for mime_type in TEXT_MIME_TYPES {
                 data_source.offer(mime_type.to_string());
+            }
+            if files {
+                data_source.offer(FILE_LIST_MIME_TYPE.into());
+                data_source.offer("x-special/gnome-copied-files".into());
             }
             data_source.offer(state.clipboard.self_mime());
             data_device.set_selection(Some(&data_source), serial);

@@ -7,6 +7,7 @@ use std::{
 use calloop::{LoopHandle, PostAction};
 use filedescriptor::Pipe;
 use strum::IntoEnumIterator;
+use util::ResultExt;
 use wayland_client::{Connection, protocol::wl_data_offer::WlDataOffer};
 use wayland_protocols::wp::primary_selection::zv1::client::zwp_primary_selection_offer_v1::ZwpPrimarySelectionOfferV1;
 
@@ -74,7 +75,7 @@ impl<T: ReceiveData> DataOffer<T> {
         self.mime_types.push(mime_type)
     }
 
-    fn has_mime_type(&self, mime_type: &str) -> bool {
+    pub(super) fn has_mime_type(&self, mime_type: &str) -> bool {
         self.mime_types.iter().any(|t| t == mime_type)
     }
 
@@ -112,11 +113,52 @@ impl<T: ReceiveData> DataOffer<T> {
             }
         };
 
-        // Normalize the text to unix line endings, otherwise
-        // copying from eg: firefox inserts a lot of blank
-        // lines, and that is super annoying.
-        let result = text_content.replace("\r\n", "\n");
+        // Preserve clipboard text byte-for-byte when saving it as a file.
+        let result = text_content;
         Some(ClipboardItem::new_string(result))
+    }
+
+    fn read_files(&self, connection: &Connection) -> Option<ClipboardItem> {
+        for mime in ["x-special/gnome-copied-files", FILE_LIST_MIME_TYPE] {
+            if !self.has_mime_type(mime) {
+                continue;
+            }
+            let text = String::from_utf8(self.read_bytes(connection, mime)?).ok()?;
+            if text.len() > 1024 * 1024 {
+                return None;
+            }
+            let (cut, text) = if mime == "x-special/gnome-copied-files" {
+                let (action, uris) = text.split_once('\n')?;
+                if !matches!(action.trim(), "cut" | "copy") {
+                    return None;
+                }
+                (action.trim() == "cut", uris.to_string())
+            } else {
+                (false, text)
+            };
+            if mime == FILE_LIST_MIME_TYPE && text.lines().filter(|l| !l.is_empty() && !l.starts_with('#')).any(|l| !l.starts_with("file:")) { continue; }
+            return Some(ClipboardItem::new_string_with_metadata(
+                text,
+                if cut {
+                    "aera:files:cut"
+                } else {
+                    "aera:files:copy"
+                }
+                .into(),
+            ));
+        }
+        None
+    }
+
+    fn read_uri_text(&self, connection: &Connection) -> Option<ClipboardItem> {
+        if !self.has_mime_type(FILE_LIST_MIME_TYPE) { return None; }
+        Some(ClipboardItem::new_string(String::from_utf8(self.read_bytes(connection, FILE_LIST_MIME_TYPE)?).ok()?))
+    }
+
+    fn read_html(&self, connection: &Connection) -> Option<ClipboardItem> {
+        if !self.has_mime_type("text/html") { return None; }
+        let text = String::from_utf8(self.read_bytes(connection, "text/html")?).ok()?;
+        Some(ClipboardItem::new_string_with_metadata(text, "aera:clipboard:html".into()))
     }
 
     fn read_image(&self, connection: &Connection) -> Option<ClipboardItem> {
@@ -158,6 +200,8 @@ impl Clipboard {
     }
 
     pub fn set(&mut self, item: ClipboardItem) {
+        self.cached_read = None;
+        self.current_offer = None;
         self.contents = Some(item);
     }
 
@@ -166,6 +210,9 @@ impl Clipboard {
     }
 
     pub fn set_offer(&mut self, data_offer: Option<DataOffer<WlDataOffer>>) {
+        if data_offer.is_none() {
+            self.contents = None;
+        }
         self.cached_read = None;
         self.current_offer = data_offer;
     }
@@ -179,9 +226,21 @@ impl Clipboard {
         self.self_mime.clone()
     }
 
-    pub fn send(&self, _mime_type: String, fd: OwnedFd) {
-        if let Some(text) = self.contents.as_ref().and_then(|contents| contents.text()) {
-            self.send_internal(fd, text.as_bytes().to_owned());
+    pub fn send(&self, mime_type: String, fd: OwnedFd) {
+        if let Some(contents) = &self.contents
+            && let Some(text) = contents.text()
+        {
+            let text = if mime_type == "x-special/gnome-copied-files" {
+                let action = if contents.metadata().is_some_and(|m| m == "aera:files:cut") {
+                    "cut"
+                } else {
+                    "copy"
+                };
+                format!("{action}\n{}", text.replace("\r\n", "\n"))
+            } else {
+                text
+            };
+            self.send_internal(fd, text.into_bytes());
         }
     }
 
@@ -196,7 +255,9 @@ impl Clipboard {
     }
 
     pub fn read(&mut self) -> Option<ClipboardItem> {
-        let offer = self.current_offer.as_ref()?;
+        let Some(offer) = self.current_offer.as_ref() else {
+            return self.contents.clone();
+        };
         if let Some(cached) = self.cached_read.clone() {
             return Some(cached);
         }
@@ -206,8 +267,11 @@ impl Clipboard {
         }
 
         let item = offer
-            .read_text(&self.connection)
-            .or_else(|| offer.read_image(&self.connection))?;
+            .read_files(&self.connection)
+            .or_else(|| offer.read_image(&self.connection))
+            .or_else(|| offer.read_text(&self.connection))
+            .or_else(|| offer.read_html(&self.connection))
+            .or_else(|| offer.read_uri_text(&self.connection))?;
 
         self.cached_read = Some(item.clone());
         Some(item)
@@ -231,7 +295,14 @@ impl Clipboard {
         Some(item)
     }
 
-    fn send_internal(&self, fd: OwnedFd, bytes: Vec<u8>) {
+    pub(super) fn send_internal(&self, fd: OwnedFd, bytes: Vec<u8>) {
+        // A receiver that stops reading must not block the UI event loop.
+        let flags = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GETFL) };
+        if flags < 0
+            || unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0
+        {
+            return;
+        }
         let mut written = 0;
         self.loop_handle
             .insert_source(
@@ -248,6 +319,7 @@ impl Clipboard {
                                 written += n;
                                 break Ok(PostAction::Remove);
                             }
+                            Ok(0) => break Ok(PostAction::Remove),
                             Ok(n) => written += n,
                             Err(err) if err.kind() == ErrorKind::WouldBlock => {
                                 break Ok(PostAction::Continue);
@@ -257,6 +329,6 @@ impl Clipboard {
                     }
                 },
             )
-            .unwrap();
+            .log_err();
     }
 }
