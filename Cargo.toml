@@ -1,0 +1,16 @@
+[workspace]
+# The three patched crates. gpui reaches its siblings through the
+# [patch.crates-io] below, so `cargo build -p gpui` here uses the fork's
+# blade-graphics and kbvm. A consumer has to repeat all three lines in its own
+# [patch.crates-io] (see README.md): patches only apply from the root
+# workspace, and gpui's Cargo.toml is kept byte-for-byte as published.
+members = ["gpui", "blade-graphics"]
+# kbvm is not a member: its tests read data files the published crate
+# doesn't ship. It is still built as gpui's dependency.
+exclude = ["kbvm"]
+resolver = "2"
+
+[patch.crates-io]
+gpui = { path = "gpui" }
+blade-graphics = { path = "blade-graphics" }
+kbvm = { path = "kbvm" }

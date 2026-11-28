@@ -1,0 +1,174 @@
+# gpui-fork
+
+## Changes
+
+Each commit after the first is one change; `git log --reverse` has the full
+list, and each message says what changes and why. The first commit is the
+pristine upstream crates, tagged `upstream/gpui-0.2.2`, so
+`git format-patch upstream/gpui-0.2.2..main` exports the series.
+
+**Wayland**
+- Native file drag and drop, both ways: `wl_data_device.start_drag` with the
+  pointer-grab serial, copy/move `text/uri-list` plus XDG FileTransfer portal
+  payloads, a shm drag icon, bounded incoming URI reads, live accept/decline, and
+  an app-drawn drag over its own window.
+- Clipboard: nonblocking writes, byte-exact text, bounded reads, file lists
+  (`x-special/gnome-copied-files`) and HTML.
+- `WindowKind::PopUp` as a pointer-anchored `xdg_popup` with an explicit grab
+  (`WindowOptions::popup_anchor` for button menus).
+- Input serial tracking for popup grabs that survives serial wraparound.
+- Startup notification: the first window activates with `XDG_ACTIVATION_TOKEN`
+  (X11: `DESKTOP_STARTUP_ID` as `_NET_STARTUP_ID`).
+- App ID and title sent with `get_toplevel`; the initial commit waits for
+  `map_window`.
+- Drawing while the compositor withholds frame callbacks; an input region limited
+  to the window plus a resize band; touchscreens as pointer input.
+- wayland-rs's Rust backend instead of `libwayland-client`: windows draw into
+  three images handed over as dma-bufs (tiled DRM modifiers where both sides
+  take one, a sync file instead of a CPU wait) or copied into `wl_shm`. Portal
+  parents through `xdg_foreign`.
+
+**Accessibility**: GPUI's AccessKit support (zed#56065, with zed#57885 and
+zed#57954) backported to 0.2.2 for Wayland.
+
+**Pure Rust**: no HTTP client, no `stacksafe`, font matching by CSS rules instead
+of font-kit, `kbvm` instead of `libxkbcommon` (the X11 backend still uses
+xkbcommon and isn't built by default), Wayland-only default features,
+`test-support` without `gpui_util`'s test helpers (they need `git2`, and so
+libgit2's C, for a Zed-only `TempTree`).
+
+**Rendering and text**: atlas sampling clamped to the tile, path gradients over
+the whole path, antialiased far edges, unrounded layout and sprite bounds, SVG
+icons rasterized at their device-pixel size, glyph advances on whole pixels,
+truncation by the laid-out line with cached truncation points, box shadows
+drawn only outside their element (as CSS does, so translucent or frosted
+elements don't show their own shadow).
+
+**Input**: mouse-wheel notches in scroll containers glide in over a few frames
+instead of jumping (a tenth at once, the rest easing out, the total distance
+kept, at most 480 px queued per axis); touchpads and other precise devices pass
+through unchanged and cancel a glide (`elements/wheel_motion.rs`). Content that shrinks under the scroll position (a tab
+switched to a shorter one, rows removed) settles the offset at the new end over
+240 ms, eased out, instead of jumping there; a resize of the container, and
+scrolling into the end, still clamp at once. Whatever moves it, scrolled
+content is drawn on whole device pixels while the exact offset is kept
+(`wheel_motion::on_device_pixels`): at a fraction of a pixel, glyphs (drawn
+on whole pixels on Linux) and the quads and images around them moved by
+different amounts from frame to frame, and edges and images went soft.
+
+**Rounded content masks**: an element that clips its overflow clips its
+children to its own rounded corners (inside a border, to the border's inner
+curve), as CSS `overflow: hidden` with `border-radius` does. `ContentMask` has
+`corner_radii`, and `corner_bounds`, the rounded shape those radii belong
+to. Nested masks intersect keeping each corner's rounding where that corner
+is shared (the larger, if both); a side with no rounded corner of its own
+reaches as far as the shape rounding the opposite side did, so an element cut
+across by another's edge (a cover half under a list's end) keeps its corners'
+radius however little of it shows, rather than having them squeezed to the
+part that shows. The rectangle still clips in the vertex stage; every Blade
+fragment shader (quads, shadows, underlines, sprites, paths, backdrops,
+dma-buf frames) multiplies in the antialiased coverage of the rounded shape,
+at no cost where the mask is square. Metal and DirectX keep rectangular
+clipping (the HLSL structs carry the new fields). `ContentMask::new(bounds)`
+makes a square mask and `ContentMask::rounded(bounds, radii)` a rounded one;
+struct literals need `corner_radii` and `corner_bounds` (or
+`..Default::default()`).
+
+**Scroll shadows**: `scroll_shadow(id, scroll_handle, ShadowEdge::Top |
+Bottom, color)` draws a shadow falling from an edge of a scrolled area, as
+GNOME's headers and footers cast one only while content has scrolled beneath
+them: a gradient from `color` to clear, its strength rising smoothly over
+the first 24 points scrolled past that edge and easing there over 240 ms
+(`SHADOW_FADE`, cubic ease out), so a notch that jumps past still fades it
+in and scrolling back fades it out (`elements/scroll_shadow.rs`). It's a
+`canvas`: the caller places and sizes it (absolutely, a few points tall,
+along the edge of a `relative` container over the scrolled area) and
+chooses its colour.
+
+**API additions**: `capture_scroll_wheel`, public `SvgRenderer`,
+`Window::start_file_drag` and the drag hooks, `VisualTestContext::a11y_nodes`.
+
+**Backdrop blur** ("frosted glass", CSS `backdrop-filter: blur()`):
+`.backdrop_blur(px(radius))` on any `Styled` element (or the Tailwind-scale
+`backdrop_blur_xs` … `_3xl`, `_none`) blurs what's painted beneath it, tinted
+by the element's own translucent `bg` and clipped to its rounded corners and
+content mask; `Window::paint_backdrop_blur` does the same for custom elements.
+It follows the Filter Effects 2 draft: the radius is the Gaussian's standard
+deviation, the input is the element's clipped border box, and the blur reads
+past its edges in mirror edge mode. The scene orders it like any other
+primitive (`Backdrop`, `PrimitiveBatch::Backdrops`); the Blade renderer copies
+each box out of the frame, downsamples it, blurs it with a separable Gaussian
+and mixes it back in, between two halves of the main pass, so the cost follows
+the elements' area (tens of microseconds for a screen of badges; nothing on
+frames without backdrops). The blur works in half floats and its result is
+dithered by half a level as it's written to the 8-bit frame, so a blur of a
+smooth backdrop doesn't band. Metal and DirectX leave the backdrop unblurred.
+`cargo run -p gpui --example backdrop_blur` shows it.
+
+**Text shadows** (CSS `text-shadow`): `.text_shadow(color, offset, blur)` on
+any `Styled` element (and `text_shadow_none`) draws a soft shadow under its
+text's glyphs, following the letters rather than their box: each glyph's
+coverage mask, padded by three standard deviations and blurred by a separable
+Gaussian on the CPU, is kept in the sprite atlas (`AtlasKey::BlurredGlyph`) and
+drawn in the shadow's color before the line itself (`paint_line_shadow`), so
+no glyph's shadow falls over its neighbour. `Window::paint_glyph_shadow` does
+one glyph for custom elements. `blur` is the Gaussian's standard deviation;
+`TextStyle::shadow` cascades like the text's color. Every renderer draws it,
+being monochrome sprites.
+
+**Other processes' GPU frames** (Linux): `Window::paint_dma_buf(bounds,
+DmaBufFrame)` draws a frame another process drew on the GPU and shared as a
+single-plane BGRA dma-buf laid out by a DRM format modifier (Chromium off
+screen, for example), stretched to the bounds, without copying it.
+The scene carries it as a `PaintSurface`; the Blade renderer imports each
+buffer once, by the frame's `key` (producers cycle a few), readies it for
+sampling before the frame's passes, samples it in `fs_surface_rgba`
+(premultiplied, as Chromium and the compositor keep it), clipped to the
+content mask's rounded corners like everything else drawn, and frees an
+import that goes 120 frames undrawn.
+
+**blade-graphics**: dma-buf export of render targets (linear, dedicated memory,
+row pitch), `submit_with_sync_file`, DRM format modifier images, and
+`import_dma_buf_texture` for a dma-buf made elsewhere, with its explicit
+plane layout and only the memory types the buffer allows
+(`vulkan/aera_dma_buf.rs`).
+
+**kbvm**: one `Ok(counter)` typed in `xkb/diagnostic.rs`, made ambiguous by
+`log`'s `From<fmt::Error>` impls.
+
+Some names carry an `AERA_` or `aera:` prefix (`AERA_SHM_FRAMES`,
+`AERA_LINEAR_FRAMES`, `AERA_NO_A11Y`, the `aera:files:*` clipboard metadata).
+
+## Crates and licenses
+
+| Directory | Upstream | License |
+| --- | --- | --- |
+| `gpui/` | crates.io `gpui` 0.2.2 (zed-industries/zed `69e2130`, `crates/gpui`) | Apache-2.0 (`gpui/LICENSE-APACHE`, `LICENSE-APACHE`) |
+| `blade-graphics/` | crates.io `blade-graphics` 0.7.0 (kvark/blade `896b1cc`) | MIT (`LICENSE-MIT`) |
+| `kbvm/` | crates.io `kbvm` 0.2.0 (mahkoh/kbvm `c590a12`) | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) |
+
+Changes to each crate are offered under that crate's license.
+
+## Using it
+
+Patches only apply from the root workspace, and `gpui/Cargo.toml` stays as
+published, so list all three crates in your own `[patch.crates-io]` and depend
+on `gpui = "0.2.2"` as usual:
+
+```toml
+[patch.crates-io]
+gpui = { git = "https://github.com/Mars7x/gpui-fork", rev = "<commit>" }
+blade-graphics = { git = "https://github.com/Mars7x/gpui-fork", rev = "<commit>" }
+kbvm = { git = "https://github.com/Mars7x/gpui-fork", rev = "<commit>" }
+```
+
+## Building and testing
+
+```sh
+cargo build -p gpui
+cargo test -p gpui --lib --features test-support
+```
+
+`rust-toolchain.toml` pins Rust 1.100.0. The workspace members are `gpui` and
+`blade-graphics`; `kbvm` is built as a dependency but isn't a member, as its
+tests read files the published crate doesn't ship.
