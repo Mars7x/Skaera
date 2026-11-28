@@ -24,17 +24,27 @@ impl SerialData {
 /// Helper for tracking of different serial kinds.
 pub(crate) struct SerialTracker {
     serials: HashMap<SerialKind, SerialData>,
+    popup_input: Option<(u32, bool)>,
 }
 
 impl SerialTracker {
     pub fn new() -> Self {
         Self {
             serials: HashMap::default(),
+            popup_input: None,
         }
     }
 
     pub fn update(&mut self, kind: SerialKind, value: u32) {
+        if matches!(kind, SerialKind::MousePress | SerialKind::KeyPress) {
+            self.popup_input = Some((value, matches!(kind, SerialKind::KeyPress)));
+        }
         self.serials.insert(kind, SerialData::new(value));
+    }
+
+    /// Most recent actual pointer/key press, preserving input order across serial wraparound.
+    pub fn popup_input(&self) -> Option<(u32, bool)> {
+        self.popup_input
     }
 
     /// Returns the latest tracked serial of the provided [`SerialKind`]
