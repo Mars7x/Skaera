@@ -738,6 +738,8 @@ impl Frame {
     }
 
     pub(crate) fn clear(&mut self) {
+        #[cfg(any(test, feature = "test-support"))]
+        self.debug_bounds.clear();
         self.element_states.clear();
         self.accessed_element_states.clear();
         self.mouse_listeners.clear();
