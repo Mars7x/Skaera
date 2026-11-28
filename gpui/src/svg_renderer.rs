@@ -15,17 +15,22 @@ pub(crate) struct RenderSvgParams {
 }
 
 #[derive(Clone)]
+/// Renderer for bundled SVG assets.
 pub struct SvgRenderer {
     asset_source: Arc<dyn AssetSource>,
     usvg_options: Arc<usvg::Options<'static>>,
 }
 
+/// Raster dimensions for an SVG asset.
 pub enum SvgSize {
+    /// Explicit device-pixel dimensions.
     Size(Size<DevicePixels>),
+    /// Multiplier of intrinsic dimensions.
     ScaleFactor(f32),
 }
 
 impl SvgRenderer {
+    /// Create a renderer with the supplied asset source.
     pub fn new(asset_source: Arc<dyn AssetSource>) -> Self {
         static FONT_DB: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
             let mut db = usvg::fontdb::Database::new();
@@ -80,6 +85,7 @@ impl SvgRenderer {
         Ok(Some((size, alpha_mask)))
     }
 
+    /// Rasterize a trusted application-owned SVG into a pixmap.
     pub fn render_pixmap(&self, bytes: &[u8], size: SvgSize) -> Result<Pixmap, usvg::Error> {
         let tree = usvg::Tree::from_data(bytes, &self.usvg_options)?;
         let svg_size = tree.size();
