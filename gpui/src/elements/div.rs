@@ -2163,12 +2163,14 @@ impl Interactivity {
                             let cursor_offset = event.position - hitbox.origin;
                             let drag =
                                 (drag_listener)(drag_value.as_ref(), cursor_offset, window, cx);
-                            cx.active_drag = Some(AnyDrag {
-                                view: drag,
-                                value: drag_value,
-                                cursor_offset,
-                                cursor_style: drag_cursor_style,
-                            });
+                            if !window.native_file_drag_active() {
+                                cx.active_drag = Some(AnyDrag {
+                                    view: drag,
+                                    value: drag_value,
+                                    cursor_offset,
+                                    cursor_style: drag_cursor_style,
+                                });
+                            }
                             pending_mouse_down.take();
                             window.refresh();
                             cx.stop_propagation();

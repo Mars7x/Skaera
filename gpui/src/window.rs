@@ -1752,6 +1752,22 @@ impl Window {
     /// Tells the compositor to take control of window movement (Wayland and X11)
     ///
     /// Events may not be received during a move operation.
+    /// Offer local file URIs through the native desktop drag protocol.
+    pub fn start_file_drag(
+        &self,
+        paths: &[std::path::PathBuf],
+        image: Option<Arc<RenderImage>>,
+        finished: impl FnOnce(bool) + 'static,
+    ) -> bool {
+        self.platform_window
+            .start_file_drag(paths, image, Box::new(finished))
+    }
+    /// Whether the compositor owns the current file drag visual.
+    pub fn native_file_drag_active(&self) -> bool {
+        self.platform_window.native_file_drag_active()
+    }
+
+    /// Ask the compositor to move this window.
     pub fn start_window_move(&self) {
         self.platform_window.start_window_move()
     }
@@ -3525,10 +3541,13 @@ impl Window {
     fn reset_cursor_style(&self, cx: &mut App) {
         // Set the cursor only if we're the active window.
         if self.is_window_hovered() {
-            let style = self
-                .rendered_frame
-                .cursor_style(self)
-                .unwrap_or(CursorStyle::Arrow);
+            // Aera file drags keep the normal pointer even over text fields
+            // and controls. Foreign Wayland surfaces still own their cursor.
+            let style = if cx.has_active_drag() || self.native_file_drag_active() {
+                CursorStyle::Arrow
+            } else {
+                self.rendered_frame.cursor_style(self).unwrap_or(CursorStyle::Arrow)
+            };
             cx.platform.set_cursor_style(style);
         }
     }

@@ -534,6 +534,18 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn request_decorations(&self, _decorations: WindowDecorations) {}
     fn show_window_menu(&self, _position: Point<Pixels>) {}
     fn start_window_move(&self) {}
+    /// Starts a native copy-only file drag using the active pointer grab.
+    fn start_file_drag(
+        &self,
+        _paths: &[PathBuf],
+        _image: Option<std::sync::Arc<crate::RenderImage>>,
+        _finished: Box<dyn FnOnce(bool)>,
+    ) -> bool {
+        false
+    }
+    fn native_file_drag_active(&self) -> bool {
+        false
+    }
     fn start_window_resize(&self, _edge: ResizeEdge) {}
     fn window_decorations(&self) -> Decorations {
         Decorations::Server

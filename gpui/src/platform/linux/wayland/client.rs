@@ -190,6 +190,42 @@ pub struct Output {
     pub bounds: Bounds<DevicePixels>,
 }
 
+static PORTAL_TRANSFERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+struct PortalSlot;
+impl Drop for PortalSlot {
+    fn drop(&mut self) {
+        PORTAL_TRANSFERS.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+struct NativeFileDrag {
+    source: wl_data_source::WlDataSource,
+    uris: String,
+    sends: usize,
+    paths: Vec<PathBuf>,
+    portal_requested: bool,
+    portal_cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    finished: Option<Box<dyn FnOnce(bool)>>,
+    cancelled: bool,
+    icon: Option<(wl_surface::WlSurface, wl_buffer::WlBuffer)>,
+}
+impl Drop for NativeFileDrag {
+    fn drop(&mut self) {
+        if self.cancelled {
+            self.portal_cancelled
+                .store(true, std::sync::atomic::Ordering::Release);
+        }
+        if let Some(finished) = self.finished.take() {
+            finished(self.cancelled);
+        }
+        self.source.destroy();
+        if let Some((surface, buffer)) = self.icon.take() {
+            surface.destroy();
+            buffer.destroy();
+        }
+    }
+}
+
 pub(crate) struct WaylandClientState {
     serial_tracker: SerialTracker,
     globals: Globals,
@@ -199,6 +235,7 @@ pub(crate) struct WaylandClientState {
     wl_keyboard: Option<wl_keyboard::WlKeyboard>,
     cursor_shape_device: Option<wp_cursor_shape_device_v1::WpCursorShapeDeviceV1>,
     data_device: Option<wl_data_device::WlDataDevice>,
+    native_drag: Option<NativeFileDrag>,
     primary_selection: Option<zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1>,
     text_input: Option<zwp_text_input_v3::ZwpTextInputV3>,
     pre_edit_text: Option<String>,
@@ -240,6 +277,8 @@ pub(crate) struct WaylandClientState {
 }
 
 pub struct DragState {
+    ready: bool,
+    drop_pending: bool,
     data_offer: Option<wl_data_offer::WlDataOffer>,
     window: Option<WaylandWindowStatePtr>,
     position: Point<Pixels>,
@@ -274,6 +313,154 @@ pub(crate) enum PendingActivation {
 pub struct WaylandClientStatePtr(Weak<RefCell<WaylandClientState>>);
 
 impl WaylandClientStatePtr {
+    pub fn native_file_drag_active(&self) -> bool {
+        self.get_client().borrow().native_drag.is_some()
+    }
+    pub fn start_file_drag(
+        &self,
+        paths: &[PathBuf],
+        image: Option<std::sync::Arc<crate::RenderImage>>,
+        finished: Box<dyn FnOnce(bool)>,
+    ) -> bool {
+        if paths.is_empty() || paths.len() > 1024 {
+            return false;
+        }
+        let mut uris = String::new();
+        for path in paths {
+            let Ok(uri) = Url::from_file_path(path) else {
+                return false;
+            };
+            uris.push_str(uri.as_str());
+            uris.push_str("\r\n");
+            if uris.len() > 1024 * 1024 {
+                return false;
+            }
+        }
+        let client = self.get_client();
+        let mut state = client.borrow_mut();
+        if state.native_drag.is_some() || state.button_pressed != Some(MouseButton::Left) {
+            return false;
+        }
+        let (Some(manager), Some(device), Some(window)) = (
+            state.globals.data_device_manager.as_ref(),
+            state.data_device.as_ref(),
+            state.mouse_focused_window.as_ref(),
+        ) else {
+            return false;
+        };
+        let source = manager.create_data_source(&state.globals.qh, ());
+        source.offer(FILE_LIST_MIME_TYPE.into());
+        source.offer("application/vnd.portal.filetransfer".into());
+        source.offer("text/plain;charset=utf-8".into());
+        source.offer("text/plain".into());
+        source.set_actions(DndAction::Copy);
+        let icon_offset = image.as_ref().map_or((0, 0), |image| {
+            let size = image.size(0);
+            (
+                -(u32::from(size.width) as i32 / 4),
+                -(u32::from(size.height) as i32 / 4),
+            )
+        });
+        let icon = image.and_then(|image| {
+            use std::io::Write;
+            use std::os::fd::{AsFd, FromRawFd};
+            let size = image.size(0);
+            let width = u32::from(size.width);
+            let height = u32::from(size.height);
+            if width == 0 || height == 0 || width > 512 || height > 512 {
+                return None;
+            }
+            let mut bytes = image.as_bytes(0)?.to_vec();
+            if bytes.len() != (width * height * 4) as usize {
+                return None;
+            }
+            // wl_shm ARGB8888 uses premultiplied BGRA bytes on little-endian Linux.
+            let radius = width as f32 * 0.125;
+            for (index, pixel) in bytes.chunks_exact_mut(4).enumerate() {
+                let x = (index as u32 % width) as f32 + 0.5;
+                let y = (index as u32 / width) as f32 + 0.5;
+                let dx = (radius - x).max(x - (width as f32 - radius)).max(0.);
+                let dy = (radius - y).max(y - (height as f32 - radius)).max(0.);
+                let coverage = (radius + 0.5 - (dx * dx + dy * dy).sqrt()).clamp(0., 1.);
+                pixel[3] = (pixel[3] as f32 * coverage).round() as u8;
+                let a = pixel[3] as u16;
+                for channel in &mut pixel[..3] {
+                    *channel = ((*channel as u16 * a + 127) / 255) as u8;
+                }
+            }
+            let fd = unsafe { libc::memfd_create(c"aera-drag".as_ptr(), libc::MFD_CLOEXEC) };
+            if fd < 0 {
+                return None;
+            }
+            let mut file = unsafe { std::fs::File::from_raw_fd(fd) };
+            file.write_all(&bytes).ok()?;
+            let pool = state.globals.shm.create_pool(
+                file.as_fd(),
+                bytes.len() as i32,
+                &state.globals.qh,
+                (),
+            );
+            let buffer = pool.create_buffer(
+                0,
+                width as i32,
+                height as i32,
+                width as i32 * 4,
+                wl_shm::Format::Argb8888,
+                &state.globals.qh,
+                (),
+            );
+            pool.destroy();
+            let surface = state
+                .globals
+                .compositor
+                .create_surface(&state.globals.qh, ());
+            surface.set_buffer_scale(2);
+            Some((surface, buffer))
+        });
+        device.start_drag(
+            Some(&source),
+            &window.surface(),
+            icon.as_ref().map(|(s, _)| s),
+            state.serial_tracker.get(SerialKind::MousePress),
+        );
+        if let Some((surface, buffer)) = &icon {
+            if surface.version() >= 5 {
+                surface.offset(icon_offset.0, icon_offset.1);
+                surface.attach(Some(buffer), 0, 0);
+            } else {
+                surface.attach(Some(buffer), icon_offset.0, icon_offset.1);
+            }
+            surface.damage(0, 0, i32::MAX, i32::MAX);
+            surface.commit();
+        }
+        let serial = state.serial_tracker.get(SerialKind::MouseEnter);
+        state.cursor_style = Some(CursorStyle::Arrow);
+        if let Some(device) = &state.cursor_shape_device {
+            device.set_shape(serial, CursorStyle::Arrow.to_shape());
+        } else if let (Some(pointer), Some(window)) =
+            (state.wl_pointer.clone(), state.mouse_focused_window.clone())
+        {
+            state.cursor.set_icon(
+                &pointer,
+                serial,
+                CursorStyle::Arrow.to_icon_names(),
+                window.primary_output_scale(),
+            );
+        }
+        state.native_drag = Some(NativeFileDrag {
+            source,
+            uris,
+            icon,
+            sends: 0,
+            paths: paths.to_vec(),
+            portal_requested: false,
+            portal_cancelled: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            finished: Some(finished),
+            cancelled: true,
+        });
+        true
+    }
+
     pub fn get_client(&self) -> Rc<RefCell<WaylandClientState>> {
         self.0
             .upgrade()
@@ -559,6 +746,7 @@ impl WaylandClient {
             wl_keyboard: None,
             cursor_shape_device: None,
             data_device,
+            native_drag: None,
             primary_selection,
             text_input: None,
             pre_edit_text: None,
@@ -572,6 +760,8 @@ impl WaylandClient {
             keymap_state: None,
             compose_state: None,
             drag: DragState {
+                ready: false,
+                drop_pending: false,
                 data_offer: None,
                 window: None,
                 position: Point::default(),
@@ -1962,6 +2152,15 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                         return;
                     };
 
+                    if !state
+                        .data_offers
+                        .iter()
+                        .any(|o| o.inner == data_offer && o.has_mime_type(FILE_LIST_MIME_TYPE))
+                    {
+                        data_offer.accept(serial, None);
+                        return;
+                    }
+                    data_offer.accept(serial, Some(FILE_LIST_MIME_TYPE.into()));
                     const ACTIONS: DndAction = DndAction::Copy;
                     data_offer.set_actions(ACTIONS, ACTIONS);
 
@@ -1972,6 +2171,15 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                     let fd = pipe.read;
                     drop(pipe.write);
 
+                    if let Some(old) = state.drag.data_offer.take() {
+                        state.data_offers.retain(|o| o.inner != old);
+                        old.destroy();
+                    }
+                    state.drag.data_offer = Some(data_offer.clone());
+                    state.drag.window = Some(drag_window.clone());
+                    state.drag.position = Point::new(x.into(), y.into());
+                    state.drag.ready = false;
+                    state.drag.drop_pending = false;
                     let read_task = state.common.background_executor.spawn(async {
                         let buffer = unsafe { read_fd(fd)? };
                         let text = String::from_utf8(buffer)?;
@@ -1983,40 +2191,72 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                         .common
                         .foreground_executor
                         .spawn(async move {
-                            let file_list = match read_task.await {
-                                Ok(list) => list,
+                            let result = read_task.await.and_then(|file_list| {
+                                if file_list.len() > 1024 * 1024 {
+                                    anyhow::bail!("File offer exceeds byte budget");
+                                }
+                                let mut paths = SmallVec::new();
+                                for line in file_list
+                                    .lines()
+                                    .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                                {
+                                    if paths.len() == 1024 {
+                                        anyhow::bail!("File offer exceeds item budget");
+                                    }
+                                    let uri = Url::parse(line)?;
+                                    let path = uri.to_file_path().map_err(|_| {
+                                        anyhow::anyhow!("Only local file URIs are supported")
+                                    })?;
+                                    paths.push(path);
+                                }
+                                if paths.is_empty() {
+                                    anyhow::bail!("Empty file offer");
+                                }
+                                Ok(paths)
+                            });
+                            let client = this.get_client();
+                            let mut state = client.borrow_mut();
+                            // Leave/new Enter invalidates the in-flight URI read.
+                            if state.drag.data_offer.as_ref() != Some(&data_offer) {
+                                return;
+                            }
+                            let paths = match result {
+                                Ok(paths) => paths,
                                 Err(err) => {
-                                    log::error!("error reading drag and drop pipe: {err:?}");
+                                    log::error!("file offer rejected: {err}");
+                                    state.drag.data_offer.take();
+                                    state.data_offers.retain(|o| o.inner != data_offer);
+                                    data_offer.destroy();
+                                    state.drag.window = None;
+                                    drop(state);
+                                    drag_window.handle_input(PlatformInput::FileDrop(
+                                        FileDropEvent::Exited,
+                                    ));
                                     return;
                                 }
                             };
-
-                            let paths: SmallVec<[_; 2]> = file_list
-                                .lines()
-                                .filter_map(|path| Url::parse(path).log_err())
-                                .filter_map(|url| url.to_file_path().log_err())
-                                .collect();
-                            let position = Point::new(x.into(), y.into());
-
-                            // Prevent dropping text from other programs.
-                            if paths.is_empty() {
+                            let position = state.drag.position;
+                            state.drag.ready = true;
+                            let submit = state.drag.drop_pending;
+                            if submit {
+                                data_offer.finish();
+                                state.data_offers.retain(|o| o.inner != data_offer);
                                 data_offer.destroy();
-                                return;
+                                state.drag.data_offer = None;
+                                state.drag.window = None;
                             }
-
-                            let input = PlatformInput::FileDrop(FileDropEvent::Entered {
-                                position,
-                                paths: crate::ExternalPaths(paths),
-                            });
-
-                            let client = this.get_client();
-                            let mut state = client.borrow_mut();
-                            state.drag.data_offer = Some(data_offer);
-                            state.drag.window = Some(drag_window.clone());
-                            state.drag.position = position;
-
                             drop(state);
-                            drag_window.handle_input(input);
+                            drag_window.handle_input(PlatformInput::FileDrop(
+                                FileDropEvent::Entered {
+                                    position,
+                                    paths: crate::ExternalPaths(paths),
+                                },
+                            ));
+                            if submit {
+                                drag_window.handle_input(PlatformInput::FileDrop(
+                                    FileDropEvent::Submit { position },
+                                ));
+                            }
                         })
                         .detach();
                 }
@@ -2027,16 +2267,23 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                 };
                 let position = Point::new(x.into(), y.into());
                 state.drag.position = position;
+                if !state.drag.ready {
+                    return;
+                }
 
                 let input = PlatformInput::FileDrop(FileDropEvent::Pending { position });
                 drop(state);
                 drag_window.handle_input(input);
             }
             wl_data_device::Event::Leave => {
+                if state.drag.drop_pending {
+                    return;
+                }
                 let Some(drag_window) = state.drag.window.clone() else {
                     return;
                 };
                 let data_offer = state.drag.data_offer.clone().unwrap();
+                state.data_offers.retain(|o| o.inner != data_offer);
                 data_offer.destroy();
 
                 state.drag.data_offer = None;
@@ -2047,11 +2294,16 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                 drag_window.handle_input(input);
             }
             wl_data_device::Event::Drop => {
+                if !state.drag.ready && state.drag.window.is_some() {
+                    state.drag.drop_pending = true;
+                    return;
+                }
                 let Some(drag_window) = state.drag.window.clone() else {
                     return;
                 };
                 let data_offer = state.drag.data_offer.clone().unwrap();
                 data_offer.finish();
+                state.data_offers.retain(|o| o.inner != data_offer);
                 data_offer.destroy();
 
                 state.drag.data_offer = None;
@@ -2085,13 +2337,6 @@ impl Dispatch<wl_data_offer::WlDataOffer, ()> for WaylandClientStatePtr {
         let mut state = client.borrow_mut();
 
         if let wl_data_offer::Event::Offer { mime_type } = event {
-            // Drag and drop
-            if mime_type == FILE_LIST_MIME_TYPE {
-                let serial = state.serial_tracker.get(SerialKind::DataDevice);
-                let mime_type = mime_type.clone();
-                data_offer.accept(serial, Some(mime_type));
-            }
-
             // Clipboard
             if let Some(offer) = state
                 .data_offers
@@ -2116,6 +2361,121 @@ impl Dispatch<wl_data_source::WlDataSource, ()> for WaylandClientStatePtr {
         let client = this.get_client();
         let mut state = client.borrow_mut();
 
+        if state
+            .native_drag
+            .as_ref()
+            .is_some_and(|d| d.source == *data_source)
+        {
+            match event {
+                wl_data_source::Event::Send { mime_type, fd } => {
+                    if mime_type == "application/vnd.portal.filetransfer" {
+                        let drag = state.native_drag.as_mut().unwrap();
+                        if drag.portal_requested {
+                            return;
+                        }
+                        drag.portal_requested = true;
+                        if PORTAL_TRANSFERS
+                            .fetch_update(
+                                std::sync::atomic::Ordering::Relaxed,
+                                std::sync::atomic::Ordering::Relaxed,
+                                |n| (n < 8).then_some(n + 1),
+                            )
+                            .is_err()
+                        {
+                            return;
+                        }
+                        let slot = PortalSlot;
+                        let cancelled = drag.portal_cancelled.clone();
+                        let paths = drag.paths.clone();
+                        let executor = state.common.background_executor.clone();
+                        let timer = executor.clone();
+                        let work = executor.spawn(async move {
+                            use std::os::unix::fs::OpenOptionsExt;
+                            // Read-only grants, eight descriptors per D-Bus message.
+                            // Nonblocking opens cannot hang on an accidentally selected FIFO.
+                            let proxy = ashpd::documents::FileTransfer::new().await?;
+                            let key = proxy.start_transfer(false, true).await?;
+                            let add = async {
+                                for batch in paths.chunks(8) {
+                                    let mut files = Vec::new();
+                                    for path in batch {
+                                        let file = std::fs::OpenOptions::new()
+                                            .read(true)
+                                            .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
+                                            .open(path)?;
+                                        let m = file.metadata()?;
+                                        if !m.is_file() && !m.is_dir() {
+                                            anyhow::bail!("Unsupported transfer object");
+                                        }
+                                        files.push(file);
+                                    }
+                                    proxy.add_files(&key, &files).await?;
+                                }
+                                anyhow::Ok(())
+                            }
+                            .await;
+                            if let Err(error) = add {
+                                let _ = proxy.stop_transfer(&key).await;
+                                return Err(error);
+                            }
+                            if cancelled.load(std::sync::atomic::Ordering::Acquire) {
+                                let _ = proxy.stop_transfer(&key).await;
+                                anyhow::bail!("Drag cancelled");
+                            }
+                            anyhow::Ok((proxy, key, slot))
+                        });
+                        let this = this.clone();
+                        state
+                            .common
+                            .foreground_executor
+                            .spawn(async move {
+                                match work.await {
+                                    Ok((proxy, key, slot)) => {
+                                        this.get_client()
+                                            .borrow()
+                                            .clipboard
+                                            .send_internal(fd, key.as_bytes().to_vec());
+                                        // Retrieval autostops the grant. Clean up unclaimed keys
+                                        // too, without cutting off a target's asynchronous retrieval.
+                                        let executor = timer.clone();
+                                        executor
+                                            .spawn(async move {
+                                                timer.timer(Duration::from_secs(30)).await;
+                                                let _ = proxy.stop_transfer(&key).await;
+                                                drop(slot);
+                                            })
+                                            .detach();
+                                    }
+                                    Err(error) => {
+                                        log::warn!("File transfer portal unavailable: {error}")
+                                    }
+                                }
+                            })
+                            .detach();
+                    } else if matches!(
+                        mime_type.as_str(),
+                        FILE_LIST_MIME_TYPE | "text/plain;charset=utf-8" | "text/plain"
+                    ) {
+                        let drag = state.native_drag.as_mut().unwrap();
+                        if drag.sends >= 8 {
+                            return;
+                        }
+                        drag.sends += 1;
+                        let bytes = state.native_drag.as_ref().unwrap().uris.as_bytes().to_vec();
+                        state.clipboard.send_internal(fd, bytes);
+                    }
+                }
+                wl_data_source::Event::Cancelled | wl_data_source::Event::DndFinished => {
+                    if let Some(drag) = &mut state.native_drag {
+                        drag.cancelled = matches!(event, wl_data_source::Event::Cancelled);
+                    }
+                    state.native_drag = None;
+                    state.button_pressed = None;
+                }
+                _ => {}
+            }
+            return;
+        }
         match event {
             wl_data_source::Event::Send { mime_type, fd } => {
                 state.clipboard.send(mime_type, fd);

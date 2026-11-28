@@ -1119,6 +1119,19 @@ impl PlatformWindow for WaylandWindow {
         );
     }
 
+    fn start_file_drag(
+        &self,
+        paths: &[std::path::PathBuf],
+        image: Option<Arc<crate::RenderImage>>,
+        finished: Box<dyn FnOnce(bool)>,
+    ) -> bool {
+        let state = self.borrow();
+        state.client.start_file_drag(paths, image, finished)
+    }
+    fn native_file_drag_active(&self) -> bool {
+        self.borrow().client.native_file_drag_active()
+    }
+
     fn start_window_move(&self) {
         let state = self.borrow();
         let Some(toplevel) = &state.toplevel else {
