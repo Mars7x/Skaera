@@ -1227,7 +1227,13 @@ fn vs_poly_sprite(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index
 
 @fragment
 fn fs_poly_sprite(input: PolySpriteVarying) -> @location(0) vec4<f32> {
-    let sample = textureSample(t_sprite, s_sprite, input.tile_position);
+    // Clamp to this tile's texel centers, not the whole atlas. Fractional
+    // bounds and downscaling must never sample a neighbouring cached image.
+    let tile = b_poly_sprites[input.sprite_id].tile;
+    let atlas_size = vec2<f32>(textureDimensions(t_sprite, 0));
+    let uv_min = (vec2<f32>(tile.bounds.origin) + vec2<f32>(0.5)) / atlas_size;
+    let uv_max = (vec2<f32>(tile.bounds.origin + tile.bounds.size) - vec2<f32>(0.5)) / atlas_size;
+    let sample = textureSample(t_sprite, s_sprite, clamp(input.tile_position, uv_min, uv_max));
     // Alpha clip after using the derivatives.
     if (any(input.clip_distances < vec4<f32>(0.0))) {
         return vec4<f32>(0.0);
