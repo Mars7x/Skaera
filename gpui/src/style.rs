@@ -574,15 +574,35 @@ impl Style {
             _ => {
                 let mut min = bounds.origin;
                 let mut max = bounds.bottom_right();
+                // Clipped to the element's own rounded corners, as it paints
+                // them: inside a border, by the border's inner curve.
+                let mut corner_radii = self
+                    .corner_radii
+                    .to_pixels(rem_size)
+                    .clamp_radii_for_quad_size(bounds.size);
 
                 if self
                     .border_color
                     .is_some_and(|color| !color.is_transparent())
                 {
-                    min.x += self.border_widths.left.to_pixels(rem_size);
-                    max.x -= self.border_widths.right.to_pixels(rem_size);
-                    min.y += self.border_widths.top.to_pixels(rem_size);
-                    max.y -= self.border_widths.bottom.to_pixels(rem_size);
+                    let borders = self.border_widths.to_pixels(rem_size);
+                    min.x += borders.left;
+                    max.x -= borders.right;
+                    min.y += borders.top;
+                    max.y -= borders.bottom;
+                    let inset = |radius: Pixels, a: Pixels, b: Pixels| {
+                        (radius - a.max(b)).max(Pixels::ZERO)
+                    };
+                    corner_radii = Corners {
+                        top_left: inset(corner_radii.top_left, borders.top, borders.left),
+                        top_right: inset(corner_radii.top_right, borders.top, borders.right),
+                        bottom_right: inset(
+                            corner_radii.bottom_right,
+                            borders.bottom,
+                            borders.right,
+                        ),
+                        bottom_left: inset(corner_radii.bottom_left, borders.bottom, borders.left),
+                    };
                 }
 
                 let bounds = match (
@@ -605,7 +625,10 @@ impl Style {
                     (false, false) => Bounds::from_corners(min, max),
                 };
 
-                Some(ContentMask { bounds })
+                Some(ContentMask {
+                    bounds,
+                    corner_radii: corner_radii.clamp_radii_for_quad_size(bounds.size),
+                })
             }
         }
     }
@@ -700,29 +723,23 @@ impl Style {
                 self.border_style,
             );
 
-            window.with_content_mask(Some(ContentMask { bounds: top_bounds }), |window| {
+            window.with_content_mask(Some(ContentMask::new(top_bounds)), |window| {
                 window.paint_quad(quad.clone());
             });
             window.with_content_mask(
-                Some(ContentMask {
-                    bounds: right_bounds,
-                }),
+                Some(ContentMask::new(right_bounds)),
                 |window| {
                     window.paint_quad(quad.clone());
                 },
             );
             window.with_content_mask(
-                Some(ContentMask {
-                    bounds: bottom_bounds,
-                }),
+                Some(ContentMask::new(bottom_bounds)),
                 |window| {
                     window.paint_quad(quad.clone());
                 },
             );
             window.with_content_mask(
-                Some(ContentMask {
-                    bounds: left_bounds,
-                }),
+                Some(ContentMask::new(left_bounds)),
                 |window| {
                     window.paint_quad(quad);
                 },

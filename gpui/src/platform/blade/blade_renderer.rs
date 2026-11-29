@@ -6,7 +6,7 @@ use super::blade_backdrop::{
 };
 use super::{BladeAtlas, BladeContext};
 use crate::{
-    Backdrop, Background, Bounds, DevicePixels, GpuSpecs, MonochromeSprite, Path, Point,
+    Backdrop, Background, Bounds, ContentMask, DevicePixels, GpuSpecs, MonochromeSprite, Path, Point,
     PolychromeSprite, PrimitiveBatch, Quad, ScaledPixels, Scene, Shadow, Size, Underline,
 };
 use blade_graphics as gpu;
@@ -40,6 +40,29 @@ impl From<Bounds<ScaledPixels>> for PodBounds {
         Self {
             origin: [bounds.origin.x.0, bounds.origin.y.0],
             size: [bounds.size.width.0, bounds.size.height.0],
+        }
+    }
+}
+
+/// A content mask, as the shaders take it: its bounds and corner radii.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+pub(crate) struct PodContentMask {
+    bounds: PodBounds,
+    corner_radii: [f32; 4],
+}
+
+impl From<&ContentMask<ScaledPixels>> for PodContentMask {
+    fn from(mask: &ContentMask<ScaledPixels>) -> Self {
+        let radii = &mask.corner_radii;
+        Self {
+            bounds: mask.bounds.into(),
+            corner_radii: [
+                radii.top_left.0,
+                radii.top_right.0,
+                radii.bottom_right.0,
+                radii.bottom_left.0,
+            ],
         }
     }
 }
@@ -145,6 +168,8 @@ struct PathRasterizationVertex {
     /// Gradient reference box: the whole path, so a clipped path keeps its
     /// gradient stops where the unclipped path would have them.
     gradient_bounds: Bounds<ScaledPixels>,
+    /// The content mask, for its rounded corners.
+    content_mask: ContentMask<ScaledPixels>,
 }
 
 struct BladePipelines {
@@ -753,6 +778,7 @@ impl BladeRenderer {
                     color: path.color,
                     bounds: path.clipped_bounds(),
                     gradient_bounds: path.bounds,
+                    content_mask: path.content_mask.clone(),
                 }));
             }
             let vertex_buf = unsafe { self.instance_belt.alloc_typed(&vertices, &self.gpu) };
@@ -923,7 +949,7 @@ impl BladeRenderer {
                 let radii = backdrop.corner_radii;
                 BackdropInstance {
                     bounds: backdrop.bounds.into(),
-                    content_mask: backdrop.content_mask.bounds.into(),
+                    content_mask: (&backdrop.content_mask).into(),
                     corner_radii: [
                         radii.top_left.0,
                         radii.top_right.0,

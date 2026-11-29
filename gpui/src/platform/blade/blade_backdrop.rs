@@ -27,7 +27,7 @@
 //! area, not the window. Frames without backdrops do none of this, and the
 //! scratch textures are released after a while without them.
 
-use super::blade_renderer::PodBounds;
+use super::blade_renderer::{PodBounds, PodContentMask};
 use crate::{Backdrop, Bounds, ScaledPixels};
 use blade_graphics as gpu;
 use bytemuck::{Pod, Zeroable};
@@ -80,7 +80,7 @@ pub(crate) struct BlurRegion {
 #[derive(Clone, Copy, Pod, Zeroable)]
 pub(crate) struct BackdropInstance {
     pub bounds: PodBounds,
-    pub content_mask: PodBounds,
+    pub content_mask: PodContentMask,
     pub corner_radii: [f32; 4],
     /// Where the copied box starts in the frame...
     pub frame_origin: [f32; 2],
@@ -475,6 +475,7 @@ mod tests {
                     origin: point(ScaledPixels(0.), ScaledPixels(0.)),
                     size: size(ScaledPixels(10000.), ScaledPixels(10000.)),
                 },
+                ..Default::default()
             },
             corner_radii: Corners::default(),
             opacity: 1.,

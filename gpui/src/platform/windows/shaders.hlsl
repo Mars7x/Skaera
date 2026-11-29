@@ -464,6 +464,7 @@ struct Quad {
     uint border_style;
     Bounds bounds;
     Bounds content_mask;
+    Corners content_mask_corner_radii;
     Background background;
     Hsla border_color;
     Corners corner_radii;
@@ -819,6 +820,7 @@ struct Shadow {
     Bounds bounds;
     Corners corner_radii;
     Bounds content_mask;
+    Corners content_mask_corner_radii;
     Hsla color;
     Bounds element_bounds;
 };
@@ -1010,6 +1012,7 @@ struct Underline {
     uint pad;
     Bounds bounds;
     Bounds content_mask;
+    Corners content_mask_corner_radii;
     Hsla color;
     float thickness;
     uint wavy;
@@ -1084,6 +1087,7 @@ struct MonochromeSprite {
     uint pad;
     Bounds bounds;
     Bounds content_mask;
+    Corners content_mask_corner_radii;
     Hsla color;
     AtlasTile tile;
     TransformationMatrix transformation;
@@ -1141,6 +1145,7 @@ struct PolychromeSprite {
     float opacity;
     Bounds bounds;
     Bounds content_mask;
+    Corners content_mask_corner_radii;
     Corners corner_radii;
     AtlasTile tile;
 };

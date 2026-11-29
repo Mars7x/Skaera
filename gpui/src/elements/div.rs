@@ -1960,11 +1960,23 @@ impl Interactivity {
             } else {
                 scroll_offset.y = scroll_offset.y.clamp(-scroll_max.height, px(0.));
             }
-            // A glide that reached the end stops there, rather than pressing on.
-            if *scroll_offset != unclamped
-                && let Some(motion) = self.wheel_motion.as_ref()
-            {
-                motion.borrow_mut().reset();
+            if let Some(motion) = self.wheel_motion.as_ref() {
+                let mut motion = motion.borrow_mut();
+                // Fork: content that shrank under the offset settles it at
+                // the new end over a few frames (`super::wheel_motion`).
+                let settling = if scroll_to_bottom {
+                    None
+                } else {
+                    motion.settle(unclamped, *scroll_offset, bounds.size, std::time::Instant::now())
+                };
+                if let Some(settling) = settling {
+                    *scroll_offset = settling;
+                    window.request_animation_frame();
+                } else if *scroll_offset != unclamped {
+                    // A glide that reached the end stops there, rather than
+                    // pressing on.
+                    motion.reset();
+                }
             }
 
             if let Some(mut scroll_handle_state) = tracked_scroll_handle {
@@ -2678,7 +2690,7 @@ impl Interactivity {
                     if let Some(motion) = wheel_motion.as_ref() {
                         let mut motion = motion.borrow_mut();
                         if event.delta.precise() {
-                            motion.reset();
+                            motion.precise_input();
                         } else {
                             let now =
                                 motion.input(point(delta_x, delta_y), std::time::Instant::now());

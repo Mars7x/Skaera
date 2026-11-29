@@ -926,6 +926,7 @@ mod tests {
     fn mask() -> ContentMask<ScaledPixels> {
         ContentMask {
             bounds: rect(0., 0., 1000., 1000.),
+            ..Default::default()
         }
     }
 

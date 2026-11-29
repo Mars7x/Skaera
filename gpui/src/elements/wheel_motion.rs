@@ -12,8 +12,14 @@
 //! once rather than queueing a long flight.
 //!
 //! Ported from Aera's `scrolling.rs` (fork addition; see the fork README).
+//!
+//! The container's content shrinking under the scroll position (a tab
+//! switched to a shorter one, rows removed) would clamp the offset to the new
+//! end at once, jumping the view; instead it settles there over
+//! [`SETTLE_SECONDS`], eased out. A resize of the container itself still
+//! clamps at once, as does any wheel or touchpad input.
 
-use crate::{Pixels, Point, point, px};
+use crate::{Pixels, Point, Size, point, px};
 use std::time::Instant;
 
 /// The share of each notch that waits to glide in.
@@ -25,12 +31,21 @@ const RATE: f32 = 26.;
 /// A glide whose next frame comes later than this is dropped: the window was
 /// hidden or stalled, and finishing it late would surprise.
 const STALE_SECONDS: f32 = 0.2;
+/// How long the offset takes to settle onto content that shrank under it.
+const SETTLE_SECONDS: f32 = 0.28;
 
 /// One scroll container's glide in progress.
 #[derive(Debug, Default)]
 pub(crate) struct WheelMotion {
     rest: Point<f32>,
     frame: Option<Instant>,
+    /// Settling onto shrunk content: the offset it started from, and when.
+    settle: Option<(Point<Pixels>, Instant)>,
+    /// The container's size last frame.
+    viewport: Option<Size<Pixels>>,
+    /// Whether scrolling input came since the last frame: an offset past the
+    /// end is then the input's doing, and clamps at once.
+    scrolled: bool,
 }
 
 impl WheelMotion {
@@ -38,6 +53,8 @@ impl WheelMotion {
     /// waits for [`WheelMotion::step`].
     pub(crate) fn input(&mut self, delta: Point<Pixels>, now: Instant) -> Point<Pixels> {
         self.frame = Some(now);
+        self.settle = None;
+        self.scrolled = true;
         let x = Self::queue(&mut self.rest.x, f32::from(delta.x));
         let y = Self::queue(&mut self.rest.y, f32::from(delta.y));
         point(px(x), px(y))
@@ -90,14 +107,86 @@ impl WheelMotion {
 
     /// Drops any glide in progress.
     pub(crate) fn reset(&mut self) {
-        *self = Self::default();
+        *self = Self {
+            viewport: self.viewport,
+            scrolled: self.scrolled,
+            ..Self::default()
+        };
+    }
+
+    /// Precise scrolling input (a touchpad), which moves at once: drops any
+    /// glide in progress.
+    pub(crate) fn precise_input(&mut self) {
+        self.reset();
+        self.scrolled = true;
+    }
+
+    /// The offset to show on the frame painted at `now`, given the offset
+    /// as it stands (`offset`) and clamped to the content (`clamped`), in a
+    /// container of `viewport`'s size: the clamped one, or on its way there
+    /// when the content shrank under the offset. `None` when that's the
+    /// clamped one; otherwise the next frame should come.
+    pub(crate) fn settle(
+        &mut self,
+        offset: Point<Pixels>,
+        clamped: Point<Pixels>,
+        viewport: Size<Pixels>,
+        now: Instant,
+    ) -> Option<Point<Pixels>> {
+        let resized = self.viewport.replace(viewport) != Some(viewport);
+        let scrolled = std::mem::take(&mut self.scrolled);
+        if resized || scrolled || self.frame.is_some() {
+            // Resized, or scrolled into the end: clamp at once.
+            self.settle = None;
+            return None;
+        }
+        if self.settle.is_none() && offset != clamped {
+            self.settle = Some((offset, now));
+        }
+        let (from, start) = self.settle?;
+        let t = now.saturating_duration_since(start).as_secs_f32() / SETTLE_SECONDS;
+        if t >= 1. {
+            self.settle = None;
+            return None;
+        }
+        let eased = 1. - (1. - t).powi(3);
+        Some(point(
+            from.x + (clamped.x - from.x) * eased,
+            from.y + (clamped.y - from.y) * eased,
+        ))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::size;
     use std::time::Duration;
+
+    #[test]
+    fn shrunk_content_settles_the_offset_but_a_resize_clamps_at_once() {
+        let start = Instant::now();
+        let viewport = size(px(400.), px(300.));
+        let mut motion = WheelMotion::default();
+        // In range, on a first frame: nothing to do.
+        let at = point(px(0.), px(-500.));
+        assert_eq!(motion.settle(at, at, viewport, start), None);
+        // The content shrinks: the offset eases from -500 toward -200.
+        let end = point(px(0.), px(-200.));
+        let first = motion.settle(at, end, viewport, start).unwrap();
+        assert_eq!(first, at);
+        let later = start + Duration::from_millis(100);
+        let mid = motion.settle(first, end, viewport, later).unwrap();
+        assert!(mid.y > px(-500.) && mid.y < px(-200.), "{mid:?}");
+        let done = start + Duration::from_millis(300);
+        assert_eq!(motion.settle(mid, end, viewport, done), None);
+        // A larger window clamps at once...
+        let bigger = size(px(400.), px(600.));
+        assert_eq!(motion.settle(at, end, bigger, done), None);
+        // ...as does a touchpad scrolling past the end.
+        motion.precise_input();
+        assert_eq!(motion.settle(at, end, bigger, done), None);
+    }
 
     fn run(motion: &mut WheelMotion, start: Instant) -> f32 {
         let mut moved = 0.;

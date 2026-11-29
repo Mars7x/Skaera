@@ -1397,27 +1397,61 @@ pub(crate) struct DispatchEventResult {
 }
 
 /// Indicates which region of the window is visible. Content falling outside of this mask will not be
-/// rendered. Currently, only rectangular content masks are supported, but we give the mask its own type
-/// to leave room to support more complex shapes in the future.
+/// rendered: a rectangle, with rounded corners where `corner_radii` says (an element that clips its
+/// overflow clips to its own rounded corners).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[repr(C)]
 pub struct ContentMask<P: Clone + Debug + Default + PartialEq> {
     /// The bounds
     pub bounds: Bounds<P>,
+    /// The radius of each corner; zero for a square one.
+    pub corner_radii: Corners<P>,
 }
 
 impl ContentMask<Pixels> {
+    /// A rectangular mask, with square corners.
+    pub fn new(bounds: Bounds<Pixels>) -> Self {
+        ContentMask {
+            bounds,
+            corner_radii: Corners::default(),
+        }
+    }
+
     /// Scale the content mask's pixel units by the given scaling factor.
     pub fn scale(&self, factor: f32) -> ContentMask<ScaledPixels> {
         ContentMask {
             bounds: self.bounds.scale(factor),
+            corner_radii: self.corner_radii.scale(factor),
         }
     }
 
-    /// Intersect the content mask with the given content mask.
+    /// Intersect the content mask with the given content mask. Each corner
+    /// of the intersection keeps the rounding of a mask whose own corner it
+    /// is (the larger, if both), and is square otherwise: exact for masks
+    /// nested inside one another or sharing a corner, as clipped elements
+    /// are, and an approximation where a rounded corner is cut across.
     pub fn intersect(&self, other: &Self) -> Self {
         let bounds = self.bounds.intersect(&other.bounds);
-        ContentMask { bounds }
+        let corner = |at: fn(&Bounds<Pixels>) -> Point<Pixels>,
+                      radius: fn(&Corners<Pixels>) -> Pixels| {
+            let here = at(&bounds);
+            [self, other]
+                .into_iter()
+                .filter(|mask| at(&mask.bounds) == here)
+                .map(|mask| radius(&mask.corner_radii))
+                .fold(Pixels::ZERO, cmp::max)
+        };
+        let corner_radii = Corners {
+            top_left: corner(|b| b.origin, |r| r.top_left),
+            top_right: corner(|b| b.top_right(), |r| r.top_right),
+            bottom_right: corner(|b| b.bottom_right(), |r| r.bottom_right),
+            bottom_left: corner(|b| b.bottom_left(), |r| r.bottom_left),
+        }
+        .clamp_radii_for_quad_size(bounds.size);
+        ContentMask {
+            bounds,
+            corner_radii,
+        }
     }
 }
 
@@ -2735,6 +2769,7 @@ impl Window {
                     origin: Point::default(),
                     size: self.viewport_size,
                 },
+                corner_radii: Corners::default(),
             })
     }
 
@@ -5555,4 +5590,31 @@ mod text_shadow_tests {
         let total: u32 = blurred.iter().map(|&v| v as u32).sum();
         assert!((total as i32 - 4 * 255).abs() < 40, "{total}");
     }
+
+    #[test]
+    fn intersected_masks_keep_the_rounded_corners_they_share() {
+        use crate::{Bounds, ContentMask, Corners, point, px, size};
+        let rounded = |x: f32, y: f32, w: f32, h: f32, r: f32| ContentMask {
+            bounds: Bounds::new(point(px(x), px(y)), size(px(w), px(h))),
+            corner_radii: Corners::all(px(r)),
+        };
+        // A scroll area below a header, in a rounded page: its bottom corners
+        // are the page's, its top ones are square.
+        let page = rounded(0., 0., 400., 300., 12.);
+        let scroll = ContentMask::new(Bounds::new(point(px(0.), px(40.)), size(px(400.), px(260.))));
+        let mask = page.intersect(&scroll);
+        assert_eq!(mask.bounds, scroll.bounds);
+        assert_eq!(mask.corner_radii.top_left, px(0.));
+        assert_eq!(mask.corner_radii.top_right, px(0.));
+        assert_eq!(mask.corner_radii.bottom_right, px(12.));
+        assert_eq!(mask.corner_radii.bottom_left, px(12.));
+        // Nested inside, a rounded child keeps its own corners.
+        let child = rounded(20., 60., 100., 100., 8.);
+        assert_eq!(mask.intersect(&child).corner_radii, Corners::all(px(8.)));
+        // Sharing a corner, the larger rounding wins.
+        let corner = rounded(200., 150., 200., 150., 20.);
+        assert_eq!(page.intersect(&corner).corner_radii.bottom_right, px(20.));
+        assert_eq!(page.intersect(&corner).corner_radii.top_left, px(20.));
+    }
+
 }
