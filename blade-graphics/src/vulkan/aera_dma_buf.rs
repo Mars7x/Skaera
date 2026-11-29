@@ -145,3 +145,89 @@ impl super::Context {
         })
     }
 }
+
+impl super::Context {
+    /// A texture over a dma-buf made elsewhere (another process's GPU
+    /// frame): one plane of `desc.format`, laid out by `modifier` with
+    /// `stride` bytes a row from `offset`, to sample from. `fd` is given to
+    /// the texture's memory if it's made; None if it can't be (then `fd`
+    /// is still the caller's to close). Freed with `destroy_texture`.
+    pub fn import_dma_buf_texture(
+        &self,
+        desc: crate::TextureDesc,
+        fd: i32,
+        modifier: u64,
+        offset: u64,
+        stride: u64,
+    ) -> Option<super::Texture> {
+        let fd_device = self.device.external_memory.as_ref()?;
+        self.device.drm_format_modifier.as_ref()?;
+        let plane = [vk::SubresourceLayout {
+            offset,
+            size: 0,
+            row_pitch: stride,
+            array_pitch: 0,
+            depth_pitch: 0,
+        }];
+        let mut explicit = vk::ImageDrmFormatModifierExplicitCreateInfoEXT::default()
+            .drm_format_modifier(modifier)
+            .plane_layouts(&plane);
+        let mut external = vk::ExternalMemoryImageCreateInfo::default()
+            .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
+        let info = vk::ImageCreateInfo::default()
+            .image_type(vk::ImageType::TYPE_2D)
+            .format(super::map_texture_format(desc.format))
+            .extent(super::map_extent_3d(&desc.size))
+            .mip_levels(1)
+            .array_layers(1)
+            .samples(vk::SampleCountFlags::TYPE_1)
+            .tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
+            .usage(vk::ImageUsageFlags::SAMPLED)
+            .sharing_mode(vk::SharingMode::EXCLUSIVE)
+            .initial_layout(vk::ImageLayout::UNDEFINED)
+            .push_next(&mut explicit)
+            .push_next(&mut external);
+        let raw = unsafe { self.device.core.create_image(&info, None) }.ok()?;
+        let mut requirements = unsafe { self.device.core.get_image_memory_requirements(raw) };
+        // Only memory types the buffer itself can be.
+        let mut fd_properties = vk::MemoryFdPropertiesKHR::default();
+        let fd_types = unsafe {
+            fd_device.get_memory_fd_properties(
+                vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT,
+                fd,
+                &mut fd_properties,
+            )
+        }
+        .map(|()| fd_properties.memory_type_bits)
+        .unwrap_or(0);
+        requirements.memory_type_bits &= fd_types;
+        if requirements.memory_type_bits == 0 {
+            unsafe { self.device.core.destroy_image(raw, None) };
+            return None;
+        }
+        let allocation = self.allocate_memory(
+            requirements,
+            crate::Memory::External(crate::ExternalMemorySource::Dma(Some(fd))),
+            Some(raw),
+        );
+        if unsafe {
+            self.device
+                .core
+                .bind_image_memory(raw, allocation.memory, allocation.offset)
+        }
+        .is_err()
+        {
+            unsafe { self.device.core.destroy_image(raw, None) };
+            self.free_memory(allocation.handle);
+            return None;
+        }
+        Some(super::Texture {
+            raw,
+            memory_handle: allocation.handle,
+            target_size: [desc.size.width as u16, desc.size.height as u16],
+            format: desc.format,
+            external: None,
+            drm_modifier: Some(modifier),
+        })
+    }
+}

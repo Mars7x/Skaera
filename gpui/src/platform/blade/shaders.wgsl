@@ -1369,6 +1369,22 @@ fn fs_surface(input: SurfaceVarying) -> @location(0) vec4<f32> {
     return ycbcr_to_RGB * y_cb_cr;
 }
 
+// Aera: an imported BGRA frame (another process's dma-buf), premultiplied
+// as Chromium and the compositor keep it.
+var t_surface: texture_2d<f32>;
+
+@fragment
+fn fs_surface_rgba(input: SurfaceVarying) -> @location(0) vec4<f32> {
+    let sample = textureSampleLevel(t_surface, s_surface, input.texture_position, 0.0);
+    if (any(input.clip_distances < vec4<f32>(0.0))) {
+        return vec4<f32>(0.0);
+    }
+    if (globals.premultiplied_alpha != 0u) {
+        return sample;
+    }
+    return vec4<f32>(sample.rgb / max(sample.a, 0.0001), sample.a);
+}
+
 // --- backdrop blur --- //
 //
 // See blade_backdrop.rs. Boxes are in level-0 atlas texels; at a level with

@@ -715,6 +715,34 @@ pub(crate) struct PaintSurface {
     pub content_mask: ContentMask<ScaledPixels>,
     #[cfg(target_os = "macos")]
     pub image_buffer: core_video::pixel_buffer::CVPixelBuffer,
+    /// Aera: another process's GPU frame, drawn without copying.
+    #[cfg(target_os = "linux")]
+    pub dma_buf: DmaBufFrame,
+}
+
+/// Aera: a frame another process drew on the GPU and shared as a dma-buf
+/// (Chromium off screen, a video decoder): one BGRA plane laid out by a
+/// DRM format modifier. The renderer imports each buffer once, by `key`,
+/// and draws it as a texture, so a producer cycling through a few buffers
+/// costs no copies at all ([`crate::Window::paint_dma_buf`]).
+#[cfg(target_os = "linux")]
+#[derive(Clone, Debug)]
+pub struct DmaBufFrame {
+    /// The buffer; the renderer imports a duplicate of it.
+    pub fd: std::sync::Arc<std::os::fd::OwnedFd>,
+    /// Stays the same for the same buffer, and differs between buffers
+    /// alive at once (its inode, say): an import is kept by it.
+    pub key: u64,
+    /// Its size in pixels.
+    pub width: u32,
+    /// Its size in pixels.
+    pub height: u32,
+    /// Bytes a row.
+    pub stride: u32,
+    /// Where the plane starts.
+    pub offset: u32,
+    /// Its DRM format modifier.
+    pub modifier: u64,
 }
 
 impl From<PaintSurface> for Primitive {

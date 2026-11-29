@@ -169,7 +169,7 @@ impl super::Context {
         }
     }
 
-    fn free_memory(&self, handle: usize) {
+    pub(super) fn free_memory(&self, handle: usize) {
         let mut manager = self.memory.lock().unwrap();
         let block = manager.slab.remove(handle);
         unsafe {

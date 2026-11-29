@@ -133,6 +133,31 @@ struct ShaderSurfacesData {
     s_surface: gpu::Sampler,
 }
 
+/// Aera: an imported frame's texture to draw (`fs_surface_rgba`).
+#[cfg(target_os = "linux")]
+#[derive(blade_macros::ShaderData)]
+struct ShaderRgbaSurfaceData {
+    globals: GlobalParams,
+    surface_locals: SurfaceParams,
+    t_surface: gpu::TextureView,
+    s_surface: gpu::Sampler,
+}
+
+/// Aera: a dma-buf imported as a texture, kept while its producer may
+/// hand it over again.
+#[cfg(target_os = "linux")]
+struct DmaBufImport {
+    texture: gpu::Texture,
+    view: gpu::TextureView,
+    /// The frame it was last drawn in.
+    used: u64,
+}
+
+/// Aera: frames an import goes undrawn before it's freed. Producers cycle
+/// a few buffers; one they've retired is long done on the GPU by then.
+#[cfg(target_os = "linux")]
+const DMA_BUF_KEPT_FRAMES: u64 = 120;
+
 #[derive(blade_macros::ShaderData)]
 struct ShaderBlurData {
     blur_params: BlurParams,
@@ -181,6 +206,8 @@ struct BladePipelines {
     mono_sprites: gpu::RenderPipeline,
     poly_sprites: gpu::RenderPipeline,
     surfaces: gpu::RenderPipeline,
+    #[cfg(target_os = "linux")]
+    rgba_surfaces: gpu::RenderPipeline,
     blur_down: gpu::RenderPipeline,
     blur_gaussian: gpu::RenderPipeline,
     backdrops: gpu::RenderPipeline,
@@ -380,6 +407,21 @@ impl BladePipelines {
                 color_targets,
                 multisample_state: gpu::MultisampleState::default(),
             }),
+            #[cfg(target_os = "linux")]
+            rgba_surfaces: gpu.create_render_pipeline(gpu::RenderPipelineDesc {
+                name: "rgba_surfaces",
+                data_layouts: &[&ShaderRgbaSurfaceData::layout()],
+                vertex: shader.at("vs_surface"),
+                vertex_fetches: &[],
+                primitive: gpu::PrimitiveState {
+                    topology: gpu::PrimitiveTopology::TriangleStrip,
+                    ..Default::default()
+                },
+                depth_stencil: None,
+                fragment: Some(shader.at("fs_surface_rgba")),
+                color_targets,
+                multisample_state: gpu::MultisampleState::default(),
+            }),
             blur_down: blur_pipeline("fs_blur_down"),
             blur_gaussian: blur_pipeline("fs_blur_gaussian"),
             // The shader mixes the blurred and unblurred copies itself (by
@@ -415,6 +457,8 @@ impl BladePipelines {
         gpu.destroy_render_pipeline(&mut self.mono_sprites);
         gpu.destroy_render_pipeline(&mut self.poly_sprites);
         gpu.destroy_render_pipeline(&mut self.surfaces);
+        #[cfg(target_os = "linux")]
+        gpu.destroy_render_pipeline(&mut self.rgba_surfaces);
         gpu.destroy_render_pipeline(&mut self.blur_down);
         gpu.destroy_render_pipeline(&mut self.blur_gaussian);
         gpu.destroy_render_pipeline(&mut self.backdrops);
@@ -453,6 +497,11 @@ pub struct BladeRenderer {
     /// Scratch textures for backdrop blur, created on first use.
     backdrop_textures: BackdropTextures,
     rendering_parameters: RenderingParameters,
+    /// Aera: dma-bufs imported, by their key, and the frame count.
+    #[cfg(target_os = "linux")]
+    dma_bufs: std::collections::HashMap<u64, DmaBufImport>,
+    #[cfg(target_os = "linux")]
+    frame_count: u64,
 }
 
 impl BladeRenderer {
@@ -571,6 +620,10 @@ impl BladeRenderer {
             path_intermediate_msaa_texture_view,
             backdrop_textures,
             rendering_parameters,
+            #[cfg(target_os = "linux")]
+            dma_bufs: std::collections::HashMap::new(),
+            #[cfg(target_os = "linux")]
+            frame_count: 0,
         })
     }
 
@@ -793,6 +846,64 @@ impl BladeRenderer {
         }
     }
 
+    /// Aera: imports a dma-buf frame's buffer, keeping it by its key;
+    /// None if it can't be imported.
+    #[cfg(target_os = "linux")]
+    fn import_dma_buf(
+        gpu: &gpu::Context,
+        imports: &mut std::collections::HashMap<u64, DmaBufImport>,
+        frame_count: u64,
+        frame: &crate::DmaBufFrame,
+    ) -> Option<gpu::Texture> {
+        use std::os::fd::{AsFd as _, IntoRawFd as _};
+        let desc = gpu::TextureDesc {
+            name: "dma-buf frame",
+            format: gpu::TextureFormat::Bgra8Unorm,
+            size: gpu::Extent {
+                width: frame.width,
+                height: frame.height,
+                depth: 1,
+            },
+            array_layer_count: 1,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: gpu::TextureDimension::D2,
+            usage: gpu::TextureUsage::RESOURCE,
+            external: None,
+        };
+        // The texture's memory takes the duplicate; the frame keeps its own.
+        let fd = frame.fd.as_fd().try_clone_to_owned().ok()?.into_raw_fd();
+        let Some(texture) = gpu.import_dma_buf_texture(
+            desc,
+            fd,
+            frame.modifier,
+            u64::from(frame.offset),
+            u64::from(frame.stride),
+        ) else {
+            // Not taken: close it.
+            drop(unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fd) });
+            return None;
+        };
+        let view = gpu.create_texture_view(
+            texture,
+            gpu::TextureViewDesc {
+                name: "dma-buf frame",
+                format: gpu::TextureFormat::Bgra8Unorm,
+                dimension: gpu::ViewDimension::D2,
+                subresources: &Default::default(),
+            },
+        );
+        imports.insert(
+            frame.key,
+            DmaBufImport {
+                texture,
+                view,
+                used: frame_count,
+            },
+        );
+        Some(texture)
+    }
+
     pub fn destroy(&mut self) {
         self.wait_for_gpu();
         self.atlas.destroy();
@@ -814,6 +925,11 @@ impl BladeRenderer {
             self.gpu.destroy_texture_view(msaa_view);
         }
         self.backdrop_textures.destroy(&self.gpu);
+        #[cfg(target_os = "linux")]
+        for (_, import) in self.dma_bufs.drain() {
+            self.gpu.destroy_texture_view(import.view);
+            self.gpu.destroy_texture(import.texture);
+        }
     }
 
     /// Blurs a leading part of `backdrops` (one batch) from the frame into
@@ -974,8 +1090,38 @@ impl BladeRenderer {
         let Some(index) = self.surface.acquire() else {
             return;
         };
+        // Aera: imports no producer has handed over for a while are done
+        // on the GPU (it's never more than a frame behind): freed.
+        #[cfg(target_os = "linux")]
+        {
+            self.frame_count += 1;
+            let now = self.frame_count;
+            let stale: Vec<u64> = self
+                .dma_bufs
+                .iter()
+                .filter(|(_, import)| now - import.used > DMA_BUF_KEPT_FRAMES)
+                .map(|(key, _)| *key)
+                .collect();
+            for key in stale {
+                if let Some(import) = self.dma_bufs.remove(&key) {
+                    self.gpu.destroy_texture_view(import.view);
+                    self.gpu.destroy_texture(import.texture);
+                }
+            }
+        }
         self.command_encoder.start();
         self.atlas.before_frame(&mut self.command_encoder);
+        // Aera: dma-bufs new this frame are imported before any drawing,
+        // so their textures can be readied for sampling.
+        #[cfg(target_os = "linux")]
+        for surface in &scene.surfaces {
+            if !self.dma_bufs.contains_key(&surface.dma_buf.key)
+                && let Some(texture) =
+                    Self::import_dma_buf(&self.gpu, &mut self.dma_bufs, self.frame_count, &surface.dma_buf)
+            {
+                self.command_encoder.init_texture(texture);
+            }
+        }
 
         #[cfg(not(target_os = "linux"))]
         let frame = {
@@ -1149,6 +1295,32 @@ impl BladeRenderer {
                     );
                     encoder.draw(0, 4, 0, sprites.len() as u32);
                 }
+                #[cfg(target_os = "linux")]
+                PrimitiveBatch::Surfaces(surfaces) => {
+                    let mut encoder = pass.with(&self.pipelines.rgba_surfaces);
+                    for surface in surfaces {
+                        let Some(import) = self.dma_bufs.get_mut(&surface.dma_buf.key)
+                        else {
+                            continue;
+                        };
+                        import.used = self.frame_count;
+                        let view = import.view;
+                        encoder.bind(
+                            0,
+                            &ShaderRgbaSurfaceData {
+                                globals,
+                                surface_locals: SurfaceParams {
+                                    bounds: surface.bounds.into(),
+                                    content_mask: surface.content_mask.bounds.into(),
+                                },
+                                t_surface: view,
+                                s_surface: self.atlas_sampler,
+                            },
+                        );
+                        encoder.draw(0, 4, 0, 1);
+                    }
+                }
+                #[cfg(not(target_os = "linux"))]
                 PrimitiveBatch::Surfaces(surfaces) => {
                     let mut _encoder = pass.with(&self.pipelines.surfaces);
 
