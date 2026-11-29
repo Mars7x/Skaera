@@ -1639,6 +1639,9 @@ pub struct Interactivity {
     pub(crate) tracked_scroll_handle: Option<ScrollHandle>,
     pub(crate) scroll_anchor: Option<ScrollAnchor>,
     pub(crate) scroll_offset: Option<Rc<RefCell<Point<Pixels>>>>,
+    /// Fork: the mouse-wheel glide of this scroll container
+    /// (`super::wheel_motion`).
+    pub(crate) wheel_motion: Option<Rc<RefCell<super::wheel_motion::WheelMotion>>>,
     pub(crate) group: Option<SharedString>,
     /// The base style of the element, before any modifications are applied
     /// by focus, active, etc.
@@ -1774,6 +1777,16 @@ impl Interactivity {
                     self.scroll_offset = Some(
                         element_state
                             .scroll_offset
+                            .get_or_insert_with(Rc::default)
+                            .clone(),
+                    );
+                }
+                if self.scroll_offset.is_some()
+                    && let Some(element_state) = element_state.as_mut()
+                {
+                    self.wheel_motion = Some(
+                        element_state
+                            .wheel_motion
                             .get_or_insert_with(Rc::default)
                             .clone(),
                     );
@@ -1924,15 +1937,34 @@ impl Interactivity {
             let scroll_max = (padded_content_size - bounds.size)
                 .map(round_to_two_decimals)
                 .max(&Default::default());
+            // Fork: move this frame's share of a mouse-wheel glide
+            // (`super::wheel_motion`), and keep frames coming while it lasts.
+            let mut scroll_offset = scroll_offset.borrow_mut();
+            if let Some(motion) = self.wheel_motion.as_ref() {
+                let mut motion = motion.borrow_mut();
+                if let Some(step) = motion.step(std::time::Instant::now()) {
+                    scroll_offset.x += step.x;
+                    scroll_offset.y += step.y;
+                    if motion.is_moving() {
+                        window.request_animation_frame();
+                    }
+                }
+            }
+            let unclamped = *scroll_offset;
+
             // Clamp scroll offset in case scroll max is smaller now (e.g., if children
             // were removed or the bounds became larger).
-            let mut scroll_offset = scroll_offset.borrow_mut();
-
             scroll_offset.x = scroll_offset.x.clamp(-scroll_max.width, px(0.));
             if scroll_to_bottom {
                 scroll_offset.y = -scroll_max.height;
             } else {
                 scroll_offset.y = scroll_offset.y.clamp(-scroll_max.height, px(0.));
+            }
+            // A glide that reached the end stops there, rather than pressing on.
+            if *scroll_offset != unclamped
+                && let Some(motion) = self.wheel_motion.as_ref()
+            {
+                motion.borrow_mut().reset();
             }
 
             if let Some(mut scroll_handle_state) = tracked_scroll_handle {
@@ -2603,6 +2635,7 @@ impl Interactivity {
         _cx: &mut App,
     ) {
         if let Some(scroll_offset) = self.scroll_offset.clone() {
+            let wheel_motion = self.wheel_motion.clone();
             let overflow = style.overflow;
             let allow_concurrent_scroll = style.allow_concurrent_scroll;
             let restrict_scroll_to_axis = style.restrict_scroll_to_axis;
@@ -2638,9 +2671,25 @@ impl Interactivity {
                             delta_x = Pixels::ZERO;
                         }
                     }
+                    // Fork: a mouse wheel's notch glides in over a few frames
+                    // (`super::wheel_motion`); precise devices move at once and
+                    // cancel a glide.
+                    let mut gliding = false;
+                    if let Some(motion) = wheel_motion.as_ref() {
+                        let mut motion = motion.borrow_mut();
+                        if event.delta.precise() {
+                            motion.reset();
+                        } else {
+                            let now =
+                                motion.input(point(delta_x, delta_y), std::time::Instant::now());
+                            delta_x = now.x;
+                            delta_y = now.y;
+                            gliding = motion.is_moving();
+                        }
+                    }
                     scroll_offset.y += delta_y;
                     scroll_offset.x += delta_x;
-                    if *scroll_offset != old_scroll_offset {
+                    if *scroll_offset != old_scroll_offset || gliding {
                         cx.notify(current_view);
                     }
                 }
@@ -2823,6 +2872,7 @@ pub struct InteractiveElementState {
     pub(crate) hover_state: Option<Rc<RefCell<bool>>>,
     pub(crate) pending_mouse_down: Option<Rc<RefCell<Option<MouseDownEvent>>>>,
     pub(crate) scroll_offset: Option<Rc<RefCell<Point<Pixels>>>>,
+    pub(crate) wheel_motion: Option<Rc<RefCell<super::wheel_motion::WheelMotion>>>,
     pub(crate) active_tooltip: Option<Rc<RefCell<Option<ActiveTooltip>>>>,
 }
 
