@@ -32,7 +32,7 @@ const RATE: f32 = 26.;
 /// hidden or stalled, and finishing it late would surprise.
 const STALE_SECONDS: f32 = 0.2;
 /// How long the offset takes to settle onto content that shrank under it.
-const SETTLE_SECONDS: f32 = 0.28;
+const SETTLE_SECONDS: f32 = 0.24;
 
 /// One scroll container's glide in progress.
 #[derive(Debug, Default)]
