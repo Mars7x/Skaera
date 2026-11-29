@@ -1406,6 +1406,11 @@ pub struct ContentMask<P: Clone + Debug + Default + PartialEq> {
     pub bounds: Bounds<P>,
     /// The radius of each corner; zero for a square one.
     pub corner_radii: Corners<P>,
+    /// Aera: the rounded shape the radii belong to. It reaches past
+    /// `bounds` where the mask cuts across a rounded element (a cover
+    /// half under a list's edge), so its corners keep their own radius
+    /// however little of it shows.
+    pub corner_bounds: Bounds<P>,
 }
 
 impl ContentMask<Pixels> {
@@ -1414,6 +1419,16 @@ impl ContentMask<Pixels> {
         ContentMask {
             bounds,
             corner_radii: Corners::default(),
+            corner_bounds: bounds,
+        }
+    }
+
+    /// A mask rounded at `corner_radii`, its corners its own.
+    pub fn rounded(bounds: Bounds<Pixels>, corner_radii: Corners<Pixels>) -> Self {
+        ContentMask {
+            bounds,
+            corner_radii: corner_radii.clamp_radii_for_quad_size(bounds.size),
+            corner_bounds: bounds,
         }
     }
 
@@ -1422,35 +1437,65 @@ impl ContentMask<Pixels> {
         ContentMask {
             bounds: self.bounds.scale(factor),
             corner_radii: self.corner_radii.scale(factor),
+            corner_bounds: self.corner_bounds.scale(factor),
         }
     }
 
     /// Intersect the content mask with the given content mask. Each corner
     /// of the intersection keeps the rounding of a mask whose own corner it
-    /// is (the larger, if both), and is square otherwise: exact for masks
-    /// nested inside one another or sharing a corner, as clipped elements
-    /// are, and an approximation where a rounded corner is cut across.
+    /// is (the larger, if both), and is square otherwise. The rounded shape
+    /// reaches as far as the masks' own did on any side with no rounded
+    /// corner, so an element cut across by another's edge keeps its
+    /// corners' radius rather than shrinking them to what still shows.
     pub fn intersect(&self, other: &Self) -> Self {
         let bounds = self.bounds.intersect(&other.bounds);
+        // The larger radius among masks with a corner here, and that mask.
         let corner = |at: fn(&Bounds<Pixels>) -> Point<Pixels>,
                       radius: fn(&Corners<Pixels>) -> Pixels| {
             let here = at(&bounds);
             [self, other]
                 .into_iter()
-                .filter(|mask| at(&mask.bounds) == here)
-                .map(|mask| radius(&mask.corner_radii))
-                .fold(Pixels::ZERO, cmp::max)
+                .filter(|mask| at(&mask.bounds) == here && radius(&mask.corner_radii) > Pixels::ZERO)
+                .max_by(|a, b| radius(&a.corner_radii).0.total_cmp(&radius(&b.corner_radii).0))
+                .map(|mask| (radius(&mask.corner_radii), mask))
         };
+        let top_left = corner(|b| b.origin, |r| r.top_left);
+        let top_right = corner(|b| b.top_right(), |r| r.top_right);
+        let bottom_right = corner(|b| b.bottom_right(), |r| r.bottom_right);
+        let bottom_left = corner(|b| b.bottom_left(), |r| r.bottom_left);
+
+        // A side with no rounded corner of its own reaches as far as the
+        // shapes rounding the opposite side's corners did.
+        let reach = |own: [&Option<(Pixels, &Self)>; 2],
+                     opposite: [&Option<(Pixels, &Self)>; 2],
+                     edge: fn(&Bounds<Pixels>) -> Pixels,
+                     further: fn(Pixels, Pixels) -> Pixels| {
+            let mut at = edge(&bounds);
+            if own.iter().all(|corner| corner.is_none()) {
+                for (_, mask) in opposite.into_iter().flatten() {
+                    at = further(at, edge(&mask.corner_bounds));
+                }
+            }
+            at
+        };
+        let left = reach([&top_left, &bottom_left], [&top_right, &bottom_right], |b| b.left(), cmp::min);
+        let right = reach([&top_right, &bottom_right], [&top_left, &bottom_left], |b| b.right(), cmp::max);
+        let top = reach([&top_left, &top_right], [&bottom_left, &bottom_right], |b| b.top(), cmp::min);
+        let bottom = reach([&bottom_left, &bottom_right], [&top_left, &top_right], |b| b.bottom(), cmp::max);
+        let corner_bounds = Bounds::from_corners(point(left, top), point(right, bottom));
+
+        let radius = |corner: Option<(Pixels, &Self)>| corner.map_or(Pixels::ZERO, |(r, _)| r);
         let corner_radii = Corners {
-            top_left: corner(|b| b.origin, |r| r.top_left),
-            top_right: corner(|b| b.top_right(), |r| r.top_right),
-            bottom_right: corner(|b| b.bottom_right(), |r| r.bottom_right),
-            bottom_left: corner(|b| b.bottom_left(), |r| r.bottom_left),
+            top_left: radius(top_left),
+            top_right: radius(top_right),
+            bottom_right: radius(bottom_right),
+            bottom_left: radius(bottom_left),
         }
-        .clamp_radii_for_quad_size(bounds.size);
+        .clamp_radii_for_quad_size(corner_bounds.size);
         ContentMask {
             bounds,
             corner_radii,
+            corner_bounds,
         }
     }
 }
@@ -2770,6 +2815,10 @@ impl Window {
                     size: self.viewport_size,
                 },
                 corner_radii: Corners::default(),
+                corner_bounds: Bounds {
+                    origin: Point::default(),
+                    size: self.viewport_size,
+                },
             })
     }
 
@@ -5614,9 +5663,11 @@ mod text_shadow_tests {
     #[test]
     fn intersected_masks_keep_the_rounded_corners_they_share() {
         use crate::{Bounds, ContentMask, Corners, point, px, size};
-        let rounded = |x: f32, y: f32, w: f32, h: f32, r: f32| ContentMask {
-            bounds: Bounds::new(point(px(x), px(y)), size(px(w), px(h))),
-            corner_radii: Corners::all(px(r)),
+        let rounded = |x: f32, y: f32, w: f32, h: f32, r: f32| {
+            ContentMask::rounded(
+                Bounds::new(point(px(x), px(y)), size(px(w), px(h))),
+                Corners::all(px(r)),
+            )
         };
         // A scroll area below a header, in a rounded page: its bottom corners
         // are the page's, its top ones are square.
@@ -5635,6 +5686,26 @@ mod text_shadow_tests {
         let corner = rounded(200., 150., 200., 150., 20.);
         assert_eq!(page.intersect(&corner).corner_radii.bottom_right, px(20.));
         assert_eq!(page.intersect(&corner).corner_radii.top_left, px(20.));
+    }
+
+    #[test]
+    fn an_element_cut_across_keeps_its_corners_radius() {
+        use crate::{Bounds, ContentMask, Corners, point, px, size};
+        // A list ending at y 300, and a rounded cover from y 290, so only
+        // 10 of its 240 show: its top corners stay 12, round on the
+        // cover's own shape, not squeezed to the 10 that show.
+        let list = ContentMask::new(Bounds::new(point(px(0.), px(0.)), size(px(400.), px(300.))));
+        let cover = ContentMask::rounded(
+            Bounds::new(point(px(20.), px(290.)), size(px(180.), px(240.))),
+            Corners::all(px(12.)),
+        );
+        for mask in [list.intersect(&cover), cover.intersect(&list)] {
+            assert_eq!(mask.bounds.size.height, px(10.));
+            assert_eq!(mask.corner_radii.top_left, px(12.));
+            assert_eq!(mask.corner_radii.top_right, px(12.));
+            assert_eq!(mask.corner_radii.bottom_left, px(0.));
+            assert_eq!(mask.corner_bounds, cover.corner_bounds);
+        }
     }
 
 }

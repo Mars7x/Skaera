@@ -50,6 +50,7 @@ impl From<Bounds<ScaledPixels>> for PodBounds {
 pub(crate) struct PodContentMask {
     bounds: PodBounds,
     corner_radii: [f32; 4],
+    corner_bounds: PodBounds,
 }
 
 impl From<&ContentMask<ScaledPixels>> for PodContentMask {
@@ -63,6 +64,7 @@ impl From<&ContentMask<ScaledPixels>> for PodContentMask {
                 radii.bottom_right.0,
                 radii.bottom_left.0,
             ],
+            corner_bounds: mask.corner_bounds.into(),
         }
     }
 }
@@ -71,7 +73,9 @@ impl From<&ContentMask<ScaledPixels>> for PodContentMask {
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct SurfaceParams {
     bounds: PodBounds,
-    content_mask: PodBounds,
+    // Aera: the whole mask, so a frame clips to rounded corners (the
+    // window's own) as everything else drawn does.
+    content_mask: PodContentMask,
 }
 
 #[derive(blade_macros::ShaderData)]
@@ -1311,7 +1315,7 @@ impl BladeRenderer {
                                 globals,
                                 surface_locals: SurfaceParams {
                                     bounds: surface.bounds.into(),
-                                    content_mask: surface.content_mask.bounds.into(),
+                                    content_mask: (&surface.content_mask).into(),
                                 },
                                 t_surface: view,
                                 s_surface: self.atlas_sampler,
@@ -1398,7 +1402,7 @@ impl BladeRenderer {
                                     globals,
                                     surface_locals: SurfaceParams {
                                         bounds: surface.bounds.into(),
-                                        content_mask: surface.content_mask.bounds.into(),
+                                        content_mask: (&surface.content_mask).into(),
                                     },
                                     t_y,
                                     t_cb_cr,

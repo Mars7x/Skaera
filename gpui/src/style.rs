@@ -625,10 +625,7 @@ impl Style {
                     (false, false) => Bounds::from_corners(min, max),
                 };
 
-                Some(ContentMask {
-                    bounds,
-                    corner_radii: corner_radii.clamp_radii_for_quad_size(bounds.size),
-                })
+                Some(ContentMask::rounded(bounds, corner_radii))
             }
         }
     }

@@ -89,6 +89,8 @@ struct Corners {
 struct ContentMask {
     bounds: Bounds,
     corner_radii: Corners,
+    // Aera: the rounded shape the radii belong to (see ContentMask).
+    corner_bounds: Bounds,
 }
 
 struct Edges {
@@ -385,7 +387,7 @@ fn content_mask_coverage(point: vec2<f32>, mask: ContentMask) -> f32 {
     if (max(max(r.top_left, r.top_right), max(r.bottom_right, r.bottom_left)) == 0.0) {
         return 1.0;
     }
-    return saturate(0.5 - quad_sdf(point, mask.bounds, r));
+    return saturate(0.5 - quad_sdf(point, mask.corner_bounds, r));
 }
 
 fn blend_color(color: vec4<f32>, alpha_factor: f32) -> vec4<f32> {
@@ -1322,7 +1324,7 @@ fn fs_poly_sprite(input: PolySpriteVarying) -> @location(0) vec4<f32> {
 
 struct SurfaceParams {
     bounds: Bounds,
-    content_mask: Bounds,
+    content_mask: ContentMask,
 }
 
 var<uniform> surface_locals: SurfaceParams;
@@ -1350,7 +1352,7 @@ fn vs_surface(@builtin(vertex_index) vertex_id: u32) -> SurfaceVarying {
     var out = SurfaceVarying();
     out.position = to_device_position(unit_vertex, surface_locals.bounds);
     out.texture_position = unit_vertex;
-    out.clip_distances = distance_from_clip_rect(unit_vertex, surface_locals.bounds, surface_locals.content_mask);
+    out.clip_distances = distance_from_clip_rect(unit_vertex, surface_locals.bounds, surface_locals.content_mask.bounds);
     return out;
 }
 
@@ -1379,10 +1381,12 @@ fn fs_surface_rgba(input: SurfaceVarying) -> @location(0) vec4<f32> {
     if (any(input.clip_distances < vec4<f32>(0.0))) {
         return vec4<f32>(0.0);
     }
+    // Premultiplied, so coverage scales every channel.
+    let clipped = sample * content_mask_coverage(input.position.xy, surface_locals.content_mask);
     if (globals.premultiplied_alpha != 0u) {
-        return sample;
+        return clipped;
     }
-    return vec4<f32>(sample.rgb / max(sample.a, 0.0001), sample.a);
+    return vec4<f32>(clipped.rgb / max(clipped.a, 0.0001), clipped.a);
 }
 
 // --- backdrop blur --- //
