@@ -56,7 +56,6 @@ test-support = [
     "leak-detection",
     "collections/test-support",
     "rand",
-    "util/test-support",
     "wayland",
 ]
 wayland = [
@@ -446,7 +445,6 @@ version = "1.10"
 
 [dev-dependencies.util]
 version = "0.2.2"
-features = ["test-support"]
 package = "gpui_util"
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.accesskit_unix]
