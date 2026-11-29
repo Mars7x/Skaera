@@ -444,7 +444,16 @@ impl Element for UniformList {
                                 }
                             }
                         }
-                        scroll_offset = *updated_scroll_offset
+                        // Fork: on whole device pixels, as the container
+                        // draws it (`super::wheel_motion::on_device_pixels`).
+                        scroll_offset = super::wheel_motion::on_device_pixels(
+                            *updated_scroll_offset,
+                            window.scale_factor(),
+                            size(
+                                Pixels::MAX,
+                                (content_height - padded_bounds.size.height).max(Pixels::ZERO),
+                            ),
+                        )
                     }
 
                     let first_visible_element_ix =

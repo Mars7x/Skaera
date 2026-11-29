@@ -1984,7 +1984,13 @@ impl Interactivity {
                 scroll_handle_state.bounds = bounds;
             }
 
-            *scroll_offset
+            // Fork: the content is drawn on whole device pixels; the offset
+            // kept stays exact (`super::wheel_motion::on_device_pixels`).
+            super::wheel_motion::on_device_pixels(
+                *scroll_offset,
+                window.scale_factor(),
+                scroll_max,
+            )
         } else {
             Point::default()
         }

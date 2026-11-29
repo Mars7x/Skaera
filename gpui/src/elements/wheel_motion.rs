@@ -18,6 +18,13 @@
 //! end at once, jumping the view; instead it settles there over
 //! [`SETTLE_SECONDS`], eased out. A resize of the container itself still
 //! clamps at once, as does any wheel or touchpad input.
+//!
+//! Whatever moves it, the offset the content is drawn at is on whole device
+//! pixels ([`on_device_pixels`]); the offset kept is exact. A glide passes
+//! through fractions of a pixel on most frames, and glyphs are drawn on whole
+//! pixels while boxes and images are not: at a fraction, text and the boxes
+//! around it moved by different amounts from frame to frame, and edges and
+//! pictures went soft and sharp again as they moved.
 
 use crate::{Pixels, Point, Size, point, px};
 use std::time::Instant;
@@ -157,6 +164,21 @@ impl WheelMotion {
     }
 }
 
+/// `offset` on the nearest whole device pixel at `scale_factor`, kept
+/// within `max` (the most the content scrolls, a positive size): the offset
+/// content is drawn at, so it moves in whole pixels. At the very end the
+/// offset may stay a fraction, as `max` is.
+pub(crate) fn on_device_pixels(
+    offset: Point<Pixels>,
+    scale_factor: f32,
+    max: Size<Pixels>,
+) -> Point<Pixels> {
+    let snap = |value: Pixels, max: Pixels| {
+        px((f32::from(value) * scale_factor).round() / scale_factor).clamp(-max, px(0.))
+    };
+    point(snap(offset.x, max.width), snap(offset.y, max.height))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -186,6 +208,20 @@ mod tests {
         // ...as does a touchpad scrolling past the end.
         motion.precise_input();
         assert_eq!(motion.settle(at, end, bigger, done), None);
+    }
+
+    #[test]
+    fn content_is_drawn_on_whole_device_pixels() {
+        let max = size(px(0.), px(300.5));
+        let at = |y: f32, scale: f32| on_device_pixels(point(px(0.), px(y)), scale, max).y;
+        assert_eq!(at(-22.500818, 1.), px(-23.));
+        assert_eq!(at(-37.4, 1.), px(-37.));
+        // At 1.25, a device pixel is 0.8 points.
+        assert_eq!(at(-37.4, 1.25), px(-37.6));
+        assert_eq!(at(-10.3, 2.), px(-10.5));
+        // Never past either end.
+        assert_eq!(at(-300.5, 1.), px(-300.5));
+        assert_eq!(at(0.2, 1.), px(0.));
     }
 
     fn run(motion: &mut WheelMotion, start: Instant) -> f32 {
