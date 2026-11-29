@@ -402,6 +402,9 @@ pub struct TextStyle {
 
     /// The number of lines to display before truncating the text
     pub line_clamp: Option<usize>,
+
+    /// A soft shadow under the text's glyphs, for text set over pictures
+    pub shadow: Option<TextShadow>,
 }
 
 impl Default for TextStyle {
@@ -423,6 +426,7 @@ impl Default for TextStyle {
             text_overflow: None,
             text_align: TextAlign::default(),
             line_clamp: None,
+            shadow: None,
         }
     }
 }
@@ -790,6 +794,21 @@ impl Default for Style {
             debug_below: false,
         }
     }
+}
+
+/// A shadow under text: each glyph's shape, blurred by `blur` (a Gaussian's
+/// standard deviation), in `color`, moved by `offset`, drawn before the text.
+/// Like CSS `text-shadow`, it follows the letters rather than their box, so
+/// it keeps light text readable over a bright picture without darkening the
+/// rest of it.
+#[derive(Copy, Clone, Default, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TextShadow {
+    /// The shadow's color, usually a translucent black.
+    pub color: Hsla,
+    /// How far the shadow sits from the text.
+    pub offset: Point<Pixels>,
+    /// How soft the shadow is: the blur's standard deviation.
+    pub blur: Pixels,
 }
 
 /// The properties that can be applied to an underline.

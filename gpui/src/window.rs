@@ -3,7 +3,8 @@ use crate::Inspector;
 use crate::{
     Action, AnyDrag, AnyElement, AnyImageCache, AnyTooltip, AnyView, App, AppContext, Arena, Asset,
     AsyncWindowContext, AvailableSpace, Backdrop, Background, BorderStyle, Bounds, BoxShadow,
-    Capslock, Context, Corners, CursorStyle, Decorations, DevicePixels, DispatchActionListener,
+    AtlasKey, Capslock, Context, Corners, CursorStyle, Decorations, DevicePixels,
+    DispatchActionListener, TextShadow,
     DispatchNodeId, DispatchTree, DisplayId, Edges, Effect, Entity, EntityId, EventEmitter,
     FileDropEvent, FontId, Global, GlobalElementId, GlyphId, GpuSpecs, Hsla, InputHandler, IsZero,
     KeyBinding, KeyContext, KeyDownEvent, KeyEvent, Keystroke, KeystrokeEvent, LayoutId,
@@ -3148,6 +3149,84 @@ impl Window {
         });
     }
 
+    /// Paints a glyph's shadow (see [`TextShadow`]): its shape blurred by the
+    /// shadow's blur, in its color, at `origin` (the glyph's own origin) moved
+    /// by its offset. The blurred shape is made once, on the CPU, and kept in
+    /// the sprite atlas like the glyph itself.
+    ///
+    /// This method should only be called as part of the paint phase of element drawing.
+    pub fn paint_glyph_shadow(
+        &mut self,
+        origin: Point<Pixels>,
+        font_id: FontId,
+        glyph_id: GlyphId,
+        font_size: Pixels,
+        shadow: &TextShadow,
+    ) -> Result<()> {
+        self.invalidator.debug_assert_paint();
+
+        let element_opacity = self.element_opacity();
+        let scale_factor = self.scale_factor();
+        let mut glyph_origin = (origin + shadow.offset).scale(scale_factor);
+        if cfg!(target_os = "linux") {
+            glyph_origin.x = glyph_origin.x.round();
+        }
+        let subpixel_variant = Point {
+            x: (glyph_origin.x.0.fract() * SUBPIXEL_VARIANTS_X as f32).floor() as u8,
+            y: (glyph_origin.y.0.fract() * SUBPIXEL_VARIANTS_Y as f32).floor() as u8,
+        };
+        let params = RenderGlyphParams {
+            font_id,
+            glyph_id,
+            font_size,
+            subpixel_variant,
+            scale_factor,
+            is_emoji: false,
+        };
+        let raster_bounds = self.text_system().raster_bounds(&params)?;
+        if raster_bounds.is_zero() {
+            return Ok(());
+        }
+        let sigma = (shadow.blur.0 * scale_factor).max(0.);
+        let tenths = (sigma * 10.).round() as u32;
+        let pad = (sigma * 3.).ceil() as i32;
+        let tile = self
+            .sprite_atlas
+            .get_or_insert_with(&AtlasKey::BlurredGlyph(params.clone(), tenths), &mut || {
+                let (glyph_size, bytes) = self.text_system().rasterize_glyph(&params)?;
+                let (width, height) = (glyph_size.width.0 as usize, glyph_size.height.0 as usize);
+                if bytes.len() != width * height {
+                    // Not a coverage mask (an emoji's colours): no shadow.
+                    return Ok(None);
+                }
+                let (blurred, w, h) = blur_coverage(&bytes, width, height, sigma, pad as usize);
+                Ok(Some((
+                    size(DevicePixels(w as i32), DevicePixels(h as i32)),
+                    Cow::Owned(blurred),
+                )))
+            })?;
+        let Some(tile) = tile else {
+            return Ok(());
+        };
+        let bounds = Bounds {
+            origin: glyph_origin.map(|px| px.floor())
+                + raster_bounds.origin.map(Into::into)
+                - point(ScaledPixels(pad as f32), ScaledPixels(pad as f32)),
+            size: tile.bounds.size.map(Into::into),
+        };
+        let content_mask = self.content_mask().scale(scale_factor);
+        self.next_frame.scene.insert_primitive(MonochromeSprite {
+            order: 0,
+            pad: 0,
+            bounds,
+            content_mask,
+            color: shadow.color.opacity(element_opacity),
+            tile,
+            transformation: TransformationMatrix::unit(),
+        });
+        Ok(())
+    }
+
     /// Paints a monochrome (non-emoji) glyph into the scene for the next frame at the current z-index.
     ///
     /// The y component of the origin is the baseline of the glyph.
@@ -5399,5 +5478,81 @@ pub fn outline(
         border_widths: (1.).into(),
         border_color: border_color.into(),
         border_style,
+    }
+}
+
+/// A glyph's coverage mask, `width` by `height`, padded by `pad` on every
+/// side and blurred by a Gaussian of standard deviation `sigma` (in two
+/// passes, across then down): the shape a text shadow draws. Returns the
+/// blurred mask and its size.
+fn blur_coverage(
+    coverage: &[u8],
+    width: usize,
+    height: usize,
+    sigma: f32,
+    pad: usize,
+) -> (Vec<u8>, usize, usize) {
+    let (w, h) = (width + 2 * pad, height + 2 * pad);
+    let mut image = vec![0f32; w * h];
+    for y in 0..height {
+        for x in 0..width {
+            image[(y + pad) * w + x + pad] = coverage[y * width + x] as f32;
+        }
+    }
+    if sigma > 0.05 {
+        let radius = (sigma * 3.).ceil() as isize;
+        let kernel: Vec<f32> = (-radius..=radius)
+            .map(|i| (-((i * i) as f32) / (2. * sigma * sigma)).exp())
+            .collect();
+        let total: f32 = kernel.iter().sum();
+        let kernel: Vec<f32> = kernel.iter().map(|k| k / total).collect();
+        let mut pass = vec![0f32; w * h];
+        for y in 0..h {
+            for x in 0..w {
+                let mut sum = 0.;
+                for (k, weight) in kernel.iter().enumerate() {
+                    let sx = x as isize + k as isize - radius;
+                    if sx >= 0 && (sx as usize) < w {
+                        sum += image[y * w + sx as usize] * weight;
+                    }
+                }
+                pass[y * w + x] = sum;
+            }
+        }
+        for y in 0..h {
+            for x in 0..w {
+                let mut sum = 0.;
+                for (k, weight) in kernel.iter().enumerate() {
+                    let sy = y as isize + k as isize - radius;
+                    if sy >= 0 && (sy as usize) < h {
+                        sum += pass[sy as usize * w + x] * weight;
+                    }
+                }
+                image[y * w + x] = sum;
+            }
+        }
+    }
+    (
+        image.iter().map(|v| v.round().clamp(0., 255.) as u8).collect(),
+        w,
+        h,
+    )
+}
+
+#[cfg(test)]
+mod text_shadow_tests {
+    use super::blur_coverage;
+
+    #[test]
+    fn a_blurred_glyph_spreads_into_its_padding_and_keeps_its_weight() {
+        // A 2 x 2 solid square, padded by 3 and blurred by 1.
+        let (blurred, w, h) = blur_coverage(&[255; 4], 2, 2, 1., 3);
+        assert_eq!((w, h), (8, 8));
+        // It reaches into the padding, and is weakest at the corners.
+        assert!(blurred[w + 3] > 0);
+        assert!(blurred[0] < blurred[3 * w + 3]);
+        // Blurring moves coverage around without adding or losing much.
+        let total: u32 = blurred.iter().map(|&v| v as u32).sum();
+        assert!((total as i32 - 4 * 255).abs() < 40, "{total}");
     }
 }

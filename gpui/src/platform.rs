@@ -763,6 +763,9 @@ impl PlatformTextSystem for NoopTextSystem {
 #[derive(PartialEq, Eq, Hash, Clone)]
 pub(crate) enum AtlasKey {
     Glyph(RenderGlyphParams),
+    /// A glyph's shape blurred, for a text shadow: the blur's standard
+    /// deviation in device pixels, in tenths.
+    BlurredGlyph(RenderGlyphParams, u32),
     Svg(RenderSvgParams),
     Image(RenderImageParams),
 }
@@ -784,6 +787,7 @@ impl AtlasKey {
                     AtlasTextureKind::Monochrome
                 }
             }
+            AtlasKey::BlurredGlyph(..) => AtlasTextureKind::Monochrome,
             AtlasKey::Svg(_) => AtlasTextureKind::Monochrome,
             AtlasKey::Image(_) => AtlasTextureKind::Polychrome,
         }

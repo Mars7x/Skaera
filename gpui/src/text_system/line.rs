@@ -1,6 +1,6 @@
 use crate::{
     App, Bounds, Half, Hsla, LineLayout, Pixels, Point, Result, SharedString, StrikethroughStyle,
-    TextAlign, UnderlineStyle, Window, WrapBoundary, WrappedLineLayout, black, fill, point, px,
+    TextAlign, TextShadow, UnderlineStyle, Window, WrapBoundary, WrappedLineLayout, black, fill, point, px,
     size,
 };
 use derive_more::{Deref, DerefMut};
@@ -67,6 +67,18 @@ impl ShapedLine {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<()> {
+        if let Some(shadow) = window.text_style().shadow {
+            paint_line_shadow(
+                origin,
+                &self.layout,
+                line_height,
+                TextAlign::default(),
+                None,
+                &[],
+                &shadow,
+                window,
+            )?;
+        }
         paint_line(
             origin,
             &self.layout,
@@ -139,6 +151,18 @@ impl WrappedLine {
             None => self.layout.wrap_width,
         };
 
+        if let Some(shadow) = window.text_style().shadow {
+            paint_line_shadow(
+                origin,
+                &self.layout.unwrapped_layout,
+                line_height,
+                align,
+                align_width,
+                &self.wrap_boundaries,
+                &shadow,
+                window,
+            )?;
+        }
         paint_line(
             origin,
             &self.layout.unwrapped_layout,
@@ -183,6 +207,53 @@ impl WrappedLine {
 
         Ok(())
     }
+}
+
+/// Paints the shadow of a line's glyphs (see [`TextShadow`]), all of them
+/// before any of the line itself, so no glyph's shadow falls over its
+/// neighbour. Glyphs go where [`paint_line`] puts them.
+#[allow(clippy::too_many_arguments)]
+fn paint_line_shadow(
+    origin: Point<Pixels>,
+    layout: &LineLayout,
+    line_height: Pixels,
+    align: TextAlign,
+    align_width: Option<Pixels>,
+    wrap_boundaries: &[WrapBoundary],
+    shadow: &TextShadow,
+    window: &mut Window,
+) -> Result<()> {
+    let padding_top = (line_height - layout.ascent - layout.descent) / 2.;
+    let baseline_offset = point(px(0.), padding_top + layout.ascent);
+    let mut wraps = wrap_boundaries.iter().peekable();
+    let width = align_width.unwrap_or(layout.width);
+    let mut glyph_origin = point(
+        aligned_origin_x(origin, width, px(0.0), &align, layout, wraps.peek()),
+        origin.y,
+    );
+    let mut prev_glyph_position = Point::default();
+    for (run_ix, run) in layout.runs.iter().enumerate() {
+        for (glyph_ix, glyph) in run.glyphs.iter().enumerate() {
+            glyph_origin.x += glyph.position.x - prev_glyph_position.x;
+            if wraps.peek() == Some(&&WrapBoundary { run_ix, glyph_ix }) {
+                wraps.next();
+                glyph_origin.x =
+                    aligned_origin_x(origin, width, glyph.position.x, &align, layout, wraps.peek());
+                glyph_origin.y += line_height;
+            }
+            prev_glyph_position = glyph.position;
+            if !glyph.is_emoji {
+                window.paint_glyph_shadow(
+                    glyph_origin + baseline_offset,
+                    run.font_id,
+                    glyph.id,
+                    layout.font_size,
+                    shadow,
+                )?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn paint_line(

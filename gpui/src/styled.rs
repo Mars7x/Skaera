@@ -2,7 +2,8 @@ use crate::{
     self as gpui, AbsoluteLength, AlignContent, AlignItems, BorderStyle, CursorStyle,
     DefiniteLength, Display, Fill, FlexDirection, FlexWrap, Font, FontStyle, FontWeight,
     GridPlacement, Hsla, JustifyContent, Length, Pixels, SharedString, StrikethroughStyle,
-    StyleRefinement, TextAlign, TextOverflow, TextStyleRefinement, UnderlineStyle, WhiteSpace, px,
+    Point, StyleRefinement, TextAlign, TextOverflow, TextShadow, TextStyleRefinement, UnderlineStyle,
+    WhiteSpace, px,
     relative, rems,
 };
 pub use gpui_macros::{
@@ -529,6 +530,25 @@ pub trait Styled: Sized {
             thickness: px(1.),
             ..Default::default()
         });
+        self
+    }
+
+    /// Sets a soft shadow under the text's glyphs (see [`TextShadow`]), like
+    /// CSS `text-shadow`: `blur` is the Gaussian's standard deviation.
+    ///
+    /// This value cascades to its child elements.
+    fn text_shadow(mut self, color: impl Into<Hsla>, offset: Point<Pixels>, blur: Pixels) -> Self {
+        self.text_style().get_or_insert_with(Default::default).shadow = Some(TextShadow {
+            color: color.into(),
+            offset,
+            blur,
+        });
+        self
+    }
+
+    /// Removes the text's shadow.
+    fn text_shadow_none(mut self) -> Self {
+        self.text_style().get_or_insert_with(Default::default).shadow = None;
         self
     }
 
