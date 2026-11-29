@@ -1546,5 +1546,13 @@ fn fs_backdrop(input: BackdropVarying) -> @location(0) vec4<f32> {
     let position = clamp(atlas_position * scale, min(lo + 0.5, (lo + hi) * 0.5), max(hi - 0.5, (lo + hi) * 0.5));
     let blurred = textureSampleLevel(t_blur, s_blur, position / backdrop_params.texture_size, 0.0);
 
-    return mix(original, blurred, coverage);
+    // The blur is worked in half floats; writing it to the 8-bit frame
+    // rounds a soft gradient into bands. Half a level of noise a pixel
+    // (interleaved gradient noise, fixed to the pixel) dithers the
+    // rounding away, too fine to see as grain.
+    let pixel = floor(input.position.xy);
+    let noise = fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
+    let dithered = vec4<f32>(blurred.rgb + (noise - 0.5) / 255.0, blurred.a);
+
+    return mix(original, dithered, coverage);
 }

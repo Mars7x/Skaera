@@ -257,6 +257,12 @@ enum Role {
     Blurred,
 }
 
+/// The blur's working textures' format: half floats, so the passes don't
+/// round to 8 bits between them, which banded soft gradients (a blur of a
+/// smooth backdrop came out in steps). The copy of the frame keeps the
+/// frame's format, as it's copied from it.
+pub(crate) const SCRATCH_FORMAT: gpu::TextureFormat = gpu::TextureFormat::Rgba16Float;
+
 /// Scratch textures, each made on first use at the size it needs, kept
 /// across frames, and grown (never per frame) when a bigger atlas comes.
 pub(crate) struct BackdropTextures {
@@ -319,7 +325,10 @@ impl BackdropTextures {
             width.div_ceil(1 << level).max(1),
             height.div_ceil(1 << level).max(1),
         );
-        let format = self.format;
+        let format = match (role, level) {
+            (Role::Down, 0) => self.format,
+            _ => SCRATCH_FORMAT,
+        };
         let slot = match role {
             Role::Down => &mut self.down[level as usize],
             Role::Horizontal => &mut self.horizontal[level as usize],

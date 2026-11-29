@@ -211,8 +211,8 @@ impl BladePipelines {
         shader.check_struct_size::<BackdropParams>();
         shader.check_struct_size::<BackdropInstance>();
 
-        // Backdrop blur passes write the scratch textures (the frame's
-        // format) without blending.
+        // Backdrop blur passes write the scratch textures (half floats:
+        // `SCRATCH_FORMAT`) without blending.
         let blur_pipeline = |entry: &str| {
             gpu.create_render_pipeline(gpu::RenderPipelineDesc {
                 name: entry,
@@ -226,7 +226,7 @@ impl BladePipelines {
                 depth_stencil: None,
                 fragment: Some(shader.at(entry)),
                 color_targets: &[gpu::ColorTargetState {
-                    format: surface_info.format,
+                    format: blade_backdrop::SCRATCH_FORMAT,
                     blend: None,
                     write_mask: gpu::ColorWrites::default(),
                 }],
