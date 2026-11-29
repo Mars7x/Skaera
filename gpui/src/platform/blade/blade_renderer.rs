@@ -979,6 +979,7 @@ impl BladeRenderer {
                         }
                     }
                 }
+                PrimitiveBatch::Backdrops(_) => {}
             }
         }
         drop(pass);

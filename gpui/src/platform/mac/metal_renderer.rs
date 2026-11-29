@@ -522,6 +522,9 @@ impl MetalRenderer {
                     viewport_size,
                     command_encoder,
                 ),
+                // Backdrop blur is drawn by the Blade renderer only; here the
+                // backdrop stays unblurred.
+                PrimitiveBatch::Backdrops(_) => true,
             };
             if !ok {
                 command_encoder.end_encoding();

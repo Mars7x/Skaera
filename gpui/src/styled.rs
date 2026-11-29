@@ -1,8 +1,9 @@
 use crate::{
     self as gpui, AbsoluteLength, AlignContent, AlignItems, BorderStyle, CursorStyle,
     DefiniteLength, Display, Fill, FlexDirection, FlexWrap, Font, FontStyle, FontWeight,
-    GridPlacement, Hsla, JustifyContent, Length, SharedString, StrikethroughStyle, StyleRefinement,
-    TextAlign, TextOverflow, TextStyleRefinement, UnderlineStyle, WhiteSpace, px, relative, rems,
+    GridPlacement, Hsla, JustifyContent, Length, Pixels, SharedString, StrikethroughStyle,
+    StyleRefinement, TextAlign, TextOverflow, TextStyleRefinement, UnderlineStyle, WhiteSpace, px,
+    relative, rems,
 };
 pub use gpui_macros::{
     border_style_methods, box_shadow_style_methods, cursor_style_methods, margin_style_methods,
@@ -646,6 +647,65 @@ pub trait Styled: Sized {
             .get_or_insert_with(Default::default)
             .line_height = Some(line_height.into());
         self
+    }
+
+    /// Blurs what's painted beneath this element ("frosted glass"), like CSS
+    /// `backdrop-filter: blur(<radius>)`: `radius` is the Gaussian's standard
+    /// deviation. Give the element a translucent background to tint the glass;
+    /// its rounded corners clip the blur.
+    /// [Docs](https://tailwindcss.com/docs/backdrop-filter-blur)
+    fn backdrop_blur(mut self, radius: impl Into<Pixels>) -> Self {
+        self.style().backdrop_blur = Some(radius.into());
+        self
+    }
+
+    /// Removes this element's backdrop blur (also over a refined style,
+    /// such as a hover style taking a base style's blur away).
+    /// [Docs](https://tailwindcss.com/docs/backdrop-filter-blur)
+    fn backdrop_blur_none(self) -> Self {
+        self.backdrop_blur(px(0.))
+    }
+
+    /// Blurs what's painted beneath this element by 4px (see `backdrop_blur`).
+    /// [Docs](https://tailwindcss.com/docs/backdrop-filter-blur)
+    fn backdrop_blur_xs(self) -> Self {
+        self.backdrop_blur(px(4.))
+    }
+
+    /// Blurs what's painted beneath this element by 8px (see `backdrop_blur`).
+    /// [Docs](https://tailwindcss.com/docs/backdrop-filter-blur)
+    fn backdrop_blur_sm(self) -> Self {
+        self.backdrop_blur(px(8.))
+    }
+
+    /// Blurs what's painted beneath this element by 12px (see `backdrop_blur`).
+    /// [Docs](https://tailwindcss.com/docs/backdrop-filter-blur)
+    fn backdrop_blur_md(self) -> Self {
+        self.backdrop_blur(px(12.))
+    }
+
+    /// Blurs what's painted beneath this element by 16px (see `backdrop_blur`).
+    /// [Docs](https://tailwindcss.com/docs/backdrop-filter-blur)
+    fn backdrop_blur_lg(self) -> Self {
+        self.backdrop_blur(px(16.))
+    }
+
+    /// Blurs what's painted beneath this element by 24px (see `backdrop_blur`).
+    /// [Docs](https://tailwindcss.com/docs/backdrop-filter-blur)
+    fn backdrop_blur_xl(self) -> Self {
+        self.backdrop_blur(px(24.))
+    }
+
+    /// Blurs what's painted beneath this element by 40px (see `backdrop_blur`).
+    /// [Docs](https://tailwindcss.com/docs/backdrop-filter-blur)
+    fn backdrop_blur_2xl(self) -> Self {
+        self.backdrop_blur(px(40.))
+    }
+
+    /// Blurs what's painted beneath this element by 64px (see `backdrop_blur`).
+    /// [Docs](https://tailwindcss.com/docs/backdrop-filter-blur)
+    fn backdrop_blur_3xl(self) -> Self {
+        self.backdrop_blur(px(64.))
     }
 
     /// Sets the opacity of this element and its children.

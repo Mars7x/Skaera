@@ -32,6 +32,7 @@ pub(crate) struct Scene {
     pub(crate) monochrome_sprites: Vec<MonochromeSprite>,
     pub(crate) polychrome_sprites: Vec<PolychromeSprite>,
     pub(crate) surfaces: Vec<PaintSurface>,
+    pub(crate) backdrops: Vec<Backdrop>,
 }
 
 impl Scene {
@@ -46,6 +47,7 @@ impl Scene {
         self.monochrome_sprites.clear();
         self.polychrome_sprites.clear();
         self.surfaces.clear();
+        self.backdrops.clear();
     }
 
     pub fn len(&self) -> usize {
@@ -109,6 +111,10 @@ impl Scene {
                 surface.order = order;
                 self.surfaces.push(surface.clone());
             }
+            Primitive::Backdrop(backdrop) => {
+                backdrop.order = order;
+                self.backdrops.push(backdrop.clone());
+            }
         }
         self.paint_operations
             .push(PaintOperation::Primitive(primitive));
@@ -134,6 +140,7 @@ impl Scene {
         self.polychrome_sprites
             .sort_by_key(|sprite| (sprite.order, sprite.tile.tile_id));
         self.surfaces.sort_by_key(|surface| surface.order);
+        self.backdrops.sort_by_key(|backdrop| backdrop.order);
     }
 
     #[cfg_attr(
@@ -166,6 +173,9 @@ impl Scene {
             surfaces: &self.surfaces,
             surfaces_start: 0,
             surfaces_iter: self.surfaces.iter().peekable(),
+            backdrops: &self.backdrops,
+            backdrops_start: 0,
+            backdrops_iter: self.backdrops.iter().peekable(),
         }
     }
 }
@@ -187,6 +197,7 @@ pub(crate) enum PrimitiveKind {
     MonochromeSprite,
     PolychromeSprite,
     Surface,
+    Backdrop,
 }
 
 pub(crate) enum PaintOperation {
@@ -204,6 +215,7 @@ pub(crate) enum Primitive {
     MonochromeSprite(MonochromeSprite),
     PolychromeSprite(PolychromeSprite),
     Surface(PaintSurface),
+    Backdrop(Backdrop),
 }
 
 impl Primitive {
@@ -216,6 +228,7 @@ impl Primitive {
             Primitive::MonochromeSprite(sprite) => &sprite.bounds,
             Primitive::PolychromeSprite(sprite) => &sprite.bounds,
             Primitive::Surface(surface) => &surface.bounds,
+            Primitive::Backdrop(backdrop) => &backdrop.bounds,
         }
     }
 
@@ -228,6 +241,7 @@ impl Primitive {
             Primitive::MonochromeSprite(sprite) => &sprite.content_mask,
             Primitive::PolychromeSprite(sprite) => &sprite.content_mask,
             Primitive::Surface(surface) => &surface.content_mask,
+            Primitive::Backdrop(backdrop) => &backdrop.content_mask,
         }
     }
 }
@@ -261,6 +275,9 @@ struct BatchIterator<'a> {
     surfaces: &'a [PaintSurface],
     surfaces_start: usize,
     surfaces_iter: Peekable<slice::Iter<'a, PaintSurface>>,
+    backdrops: &'a [Backdrop],
+    backdrops_start: usize,
+    backdrops_iter: Peekable<slice::Iter<'a, Backdrop>>,
 }
 
 impl<'a> Iterator for BatchIterator<'a> {
@@ -289,6 +306,10 @@ impl<'a> Iterator for BatchIterator<'a> {
             (
                 self.surfaces_iter.peek().map(|s| s.order),
                 PrimitiveKind::Surface,
+            ),
+            (
+                self.backdrops_iter.peek().map(|b| b.order),
+                PrimitiveKind::Backdrop,
             ),
         ];
         orders_and_kinds.sort_by_key(|(order, kind)| (order.unwrap_or(u32::MAX), *kind));
@@ -420,6 +441,32 @@ impl<'a> Iterator for BatchIterator<'a> {
                     &self.surfaces[surfaces_start..surfaces_end],
                 ))
             }
+            PrimitiveKind::Backdrop => {
+                // One draw order and blur radius per batch: its backdrops
+                // are disjoint (or one would come after the other), so the
+                // renderer blurs them all from the same frame, in one chain
+                // of passes sized for that radius.
+                let first = self.backdrops_iter.peek().unwrap();
+                let (order, blur_radius) = (first.order, first.blur_radius);
+                let backdrops_start = self.backdrops_start;
+                let mut backdrops_end = backdrops_start + 1;
+                self.backdrops_iter.next();
+                while self
+                    .backdrops_iter
+                    .next_if(|backdrop| {
+                        (backdrop.order, batch_kind) < max_order_and_kind
+                            && backdrop.order == order
+                            && backdrop.blur_radius == blur_radius
+                    })
+                    .is_some()
+                {
+                    backdrops_end += 1;
+                }
+                self.backdrops_start = backdrops_end;
+                Some(PrimitiveBatch::Backdrops(
+                    &self.backdrops[backdrops_start..backdrops_end],
+                ))
+            }
         }
     }
 }
@@ -446,6 +493,10 @@ pub(crate) enum PrimitiveBatch<'a> {
         sprites: &'a [PolychromeSprite],
     },
     Surfaces(&'a [PaintSurface]),
+    /// Backdrop blurs sharing one blur radius. A renderer draws them over
+    /// everything painted before them: the batch iterator never lets a
+    /// later primitive come before a backdrop batch.
+    Backdrops(&'a [Backdrop]),
 }
 
 #[derive(Default, Debug, Clone)]
@@ -668,6 +719,30 @@ impl From<PaintSurface> for Primitive {
     }
 }
 
+/// A blurred copy of what was painted beneath `bounds` (CSS
+/// `backdrop-filter: blur()`), masked by its rounded corners and content mask.
+///
+/// The blur is a Gaussian whose standard deviation is `blur_radius`, the
+/// same as CSS `blur(<radius>)`. Painted before an element's background, so
+/// a translucent background tints the frosted glass.
+#[derive(Clone, Debug)]
+pub(crate) struct Backdrop {
+    pub order: DrawOrder,
+    pub blur_radius: ScaledPixels,
+    pub bounds: Bounds<ScaledPixels>,
+    pub content_mask: ContentMask<ScaledPixels>,
+    pub corner_radii: Corners<ScaledPixels>,
+    /// The element's opacity: the blurred copy fades into the unblurred
+    /// backdrop as it falls.
+    pub opacity: f32,
+}
+
+impl From<Backdrop> for Primitive {
+    fn from(backdrop: Backdrop) -> Self {
+        Primitive::Backdrop(backdrop)
+    }
+}
+
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct PathId(pub(crate) usize);
 
@@ -829,5 +904,135 @@ impl PathVertex<Pixels> {
             st_position: self.st_position,
             content_mask: self.content_mask.scale(factor),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::size;
+
+    fn rect(x: f32, y: f32, w: f32, h: f32) -> Bounds<ScaledPixels> {
+        Bounds {
+            origin: point(ScaledPixels(x), ScaledPixels(y)),
+            size: size(ScaledPixels(w), ScaledPixels(h)),
+        }
+    }
+
+    fn mask() -> ContentMask<ScaledPixels> {
+        ContentMask {
+            bounds: rect(0., 0., 1000., 1000.),
+        }
+    }
+
+    fn quad(bounds: Bounds<ScaledPixels>) -> Quad {
+        Quad {
+            bounds,
+            content_mask: mask(),
+            ..Default::default()
+        }
+    }
+
+    fn backdrop(bounds: Bounds<ScaledPixels>, blur_radius: f32) -> Backdrop {
+        Backdrop {
+            order: 0,
+            blur_radius: ScaledPixels(blur_radius),
+            bounds,
+            content_mask: mask(),
+            corner_radii: Corners::default(),
+            opacity: 1.,
+        }
+    }
+
+    fn kinds(scene: &Scene) -> Vec<(&'static str, usize)> {
+        scene
+            .batches()
+            .map(|batch| match batch {
+                PrimitiveBatch::Quads(quads) => ("quads", quads.len()),
+                PrimitiveBatch::Backdrops(backdrops) => ("backdrops", backdrops.len()),
+                other => panic!("unexpected batch {other:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn backdrops_blur_only_what_was_painted_before_them() {
+        let mut scene = Scene::default();
+        // Art, two pills over it (backdrop then tint each), and a quad over
+        // the first pill.
+        scene.insert_primitive(quad(rect(0., 0., 400., 300.)));
+        scene.insert_primitive(backdrop(rect(10., 10., 100., 30.), 8.));
+        scene.insert_primitive(quad(rect(10., 10., 100., 30.)));
+        scene.insert_primitive(backdrop(rect(200., 10., 100., 30.), 8.));
+        scene.insert_primitive(quad(rect(200., 10., 100., 30.)));
+        scene.insert_primitive(quad(rect(20., 15., 10., 10.)));
+        scene.finish();
+
+        // Both pills overlap only the art, so they share an order and one
+        // batch, after the art and before both tints.
+        assert_eq!(
+            kinds(&scene),
+            vec![("quads", 1), ("backdrops", 2), ("quads", 3)]
+        );
+    }
+
+    #[test]
+    fn backdrop_batches_split_by_blur_radius() {
+        let mut scene = Scene::default();
+        scene.insert_primitive(quad(rect(0., 0., 400., 300.)));
+        scene.insert_primitive(backdrop(rect(10., 10., 100., 30.), 8.));
+        scene.insert_primitive(backdrop(rect(200., 10., 100., 30.), 8.));
+        scene.insert_primitive(backdrop(rect(10., 100., 100., 30.), 20.));
+        scene.finish();
+
+        let batches: Vec<_> = scene
+            .batches()
+            .filter_map(|batch| match batch {
+                PrimitiveBatch::Backdrops(backdrops) => Some(
+                    backdrops
+                        .iter()
+                        .map(|b| b.blur_radius.0)
+                        .collect::<Vec<_>>(),
+                ),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(batches, vec![vec![8., 8.], vec![20.]]);
+    }
+
+    #[test]
+    fn overlapping_clear_backdrops_stay_apart() {
+        // Two untinted panes, one over the other: nothing between them, but
+        // the second must blur the first.
+        let mut scene = Scene::default();
+        scene.insert_primitive(quad(rect(0., 0., 400., 300.)));
+        scene.insert_primitive(backdrop(rect(10., 10., 200., 100.), 8.));
+        scene.insert_primitive(backdrop(rect(50., 50., 50., 20.), 8.));
+        scene.finish();
+
+        assert_eq!(
+            kinds(&scene),
+            vec![("quads", 1), ("backdrops", 1), ("backdrops", 1)]
+        );
+    }
+
+    #[test]
+    fn backdrop_over_a_backdrop_blurs_it() {
+        let mut scene = Scene::default();
+        scene.insert_primitive(quad(rect(0., 0., 400., 300.)));
+        scene.insert_primitive(backdrop(rect(10., 10., 200., 100.), 8.));
+        scene.insert_primitive(quad(rect(10., 10., 200., 100.)));
+        scene.insert_primitive(backdrop(rect(50., 50., 50., 20.), 8.));
+        scene.finish();
+
+        assert_eq!(
+            kinds(&scene),
+            vec![
+                ("quads", 1),
+                ("backdrops", 1),
+                ("quads", 1),
+                ("backdrops", 1)
+            ]
+        );
     }
 }
