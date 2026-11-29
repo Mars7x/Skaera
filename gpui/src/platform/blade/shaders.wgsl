@@ -1333,3 +1333,182 @@ fn fs_surface(input: SurfaceVarying) -> @location(0) vec4<f32> {
 
     return ycbcr_to_RGB * y_cb_cr;
 }
+
+// --- backdrop blur --- //
+//
+// See blade_backdrop.rs. Boxes are in level-0 atlas texels; at a level with
+// `scale` (1/2^level) a box starts at origin * scale (whole texels: origins
+// are aligned) and ends at (origin + size) * scale, its mirror edge, inside
+// the last of its ceil(size * scale) texels.
+
+struct BlurParams {
+    src_size: vec2<f32>,
+    dst_size: vec2<f32>,
+    direction: vec2<f32>,
+    src_scale: f32,
+    dst_scale: f32,
+    sigma: f32,
+    taps: u32,
+    pad: vec2<u32>,
+}
+var<uniform> blur_params: BlurParams;
+var t_blur: texture_2d<f32>;
+var t_backdrop_copy: texture_2d<f32>;
+var s_blur: sampler;
+
+struct BlurRegion {
+    origin: vec2<f32>,
+    size: vec2<f32>,
+}
+var<storage, read> b_blur_regions: array<BlurRegion>;
+
+struct BlurVarying {
+    @builtin(position) position: vec4<f32>,
+    // The source box's edges, and where the destination box starts.
+    @location(0) @interpolate(flat) src_min: vec2<f32>,
+    @location(1) @interpolate(flat) src_max: vec2<f32>,
+    @location(2) @interpolate(flat) dst_origin: vec2<f32>,
+}
+
+@vertex
+fn vs_blur(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) instance_id: u32) -> BlurVarying {
+    let unit_vertex = vec2<f32>(f32(vertex_id & 1u), 0.5 * f32(vertex_id & 2u));
+    let region = b_blur_regions[instance_id];
+    let dst_origin = region.origin * blur_params.dst_scale;
+    let dst_size = ceil(region.size * blur_params.dst_scale);
+    let position = dst_origin + unit_vertex * dst_size;
+
+    var out = BlurVarying();
+    out.position = vec4<f32>(position / blur_params.dst_size * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0), 0.0, 1.0);
+    out.src_min = region.origin * blur_params.src_scale;
+    out.src_max = (region.origin + region.size) * blur_params.src_scale;
+    out.dst_origin = dst_origin;
+    return out;
+}
+
+// Reflects `x` into [lo, hi] as often as it takes (mirror edge mode), then
+// keeps it on the box's outermost texel centers so a bilinear fetch never
+// reads past the box.
+fn mirror_into(x: vec2<f32>, lo: vec2<f32>, hi: vec2<f32>) -> vec2<f32> {
+    let extent = max(hi - lo, vec2<f32>(1e-3));
+    let period = 2.0 * extent;
+    var u = x - lo;
+    u = u - period * floor(u / period);
+    u = select(u, period - u, u > extent);
+    let inner_lo = min(lo + 0.5, (lo + hi) * 0.5);
+    let inner_hi = max(hi - 0.5, (lo + hi) * 0.5);
+    return clamp(lo + u, inner_lo, inner_hi);
+}
+
+fn blur_sample(input: BlurVarying, position: vec2<f32>) -> vec4<f32> {
+    let mirrored = mirror_into(position, input.src_min, input.src_max);
+    return textureSampleLevel(t_blur, s_blur, mirrored / blur_params.src_size, 0.0);
+}
+
+// The destination texel's center, in source texels.
+fn blur_center(input: BlurVarying) -> vec2<f32> {
+    let ratio = blur_params.src_scale / blur_params.dst_scale;
+    return input.src_min + (input.position.xy - input.dst_origin) * ratio;
+}
+
+// Halves the source: the dual-Kawase down filter, a 4×4-texel tent from
+// one bilinear sample at the center and four at the diagonals.
+@fragment
+fn fs_blur_down(input: BlurVarying) -> @location(0) vec4<f32> {
+    let center = blur_center(input);
+    var sum = blur_sample(input, center) * 4.0;
+    sum += blur_sample(input, center + vec2<f32>(-1.0, -1.0));
+    sum += blur_sample(input, center + vec2<f32>(1.0, -1.0));
+    sum += blur_sample(input, center + vec2<f32>(-1.0, 1.0));
+    sum += blur_sample(input, center + vec2<f32>(1.0, 1.0));
+    return sum / 8.0;
+}
+
+// One direction of a separable Gaussian, at the source's level. Pairs of
+// texels share one bilinear fetch, weighted by their sum.
+@fragment
+fn fs_blur_gaussian(input: BlurVarying) -> @location(0) vec4<f32> {
+    let center = blur_center(input);
+    let direction = blur_params.direction;
+    let k = -0.5 / (blur_params.sigma * blur_params.sigma);
+    let taps = i32(blur_params.taps);
+    var sum = blur_sample(input, center);
+    var total = 1.0;
+    for (var i = 1; i <= taps; i += 2) {
+        let w0 = exp(f32(i * i) * k);
+        let w1 = select(0.0, exp(f32((i + 1) * (i + 1)) * k), i + 1 <= taps);
+        let weight = w0 + w1;
+        let offset = (f32(i) * w0 + f32(i + 1) * w1) / weight;
+        sum += (blur_sample(input, center + direction * offset)
+            + blur_sample(input, center - direction * offset)) * weight;
+        total += 2.0 * weight;
+    }
+    return sum / total;
+}
+
+struct BackdropParams {
+    texture_size: vec2<f32>,
+    scale: f32,
+    pad: u32,
+}
+var<uniform> backdrop_params: BackdropParams;
+
+struct BackdropInstance {
+    bounds: Bounds,
+    content_mask: Bounds,
+    corner_radii: Corners,
+    frame_origin: vec2<f32>,
+    atlas_origin: vec2<f32>,
+    region_size: vec2<f32>,
+    opacity: f32,
+    pad: u32,
+}
+var<storage, read> b_backdrops: array<BackdropInstance>;
+
+struct BackdropVarying {
+    @builtin(position) position: vec4<f32>,
+    @location(0) @interpolate(flat) backdrop_id: u32,
+    @location(1) clip_distances: vec4<f32>,
+}
+
+@vertex
+fn vs_backdrop(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) instance_id: u32) -> BackdropVarying {
+    let backdrop = b_backdrops[instance_id];
+    let unit_vertex = expand_unit_vertex(
+        vec2<f32>(f32(vertex_id & 1u), 0.5 * f32(vertex_id & 2u)),
+        vec2<f32>(backdrop.bounds.size),
+    );
+
+    var out = BackdropVarying();
+    out.position = to_device_position(unit_vertex, backdrop.bounds);
+    out.backdrop_id = instance_id;
+    out.clip_distances = distance_from_clip_rect(unit_vertex, backdrop.bounds, backdrop.content_mask);
+    return out;
+}
+
+// Written without blending: the blurred copy where the rounded box covers
+// the pixel, mixed with the unblurred copy by the rest of the coverage and
+// by opacity. Pixels the box doesn't touch are left alone.
+@fragment
+fn fs_backdrop(input: BackdropVarying) -> @location(0) vec4<f32> {
+    if (any(input.clip_distances < vec4<f32>(0.0))) {
+        discard;
+    }
+    let backdrop = b_backdrops[input.backdrop_id];
+    let distance = quad_sdf(input.position.xy, backdrop.bounds, backdrop.corner_radii);
+    let coverage = saturate(0.5 - distance) * backdrop.opacity;
+    if (coverage <= 0.0) {
+        discard;
+    }
+
+    let atlas_position = input.position.xy - backdrop.frame_origin + backdrop.atlas_origin;
+    let original = textureLoad(t_backdrop_copy, vec2<i32>(floor(atlas_position)), 0);
+
+    let scale = backdrop_params.scale;
+    let lo = backdrop.atlas_origin * scale;
+    let hi = (backdrop.atlas_origin + backdrop.region_size) * scale;
+    let position = clamp(atlas_position * scale, min(lo + 0.5, (lo + hi) * 0.5), max(hi - 0.5, (lo + hi) * 0.5));
+    let blurred = textureSampleLevel(t_blur, s_blur, position / backdrop_params.texture_size, 0.0);
+
+    return mix(original, blurred, coverage);
+}

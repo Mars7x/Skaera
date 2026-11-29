@@ -1,6 +1,7 @@
 #[cfg(target_os = "macos")]
 mod apple_compat;
 mod blade_atlas;
+mod blade_backdrop;
 #[cfg(target_os = "linux")]
 mod blade_frames;
 mod blade_context;

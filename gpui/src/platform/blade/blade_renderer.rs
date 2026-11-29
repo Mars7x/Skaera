@@ -1,10 +1,13 @@
 // Doing `if let` gives you nice scoping with passes/encoders
 #![allow(irrefutable_let_patterns)]
 
+use super::blade_backdrop::{
+    self, BackdropInstance, BackdropParams, BackdropTextures, BlurParams, BlurRegion,
+};
 use super::{BladeAtlas, BladeContext};
 use crate::{
-    Background, Bounds, DevicePixels, GpuSpecs, MonochromeSprite, Path, Point, PolychromeSprite,
-    PrimitiveBatch, Quad, ScaledPixels, Scene, Shadow, Size, Underline,
+    Backdrop, Background, Bounds, DevicePixels, GpuSpecs, MonochromeSprite, Path, Point,
+    PolychromeSprite, PrimitiveBatch, Quad, ScaledPixels, Scene, Shadow, Size, Underline,
 };
 use blade_graphics as gpu;
 use blade_util::{BufferBelt, BufferBeltDescriptor};
@@ -27,7 +30,7 @@ struct GlobalParams {
 // it doesn't implement Pod + Zeroable
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
-struct PodBounds {
+pub(crate) struct PodBounds {
     origin: [f32; 2],
     size: [f32; 2],
 }
@@ -107,6 +110,24 @@ struct ShaderSurfacesData {
     s_surface: gpu::Sampler,
 }
 
+#[derive(blade_macros::ShaderData)]
+struct ShaderBlurData {
+    blur_params: BlurParams,
+    t_blur: gpu::TextureView,
+    s_blur: gpu::Sampler,
+    b_blur_regions: gpu::BufferPiece,
+}
+
+#[derive(blade_macros::ShaderData)]
+struct ShaderBackdropsData {
+    globals: GlobalParams,
+    backdrop_params: BackdropParams,
+    t_blur: gpu::TextureView,
+    t_backdrop_copy: gpu::TextureView,
+    s_blur: gpu::Sampler,
+    b_backdrops: gpu::BufferPiece,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[repr(C)]
 struct PathSprite {
@@ -135,6 +156,9 @@ struct BladePipelines {
     mono_sprites: gpu::RenderPipeline,
     poly_sprites: gpu::RenderPipeline,
     surfaces: gpu::RenderPipeline,
+    blur_down: gpu::RenderPipeline,
+    blur_gaussian: gpu::RenderPipeline,
+    backdrops: gpu::RenderPipeline,
 }
 
 impl BladePipelines {
@@ -157,6 +181,33 @@ impl BladePipelines {
         shader.check_struct_size::<Underline>();
         shader.check_struct_size::<MonochromeSprite>();
         shader.check_struct_size::<PolychromeSprite>();
+        shader.check_struct_size::<BlurParams>();
+        shader.check_struct_size::<BlurRegion>();
+        shader.check_struct_size::<BackdropParams>();
+        shader.check_struct_size::<BackdropInstance>();
+
+        // Backdrop blur passes write the scratch textures (the frame's
+        // format) without blending.
+        let blur_pipeline = |entry: &str| {
+            gpu.create_render_pipeline(gpu::RenderPipelineDesc {
+                name: entry,
+                data_layouts: &[&ShaderBlurData::layout()],
+                vertex: shader.at("vs_blur"),
+                vertex_fetches: &[],
+                primitive: gpu::PrimitiveState {
+                    topology: gpu::PrimitiveTopology::TriangleStrip,
+                    ..Default::default()
+                },
+                depth_stencil: None,
+                fragment: Some(shader.at(entry)),
+                color_targets: &[gpu::ColorTargetState {
+                    format: surface_info.format,
+                    blend: None,
+                    write_mask: gpu::ColorWrites::default(),
+                }],
+                multisample_state: gpu::MultisampleState::default(),
+            })
+        };
 
         // See https://apoorvaj.io/alpha-compositing-opengl-blending-and-premultiplied-alpha/
         let blend_mode = match surface_info.alpha {
@@ -304,6 +355,29 @@ impl BladePipelines {
                 color_targets,
                 multisample_state: gpu::MultisampleState::default(),
             }),
+            blur_down: blur_pipeline("fs_blur_down"),
+            blur_gaussian: blur_pipeline("fs_blur_gaussian"),
+            // The shader mixes the blurred and unblurred copies itself (by
+            // coverage and opacity) and writes the result as is, exact in
+            // opaque and transparent windows alike.
+            backdrops: gpu.create_render_pipeline(gpu::RenderPipelineDesc {
+                name: "backdrops",
+                data_layouts: &[&ShaderBackdropsData::layout()],
+                vertex: shader.at("vs_backdrop"),
+                vertex_fetches: &[],
+                primitive: gpu::PrimitiveState {
+                    topology: gpu::PrimitiveTopology::TriangleStrip,
+                    ..Default::default()
+                },
+                depth_stencil: None,
+                fragment: Some(shader.at("fs_backdrop")),
+                color_targets: &[gpu::ColorTargetState {
+                    format: surface_info.format,
+                    blend: None,
+                    write_mask: gpu::ColorWrites::default(),
+                }],
+                multisample_state: gpu::MultisampleState::default(),
+            }),
         }
     }
 
@@ -316,6 +390,9 @@ impl BladePipelines {
         gpu.destroy_render_pipeline(&mut self.mono_sprites);
         gpu.destroy_render_pipeline(&mut self.poly_sprites);
         gpu.destroy_render_pipeline(&mut self.surfaces);
+        gpu.destroy_render_pipeline(&mut self.blur_down);
+        gpu.destroy_render_pipeline(&mut self.blur_gaussian);
+        gpu.destroy_render_pipeline(&mut self.backdrops);
     }
 }
 
@@ -348,6 +425,8 @@ pub struct BladeRenderer {
     path_intermediate_texture_view: gpu::TextureView,
     path_intermediate_msaa_texture: Option<gpu::Texture>,
     path_intermediate_msaa_texture_view: Option<gpu::TextureView>,
+    /// Scratch textures for backdrop blur, created on first use.
+    backdrop_textures: BackdropTextures,
     rendering_parameters: RenderingParameters,
 }
 
@@ -448,6 +527,7 @@ impl BladeRenderer {
             .unwrap()
         };
 
+        let backdrop_textures = BackdropTextures::new(surface.info().format);
         Ok(Self {
             gpu: Arc::clone(&context.gpu),
             surface,
@@ -464,6 +544,7 @@ impl BladeRenderer {
             path_intermediate_texture_view,
             path_intermediate_msaa_texture,
             path_intermediate_msaa_texture_view,
+            backdrop_textures,
             rendering_parameters,
         })
     }
@@ -706,6 +787,158 @@ impl BladeRenderer {
         if let Some(msaa_view) = self.path_intermediate_msaa_texture_view {
             self.gpu.destroy_texture_view(msaa_view);
         }
+        self.backdrop_textures.destroy(&self.gpu);
+    }
+
+    /// Blurs a leading part of `backdrops` (one batch) from the frame into
+    /// the scratch textures. Returns how many backdrops that covers, and the
+    /// instances drawing them from there with the number of downsamples,
+    /// if any is visible. The main pass must be ended.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    #[profiling::function]
+    fn blur_backdrops(
+        &mut self,
+        frame: gpu::Texture,
+        backdrops: &[Backdrop],
+    ) -> (usize, Option<(Vec<BackdropInstance>, u32)>) {
+        let size = self.surface_config.size;
+        let (consumed, plan) = blade_backdrop::plan(backdrops, size.width, size.height);
+        let Some(plan) = plan else {
+            return (consumed, None);
+        };
+        self.backdrop_textures
+            .prepare(&self.gpu, &mut self.command_encoder, &plan);
+
+        let (copy, _) = self.backdrop_textures.copy();
+        if let mut transfer = self.command_encoder.transfer("backdrop copy") {
+            for (_, from, to) in &plan.boxes {
+                transfer.copy_texture_to_texture(
+                    gpu::TexturePiece {
+                        texture: frame,
+                        mip_level: 0,
+                        array_layer: 0,
+                        origin: [from.x, from.y, 0],
+                    },
+                    gpu::TexturePiece {
+                        texture: copy,
+                        mip_level: 0,
+                        array_layer: 0,
+                        origin: [to.x, to.y, 0],
+                    },
+                    gpu::Extent {
+                        width: from.w,
+                        height: from.h,
+                        depth: 1,
+                    },
+                );
+            }
+        }
+
+        let regions: Vec<BlurRegion> = plan
+            .boxes
+            .iter()
+            .map(|(_, _, to)| BlurRegion {
+                origin: [to.x as f32, to.y as f32],
+                size: [to.w as f32, to.h as f32],
+            })
+            .collect();
+        let regions_buf = unsafe { self.instance_belt.alloc_typed(&regions, &self.gpu) };
+        let extent = |e: gpu::Extent| [e.width as f32, e.height as f32];
+        let scale = |level: u32| 1.0 / (1u32 << level) as f32;
+        // One pass over every box: `src` and `dst` are a texture, its size
+        // and the level its boxes are at.
+        let blur_pass = |encoder: &mut gpu::CommandEncoder,
+                         pipeline: &gpu::RenderPipeline,
+                         src: (gpu::TextureView, gpu::Extent, u32),
+                         dst: (gpu::TextureView, gpu::Extent, u32),
+                         direction: [f32; 2]| {
+            if let mut pass = encoder.render(
+                "backdrop blur",
+                gpu::RenderTargetSet {
+                    colors: &[gpu::RenderTarget {
+                        view: dst.0,
+                        init_op: gpu::InitOp::Load,
+                        finish_op: gpu::FinishOp::Store,
+                    }],
+                    depth_stencil: None,
+                },
+            ) {
+                let mut encoder = pass.with(pipeline);
+                encoder.bind(
+                    0,
+                    &ShaderBlurData {
+                        blur_params: BlurParams {
+                            src_size: extent(src.1),
+                            dst_size: extent(dst.1),
+                            direction,
+                            src_scale: scale(src.2),
+                            dst_scale: scale(dst.2),
+                            sigma: plan.sigma,
+                            taps: plan.taps,
+                            pad: [0; 2],
+                        },
+                        t_blur: src.0,
+                        s_blur: self.atlas_sampler,
+                        b_blur_regions: regions_buf,
+                    },
+                );
+                encoder.draw(0, 4, 0, regions.len() as u32);
+            }
+        };
+
+        let textures = &self.backdrop_textures;
+        let at = |(view, size): (gpu::TextureView, gpu::Extent), level: u32| (view, size, level);
+        for level in 1..=plan.levels {
+            blur_pass(
+                &mut self.command_encoder,
+                &self.pipelines.blur_down,
+                at(textures.down(level - 1), level - 1),
+                at(textures.down(level), level),
+                [0.0; 2],
+            );
+        }
+        let smallest = at(textures.down(plan.levels), plan.levels);
+        let horizontal = at(textures.horizontal(plan.levels), plan.levels);
+        let blurred = at(textures.blurred(plan.levels), plan.levels);
+        blur_pass(
+            &mut self.command_encoder,
+            &self.pipelines.blur_gaussian,
+            smallest,
+            horizontal,
+            [1.0, 0.0],
+        );
+        blur_pass(
+            &mut self.command_encoder,
+            &self.pipelines.blur_gaussian,
+            horizontal,
+            blurred,
+            [0.0, 1.0],
+        );
+
+        let instances = plan
+            .boxes
+            .iter()
+            .map(|&(index, from, to)| {
+                let backdrop = &backdrops[index];
+                let radii = backdrop.corner_radii;
+                BackdropInstance {
+                    bounds: backdrop.bounds.into(),
+                    content_mask: backdrop.content_mask.bounds.into(),
+                    corner_radii: [
+                        radii.top_left.0,
+                        radii.top_right.0,
+                        radii.bottom_right.0,
+                        radii.bottom_left.0,
+                    ],
+                    frame_origin: [from.x as f32, from.y as f32],
+                    atlas_origin: [to.x as f32, to.y as f32],
+                    region_size: [to.w as f32, to.h as f32],
+                    opacity: backdrop.opacity,
+                    pad: 0,
+                }
+            })
+            .collect();
+        (consumed, Some((instances, plan.levels)))
     }
 
     pub fn draw(&mut self, scene: &Scene) {
@@ -979,6 +1212,55 @@ impl BladeRenderer {
                         }
                     }
                 }
+                // Like paths: end the main pass, blur from a copy of the
+                // frame so far, and resume to draw the blurred copies. A
+                // batch too big for one scratch atlas goes in parts (its
+                // boxes are disjoint, so the parts don't see each other).
+                // Linux only, where frames can be copied from.
+                #[cfg(target_os = "linux")]
+                PrimitiveBatch::Backdrops(mut backdrops) => {
+                    while !backdrops.is_empty() {
+                        drop(pass);
+                        let (consumed, blurred) = self.blur_backdrops(frame.texture(), backdrops);
+                        backdrops = &backdrops[consumed..];
+                        pass = self.command_encoder.render(
+                            "main",
+                            gpu::RenderTargetSet {
+                                colors: &[gpu::RenderTarget {
+                                    view: frame.texture_view(),
+                                    init_op: gpu::InitOp::Load,
+                                    finish_op: gpu::FinishOp::Store,
+                                }],
+                                depth_stencil: None,
+                            },
+                        );
+                        let Some((instances, levels)) = blurred else {
+                            continue;
+                        };
+                        let (view, size) = self.backdrop_textures.blurred(levels);
+                        let (_, copy) = self.backdrop_textures.copy();
+                        let instance_buf =
+                            unsafe { self.instance_belt.alloc_typed(&instances, &self.gpu) };
+                        let mut encoder = pass.with(&self.pipelines.backdrops);
+                        encoder.bind(
+                            0,
+                            &ShaderBackdropsData {
+                                globals,
+                                backdrop_params: BackdropParams {
+                                    texture_size: [size.width as f32, size.height as f32],
+                                    scale: 1.0 / (1u32 << levels) as f32,
+                                    pad: 0,
+                                },
+                                t_blur: view,
+                                t_backdrop_copy: copy,
+                                s_blur: self.atlas_sampler,
+                                b_backdrops: instance_buf,
+                            },
+                        );
+                        encoder.draw(0, 4, 0, instances.len() as u32);
+                    }
+                }
+                #[cfg(not(target_os = "linux"))]
                 PrimitiveBatch::Backdrops(_) => {}
             }
         }
@@ -1003,6 +1285,7 @@ impl BladeRenderer {
         self.atlas.after_frame(&sync_point);
 
         self.wait_for_gpu();
+        self.backdrop_textures.after_frame(&self.gpu);
         // Aera: the compositor gets the image once the GPU has finished it.
         // With the drawing's sync file attached to the dma-buf, the
         // compositor waits for that itself; otherwise (shm frames, older
