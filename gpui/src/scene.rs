@@ -545,6 +545,10 @@ pub(crate) struct Shadow {
     pub corner_radii: Corners<ScaledPixels>,
     pub content_mask: ContentMask<ScaledPixels>,
     pub color: Hsla,
+    /// The casting element's border box, rounded by `corner_radii`. As in
+    /// CSS, a box shadow is drawn only outside it, so a translucent element
+    /// (or one blurring its backdrop) doesn't show its own shadow through.
+    pub element_bounds: Bounds<ScaledPixels>,
 }
 
 impl From<Shadow> for Primitive {

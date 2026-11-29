@@ -820,6 +820,7 @@ struct Shadow {
     Corners corner_radii;
     Bounds content_mask;
     Hsla color;
+    Bounds element_bounds;
 };
 
 struct ShadowVertexOutput {
@@ -862,6 +863,14 @@ ShadowVertexOutput shadow_vertex(uint vertex_id: SV_VertexID, uint shadow_id: SV
 float4 shadow_fragment(ShadowFragmentInput input): SV_TARGET {
     Shadow shadow = shadows[input.shadow_id];
 
+    // Drawn only outside the element's border box, as in CSS: fully inside
+    // is skipped, and the box's antialiased edge takes its share away.
+    float element_distance = quad_sdf(input.position.xy, shadow.element_bounds, shadow.corner_radii);
+    float outside = saturate(0.5 + element_distance);
+    if (outside <= 0.) {
+        return float4(0., 0., 0., 0.);
+    }
+
     float2 half_size = shadow.bounds.size / 2.;
     float2 center = shadow.bounds.origin + half_size;
     float2 point0 = input.position.xy - center;
@@ -884,7 +893,7 @@ float4 shadow_fragment(ShadowFragmentInput input): SV_TARGET {
         y += step;
     }
 
-    return input.color * float4(1., 1., 1., alpha);
+    return input.color * float4(1., 1., 1., alpha * outside);
 }
 
 /*

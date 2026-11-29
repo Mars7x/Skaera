@@ -934,6 +934,7 @@ struct Shadow {
     corner_radii: Corners,
     content_mask: Bounds,
     color: Hsla,
+    element_bounds: Bounds,
 }
 var<storage, read> b_shadows: array<Shadow>;
 
@@ -972,6 +973,15 @@ fn fs_shadow(input: ShadowVarying) -> @location(0) vec4<f32> {
     }
 
     let shadow = b_shadows[input.shadow_id];
+
+    // Drawn only outside the element's border box, as in CSS: fully inside
+    // is skipped, and the box's antialiased edge takes its share away.
+    let element_distance = quad_sdf(input.position.xy, shadow.element_bounds, shadow.corner_radii);
+    let outside = saturate(0.5 + element_distance);
+    if (outside <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+
     let half_size = shadow.bounds.size / 2.0;
     let center = shadow.bounds.origin + half_size;
     let center_to_point = input.position.xy - center;
@@ -995,7 +1005,7 @@ fn fs_shadow(input: ShadowVarying) -> @location(0) vec4<f32> {
         y += step;
     }
 
-    return blend_color(input.color, alpha);
+    return blend_color(input.color, alpha * outside);
 }
 
 // --- path rasterization --- //

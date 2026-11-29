@@ -3,12 +3,13 @@
 //! The art is generated (stripes, rings and a checkerboard, so the blur is
 //! easy to judge). Each pill blurs what's beneath it by its radius and tints
 //! it with its own translucent background; the bar at the bottom blurs the
-//! art and the pills above it too.
+//! art and the button above it too. Shadows stay outside their elements, as
+//! in CSS, so the glass isn't darkened by its own shadow.
 
 use std::sync::Arc;
 
 use gpui::{
-    App, Application, Bounds, Context, Hsla, ImageSource, RenderImage, SharedString, Window,
+    App, Application, Bounds, Context, Div, Hsla, ImageSource, RenderImage, SharedString, Window,
     WindowBounds, WindowOptions, div, hsla, img, prelude::*, px, rgb, size,
 };
 use image::{Frame, RgbaImage};
@@ -46,7 +47,7 @@ struct BackdropBlur {
     art: Arc<RenderImage>,
 }
 
-fn pill(label: &str, radius: f32, tint: Hsla) -> impl IntoElement {
+fn pill(label: &str, radius: f32, tint: Hsla) -> Div {
     div()
         .px_4()
         .py_2()
@@ -94,7 +95,7 @@ impl Render for BackdropBlur {
                     .gap_4()
                     .items_end()
                     .child(pill("4K", 8., glass))
-                    .child(pill("Clear glass", 12., hsla(0., 0., 0., 0.)))
+                    .child(pill("Clear glass", 12., hsla(0., 0., 0., 0.)).shadow_md())
                     .child(
                         div()
                             .size(px(120.))
@@ -113,6 +114,7 @@ impl Render for BackdropBlur {
                     .py_3()
                     .rounded_lg()
                     .backdrop_blur_xl()
+                    .shadow_lg()
                     .bg(hsla(0.35, 0.8, 0.45, 0.45))
                     .text_color(gpui::white())
                     .text_xl()

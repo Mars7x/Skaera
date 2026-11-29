@@ -495,6 +495,15 @@ fragment float4 shadow_fragment(ShadowFragmentInput input [[stage_in]],
                                 [[buffer(ShadowInputIndex_Shadows)]]) {
   Shadow shadow = shadows[input.shadow_id];
 
+  // Drawn only outside the element's border box, as in CSS: fully inside
+  // is skipped, and the box's antialiased edge takes its share away.
+  float element_distance = quad_sdf(input.position.xy, shadow.element_bounds,
+                                    shadow.corner_radii);
+  float outside = saturate(0.5 + element_distance);
+  if (outside <= 0.) {
+    return float4(0.);
+  }
+
   float2 origin = float2(shadow.bounds.origin.x, shadow.bounds.origin.y);
   float2 size = float2(shadow.bounds.size.width, shadow.bounds.size.height);
   float2 half_size = size / 2.;
@@ -538,7 +547,7 @@ fragment float4 shadow_fragment(ShadowFragmentInput input [[stage_in]],
     }
   }
 
-  return input.color * float4(1., 1., 1., alpha);
+  return input.color * float4(1., 1., 1., alpha * outside);
 }
 
 struct UnderlineVertexOutput {
