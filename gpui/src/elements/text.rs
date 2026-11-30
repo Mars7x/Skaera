@@ -616,6 +616,13 @@ impl TextLayout {
                 }
 
                 let mut line_wrapper = cx.text_system().line_wrapper(text_style.font(), font_size);
+                // Aera: truncating shortens the runs to the shortened text,
+                // so each measurement works on a fresh copy. Layout measures
+                // more than once (at the narrowest width first); shortening
+                // the captured runs themselves left a later, wider layout
+                // with runs covering only the first few letters, and the
+                // rest of the text drawn in the default weight.
+                let mut runs = runs.clone();
                 let text = if let Some(truncate_width) = truncate_width {
                     line_wrapper.truncate_line(
                         text.clone(),

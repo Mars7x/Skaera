@@ -1,8 +1,8 @@
 //! Aera: a shadow falling from an edge of a scrolled area, as GNOME's
 //! headers and footers cast one only while content has scrolled beneath
 //! them. [`scroll_shadow`] draws it as a gradient from `color` to clear,
-//! its strength following how far the area is scrolled past that edge and
-//! easing in and out over [`SHADOW_FADE`], so it doesn't flicker as content
+//! whole as soon as the area has scrolled past that edge, easing in and
+//! out over [`SHADOW_FADE`], so it doesn't flicker as content
 //! crosses the edge. Place and size it as any element: absolutely, a few
 //! points tall, along the edge of a `relative` container over the scrolled
 //! area.
@@ -17,8 +17,10 @@ use std::time::{Duration, Instant};
 pub const SHADOW_FADE: Duration = Duration::from_millis(240);
 
 /// How far content must be scrolled past the edge for the shadow to show
-/// whole; less shows it partly.
-const FULL_AT: f32 = 24.;
+/// whole: at once, as GNOME's headers do, so content the edge cuts across
+/// (a rounded card's top) reads as passing under it, not as cut square.
+/// The fade over [`SHADOW_FADE`] keeps it from flickering on.
+const FULL_AT: f32 = 2.;
 
 /// The edge of a scrolled area a [`scroll_shadow`] falls from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,7 +144,9 @@ mod tests {
     fn the_shadow_grows_with_what_has_scrolled_past_the_edge() {
         assert_eq!(target(0.), 0.);
         assert_eq!(target(-10.), 0.);
-        assert!(target(6.) > 0. && target(6.) < 0.5);
+        assert!(target(0.5) > 0. && target(0.5) < 0.5);
+        // A small scroll shows it whole.
+        assert_eq!(target(6.), 1.);
         assert_eq!(target(FULL_AT), 1.);
         assert_eq!(target(500.), 1.);
     }
