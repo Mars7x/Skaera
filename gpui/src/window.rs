@@ -3668,6 +3668,24 @@ impl Window {
         style: Style,
         measure: F,
     ) -> LayoutId {
+        self.request_keyed_layout(style, None, None, measure).0
+    }
+
+    /// As [`Window::request_measured_layout`], for a measure that depends on
+    /// `key` alone (its text and font, say): a leaf measured with the same
+    /// key last frame is reused, with what layout cached for it, and what
+    /// its element `kept` of its measurement then is returned, for this
+    /// frame's element to take on.
+    pub fn request_keyed_layout<
+        F: FnMut(Size<Option<Pixels>>, Size<AvailableSpace>, &mut Window, &mut App) -> Size<Pixels>
+            + 'static,
+    >(
+        &mut self,
+        style: Style,
+        key: Option<Box<dyn crate::taffy::LayoutKey>>,
+        kept: Option<std::rc::Rc<dyn std::any::Any>>,
+        measure: F,
+    ) -> (LayoutId, Option<std::rc::Rc<dyn std::any::Any>>) {
         self.invalidator.debug_assert_prepaint();
 
         let rem_size = self.rem_size();
@@ -3675,7 +3693,7 @@ impl Window {
         self.layout_engine
             .as_mut()
             .unwrap()
-            .request_measured_layout(style, rem_size, scale_factor, measure)
+            .request_measured_layout(style, rem_size, scale_factor, key, kept, measure)
     }
 
     /// Compute the layout for the given id within the given available space.

@@ -4,7 +4,7 @@ use crate::{
 };
 use collections::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
-use std::{fmt::Debug, ops::Range};
+use std::{any::Any, fmt::Debug, ops::Range, rc::Rc};
 use taffy::{
     TaffyTree, TraversePartialTree as _,
     geometry::{Point as TaffyPoint, Rect as TaffyRect, Size as TaffySize},
@@ -23,11 +23,54 @@ type NodeMeasureFn = Box<
 
 struct NodeContext {
     measure: NodeMeasureFn,
+    /// What the measure depends on, if its element says: the same node is
+    /// measured alike in a later frame.
+    key: Option<Box<dyn LayoutKey>>,
+    /// What the element kept of its measurement, handed to the element that
+    /// reuses the node in a later frame.
+    kept: Option<Rc<dyn Any>>,
 }
+
+/// What a measured element's size depends on (its text and font, say),
+/// compared with what an earlier frame's had.
+pub trait LayoutKey: Any {
+    /// Whether `other` is this same key.
+    fn same_as(&self, other: &dyn LayoutKey) -> bool;
+    /// Itself, to compare by type.
+    fn as_any(&self) -> &dyn Any;
+}
+
+impl<T: Any + PartialEq> LayoutKey for T {
+    fn same_as(&self, other: &dyn LayoutKey) -> bool {
+        other.as_any().downcast_ref::<T>() == Some(self)
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+/// Aera: layout nodes live from one frame to the next. The n-th node a frame
+/// requests reuses the previous frame's n-th when it's built the same (the
+/// same style and children, or a measured leaf with the same key), so what
+/// Taffy cached for it and everything under it still holds: a frame that
+/// changes no layout (scrolling, hovering, an animation's colour) computes
+/// almost none, where rebuilding the tree each frame computed it all. A node
+/// built differently is made anew, so an element added or removed costs only
+/// reuse, never correctness.
 pub struct TaffyLayoutEngine {
     taffy: TaffyTree<NodeContext>,
     absolute_layout_bounds: FxHashMap<LayoutId, Bounds<Pixels>>,
     computed_layouts: FxHashSet<LayoutId>,
+    /// This frame's nodes, in the order they were requested.
+    requested: Vec<NodeId>,
+    /// The previous frame's, in the same order: those this frame doesn't
+    /// reuse are removed as the next begins.
+    previous: Vec<NodeId>,
+    /// Each node's parent this frame. Taffy's own links aren't used: removing
+    /// a node no longer used clears the link of a child that was reused
+    /// under a new parent.
+    parents: FxHashMap<NodeId, NodeId>,
 }
 
 const EXPECT_MESSAGE: &str = "we should avoid taffy layout errors by construction if possible";
@@ -40,13 +83,61 @@ impl TaffyLayoutEngine {
             taffy,
             absolute_layout_bounds: FxHashMap::default(),
             computed_layouts: FxHashSet::default(),
+            requested: Vec::new(),
+            previous: Vec::new(),
+            parents: FxHashMap::default(),
         }
     }
 
+    /// Begins a frame: the last frame's nodes are there to be reused; those
+    /// from the frame before that it didn't reuse go.
     pub fn clear(&mut self) {
-        self.taffy.clear();
+        let kept: FxHashSet<NodeId> = self.requested.iter().copied().collect();
+        // Parents first (they were requested after their children): Taffy
+        // clears a removed node's children's links, which must still exist.
+        for node in self.previous.drain(..).rev() {
+            if !kept.contains(&node) {
+                self.taffy.remove(node).expect(EXPECT_MESSAGE);
+            }
+        }
+        self.previous = std::mem::take(&mut self.requested);
+        self.parents.clear();
         self.absolute_layout_bounds.clear();
         self.computed_layouts.clear();
+    }
+
+    /// The previous frame's node at this one's place in the order, if it was
+    /// built with `style` and `children`, and (for a measured leaf) `key`.
+    fn reusable(
+        &self,
+        style: &taffy::style::Style,
+        children: &[LayoutId],
+        key: Option<&dyn LayoutKey>,
+    ) -> Option<NodeId> {
+        let node = *self.previous.get(self.requested.len())?;
+        let same_measure = match (self.taffy.get_node_context(node), key) {
+            (None, None) => true,
+            (Some(context), Some(key)) => {
+                context.key.as_deref().is_some_and(|kept| kept.same_as(key))
+            }
+            _ => false,
+        };
+        let same_children = self.taffy.child_count(node) == children.len()
+            && children
+                .iter()
+                .enumerate()
+                .all(|(index, child)| self.taffy.child_at_index(node, index).ok() == Some(child.0));
+        (same_measure && same_children && self.taffy.style(node).ok() == Some(style))
+            .then_some(node)
+    }
+
+    /// Notes `node` as this frame's next, the parent of `children`.
+    fn requested(&mut self, node: NodeId, children: &[LayoutId]) -> LayoutId {
+        self.requested.push(node);
+        for child in children {
+            self.parents.insert(child.0, node);
+        }
+        node.into()
     }
 
     pub fn request_layout(
@@ -57,26 +148,38 @@ impl TaffyLayoutEngine {
         children: &[LayoutId],
     ) -> LayoutId {
         let taffy_style = style.to_taffy(rem_size, scale_factor);
+        if let Some(node) = self.reusable(&taffy_style, children, None) {
+            return self.requested(node, children);
+        }
 
-        if children.is_empty() {
-            self.taffy
-                .new_leaf(taffy_style)
-                .expect(EXPECT_MESSAGE)
-                .into()
+        let node = if children.is_empty() {
+            self.taffy.new_leaf(taffy_style).expect(EXPECT_MESSAGE)
         } else {
-            self.taffy
+            let node = self
+                .taffy
                 // This is safe because LayoutId is repr(transparent) to taffy::tree::NodeId.
                 .new_with_children(taffy_style, LayoutId::to_taffy_slice(children))
-                .expect(EXPECT_MESSAGE)
-                .into()
-        }
+                .expect(EXPECT_MESSAGE);
+            // A child reused under a new parent may be given other room: it
+            // lays out afresh, while what's under it keeps what it cached.
+            for child in children {
+                self.taffy.mark_dirty(child.0).expect(EXPECT_MESSAGE);
+            }
+            node
+        };
+        self.requested(node, children)
     }
 
+    /// A leaf measured by `measure`. With a `key` (what the measure depends
+    /// on), a leaf measured alike last frame is reused, and what its element
+    /// `kept` then is returned with the layout, for this one to take on.
     pub fn request_measured_layout(
         &mut self,
         style: Style,
         rem_size: Pixels,
         scale_factor: f32,
+        key: Option<Box<dyn LayoutKey>>,
+        kept: Option<Rc<dyn Any>>,
         measure: impl FnMut(
             Size<Option<Pixels>>,
             Size<AvailableSpace>,
@@ -84,18 +187,29 @@ impl TaffyLayoutEngine {
             &mut App,
         ) -> Size<Pixels>
         + 'static,
-    ) -> LayoutId {
+    ) -> (LayoutId, Option<Rc<dyn Any>>) {
         let taffy_style = style.to_taffy(rem_size, scale_factor);
-
-        self.taffy
-            .new_leaf_with_context(
-                taffy_style,
-                NodeContext {
-                    measure: Box::new(measure),
-                },
-            )
-            .expect(EXPECT_MESSAGE)
-            .into()
+        let context = NodeContext {
+            measure: Box::new(measure),
+            key,
+            kept,
+        };
+        if let Some(node) = self.reusable(&taffy_style, &[], context.key.as_deref()) {
+            // Measured again (other room), it measures with this frame's
+            // element; set directly, not through Taffy, which would clear
+            // what it cached.
+            let previous = self
+                .taffy
+                .get_node_context_mut(node)
+                .map(|old| std::mem::replace(old, context))
+                .and_then(|old| old.kept);
+            return (self.requested(node, &[]), previous);
+        }
+        let node = self
+            .taffy
+            .new_leaf_with_context(taffy_style, context)
+            .expect(EXPECT_MESSAGE);
+        (self.requested(node, &[]), None)
     }
 
     // Used to understand performance
@@ -243,7 +357,7 @@ impl TaffyLayoutEngine {
             ),
         };
 
-        if let Some(parent_id) = self.taffy.parent(id.0) {
+        if let Some(&parent_id) = self.parents.get(&id.0) {
             let parent_bounds = self.layout_bounds(parent_id.into(), scale_factor);
             bounds.origin += parent_bounds.origin;
         }
@@ -599,5 +713,80 @@ impl From<Size<Pixels>> for Size<AvailableSpace> {
             width: AvailableSpace::Definite(size.width),
             height: AvailableSpace::Definite(size.height),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        self as gpui, Context, InteractiveElement, IntoElement, ParentElement, Render, Styled,
+        TestAppContext, Window, div, px,
+    };
+
+    /// A row: a text in a box sized by it, then a marker after it; under
+    /// them, a box of a given width holding a long text that wraps.
+    struct Changing {
+        label: &'static str,
+        padding: f32,
+        width: f32,
+    }
+
+    impl Render for Changing {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .flex()
+                        .child(
+                            div()
+                                .debug_selector(|| "label".into())
+                                .px(px(self.padding))
+                                .child(self.label),
+                        )
+                        .child(div().debug_selector(|| "after".into()).size(px(10.))),
+                )
+                .child(
+                    div()
+                        .debug_selector(|| "wrapped".into())
+                        .w(px(self.width))
+                        .child("a long line of words that wraps when its box is narrow"),
+                )
+        }
+    }
+
+    #[gpui::test]
+    fn layout_reused_between_frames_follows_what_changed(cx: &mut TestAppContext) {
+        let (view, cx) = cx.add_window_view(|_, _| Changing {
+            label: "short",
+            padding: 4.,
+            width: 600.,
+        });
+        let mut frame = |change: &dyn Fn(&mut Changing)| {
+            view.update(cx, |view, cx| {
+                change(view);
+                cx.notify();
+            });
+            cx.run_until_parked();
+            (
+                cx.debug_bounds("after").unwrap().origin.x,
+                cx.debug_bounds("wrapped").unwrap().size.height,
+            )
+        };
+        let (short, one_line) = frame(&|_| {});
+        // The same frame again: the same layout, from what was kept.
+        assert_eq!(frame(&|_| {}), (short, one_line));
+        // A longer text pushes what follows it along; back, it returns.
+        let (long, _) = frame(&|view| view.label = "a much longer label");
+        assert!(long > short, "{long:?} after {short:?}");
+        assert_eq!(frame(&|view| view.label = "short").0, short);
+        // A style change moves it too.
+        assert_eq!(frame(&|view| view.padding = 24.).0, short + px(40.));
+        // The wrapping text, given less room, takes more lines, and fewer
+        // again given more.
+        let (_, narrow) = frame(&|view| view.width = 80.);
+        assert!(narrow > one_line * 2., "{narrow:?} against {one_line:?}");
+        assert_eq!(frame(&|view| view.width = 600.).1, one_line);
     }
 }

@@ -101,7 +101,7 @@ pub use styled::*;
 pub use subscription::*;
 pub use svg_renderer::*;
 pub(crate) use tab_stop::*;
-pub use taffy::{AvailableSpace, LayoutId};
+pub use taffy::{AvailableSpace, LayoutId, LayoutKey};
 #[cfg(any(test, feature = "test-support"))]
 pub use test::*;
 pub use text_system::*;
