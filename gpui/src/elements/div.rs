@@ -1906,7 +1906,7 @@ impl Interactivity {
         bounds: Bounds<Pixels>,
         style: &Style,
         window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
     ) -> Point<Pixels> {
         fn round_to_two_decimals(pixels: Pixels) -> Pixels {
             const ROUNDING_FACTOR: f32 = 100.0;
@@ -1964,7 +1964,8 @@ impl Interactivity {
                 let mut motion = motion.borrow_mut();
                 // Fork: content that shrank under the offset settles it at
                 // the new end over a few frames (`super::wheel_motion`).
-                let settling = if scroll_to_bottom {
+                // With motion off it's at the end at once.
+                let settling = if scroll_to_bottom || !cx.animations_enabled() {
                     None
                 } else {
                     motion.settle(unclamped, *scroll_offset, bounds.size, std::time::Instant::now())
@@ -2041,7 +2042,10 @@ impl Interactivity {
                 if self.tab_group {
                     tab_group = self.tab_index;
                 }
-                if let Some(focus_handle) = &self.tracked_focus_handle {
+                // Aera: inert controls (`Window::with_inert`) take no focus.
+                if let Some(focus_handle) = &self.tracked_focus_handle
+                    && !window.is_inert()
+                {
                     window.next_frame.tab_stops.insert(focus_handle);
                 }
 

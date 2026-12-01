@@ -869,6 +869,8 @@ pub struct Window {
     pub(crate) rendered_entity_stack: Vec<EntityId>,
     pub(crate) element_offset_stack: Vec<Point<Pixels>>,
     pub(crate) element_opacity: f32,
+    /// Aera: how many [`Window::with_inert`] scopes are open.
+    inert_depth: usize,
     pub(crate) content_mask_stack: Vec<ContentMask<Pixels>>,
     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
     pub(crate) image_cache_stack: Vec<AnyImageCache>,
@@ -1343,6 +1345,7 @@ impl Window {
             element_offset_stack: Vec::new(),
             content_mask_stack: Vec::new(),
             element_opacity: 1.0,
+            inert_depth: 0,
             requested_autoscroll: None,
             rendered_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
             next_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
@@ -2704,7 +2707,14 @@ impl Window {
         result
     }
 
-    pub(crate) fn with_element_opacity<R>(
+    /// Draws what `f` paints at `opacity`, multiplied into any opacity
+    /// already applied. Each primitive is faded on its own, with no layer
+    /// composited as a whole, so overlapping children show through each
+    /// other while translucent.
+    ///
+    /// This method should only be called as part of the prepaint or paint
+    /// phase of element drawing.
+    pub fn with_element_opacity<R>(
         &mut self,
         opacity: Option<f32>,
         f: impl FnOnce(&mut Self) -> R,
@@ -2720,6 +2730,30 @@ impl Window {
         let result = f(self);
         self.element_opacity = previous_opacity;
         result
+    }
+
+    /// Aera: draws what `f` draws without letting it be used: its hitboxes
+    /// aren't hit-tested (so they're never hovered and block nothing), and
+    /// its focusable elements are no tab stops. For something still shown
+    /// while it leaves, such as a dialog fading out after it closed, whose
+    /// controls would otherwise act on what's gone.
+    ///
+    /// This method should only be called as part of the prepaint or paint
+    /// phase of element drawing.
+    pub fn with_inert<R>(&mut self, inert: bool, f: impl FnOnce(&mut Self) -> R) -> R {
+        self.invalidator.debug_assert_paint_or_prepaint();
+        if !inert {
+            return f(self);
+        }
+        self.inert_depth += 1;
+        let result = f(self);
+        self.inert_depth -= 1;
+        result
+    }
+
+    /// Whether what's drawn now is inert ([`Window::with_inert`]).
+    pub fn is_inert(&self) -> bool {
+        self.inert_depth > 0
     }
 
     /// Perform prepaint on child elements in a "retryable" manner, so that any side effects
@@ -3749,7 +3783,10 @@ impl Window {
             content_mask,
             behavior,
         };
-        self.next_frame.hitboxes.push(hitbox.clone());
+        // Aera: an inert hitbox is handed back but never hit-tested.
+        if self.inert_depth == 0 {
+            self.next_frame.hitboxes.push(hitbox.clone());
+        }
         hitbox
     }
 
@@ -5760,4 +5797,112 @@ mod text_shadow_tests {
         }
     }
 
+}
+
+#[cfg(test)]
+mod inert_tests {
+    use crate::{
+        self as gpui, AnyElement, App, Bounds, Context, Element, ElementId, GlobalElementId,
+        InspectorElementId, InteractiveElement, IntoElement, LayoutId, Modifiers, ParentElement,
+        Pixels, Render, StatefulInteractiveElement, Styled, TestAppContext, Window, div, px,
+    };
+    use std::{cell::Cell, rc::Rc};
+
+    /// Its child drawn inert while `inert` says.
+    struct Inert(AnyElement, bool);
+
+    impl IntoElement for Inert {
+        type Element = Self;
+        fn into_element(self) -> Self {
+            self
+        }
+    }
+
+    impl Element for Inert {
+        type RequestLayoutState = ();
+        type PrepaintState = ();
+        fn id(&self) -> Option<ElementId> {
+            None
+        }
+        fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+            None
+        }
+        fn request_layout(
+            &mut self,
+            _: Option<&GlobalElementId>,
+            _: Option<&InspectorElementId>,
+            window: &mut Window,
+            cx: &mut App,
+        ) -> (LayoutId, ()) {
+            (self.0.request_layout(window, cx), ())
+        }
+        fn prepaint(
+            &mut self,
+            _: Option<&GlobalElementId>,
+            _: Option<&InspectorElementId>,
+            _: Bounds<Pixels>,
+            _: &mut (),
+            window: &mut Window,
+            cx: &mut App,
+        ) {
+            let child = &mut self.0;
+            window.with_inert(self.1, |window| child.prepaint(window, cx));
+        }
+        fn paint(
+            &mut self,
+            _: Option<&GlobalElementId>,
+            _: Option<&InspectorElementId>,
+            _: Bounds<Pixels>,
+            _: &mut (),
+            _: &mut (),
+            window: &mut Window,
+            cx: &mut App,
+        ) {
+            let child = &mut self.0;
+            window.with_inert(self.1, |window| child.paint(window, cx));
+        }
+    }
+
+    struct Button {
+        inert: bool,
+        clicks: Rc<Cell<u32>>,
+    }
+
+    impl Render for Button {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let clicks = self.clicks.clone();
+            div().size_full().child(Inert(
+                div()
+                    .id("button")
+                    .debug_selector(|| "button".into())
+                    .size(px(40.))
+                    .on_click(move |_, _, _| clicks.set(clicks.get() + 1))
+                    .into_any_element(),
+                self.inert,
+            ))
+        }
+    }
+
+    #[gpui::test]
+    fn inert_controls_take_no_clicks(cx: &mut TestAppContext) {
+        let clicks = Rc::new(Cell::new(0));
+        let (view, cx) = cx.add_window_view(|_, _| Button {
+            inert: false,
+            clicks: clicks.clone(),
+        });
+        cx.run_until_parked();
+        let at = cx.debug_bounds("button").unwrap().center();
+        cx.simulate_click(at, Modifiers::default());
+        assert_eq!(clicks.get(), 1);
+
+        view.update(cx, |view, cx| {
+            view.inert = true;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        // Still drawn where it was, but a click goes through it.
+        assert!(cx.debug_bounds("button").is_some());
+        cx.simulate_click(at, Modifiers::default());
+        assert_eq!(clicks.get(), 1);
+    }
 }

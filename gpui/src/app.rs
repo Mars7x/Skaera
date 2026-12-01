@@ -543,6 +543,8 @@ pub struct App {
     text_system: Arc<TextSystem>,
     flushing_effects: bool,
     pending_updates: usize,
+    /// Aera: whether motion plays ([`App::animations_enabled`]).
+    animations: bool,
     pub(crate) actions: Rc<ActionRegistry>,
     pub(crate) active_drag: Option<AnyDrag>,
     pub(crate) background_executor: BackgroundExecutor,
@@ -620,6 +622,7 @@ impl App {
                 text_system,
                 actions: Rc::new(ActionRegistry::default()),
                 flushing_effects: false,
+                animations: true,
                 pending_updates: 0,
                 active_drag: None,
                 background_executor: executor,
@@ -751,6 +754,22 @@ impl App {
     /// Gracefully quit the application via the platform's standard routine.
     pub fn quit(&self) {
         self.platform.quit();
+    }
+
+    /// Aera: whether motion plays: transitions and eased changes. With it off
+    /// (the desktop's animations turned off, say), everything happens at
+    /// once. On unless the app says otherwise.
+    pub fn animations_enabled(&self) -> bool {
+        self.animations
+    }
+
+    /// Aera: turns motion on or off ([`App::animations_enabled`]); windows
+    /// are drawn again when it changes.
+    pub fn set_animations_enabled(&mut self, on: bool) {
+        if self.animations != on {
+            self.animations = on;
+            self.refresh_windows();
+        }
     }
 
     /// Schedules all windows in the application to be redrawn. This can be called

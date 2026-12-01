@@ -130,6 +130,7 @@ pub struct ImageStyle {
     object_fit: ObjectFit,
     loading: Option<Box<dyn Fn() -> AnyElement>>,
     fallback: Option<Box<dyn Fn() -> AnyElement>>,
+    fade_in: Option<crate::Animation>,
 }
 
 impl Default for ImageStyle {
@@ -139,6 +140,7 @@ impl Default for ImageStyle {
             object_fit: ObjectFit::Contain,
             loading: None,
             fallback: None,
+            fade_in: None,
         }
     }
 }
@@ -169,6 +171,15 @@ pub trait StyledImage: Sized {
     /// Set the object fit for the image.
     fn with_loading(mut self, loading: impl Fn() -> AnyElement + 'static) -> Self {
         self.image_style().loading = Some(Box::new(loading));
+        self
+    }
+
+    /// Aera: fades the image in over `animation` once it has loaded, if it
+    /// had to load: one already loaded the first time it's drawn shows at
+    /// once. Needs an id (`.id(..)`) to know; skipped while the app's
+    /// animations are off.
+    fn fade_in(mut self, animation: crate::Animation) -> Self {
+        self.image_style().fade_in = Some(animation);
         self
     }
 }
@@ -251,12 +262,16 @@ struct ImgState {
     frame_index: usize,
     last_frame_time: Option<Instant>,
     started_loading: Option<(Instant, Task<()>)>,
+    /// When it arrived after loading, while it fades in.
+    revealed_at: Option<Instant>,
 }
 
 /// The image layout state between frames
 pub struct ImgLayoutState {
     frame_index: usize,
     replacement: Option<AnyElement>,
+    /// How opaque it's drawn while fading in.
+    fade: Option<f32>,
 }
 
 impl Element for Img {
@@ -281,6 +296,7 @@ impl Element for Img {
         let mut layout_state = ImgLayoutState {
             frame_index: 0,
             replacement: None,
+            fade: None,
         };
 
         window.with_optional_element_state(global_id, |state, window| {
@@ -289,6 +305,7 @@ impl Element for Img {
                     frame_index: 0,
                     last_frame_time: None,
                     started_loading: None,
+                    revealed_at: None,
                 })
             });
 
@@ -329,7 +346,25 @@ impl Element for Img {
                                         state.last_frame_time = Some(current_time);
                                     }
                                 }
-                                state.started_loading = None;
+                                // Arrived after loading: it fades in.
+                                if state.started_loading.take().is_some()
+                                    && self.style.fade_in.is_some()
+                                    && cx.animations_enabled()
+                                {
+                                    state.revealed_at = Some(Instant::now());
+                                }
+                                if let (Some(at), Some(fade)) =
+                                    (state.revealed_at, self.style.fade_in.as_ref())
+                                {
+                                    let t = at.elapsed().as_secs_f32()
+                                        / fade.duration.as_secs_f32().max(f32::EPSILON);
+                                    if t < 1. {
+                                        layout_state.fade = Some((fade.easing)(t));
+                                        window.request_animation_frame();
+                                    } else {
+                                        state.revealed_at = None;
+                                    }
+                                }
                             }
 
                             let image_size = data.render_size(frame_index);
@@ -472,15 +507,17 @@ impl Element for Img {
                         .corner_radii
                         .to_pixels(window.rem_size())
                         .clamp_radii_for_quad_size(new_bounds.size);
-                    window
-                        .paint_image(
-                            new_bounds,
-                            corner_radii,
-                            data,
-                            layout_state.frame_index,
-                            self.style.grayscale,
-                        )
-                        .log_err();
+                    window.with_element_opacity(layout_state.fade, |window| {
+                        window
+                            .paint_image(
+                                new_bounds,
+                                corner_radii,
+                                data,
+                                layout_state.frame_index,
+                                self.style.grayscale,
+                            )
+                            .log_err();
+                    });
                 } else if let Some(replacement) = &mut layout_state.replacement {
                     replacement.paint(window, cx);
                 }

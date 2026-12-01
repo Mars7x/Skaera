@@ -42,13 +42,13 @@ pub fn scroll_shadow(
     let id = id.into();
     canvas(
         |_, _, _| {},
-        move |bounds, _, window, _| {
+        move |bounds, _, window, cx| {
             let scrolled = -f32::from(scroll.offset().y);
             let depth = match edge {
                 ShadowEdge::Top => scrolled,
                 ShadowEdge::Bottom => f32::from(scroll.max_offset().height) - scrolled,
             };
-            let strength = eased_strength(window, id, target(depth));
+            let strength = eased_strength(window, id, target(depth), cx.animations_enabled());
             if strength > 0.001 {
                 paint(window, bounds, edge, color, strength);
             }
@@ -64,12 +64,17 @@ fn target(depth: f32) -> f32 {
 }
 
 /// The shadow's strength now, heading for `target` from where it was
-/// (kept per `id` between frames), eased out over [`SHADOW_FADE`].
-fn eased_strength(window: &mut Window, id: ElementId, target: f32) -> f32 {
+/// (kept per `id` between frames), eased out over [`SHADOW_FADE`], or at
+/// once while the app's animations are off.
+fn eased_strength(window: &mut Window, id: ElementId, target: f32, animate: bool) -> f32 {
     window.with_global_id(id, |global, window| {
         window.with_element_state(global, |fade: Option<Fade>, window| {
             let mut fade = fade.unwrap_or(Fade::at(target));
-            fade.head_for(target);
+            if animate {
+                fade.head_for(target);
+            } else {
+                fade = Fade::at(target);
+            }
             let (now, moving) = fade.now();
             if moving {
                 window.request_animation_frame();
