@@ -1484,12 +1484,30 @@ impl ContentMask<Pixels> {
         let bottom = reach([&bottom_left, &bottom_right], [&top_left, &top_right], |b| b.bottom(), cmp::max);
         let corner_bounds = Bounds::from_corners(point(left, top), point(right, bottom));
 
-        let radius = |corner: Option<(Pixels, &Self)>| corner.map_or(Pixels::ZERO, |(r, _)| r);
+        // A corner the other mask cuts off: the rounded shape's own corner
+        // lies past `bounds`, where `corner_bounds` reaches, and keeps its
+        // radius there. The shader rounds on `corner_bounds` and clips to
+        // `bounds`, so what's left of the curve shows, and none of it once
+        // the cut is past it; a radius of zero squared it off the moment
+        // the element was cut.
+        let cut = |found: Option<(Pixels, &Self)>,
+                   at: fn(&Bounds<Pixels>) -> Point<Pixels>,
+                   radius: fn(&Corners<Pixels>) -> Pixels| {
+            found.map(|(r, _)| r).or_else(|| {
+                let corner = at(&corner_bounds);
+                [self, other]
+                    .into_iter()
+                    .filter(|mask| at(&mask.corner_bounds) == corner)
+                    .map(|mask| radius(&mask.corner_radii))
+                    .max_by(|a, b| a.0.total_cmp(&b.0))
+            })
+        };
+        let radius = |radius: Option<Pixels>| radius.unwrap_or(Pixels::ZERO);
         let corner_radii = Corners {
-            top_left: radius(top_left),
-            top_right: radius(top_right),
-            bottom_right: radius(bottom_right),
-            bottom_left: radius(bottom_left),
+            top_left: radius(cut(top_left, |b| b.origin, |r| r.top_left)),
+            top_right: radius(cut(top_right, |b| b.top_right(), |r| r.top_right)),
+            bottom_right: radius(cut(bottom_right, |b| b.bottom_right(), |r| r.bottom_right)),
+            bottom_left: radius(cut(bottom_left, |b| b.bottom_left(), |r| r.bottom_left)),
         }
         .clamp_radii_for_quad_size(corner_bounds.size);
         ContentMask {
@@ -5669,16 +5687,15 @@ mod text_shadow_tests {
                 Corners::all(px(r)),
             )
         };
-        // A scroll area below a header, in a rounded page: its bottom corners
-        // are the page's, its top ones are square.
+        // A scroll area below a header, in a rounded page: it's the page's
+        // shape, clipped to the scroll area, so its bottom corners are the
+        // page's and its top ones, cut well past the page's curve, square.
         let page = rounded(0., 0., 400., 300., 12.);
         let scroll = ContentMask::new(Bounds::new(point(px(0.), px(40.)), size(px(400.), px(260.))));
         let mask = page.intersect(&scroll);
         assert_eq!(mask.bounds, scroll.bounds);
-        assert_eq!(mask.corner_radii.top_left, px(0.));
-        assert_eq!(mask.corner_radii.top_right, px(0.));
-        assert_eq!(mask.corner_radii.bottom_right, px(12.));
-        assert_eq!(mask.corner_radii.bottom_left, px(12.));
+        assert_eq!(mask.corner_bounds, page.corner_bounds);
+        assert_eq!(mask.corner_radii, Corners::all(px(12.)));
         // Nested inside, a rounded child keeps its own corners.
         let child = rounded(20., 60., 100., 100., 8.);
         assert_eq!(mask.intersect(&child).corner_radii, Corners::all(px(8.)));
@@ -5689,11 +5706,30 @@ mod text_shadow_tests {
     }
 
     #[test]
+    fn corners_just_cut_off_keep_their_curve() {
+        use crate::{Bounds, ContentMask, Corners, point, px, size};
+        // A card scrolled 2 points under a list's top edge: most of each
+        // top corner's 12-point curve still shows, so they stay round, on
+        // the card's own shape.
+        let list = ContentMask::new(Bounds::new(point(px(0.), px(70.)), size(px(1000.), px(700.))));
+        let card = ContentMask::rounded(
+            Bounds::new(point(px(50.), px(68.)), size(px(900.), px(300.))),
+            Corners::all(px(12.)),
+        );
+        for mask in [list.intersect(&card), card.intersect(&list)] {
+            assert_eq!(mask.bounds.top(), px(70.));
+            assert_eq!(mask.corner_radii, Corners::all(px(12.)));
+            assert_eq!(mask.corner_bounds, card.corner_bounds);
+        }
+    }
+
+    #[test]
     fn an_element_cut_across_keeps_its_corners_radius() {
         use crate::{Bounds, ContentMask, Corners, point, px, size};
         // A list ending at y 300, and a rounded cover from y 290, so only
-        // 10 of its 240 show: its top corners stay 12, round on the
-        // cover's own shape, not squeezed to the 10 that show.
+        // 10 of its 240 show: its corners stay 12, round on the cover's own
+        // shape, not squeezed to the 10 that show; the bottom ones, cut off
+        // far past their curve, show nothing of it.
         let list = ContentMask::new(Bounds::new(point(px(0.), px(0.)), size(px(400.), px(300.))));
         let cover = ContentMask::rounded(
             Bounds::new(point(px(20.), px(290.)), size(px(180.), px(240.))),
@@ -5701,9 +5737,7 @@ mod text_shadow_tests {
         );
         for mask in [list.intersect(&cover), cover.intersect(&list)] {
             assert_eq!(mask.bounds.size.height, px(10.));
-            assert_eq!(mask.corner_radii.top_left, px(12.));
-            assert_eq!(mask.corner_radii.top_right, px(12.));
-            assert_eq!(mask.corner_radii.bottom_left, px(0.));
+            assert_eq!(mask.corner_radii, Corners::all(px(12.)));
             assert_eq!(mask.corner_bounds, cover.corner_bounds);
         }
     }
