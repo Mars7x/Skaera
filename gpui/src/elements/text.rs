@@ -559,6 +559,9 @@ struct TextLayoutInner {
     truncate_width: Option<Pixels>,
     size: Option<Size<Pixels>>,
     bounds: Option<Bounds<Pixels>>,
+    /// The runs the lines were shaped with, colours and all: a layout kept
+    /// from the last frame for text now in other colours is shaped again.
+    runs: Vec<TextRun>,
 }
 
 /// What a text is measured from.
@@ -632,11 +635,22 @@ impl TextLayout {
             },
         );
         // The same text laid out last frame: its measurement, which layout
-        // won't ask for again while it holds.
+        // won't ask for again while it holds. Its size holds whatever the
+        // colours, but its lines are painted in those they were shaped with,
+        // so text in other colours now is shaped again when it's placed
+        // (`prepaint`), at its kept size.
         if let Some(kept) =
             kept.and_then(|kept| kept.downcast::<RefCell<Option<TextLayoutInner>>>().ok())
-            && let Some(measured) = kept.borrow().clone()
+            && let Some(mut measured) = kept.borrow().clone()
         {
+            let current = self
+                .1
+                .borrow()
+                .as_ref()
+                .is_some_and(|inputs| inputs.runs == measured.runs);
+            if !current {
+                measured.size = None;
+            }
             self.0.replace(Some(measured));
         }
         layout_id
@@ -704,6 +718,7 @@ impl TextLayout {
         // the captured runs themselves left a later, wider layout
         // with runs covering only the first few letters, and the
         // rest of the text drawn in the default weight.
+        let shaped_from = runs.clone();
         let mut runs = runs.clone();
         let text = if let Some(truncate_width) = truncate_width {
             line_wrapper.truncate_line(text.clone(), truncate_width, &truncation_suffix, &mut runs)
@@ -731,6 +746,7 @@ impl TextLayout {
                 truncate_width,
                 size: Some(Size::default()),
                 bounds: None,
+                runs: shaped_from,
             }));
             return Size::default();
         };
@@ -750,6 +766,7 @@ impl TextLayout {
             truncate_width,
             size: Some(size),
             bounds: None,
+            runs: shaped_from,
         }));
 
         size
@@ -1269,5 +1286,62 @@ impl IntoElement for InteractiveText {
         self
     }
 }
-    use super::*;
 
+#[cfg(test)]
+mod tests {
+    use crate::{
+        self as gpui, Context, Hsla, IntoElement, ParentElement, Render, Styled, StyledText,
+        TestAppContext, TextLayout, TextRun, Window, font, px, red,
+    };
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    /// A label in a colour, keeping a handle on how it was laid out.
+    struct Coloured {
+        colour: Hsla,
+        layout: Rc<RefCell<Option<TextLayout>>>,
+    }
+
+    impl Render for Coloured {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let label = "Library";
+            let text = StyledText::new(label).with_runs(vec![TextRun {
+                len: label.len(),
+                font: font("Inter"),
+                color: self.colour,
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            }]);
+            self.layout.replace(Some(text.layout().clone()));
+            gpui::div().w(px(200.)).child(text)
+        }
+    }
+
+    #[gpui::test]
+    fn text_kept_from_the_last_frame_takes_its_new_colour(cx: &mut TestAppContext) {
+        let layout = Rc::new(RefCell::new(None));
+        let (view, cx) = cx.add_window_view({
+            let layout = layout.clone();
+            |_, _| Coloured {
+                colour: gpui::white(),
+                layout,
+            }
+        });
+        let painted = |layout: &Rc<RefCell<Option<TextLayout>>>| {
+            let layout = layout.borrow().clone().unwrap();
+            let inner = layout.0.borrow();
+            inner.as_ref().unwrap().lines[0].decoration_runs[0].color
+        };
+        cx.run_until_parked();
+        assert_eq!(painted(&layout), gpui::white());
+        // The same text in another colour keeps its size, and is painted
+        // in the new colour.
+        view.update(cx, |view, cx| {
+            view.colour = red();
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert_eq!(painted(&layout), red());
+    }
+}
