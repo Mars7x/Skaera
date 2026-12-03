@@ -4588,6 +4588,14 @@ impl Window {
         self.platform_window.activate();
     }
 
+    /// Brings the window forward with `token`, an activation token another
+    /// program handed over (on Wayland, an `xdg_activation_v1` token, such
+    /// as a notification portal's). The desktop honours it where it would
+    /// refuse [`Window::activate_window`] without recent input.
+    pub fn activate_window_with_token(&self, token: String) {
+        self.platform_window.activate_with_token(token);
+    }
+
     /// Minimize the current window at the platform level.
     pub fn minimize_window(&self) {
         self.platform_window.minimize();
