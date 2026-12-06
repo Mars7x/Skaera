@@ -1,0 +1,17 @@
+[package]
+name = "collections"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "Standard collection type re-exports used by GPUI"
+publish = false
+
+[lib]
+path = "src/collections.rs"
+doctest = false
+
+[lints]
+workspace = true
+
+[dependencies]
+rustc-hash = "2.1.0"

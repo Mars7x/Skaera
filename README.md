@@ -1,5 +1,9 @@
 # gpui-fork
 
+Started as a fork of Zed's GPUI 0.2.2, and now its own project: it no
+longer follows Zed, and is kept to what Skiff and Aera use, on Linux
+Wayland.
+
 ## Changes
 
 Each commit after the first is one change; `git log --reverse` has the full
@@ -42,6 +46,21 @@ zed#57954) backported to 0.2.2 for Wayland.
 of font-kit, `kbvm` instead of `libxkbcommon`, Wayland-only default features,
 `test-support` without `gpui_util`'s test helpers (they need `git2`, and so
 libgit2's C, for a Zed-only `TempTree`).
+
+**Everything in one place**: the crates gpui pulled from crates.io that
+came with it, Zed's helpers and blade's, live in `crates/` as path
+dependencies, so nothing comes from Zed or blade on crates.io:
+`gpui_macros`, `collections`, `refineable` (with
+`refineable/derive_refineable`), `sum_tree`, `util`, `blade-util` and
+`blade-macros`. Each is cut to what gpui uses. `util` keeps `ArcCow`,
+`ResultExt`, `TryFutureExt::log_tracked_err`, `defer`, `post_inc`, `measure`
+and `debug_panic!`; Zed's paths, shell, archive, markdown, JSON-merging and
+test helpers are gone. `sum_tree` loses `TreeMap`, `TreeSet`, the
+rayon-parallel builders and the editing methods gpui never calls;
+`Refineable` loses `Cascade`, `is_superset_of` and `subtract`;
+`collections` drops the `IndexMap` aliases. Zed's `perf`, `util_macros`
+(only `#[perf]`, for two tests) and `semantic_version` (re-exported, used by
+nothing) are gone. Every manifest is written by hand.
 
 **Rendering and text**: atlas sampling clamped to the tile, path gradients over
 the whole path, antialiased far edges, unrounded layout and sprite bounds, SVG
@@ -180,20 +199,19 @@ Some names carry an `AERA_` or `aera:` prefix (`AERA_SHM_FRAMES`,
 | `gpui/` | crates.io `gpui` 0.2.2 (zed-industries/zed `69e2130`, `crates/gpui`) | Apache-2.0 (`gpui/LICENSE-APACHE`, `LICENSE-APACHE`) |
 | `blade-graphics/` | crates.io `blade-graphics` 0.7.0 (kvark/blade `896b1cc`) | MIT (`LICENSE-MIT`) |
 | `kbvm/` | crates.io `kbvm` 0.2.0 (mahkoh/kbvm `c590a12`) | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) |
+| `crates/` but blade's | crates.io `gpui-macros`, `gpui_collections`, `gpui_derive_refineable`, `gpui_refineable`, `gpui_sum_tree`, `gpui_util` 0.2.2 (zed-industries/zed) | Apache-2.0 (each crate's `LICENSE-APACHE`) |
+| `crates/blade-util/`, `crates/blade-macros/` | crates.io `blade-util` 0.3.0, `blade-macros` 0.3.0 (kvark/blade) | MIT (`LICENSE-MIT`) |
 
 Changes to each crate are offered under that crate's license.
 
 ## Using it
 
-Patches only apply from the root workspace, and `gpui/Cargo.toml` stays as
-published, so list all three crates in your own `[patch.crates-io]` and depend
-on `gpui = "0.2.2"` as usual:
+Depend on gpui by path or git; nothing needs patching:
 
 ```toml
-[patch.crates-io]
+gpui = { path = "../gpui-fork/gpui" }
+# or
 gpui = { git = "https://github.com/Mars7x/gpui-fork", rev = "<commit>" }
-blade-graphics = { git = "https://github.com/Mars7x/gpui-fork", rev = "<commit>" }
-kbvm = { git = "https://github.com/Mars7x/gpui-fork", rev = "<commit>" }
 ```
 
 ## Building and testing
@@ -203,6 +221,7 @@ cargo build -p gpui
 cargo test -p gpui --lib --features test-support
 ```
 
-`rust-toolchain.toml` pins Rust 1.100.0. The workspace members are `gpui` and
-`blade-graphics`; `kbvm` is built as a dependency but isn't a member, as its
-tests read files the published crate doesn't ship.
+`rust-toolchain.toml` pins Rust 1.100.0. The workspace members are `gpui`,
+`blade-graphics` and the crates in `crates/`; `kbvm` is built as a
+dependency but isn't a member, as its tests read files the published crate
+doesn't ship.
