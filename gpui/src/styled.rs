@@ -728,6 +728,21 @@ pub trait Styled: Sized {
         self.backdrop_blur(px(64.))
     }
 
+    /// Frosted glass with sensible defaults: what's painted beneath blurred
+    /// by 48px, and the desktop too where the window is see-through; tinted
+    /// with `tint`, which covers half the blur when dark and 62% when light
+    /// (a light tint needs more to stay readable); inside a hairline rim of
+    /// white that catches the edge (12% over a dark tint, 55% over a light
+    /// one). Round its corners as usual; the blur follows them.
+    fn glass(self, tint: impl Into<Hsla>) -> Self {
+        let tint: Hsla = tint.into();
+        let light = tint.l > 0.5;
+        self.backdrop_blur(px(48.))
+            .bg(tint.opacity(if light { 0.62 } else { 0.5 }))
+            .border_1()
+            .border_color(crate::white().opacity(if light { 0.55 } else { 0.12 }))
+    }
+
     /// Sets the opacity of this element and its children.
     fn opacity(mut self, opacity: f32) -> Self {
         self.style().opacity = Some(opacity);

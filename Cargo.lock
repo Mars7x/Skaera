@@ -2055,6 +2055,7 @@ dependencies = [
  "wayland-cursor",
  "wayland-protocols",
  "wayland-protocols-plasma",
+ "wayland-scanner",
  "windows 0.61.3",
  "windows-core 0.61.2",
  "windows-numerics",

@@ -90,6 +90,15 @@ pub struct WaylandWindowState {
     app_id: Option<String>,
     appearance: WindowAppearance,
     blur: Option<org_kde_kwin_blur::OrgKdeKwinBlur>,
+    /// Skiff: the standard background blur; the corner radius the app gave
+    /// a blurred background, else its background's own corners; and the
+    /// elements painted with a backdrop blur.
+    background_effect: Option<
+        super::background_effect::ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1,
+    >,
+    background_radius: Option<f32>,
+    background_corners: Option<crate::Corners<Pixels>>,
+    blur_panels: Vec<crate::BlurShape>,
     toplevel: Option<xdg_toplevel::XdgToplevel>,
     popup: Option<xdg_popup::XdgPopup>,
     viewport: Option<wp_viewport::WpViewport>,
@@ -297,6 +306,10 @@ impl WaylandWindowState {
             decoration,
             app_id: options.app_id.clone(),
             blur: None,
+            background_effect: None,
+            background_radius: None,
+            background_corners: None,
+            blur_panels: Vec::new(),
             toplevel,
             popup,
             viewport,
@@ -382,6 +395,9 @@ impl Drop for WaylandWindow {
         }
         if let Some(blur) = &state.blur {
             blur.release();
+        }
+        if let Some(effect) = &state.background_effect {
+            effect.destroy();
         }
         if let Some(popup) = &state.popup {
             popup.destroy();
@@ -1285,6 +1301,23 @@ impl PlatformWindow for WaylandWindow {
         update_window(state);
     }
 
+    fn set_background_corner_radius(&self, radius: Pixels) {
+        let mut state = self.borrow_mut();
+        state.background_radius = Some(radius.0.max(0.0));
+        update_window(state);
+    }
+
+    fn set_blur_shapes(
+        &self,
+        background: Option<crate::Corners<Pixels>>,
+        panels: Vec<crate::BlurShape>,
+    ) {
+        let mut state = self.borrow_mut();
+        state.background_corners = background;
+        state.blur_panels = panels;
+        update_window(state);
+    }
+
     fn minimize(&self) {
         if let Some(toplevel) = &self.borrow().toplevel {
             toplevel.set_minimized();
@@ -1534,13 +1567,48 @@ fn update_window(mut state: RefMut<WaylandWindowState>) {
         state.surface.set_opaque_region(None);
     }
 
+    // Skiff: where the desktop is blurred behind the window: all of it, its
+    // corners as its background's, for a blurred background; and behind
+    // each element painted with a backdrop blur, so glass over a
+    // see-through window shows the desktop blurred. Nothing for an opaque
+    // window, whose pixels hide whatever is behind them.
+    let mut blurred = Vec::new();
+    if state.background_appearance == WindowBackgroundAppearance::Blurred {
+        let corners = match state.background_radius {
+            Some(radius) => [radius; 4],
+            None => state
+                .background_corners
+                .as_ref()
+                .map_or([0.0; 4], corner_array),
+        };
+        blurred.extend(rounded_area(opaque_area, corners));
+    }
+    if !opaque {
+        for panel in &state.blur_panels {
+            let area = panel.bounds.map(|v| v.0.round() as i32);
+            blurred.extend(rounded_area(area, corner_array(&panel.corner_radii)));
+        }
+    }
+    let blur_region = (!blurred.is_empty()).then(|| {
+        let region = state
+            .globals
+            .compositor
+            .create_region(&state.globals.qh, ());
+        for (x, y, width, height) in &blurred {
+            region.add(*x, *y, *width, *height);
+        }
+        region
+    });
+
     if let Some(ref blur_manager) = state.globals.blur_manager {
-        if state.background_appearance == WindowBackgroundAppearance::Blurred {
+        if let Some(region) = &blur_region {
             if state.blur.is_none() {
                 let blur = blur_manager.create(&state.surface, &state.globals.qh, ());
                 state.blur = Some(blur);
             }
-            state.blur.as_ref().unwrap().commit();
+            let blur = state.blur.as_ref().unwrap();
+            blur.set_region(Some(region));
+            blur.commit();
         } else {
             // It probably doesn't hurt to clear the blur for opaque windows
             blur_manager.unset(&state.surface);
@@ -1548,6 +1616,24 @@ fn update_window(mut state: RefMut<WaylandWindowState>) {
                 b.release()
             }
         }
+    }
+
+    // Skiff: the standard background blur, where the compositor has it.
+    if let Some(manager) = state.globals.background_effect_manager.clone() {
+        if let Some(region) = &blur_region {
+            if state.background_effect.is_none() {
+                let effect = manager.get_background_effect(&state.surface, &state.globals.qh, ());
+                state.background_effect = Some(effect);
+            }
+            if let Some(effect) = &state.background_effect {
+                effect.set_blur_region(Some(region));
+            }
+        } else if let Some(effect) = state.background_effect.take() {
+            effect.destroy();
+        }
+    }
+    if let Some(region) = blur_region {
+        region.destroy();
     }
 
     // Aera: presses reach the window and a band just outside its edge, to
@@ -1574,6 +1660,57 @@ fn update_window(mut state: RefMut<WaylandWindowState>) {
     }
 
     region.destroy();
+}
+
+/// Skiff: `corners` as `[top left, top right, bottom right, bottom left]`.
+fn corner_array(corners: &crate::Corners<Pixels>) -> [f32; 4] {
+    [
+        corners.top_left.0,
+        corners.top_right.0,
+        corners.bottom_right.0,
+        corners.bottom_left.0,
+    ]
+}
+
+/// Skiff: `area` with its corners rounded (`corners`: top left, top right,
+/// bottom right, bottom left), as rectangles a region takes: a row a pixel
+/// tall for each line of the corners, and the middle whole.
+fn rounded_area(area: Bounds<i32>, corners: [f32; 4]) -> Vec<(i32, i32, i32, i32)> {
+    let (x, y) = (area.origin.x, area.origin.y);
+    let (width, height) = (area.size.width, area.size.height);
+    if width <= 0 || height <= 0 {
+        return Vec::new();
+    }
+    let most = (width.min(height) as f32 / 2.0).max(0.0);
+    let [top_left, top_right, bottom_right, bottom_left] =
+        corners.map(|radius| radius.clamp(0.0, most));
+    // How far in a corner of `radius` is on its `row`th line, at its middle.
+    let inset = |radius: f32, row: i32| -> i32 {
+        if row as f32 >= radius {
+            return 0;
+        }
+        let up = radius - (row as f32 + 0.5);
+        (radius - (radius * radius - up * up).max(0.0).sqrt()).round() as i32
+    };
+    let top = top_left.max(top_right).ceil() as i32;
+    let bottom = bottom_left.max(bottom_right).ceil() as i32;
+    let mut rects = Vec::with_capacity((top + bottom) as usize + 1);
+    for row in 0..top {
+        let (left, right) = (inset(top_left, row), inset(top_right, row));
+        if width - left - right > 0 {
+            rects.push((x + left, y + row, width - left - right, 1));
+        }
+    }
+    for row in 0..bottom {
+        let (left, right) = (inset(bottom_left, row), inset(bottom_right, row));
+        if width - left - right > 0 {
+            rects.push((x + left, y + height - 1 - row, width - left - right, 1));
+        }
+    }
+    if height > top + bottom {
+        rects.push((x, y + top, width, height - top - bottom));
+    }
+    rects
 }
 
 impl WindowDecorations {
@@ -1679,4 +1816,44 @@ fn shm_file(len: usize) -> Option<std::fs::File> {
     let file = std::fs::File::from(fd);
     file.set_len(len as u64).ok()?;
     Some(file)
+}
+
+#[cfg(test)]
+mod blur_region_tests {
+    use super::*;
+
+    fn area(width: i32, height: i32) -> Bounds<i32> {
+        Bounds {
+            origin: Point { x: 10, y: 20 },
+            size: Size { width, height },
+        }
+    }
+
+    #[test]
+    fn square_corners_are_one_rectangle() {
+        assert_eq!(
+            rounded_area(area(100, 50), [0.0; 4]),
+            vec![(10, 20, 100, 50)]
+        );
+    }
+
+    #[test]
+    fn rounded_corners_cover_the_area_less_the_curves() {
+        let rects = rounded_area(area(100, 50), [8.0, 8.0, 0.0, 0.0]);
+        // The top line is the narrowest, inset at both ends alike; the
+        // bottom is square, so the middle reaches it.
+        let (x, y, width, height) = rects[0];
+        assert_eq!((y, height), (20, 1));
+        assert!(x > 10 && width == 100 - 2 * (x - 10));
+        assert_eq!(*rects.last().unwrap(), (10, 28, 100, 42));
+        let covered: i32 = rects.iter().map(|(_, _, w, h)| w * h).sum();
+        assert!(covered < 100 * 50 && covered > 100 * 50 - 64);
+    }
+
+    #[test]
+    fn radii_larger_than_the_area_are_capped() {
+        let rects = rounded_area(area(20, 10), [100.0; 4]);
+        assert!(rects.iter().all(|(_, y, _, h)| *y >= 20 && y + h <= 30));
+        assert!(rounded_area(area(0, 10), [4.0; 4]).is_empty());
+    }
 }

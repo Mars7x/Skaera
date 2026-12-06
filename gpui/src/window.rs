@@ -905,6 +905,8 @@ pub struct Window {
     pub(crate) pending_input_observers: SubscriberSet<(), AnyObserver>,
     prompt: Option<RenderablePromptHandle>,
     pub(crate) client_inset: Option<Pixels>,
+    /// Skiff: the blur shapes last sent to the platform window.
+    blur_shapes_sent: Option<(Option<Corners<Pixels>>, Vec<crate::BlurShape>)>,
     #[cfg(any(feature = "inspector", debug_assertions))]
     inspector: Option<Entity<Inspector>>,
     pub(crate) a11y: A11y,
@@ -1378,6 +1380,7 @@ impl Window {
             pending_input_observers: SubscriberSet::new(),
             prompt: None,
             client_inset: None,
+            blur_shapes_sent: None,
             image_cache_stack: Vec::new(),
             #[cfg(any(feature = "inspector", debug_assertions))]
             inspector: None,
@@ -2069,6 +2072,63 @@ impl Window {
     }
 
     /// The size of an em for the base font of the application. Adjusting this value allows the
+    /// Skiff: the corner radius of what the window draws, so a blurred
+    /// background ([`WindowBackgroundAppearance::Blurred`]) follows its
+    /// rounded corners rather than showing past them.
+    pub fn set_background_corner_radius(&self, radius: Pixels) {
+        self.platform_window.set_background_corner_radius(radius);
+    }
+
+    /// Skiff: tells the platform window where the frame just drawn wants
+    /// the desktop blurred behind it ([`crate::BlurShape`]), when that
+    /// changed.
+    fn send_blur_shapes(&mut self) {
+        let scale = self.scale_factor();
+        let logical = |scaled: ScaledPixels| px(scaled.0 / scale);
+        let scene = &self.rendered_frame.scene;
+        let panels: Vec<crate::BlurShape> = scene
+            .backdrops
+            .iter()
+            .filter(|backdrop| backdrop.opacity > 0. && backdrop.blur_radius.0 > 0.)
+            .filter_map(|backdrop| {
+                let shown = backdrop.bounds.intersect(&backdrop.content_mask.bounds);
+                (!shown.is_empty()).then(|| crate::BlurShape {
+                    bounds: shown.map(logical),
+                    corner_radii: backdrop.corner_radii.map(|radius| logical(*radius)),
+                })
+            })
+            .collect();
+        // The window's background: the first visible quad covering what the
+        // window draws inside its client-side shadow.
+        let inset = self.client_inset.unwrap_or_default();
+        let viewport = self.viewport_size();
+        let drawn = Bounds::new(
+            point(inset, inset),
+            size(viewport.width - inset * 2., viewport.height - inset * 2.),
+        );
+        let covers = |bounds: &Bounds<Pixels>| {
+            let slack = px(1.);
+            bounds.origin.x <= drawn.origin.x + slack
+                && bounds.origin.y <= drawn.origin.y + slack
+                && bounds.bottom_right().x + slack >= drawn.bottom_right().x
+                && bounds.bottom_right().y + slack >= drawn.bottom_right().y
+        };
+        let background = scene
+            .quads
+            .iter()
+            .filter(|quad| !quad.background.is_transparent())
+            .min_by_key(|quad| quad.order)
+            .map(|quad| (quad.bounds.map(logical), &quad.corner_radii))
+            .filter(|(bounds, _)| covers(bounds))
+            .map(|(_, radii)| radii.map(|radius| logical(*radius)));
+        let shapes = (background, panels);
+        if self.blur_shapes_sent.as_ref() != Some(&shapes) {
+            self.platform_window
+                .set_blur_shapes(shapes.0.clone(), shapes.1.clone());
+            self.blur_shapes_sent = Some(shapes);
+        }
+    }
+
     /// UI to scale, just like zooming a web page.
     pub fn rem_size(&self) -> Pixels {
         self.rem_size_override_stack
@@ -2193,6 +2253,7 @@ impl Window {
         let previous_window_active = self.rendered_frame.window_active;
         mem::swap(&mut self.rendered_frame, &mut self.next_frame);
         self.next_frame.clear();
+        self.send_blur_shapes();
         let current_focus_path = self.rendered_frame.focus_path();
         let current_window_active = self.rendered_frame.window_active;
 

@@ -472,6 +472,14 @@ pub(crate) struct RequestFrameOptions {
 /// passes them to whatever is behind, as GTK's windows do.
 pub const CLIENT_RESIZE_REACH: f32 = 8.0;
 
+/// Skiff: a rounded rectangle, in the window's logical pixels, that the
+/// compositor blurs the desktop behind.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct BlurShape {
+    pub bounds: Bounds<Pixels>,
+    pub corner_radii: crate::Corners<Pixels>,
+}
+
 pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn bounds(&self) -> Bounds<Pixels>;
     fn is_maximized(&self) -> bool;
@@ -505,6 +513,23 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn is_hovered(&self) -> bool;
     fn set_title(&mut self, title: &str);
     fn set_background_appearance(&self, background_appearance: WindowBackgroundAppearance);
+    /// Skiff: the corner radius of what's drawn, in logical pixels, so a
+    /// blurred background follows its rounded corners. Platforms that blur
+    /// a rectangle, or none, ignore it.
+    fn set_background_corner_radius(&self, _radius: Pixels) {}
+    /// Skiff: where the window wants the desktop blurred behind it, sent
+    /// after each frame that changes it: its background's corners
+    /// (`background`, those of the first visible quad covering the window,
+    /// for [`WindowBackgroundAppearance::Blurred`]), and every element
+    /// painted with a backdrop blur (`panels`), so glass over a see-through
+    /// window shows the desktop blurred. Platforms without a compositor
+    /// blur ignore it.
+    fn set_blur_shapes(
+        &self,
+        _background: Option<crate::Corners<Pixels>>,
+        _panels: Vec<BlurShape>,
+    ) {
+    }
     fn minimize(&self);
     fn zoom(&self);
     fn toggle_fullscreen(&self);

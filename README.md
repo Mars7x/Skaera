@@ -105,6 +105,22 @@ dithered by half a level as it's written to the 8-bit frame, so a blur of a
 smooth backdrop doesn't band. Metal and DirectX leave the backdrop unblurred.
 `cargo run -p gpui --example backdrop_blur` shows it.
 
+**Glass and the desktop's blur**: `.glass(tint)` is frosted glass with
+sensible defaults: a 48px backdrop blur, the tint covering half of it when
+dark and 62% when light, inside a hairline white rim. In a see-through window
+(`Transparent` or `Blurred`) every element with a backdrop blur also asks the
+compositor to blur the desktop behind it, in its rounded shape, so glass over
+the desktop shows it blurred (`ext-background-effect-v1`, GNOME 51; KDE's
+blur too). A `Blurred` window's blurred area takes the corners of the first
+visible quad covering it, its background; `Window::set_background_corner_radius`
+overrides them. Bindings for the protocol are made in the fork, as its
+`wayland-protocols` predates it.
+
+**The desktop's colour scheme from the first frame**: on Linux the portal is
+asked before the first window opens (waiting at most 250 ms), so
+`window_appearance()` is right from the start rather than light until its
+answer arrives.
+
 **Text shadows** (CSS `text-shadow`): `.text_shadow(color, offset, blur)` on
 any `Styled` element (and `text_shadow_none`) draws a soft shadow under its
 text's glyphs, following the letters rather than their box: each glyph's
