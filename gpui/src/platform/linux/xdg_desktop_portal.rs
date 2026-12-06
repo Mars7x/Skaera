@@ -104,6 +104,23 @@ impl XDPEventSource {
     }
 }
 
+/// The desktop's colour scheme, asked for before any window opens, so the
+/// first frame is drawn in it rather than in light until the portal's
+/// answer arrives. Waits at most 250 ms; `None` if the portal doesn't answer
+/// by then, and the event source sends it when it does.
+pub fn initial_appearance() -> Option<WindowAppearance> {
+    let ask = async {
+        let settings = Settings::new().await.ok()?;
+        let scheme = settings.color_scheme().await.ok()?;
+        Some(WindowAppearance::from_native(scheme))
+    };
+    let give_up = async {
+        smol::Timer::after(std::time::Duration::from_millis(250)).await;
+        None
+    };
+    smol::block_on(smol::future::or(ask, give_up))
+}
+
 impl EventSource for XDPEventSource {
     type Event = Event;
     type Metadata = ();

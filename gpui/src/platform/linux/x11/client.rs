@@ -56,7 +56,7 @@ use crate::platform::{
         log_cursor_icon_warning, open_uri_internal,
         platform::{DOUBLE_CLICK_INTERVAL, SCROLL_LINES},
         reveal_path_internal,
-        xdg_desktop_portal::{Event as XDPEvent, XDPEventSource},
+        xdg_desktop_portal::{self, Event as XDPEvent, XDPEventSource},
     },
 };
 use crate::{
@@ -304,7 +304,10 @@ impl X11Client {
     pub(crate) fn new() -> anyhow::Result<Self> {
         let event_loop = EventLoop::try_new()?;
 
-        let (common, main_receiver) = LinuxCommon::new(event_loop.get_signal());
+        let (mut common, main_receiver) = LinuxCommon::new(event_loop.get_signal());
+        if let Some(appearance) = xdg_desktop_portal::initial_appearance() {
+            common.appearance = appearance;
+        }
 
         let handle = event_loop.handle();
 

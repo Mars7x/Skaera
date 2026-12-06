@@ -94,7 +94,7 @@ use crate::{
             serial::{SerialKind, SerialTracker},
             window::WaylandWindow,
         },
-        xdg_desktop_portal::{Event as XDPEvent, XDPEventSource},
+        xdg_desktop_portal::{self, Event as XDPEvent, XDPEventSource},
     },
 };
 
@@ -782,7 +782,10 @@ impl WaylandClient {
 
         let event_loop = EventLoop::<WaylandClientStatePtr>::try_new().unwrap();
 
-        let (common, main_receiver) = LinuxCommon::new(event_loop.get_signal());
+        let (mut common, main_receiver) = LinuxCommon::new(event_loop.get_signal());
+        if let Some(appearance) = xdg_desktop_portal::initial_appearance() {
+            common.appearance = appearance;
+        }
 
         let handle = event_loop.handle();
         handle
