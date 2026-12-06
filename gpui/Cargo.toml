@@ -228,6 +228,9 @@ path = "examples/window_shadow.rs"
 name = "action_macros"
 path = "tests/action_macros.rs"
 
+[dependencies.unicode-segmentation]
+version = "1.10"
+
 [dependencies.accesskit]
 version = "0.24.0"
 
@@ -445,8 +448,6 @@ features = ["unstable"]
 [dev-dependencies.rand]
 version = "0.9"
 
-[dev-dependencies.unicode-segmentation]
-version = "1.10"
 
 [dev-dependencies.util]
 version = "0.2.2"

@@ -305,8 +305,12 @@ impl X11Client {
         let event_loop = EventLoop::try_new()?;
 
         let (mut common, main_receiver) = LinuxCommon::new(event_loop.get_signal());
-        if let Some(appearance) = xdg_desktop_portal::initial_appearance() {
+        let settings = xdg_desktop_portal::initial_settings();
+        if let Some(appearance) = settings.appearance {
             common.appearance = appearance;
+        }
+        if let Some(blink) = settings.cursor_blink {
+            common.cursor_blink = blink;
         }
 
         let handle = event_loop.handle();
@@ -463,6 +467,9 @@ impl X11Client {
                         for window in client.0.borrow_mut().windows.values_mut() {
                             window.window.set_appearance(appearance);
                         }
+                    }
+                    XDPEvent::CursorBlink(blink) => {
+                        client.with_common(|common| common.cursor_blink = blink);
                     }
                     XDPEvent::CursorTheme(_) | XDPEvent::CursorSize(_) => {
                         // noop, X11 manages this for us.

@@ -1052,6 +1052,11 @@ impl App {
         self.platform.window_appearance()
     }
 
+    /// Skiff: how the desktop blinks a text caret.
+    pub fn cursor_blink(&self) -> crate::CursorBlink {
+        self.platform.cursor_blink()
+    }
+
     /// Writes data to the primary selection buffer.
     /// Only available on Linux.
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]

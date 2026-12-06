@@ -116,10 +116,22 @@ visible quad covering it, its background; `Window::set_background_corner_radius`
 overrides them. Bindings for the protocol are made in the fork, as its
 `wayland-protocols` predates it.
 
-**The desktop's colour scheme from the first frame**: on Linux the portal is
+**A text field** (`gpui::TextInput`, `text_input.rs`): one line, complete
+enough to use as it is, behaving as GTK's entries do: moving and deleting by
+character and word, Shift to select, Home and End, undo and redo, the
+clipboard and (on Linux) the primary selection with middle-click paste,
+double-click word and drag-by-word, triple-click all, edge scrolling while
+dragging, input-method composition, a password mode, and a caret that blinks
+as the desktop sets it (`App::cursor_blink`, GNOME's `cursor-blink`
+settings). Its keys bind themselves the first time one is made (context
+`TextInput`); colours come from the text style, or `TextInputStyle` as a
+global; it reports `TextInputEvent`s. It draws only its line, for the app to
+frame.
+
+**The desktop's settings from the first frame**: on Linux the portal is
 asked before the first window opens (waiting at most 250 ms), so
-`window_appearance()` is right from the start rather than light until its
-answer arrives.
+`window_appearance()` and `cursor_blink()` are right from the start rather
+than defaults until its answer arrives.
 
 **Text shadows** (CSS `text-shadow`): `.text_shadow(color, offset, blur)` on
 any `Styled` element (and `text_shadow_none`) draws a soft shadow under its

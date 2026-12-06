@@ -210,6 +210,10 @@ pub(crate) trait Platform: 'static {
 
     /// Returns the appearance of the application's windows.
     fn window_appearance(&self) -> WindowAppearance;
+    /// Skiff: how the desktop blinks a text caret.
+    fn cursor_blink(&self) -> CursorBlink {
+        CursorBlink::default()
+    }
 
     fn open_url(&self, url: &str);
     fn on_open_urls(&self, callback: Box<dyn FnMut(Vec<String>)>);
@@ -1371,6 +1375,30 @@ pub enum WindowKind {
 
     /// A floating window that appears on top of its parent window
     Floating,
+}
+
+/// Skiff: how a text caret blinks, as the desktop sets it (on GNOME,
+/// `cursor-blink`, `cursor-blink-time` and `cursor-blink-timeout`).
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct CursorBlink {
+    /// Whether it blinks at all.
+    pub enabled: bool,
+    /// One whole blink, shown then hidden.
+    pub period: std::time::Duration,
+    /// How long after the last keypress or move it stops blinking, shown;
+    /// `None` to blink for as long as it has the keyboard.
+    pub timeout: Option<std::time::Duration>,
+}
+
+impl Default for CursorBlink {
+    /// GNOME's and GTK's defaults.
+    fn default() -> Self {
+        CursorBlink {
+            enabled: true,
+            period: std::time::Duration::from_millis(1200),
+            timeout: Some(std::time::Duration::from_secs(10)),
+        }
+    }
 }
 
 /// The appearance of the window, as defined by the operating system.

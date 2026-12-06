@@ -110,6 +110,8 @@ pub(crate) struct LinuxCommon {
     pub(crate) foreground_executor: ForegroundExecutor,
     pub(crate) text_system: Arc<dyn PlatformTextSystem>,
     pub(crate) appearance: WindowAppearance,
+    /// Skiff: how the desktop blinks a text caret.
+    pub(crate) cursor_blink: crate::CursorBlink,
     pub(crate) auto_hide_scrollbars: bool,
     pub(crate) callbacks: PlatformHandlers,
     pub(crate) signal: LoopSignal,
@@ -136,6 +138,7 @@ impl LinuxCommon {
             foreground_executor: ForegroundExecutor::new(dispatcher),
             text_system,
             appearance: WindowAppearance::Light,
+            cursor_blink: crate::CursorBlink::default(),
             auto_hide_scrollbars: false,
             callbacks,
             signal,
@@ -579,6 +582,10 @@ impl<P: LinuxClient + 'static> Platform for P {
 
     fn window_appearance(&self) -> WindowAppearance {
         self.with_common(|common| common.appearance)
+    }
+
+    fn cursor_blink(&self) -> crate::CursorBlink {
+        self.with_common(|common| common.cursor_blink)
     }
 
     fn register_url_scheme(&self, _: &str) -> Task<anyhow::Result<()>> {

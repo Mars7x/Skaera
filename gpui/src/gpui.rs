@@ -41,6 +41,7 @@ mod tab_stop;
 mod taffy;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test;
+pub mod text_input;
 mod text_system;
 mod util;
 mod view;
@@ -98,6 +99,7 @@ pub use shared_uri::*;
 pub use smol::Timer;
 pub use style::*;
 pub use styled::*;
+pub use text_input::{TEXT_INPUT_CONTEXT, TextInput, TextInputEvent, TextInputStyle};
 pub use subscription::*;
 pub use svg_renderer::*;
 pub(crate) use tab_stop::*;

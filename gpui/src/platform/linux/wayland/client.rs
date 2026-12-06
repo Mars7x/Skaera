@@ -788,8 +788,12 @@ impl WaylandClient {
         let event_loop = EventLoop::<WaylandClientStatePtr>::try_new().unwrap();
 
         let (mut common, main_receiver) = LinuxCommon::new(event_loop.get_signal());
-        if let Some(appearance) = xdg_desktop_portal::initial_appearance() {
+        let settings = xdg_desktop_portal::initial_settings();
+        if let Some(appearance) = settings.appearance {
             common.appearance = appearance;
+        }
+        if let Some(blink) = settings.cursor_blink {
+            common.cursor_blink = blink;
         }
 
         let handle = event_loop.handle();
@@ -840,6 +844,11 @@ impl WaylandClient {
                             for window in client.windows.values_mut() {
                                 window.set_appearance(appearance);
                             }
+                        }
+                    }
+                    XDPEvent::CursorBlink(blink) => {
+                        if let Some(client) = client.0.upgrade() {
+                            client.borrow_mut().common.cursor_blink = blink;
                         }
                     }
                     XDPEvent::CursorTheme(theme) => {
