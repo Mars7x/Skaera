@@ -7,6 +7,14 @@ list, and each message says what changes and why. The first commit is the
 pristine upstream crates, tagged `upstream/gpui-0.2.2`, so
 `git format-patch upstream/gpui-0.2.2..main` exports the series.
 
+**Linux Wayland only**: the macOS, Windows and X11 platforms, screen capture
+(`scap`), the Metal renderer and blade-graphics' Metal and WebGL backends are
+gone, with the `x11`, `macos-blade`, `screen-capture`, `windows-manifest` and
+`runtime_shaders` features. The headless Linux client stays, for
+`Application::headless` and for running without a Wayland display. The
+examples left are `backdrop_blur`, `text_input` and
+`window_shadow`.
+
 **Wayland**
 - Native file drag and drop, both ways: `wl_data_device.start_drag` with the
   pointer-grab serial, copy/move `text/uri-list` plus XDG FileTransfer portal
@@ -17,8 +25,7 @@ pristine upstream crates, tagged `upstream/gpui-0.2.2`, so
 - `WindowKind::PopUp` as a pointer-anchored `xdg_popup` with an explicit grab
   (`WindowOptions::popup_anchor` for button menus).
 - Input serial tracking for popup grabs that survives serial wraparound.
-- Startup notification: the first window activates with `XDG_ACTIVATION_TOKEN`
-  (X11: `DESKTOP_STARTUP_ID` as `_NET_STARTUP_ID`).
+- Startup notification: the first window activates with `XDG_ACTIVATION_TOKEN`.
 - App ID and title sent with `get_toplevel`; the initial commit waits for
   `map_window`.
 - Drawing while the compositor withholds frame callbacks; an input region limited
@@ -32,8 +39,7 @@ pristine upstream crates, tagged `upstream/gpui-0.2.2`, so
 zed#57954) backported to 0.2.2 for Wayland.
 
 **Pure Rust**: no HTTP client, no `stacksafe`, font matching by CSS rules instead
-of font-kit, `kbvm` instead of `libxkbcommon` (the X11 backend still uses
-xkbcommon and isn't built by default), Wayland-only default features,
+of font-kit, `kbvm` instead of `libxkbcommon`, Wayland-only default features,
 `test-support` without `gpui_util`'s test helpers (they need `git2`, and so
 libgit2's C, for a Zed-only `TempTree`).
 

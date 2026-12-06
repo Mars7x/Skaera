@@ -33,7 +33,7 @@ impl super::Context {
         let mut naga_options = glsl::Options {
             version: glsl::Version::Embedded {
                 version: if force_explicit_bindings { 320 } else { 300 },
-                is_webgl: cfg!(target_arch = "wasm32"),
+                is_webgl: false,
             },
             writer_flags: extra_flags | glsl::WriterFlags::ADJUST_COORDINATE_SPACE,
             binding_map: Default::default(),
@@ -100,7 +100,6 @@ impl super::Context {
         }
 
         let program = gl.create_program().unwrap();
-        #[cfg(not(target_arch = "wasm32"))]
         if !name.is_empty() && gl.supports_debug() {
             gl.object_label(glow::PROGRAM, std::mem::transmute(program), Some(name));
         }

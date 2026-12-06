@@ -1,0 +1,136 @@
+//! Two `gpui::TextInput` fields, each in a framed box: a plain one and a
+//! password. The field draws only its line; the box around it, and the
+//! border that shows which one has the keyboard, are the caller's.
+//!
+//! Tab moves between them. Enter in either shows what was entered; Escape
+//! clears the field.
+
+use gpui::{
+    App, Application, Bounds, Context, Entity, FocusHandle, Focusable, KeyBinding, SharedString,
+    Subscription, TextInput, TextInputEvent, Window, WindowBounds, WindowOptions, actions, div,
+    prelude::*, px, rgb, size,
+};
+
+actions!(text_input_example, [FocusNext, FocusPrevious]);
+
+struct Form {
+    focus_handle: FocusHandle,
+    name: Entity<TextInput>,
+    password: Entity<TextInput>,
+    submitted: Option<SharedString>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl Form {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let name = cx.new(|cx| TextInput::new("", "Name", cx));
+        let password = cx.new(|cx| TextInput::new("", "Password", cx).secret());
+        let subscriptions = [&name, &password]
+            .into_iter()
+            .map(|field| {
+                cx.subscribe(field, |this, field, event, cx| match event {
+                    TextInputEvent::Submitted => {
+                        let name = this.name.read(cx).text().to_string();
+                        let length = this.password.read(cx).text().chars().count();
+                        this.submitted = Some(
+                            format!("Name {name:?}, a password of {length} characters").into(),
+                        );
+                        cx.notify();
+                    }
+                    TextInputEvent::Cancelled => {
+                        field.update(cx, |field, cx| field.set_text("", cx));
+                    }
+                    TextInputEvent::Changed => {}
+                })
+            })
+            .collect();
+        window.focus(&name.focus_handle(cx));
+        Self {
+            focus_handle: cx.focus_handle(),
+            name,
+            password,
+            submitted: None,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    fn focus_other(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let next = if self.name.focus_handle(cx).is_focused(window) {
+            &self.password
+        } else {
+            &self.name
+        };
+        window.focus(&next.focus_handle(cx));
+    }
+}
+
+/// A field in a box, its border blue while it has the keyboard.
+fn framed(field: &Entity<TextInput>, window: &Window, cx: &App) -> impl IntoElement {
+    let focused = field.focus_handle(cx).is_focused(window);
+    div()
+        .w(px(320.))
+        .h(px(36.))
+        .px_3()
+        .flex()
+        .items_center()
+        .rounded_md()
+        .bg(rgb(0xffffff))
+        .border_1()
+        .border_color(if focused { rgb(0x3584e4) } else { rgb(0xc0bfbc) })
+        .child(field.clone())
+}
+
+impl Render for Form {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .track_focus(&self.focus_handle)
+            .key_context("Form")
+            .on_action(cx.listener(|this, _: &FocusNext, window, cx| this.focus_other(window, cx)))
+            .on_action(cx.listener(|this, _: &FocusPrevious, window, cx| {
+                this.focus_other(window, cx)
+            }))
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_3()
+            .bg(rgb(0xf6f5f4))
+            .text_color(rgb(0x241f31))
+            .text_size(px(15.))
+            .child(framed(&self.name, window, cx))
+            .child(framed(&self.password, window, cx))
+            .child(
+                div()
+                    .h(px(20.))
+                    .text_color(rgb(0x5e5c64))
+                    .children(self.submitted.clone()),
+            )
+    }
+}
+
+impl Focusable for Form {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+fn main() {
+    env_logger::init();
+    Application::new().run(|cx: &mut App| {
+        cx.bind_keys([
+            KeyBinding::new("tab", FocusNext, None),
+            KeyBinding::new("shift-tab", FocusPrevious, None),
+        ]);
+        let bounds = Bounds::centered(None, size(px(480.), px(260.)), cx);
+        cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                ..Default::default()
+            },
+            |window, cx| cx.new(|cx| Form::new(window, cx)),
+        )
+        .unwrap();
+        cx.activate(true);
+    });
+}

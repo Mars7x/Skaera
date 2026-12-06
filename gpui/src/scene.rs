@@ -143,13 +143,7 @@ impl Scene {
         self.backdrops.sort_by_key(|backdrop| backdrop.order);
     }
 
-    #[cfg_attr(
-        all(
-            any(target_os = "linux", target_os = "freebsd"),
-            not(any(feature = "x11", feature = "wayland"))
-        ),
-        allow(dead_code)
-    )]
+    #[cfg_attr(not(feature = "wayland"), allow(dead_code))]
     pub(crate) fn batches(&self) -> impl Iterator<Item = PrimitiveBatch<'_>> {
         BatchIterator {
             shadows: &self.shadows,
@@ -181,13 +175,7 @@ impl Scene {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Default)]
-#[cfg_attr(
-    all(
-        any(target_os = "linux", target_os = "freebsd"),
-        not(any(feature = "x11", feature = "wayland"))
-    ),
-    allow(dead_code)
-)]
+#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
 pub(crate) enum PrimitiveKind {
     Shadow,
     #[default]
@@ -246,13 +234,7 @@ impl Primitive {
     }
 }
 
-#[cfg_attr(
-    all(
-        any(target_os = "linux", target_os = "freebsd"),
-        not(any(feature = "x11", feature = "wayland"))
-    ),
-    allow(dead_code)
-)]
+#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
 struct BatchIterator<'a> {
     shadows: &'a [Shadow],
     shadows_start: usize,
@@ -472,13 +454,7 @@ impl<'a> Iterator for BatchIterator<'a> {
 }
 
 #[derive(Debug)]
-#[cfg_attr(
-    all(
-        any(target_os = "linux", target_os = "freebsd"),
-        not(any(feature = "x11", feature = "wayland"))
-    ),
-    allow(dead_code)
-)]
+#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
 pub(crate) enum PrimitiveBatch<'a> {
     Shadows(&'a [Shadow]),
     Quads(&'a [Quad]),
@@ -713,10 +689,7 @@ pub(crate) struct PaintSurface {
     pub order: DrawOrder,
     pub bounds: Bounds<ScaledPixels>,
     pub content_mask: ContentMask<ScaledPixels>,
-    #[cfg(target_os = "macos")]
-    pub image_buffer: core_video::pixel_buffer::CVPixelBuffer,
     /// Aera: another process's GPU frame, drawn without copying.
-    #[cfg(target_os = "linux")]
     pub dma_buf: DmaBufFrame,
 }
 
@@ -725,7 +698,6 @@ pub(crate) struct PaintSurface {
 /// DRM format modifier. The renderer imports each buffer once, by `key`,
 /// and draws it as a texture, so a producer cycling through a few buffers
 /// costs no copies at all ([`crate::Window::paint_dma_buf`]).
-#[cfg(target_os = "linux")]
 #[derive(Clone, Debug)]
 pub struct DmaBufFrame {
     /// The buffer; the renderer imports a duplicate of it.

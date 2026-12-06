@@ -211,13 +211,7 @@ fn bind_keys(cx: &mut App) {
         crate::KeyBindingContextPredicate::parse(TEXT_INPUT_CONTEXT)
             .expect("a plain context name parses"),
     ));
-    #[cfg(target_os = "macos")]
-    let (word, edge) = ("alt", "cmd");
-    #[cfg(not(target_os = "macos"))]
     let (word, edge) = ("ctrl", "ctrl");
-    #[cfg(target_os = "macos")]
-    let command = "cmd";
-    #[cfg(not(target_os = "macos"))]
     let command = "ctrl";
     let key = |keys: String, action: Box<dyn crate::Action>| {
         KeyBinding::load(
@@ -264,17 +258,6 @@ fn bind_keys(cx: &mut App) {
         ("enter".into(), Box::new(Submit)),
         ("escape".into(), Box::new(Cancel)),
     ];
-    #[cfg(target_os = "macos")]
-    let bindings = {
-        let mut bindings = bindings;
-        bindings.extend([
-            ("cmd-left".to_string(), Box::new(Home) as Box<dyn crate::Action>),
-            ("cmd-right".into(), Box::new(End)),
-            ("cmd-shift-left".into(), Box::new(SelectHome)),
-            ("cmd-shift-right".into(), Box::new(SelectEnd)),
-        ]);
-        bindings
-    };
     cx.bind_keys(
         bindings
             .into_iter()
@@ -494,14 +477,11 @@ impl TextInput {
 
     /// Offers what's selected as the primary selection, where there is one.
     fn share_selection(&self, cx: &mut Context<'_, Self>) {
-        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         if !self.secret && !self.selected_range.is_empty() {
             cx.write_to_primary(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
             ));
         }
-        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
-        let _ = cx;
     }
 
     // Editing.
@@ -679,14 +659,11 @@ impl TextInput {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         if let Some(text) = cx.read_from_primary().and_then(|item| item.text()) {
             window.focus(&self.focus_handle);
             let at = self.index_for_mouse_position(event.position);
             self.edit(at..at, &one_line(&text), EditKind::Other, cx);
         }
-        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
-        let _ = (event, window, cx);
     }
 
     fn on_mouse_up(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<'_, Self>) {

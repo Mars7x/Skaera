@@ -12,8 +12,6 @@ use crate::{
 use blade_graphics as gpu;
 use blade_util::{BufferBelt, BufferBeltDescriptor};
 use bytemuck::{Pod, Zeroable};
-#[cfg(target_os = "macos")]
-use media::core_video::CVMetalTextureCache;
 use std::sync::Arc;
 
 const MAX_FRAME_TIME_MS: u32 = 10000;
@@ -138,7 +136,6 @@ struct ShaderSurfacesData {
 }
 
 /// Aera: an imported frame's texture to draw (`fs_surface_rgba`).
-#[cfg(target_os = "linux")]
 #[derive(blade_macros::ShaderData)]
 struct ShaderRgbaSurfaceData {
     globals: GlobalParams,
@@ -149,7 +146,6 @@ struct ShaderRgbaSurfaceData {
 
 /// Aera: a dma-buf imported as a texture, kept while its producer may
 /// hand it over again.
-#[cfg(target_os = "linux")]
 struct DmaBufImport {
     texture: gpu::Texture,
     view: gpu::TextureView,
@@ -159,7 +155,6 @@ struct DmaBufImport {
 
 /// Aera: frames an import goes undrawn before it's freed. Producers cycle
 /// a few buffers; one they've retired is long done on the GPU by then.
-#[cfg(target_os = "linux")]
 const DMA_BUF_KEPT_FRAMES: u64 = 120;
 
 #[derive(blade_macros::ShaderData)]
@@ -210,7 +205,6 @@ struct BladePipelines {
     mono_sprites: gpu::RenderPipeline,
     poly_sprites: gpu::RenderPipeline,
     surfaces: gpu::RenderPipeline,
-    #[cfg(target_os = "linux")]
     rgba_surfaces: gpu::RenderPipeline,
     blur_down: gpu::RenderPipeline,
     blur_gaussian: gpu::RenderPipeline,
@@ -411,7 +405,6 @@ impl BladePipelines {
                 color_targets,
                 multisample_state: gpu::MultisampleState::default(),
             }),
-            #[cfg(target_os = "linux")]
             rgba_surfaces: gpu.create_render_pipeline(gpu::RenderPipelineDesc {
                 name: "rgba_surfaces",
                 data_layouts: &[&ShaderRgbaSurfaceData::layout()],
@@ -461,7 +454,6 @@ impl BladePipelines {
         gpu.destroy_render_pipeline(&mut self.mono_sprites);
         gpu.destroy_render_pipeline(&mut self.poly_sprites);
         gpu.destroy_render_pipeline(&mut self.surfaces);
-        #[cfg(target_os = "linux")]
         gpu.destroy_render_pipeline(&mut self.rgba_surfaces);
         gpu.destroy_render_pipeline(&mut self.blur_down);
         gpu.destroy_render_pipeline(&mut self.blur_gaussian);
@@ -480,10 +472,7 @@ pub struct BladeSurfaceConfig {
 // the format and alpha mode.
 pub struct BladeRenderer {
     gpu: Arc<gpu::Context>,
-    #[cfg(not(target_os = "linux"))]
-    surface: gpu::Surface,
     /// Aera: on Linux, images handed to the compositor, not a Vulkan surface.
-    #[cfg(target_os = "linux")]
     surface: super::blade_frames::Frames,
     surface_config: gpu::SurfaceConfig,
     command_encoder: gpu::CommandEncoder,
@@ -492,8 +481,6 @@ pub struct BladeRenderer {
     instance_belt: BufferBelt,
     atlas: Arc<BladeAtlas>,
     atlas_sampler: gpu::Sampler,
-    #[cfg(target_os = "macos")]
-    core_video_texture_cache: CVMetalTextureCache,
     path_intermediate_texture: gpu::Texture,
     path_intermediate_texture_view: gpu::TextureView,
     path_intermediate_msaa_texture: Option<gpu::Texture>,
@@ -502,30 +489,13 @@ pub struct BladeRenderer {
     backdrop_textures: BackdropTextures,
     rendering_parameters: RenderingParameters,
     /// Aera: dma-bufs imported, by their key, and the frame count.
-    #[cfg(target_os = "linux")]
     dma_bufs: std::collections::HashMap<u64, DmaBufImport>,
-    #[cfg(target_os = "linux")]
     frame_count: u64,
 }
 
 impl BladeRenderer {
-    #[cfg(not(target_os = "linux"))]
-    pub fn new<I: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle>(
-        context: &BladeContext,
-        window: &I,
-        config: BladeSurfaceConfig,
-    ) -> anyhow::Result<Self> {
-        let surface_config = Self::surface_config(&config);
-        let surface = context
-            .gpu
-            .create_surface_configured(window, surface_config)
-            .map_err(|err| anyhow::anyhow!("Failed to create surface: {err:?}"))?;
-        Self::with_surface(context, surface, surface_config, config)
-    }
-
     /// Aera: a renderer drawing into images for the compositor, shared as
     /// `sharing` says.
-    #[cfg(target_os = "linux")]
     pub fn new(
         context: &BladeContext,
         sharing: super::Sharing,
@@ -551,8 +521,7 @@ impl BladeRenderer {
 
     fn with_surface(
         context: &BladeContext,
-        #[cfg(not(target_os = "linux"))] surface: gpu::Surface,
-        #[cfg(target_os = "linux")] surface: super::blade_frames::Frames,
+        surface: super::blade_frames::Frames,
         surface_config: gpu::SurfaceConfig,
         config: BladeSurfaceConfig,
     ) -> anyhow::Result<Self> {
@@ -597,14 +566,6 @@ impl BladeRenderer {
             )
             .unzip();
 
-        #[cfg(target_os = "macos")]
-        let core_video_texture_cache = unsafe {
-            CVMetalTextureCache::new(
-                objc2::rc::Retained::as_ptr(&context.gpu.metal_device()) as *mut _
-            )
-            .unwrap()
-        };
-
         let backdrop_textures = BackdropTextures::new(surface.info().format);
         Ok(Self {
             gpu: Arc::clone(&context.gpu),
@@ -616,17 +577,13 @@ impl BladeRenderer {
             instance_belt,
             atlas,
             atlas_sampler,
-            #[cfg(target_os = "macos")]
-            core_video_texture_cache,
             path_intermediate_texture,
             path_intermediate_texture_view,
             path_intermediate_msaa_texture,
             path_intermediate_msaa_texture_view,
             backdrop_textures,
             rendering_parameters,
-            #[cfg(target_os = "linux")]
             dma_bufs: std::collections::HashMap::new(),
-            #[cfg(target_os = "linux")]
             frame_count: 0,
         })
     }
@@ -636,7 +593,6 @@ impl BladeRenderer {
             && !self.gpu.wait_for(&last_sp, MAX_FRAME_TIME_MS)
         {
             log::error!("GPU hung");
-            #[cfg(target_os = "linux")]
             if self.gpu.device_information().driver_name == "radv" {
                 log::error!(
                     "there's a known bug with amdgpu/radv, try setting ZED_PATH_SAMPLE_COUNT=0 as a workaround"
@@ -660,10 +616,7 @@ impl BladeRenderer {
     /// Like `update_drawable_size` but skips the check that the size has changed. This is useful in
     /// cases like restoring a window from minimization where the size is the same but the
     /// renderer's swap chain needs to be recreated.
-    #[cfg_attr(
-        any(target_os = "macos", target_os = "linux", target_os = "freebsd"),
-        allow(dead_code)
-    )]
+    #[allow(dead_code)]
     pub fn update_drawable_size_even_if_unchanged(&mut self, size: Size<DevicePixels>) {
         self.update_drawable_size_impl(size, true);
     }
@@ -712,29 +665,22 @@ impl BladeRenderer {
     }
 
     fn reconfigure(&mut self) {
-        #[cfg(not(target_os = "linux"))]
-        self.gpu
-            .reconfigure_surface(&mut self.surface, self.surface_config);
-        #[cfg(target_os = "linux")]
         self.surface.reconfigure(self.surface_config);
     }
 
     /// Aera: the frame drawn last, to attach; the compositor holds it from
     /// here until `release`.
-    #[cfg(target_os = "linux")]
     pub fn take_drawn(&mut self) -> Option<super::Drawn> {
         self.surface.take_drawn()
     }
 
     /// Aera: the compositor let go of a frame; true when a skipped frame
     /// should be drawn now.
-    #[cfg(target_os = "linux")]
     pub fn release(&mut self, drawn: super::Drawn) -> bool {
         self.surface.release(drawn.index, drawn.generation)
     }
 
     /// Aera: the frames, to make the compositor's buffers from.
-    #[cfg(target_os = "linux")]
     pub(crate) fn frames(&self) -> &super::blade_frames::Frames {
         &self.surface
     }
@@ -753,10 +699,7 @@ impl BladeRenderer {
         }
     }
 
-    #[cfg_attr(
-        any(target_os = "macos", feature = "wayland", target_os = "windows"),
-        allow(dead_code)
-    )]
+    #[cfg_attr(feature = "wayland", allow(dead_code))]
     pub fn viewport_size(&self) -> gpu::Extent {
         self.surface_config.size
     }
@@ -765,7 +708,6 @@ impl BladeRenderer {
         &self.atlas
     }
 
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub fn gpu_specs(&self) -> GpuSpecs {
         let info = self.gpu.device_information();
 
@@ -775,16 +717,6 @@ impl BladeRenderer {
             driver_name: info.driver_name.clone(),
             driver_info: info.driver_info.clone(),
         }
-    }
-
-    #[cfg(target_os = "macos")]
-    pub fn layer(&self) -> metal::MetalLayer {
-        unsafe { foreign_types::ForeignType::from_ptr(self.layer_ptr()) }
-    }
-
-    #[cfg(target_os = "macos")]
-    pub fn layer_ptr(&self) -> *mut metal::CAMetalLayer {
-        objc2::rc::Retained::as_ptr(&self.surface.metal_layer()) as *mut _
     }
 
     #[profiling::function]
@@ -852,7 +784,6 @@ impl BladeRenderer {
 
     /// Aera: imports a dma-buf frame's buffer, keeping it by its key;
     /// None if it can't be imported.
-    #[cfg(target_os = "linux")]
     fn import_dma_buf(
         gpu: &gpu::Context,
         imports: &mut std::collections::HashMap<u64, DmaBufImport>,
@@ -915,9 +846,6 @@ impl BladeRenderer {
         self.instance_belt.destroy(&self.gpu);
         self.gpu.destroy_command_encoder(&mut self.command_encoder);
         self.pipelines.destroy(&self.gpu);
-        #[cfg(not(target_os = "linux"))]
-        self.gpu.destroy_surface(&mut self.surface);
-        #[cfg(target_os = "linux")]
         self.surface.destroy();
         self.gpu.destroy_texture(self.path_intermediate_texture);
         self.gpu
@@ -929,7 +857,6 @@ impl BladeRenderer {
             self.gpu.destroy_texture_view(msaa_view);
         }
         self.backdrop_textures.destroy(&self.gpu);
-        #[cfg(target_os = "linux")]
         for (_, import) in self.dma_bufs.drain() {
             self.gpu.destroy_texture_view(import.view);
             self.gpu.destroy_texture(import.texture);
@@ -940,7 +867,6 @@ impl BladeRenderer {
     /// the scratch textures. Returns how many backdrops that covers, and the
     /// instances drawing them from there with the number of downsamples,
     /// if any is visible. The main pass must be ended.
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     #[profiling::function]
     fn blur_backdrops(
         &mut self,
@@ -1090,13 +1016,11 @@ impl BladeRenderer {
     pub fn draw(&mut self, scene: &Scene) {
         // Aera: an image the compositor isn't holding; with none, the
         // frame waits for the next request.
-        #[cfg(target_os = "linux")]
         let Some(index) = self.surface.acquire() else {
             return;
         };
         // Aera: imports no producer has handed over for a while are done
         // on the GPU (it's never more than a frame behind): freed.
-        #[cfg(target_os = "linux")]
         {
             self.frame_count += 1;
             let now = self.frame_count;
@@ -1117,7 +1041,6 @@ impl BladeRenderer {
         self.atlas.before_frame(&mut self.command_encoder);
         // Aera: dma-bufs new this frame are imported before any drawing,
         // so their textures can be readied for sampling.
-        #[cfg(target_os = "linux")]
         for surface in &scene.surfaces {
             if !self.dma_bufs.contains_key(&surface.dma_buf.key)
                 && let Some(texture) =
@@ -1127,12 +1050,6 @@ impl BladeRenderer {
             }
         }
 
-        #[cfg(not(target_os = "linux"))]
-        let frame = {
-            profiling::scope!("acquire frame");
-            self.surface.acquire_frame()
-        };
-        #[cfg(target_os = "linux")]
         let frame = self.surface.frame(index);
         self.command_encoder.init_texture(frame.texture());
 
@@ -1299,7 +1216,6 @@ impl BladeRenderer {
                     );
                     encoder.draw(0, 4, 0, sprites.len() as u32);
                 }
-                #[cfg(target_os = "linux")]
                 PrimitiveBatch::Surfaces(surfaces) => {
                     let mut encoder = pass.with(&self.pipelines.rgba_surfaces);
                     for surface in surfaces {
@@ -1324,102 +1240,11 @@ impl BladeRenderer {
                         encoder.draw(0, 4, 0, 1);
                     }
                 }
-                #[cfg(not(target_os = "linux"))]
-                PrimitiveBatch::Surfaces(surfaces) => {
-                    let mut _encoder = pass.with(&self.pipelines.surfaces);
-
-                    for surface in surfaces {
-                        #[cfg(not(target_os = "macos"))]
-                        {
-                            let _ = surface;
-                            continue;
-                        };
-
-                        #[cfg(target_os = "macos")]
-                        {
-                            let (t_y, t_cb_cr) = unsafe {
-                                use core_foundation::base::TCFType as _;
-                                use std::ptr;
-
-                                assert_eq!(
-                                        surface.image_buffer.get_pixel_format(),
-                                        core_video::pixel_buffer::kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
-                                    );
-
-                                let y_texture = self
-                                    .core_video_texture_cache
-                                    .create_texture_from_image(
-                                        surface.image_buffer.as_concrete_TypeRef(),
-                                        ptr::null(),
-                                        metal::MTLPixelFormat::R8Unorm,
-                                        surface.image_buffer.get_width_of_plane(0),
-                                        surface.image_buffer.get_height_of_plane(0),
-                                        0,
-                                    )
-                                    .unwrap();
-                                let cb_cr_texture = self
-                                    .core_video_texture_cache
-                                    .create_texture_from_image(
-                                        surface.image_buffer.as_concrete_TypeRef(),
-                                        ptr::null(),
-                                        metal::MTLPixelFormat::RG8Unorm,
-                                        surface.image_buffer.get_width_of_plane(1),
-                                        surface.image_buffer.get_height_of_plane(1),
-                                        1,
-                                    )
-                                    .unwrap();
-                                (
-                                    gpu::TextureView::from_metal_texture(
-                                        &objc2::rc::Retained::retain(
-                                            foreign_types::ForeignTypeRef::as_ptr(
-                                                y_texture.as_texture_ref(),
-                                            )
-                                                as *mut objc2::runtime::ProtocolObject<
-                                                    dyn objc2_metal::MTLTexture,
-                                                >,
-                                        )
-                                        .unwrap(),
-                                        gpu::TexelAspects::COLOR,
-                                    ),
-                                    gpu::TextureView::from_metal_texture(
-                                        &objc2::rc::Retained::retain(
-                                            foreign_types::ForeignTypeRef::as_ptr(
-                                                cb_cr_texture.as_texture_ref(),
-                                            )
-                                                as *mut objc2::runtime::ProtocolObject<
-                                                    dyn objc2_metal::MTLTexture,
-                                                >,
-                                        )
-                                        .unwrap(),
-                                        gpu::TexelAspects::COLOR,
-                                    ),
-                                )
-                            };
-
-                            _encoder.bind(
-                                0,
-                                &ShaderSurfacesData {
-                                    globals,
-                                    surface_locals: SurfaceParams {
-                                        bounds: surface.bounds.into(),
-                                        content_mask: (&surface.content_mask).into(),
-                                    },
-                                    t_y,
-                                    t_cb_cr,
-                                    s_surface: self.atlas_sampler,
-                                },
-                            );
-
-                            _encoder.draw(0, 4, 0, 1);
-                        }
-                    }
-                }
                 // Like paths: end the main pass, blur from a copy of the
                 // frame so far, and resume to draw the blurred copies. A
                 // batch too big for one scratch atlas goes in parts (its
                 // boxes are disjoint, so the parts don't see each other).
                 // Linux only, where frames can be copied from.
-                #[cfg(target_os = "linux")]
                 PrimitiveBatch::Backdrops(mut backdrops) => {
                     while !backdrops.is_empty() {
                         drop(pass);
@@ -1462,20 +1287,12 @@ impl BladeRenderer {
                         encoder.draw(0, 4, 0, instances.len() as u32);
                     }
                 }
-                #[cfg(not(target_os = "linux"))]
-                PrimitiveBatch::Backdrops(_) => {}
             }
         }
         drop(pass);
 
-        #[cfg(not(target_os = "linux"))]
-        self.command_encoder.present(frame);
-        #[cfg(target_os = "linux")]
         self.surface.record_readback(&mut self.command_encoder, index);
-        #[cfg(not(target_os = "linux"))]
-        let sync_point = self.gpu.submit(&mut self.command_encoder);
         // Aera: a dma-buf frame's drawing also comes back as a sync file.
-        #[cfg(target_os = "linux")]
         let (sync_point, fence) = if self.surface.sharing() == super::Sharing::DmaBuf {
             self.gpu.submit_with_sync_file(&mut self.command_encoder)
         } else {
@@ -1492,7 +1309,6 @@ impl BladeRenderer {
         // With the drawing's sync file attached to the dma-buf, the
         // compositor waits for that itself; otherwise (shm frames, older
         // kernels) the CPU waits here.
-        #[cfg(target_os = "linux")]
         if fence.is_some_and(|fence| self.surface.attach_fence(index, fence))
             || self.gpu.wait_for(&sync_point, MAX_FRAME_TIME_MS)
         {

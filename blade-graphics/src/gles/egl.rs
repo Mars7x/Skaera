@@ -14,7 +14,6 @@ const _EGL_PLATFORM_XCB_EXT: u32 = 0x31DC;
 const EGL_PLATFORM_ANGLE_ANGLE: u32 = 0x3202;
 const EGL_PLATFORM_ANGLE_TYPE_ANGLE: u32 = 0x3203;
 const EGL_PLATFORM_ANGLE_TYPE_DEFAULT_ANGLE: u32 = 0x3206;
-const EGL_PLATFORM_ANGLE_TYPE_METAL_ANGLE: u32 = 0x3489;
 const EGL_PLATFORM_ANGLE_NATIVE_PLATFORM_TYPE_ANGLE: u32 = 0x348F;
 const EGL_PLATFORM_ANGLE_DEBUG_LAYERS_ENABLED: u32 = 0x3451;
 const EGL_PLATFORM_SURFACELESS_MESA: u32 = 0x31DD;
@@ -153,17 +152,7 @@ impl<'a> Drop for ContextLock<'a> {
 impl super::Context {
     pub unsafe fn init(desc: crate::ContextDesc) -> Result<Self, crate::NotSupportedError> {
         let egl = unsafe {
-            let egl_result = if cfg!(windows) {
-                egl::DynamicInstance::<egl::EGL1_4>::load_required_from_filename("libEGL.dll")
-            } else if cfg!(any(
-                target_os = "macos",
-                target_os = "ios",
-                target_os = "tvos"
-            )) {
-                egl::DynamicInstance::<egl::EGL1_4>::load_required_from_filename("libEGL.dylib")
-            } else {
-                egl::DynamicInstance::<egl::EGL1_4>::load_required()
-            };
+            let egl_result = egl::DynamicInstance::<egl::EGL1_4>::load_required();
             egl_result.map_err(PlatformError::Loading)?
         };
 
@@ -201,15 +190,7 @@ impl super::Context {
                 log::info!("Using Angle");
                 let display_attributes = [
                     EGL_PLATFORM_ANGLE_TYPE_ANGLE as egl::Attrib,
-                    if cfg!(any(
-                        target_os = "macos",
-                        target_os = "ios",
-                        target_os = "tvos",
-                    )) {
-                        EGL_PLATFORM_ANGLE_TYPE_METAL_ANGLE
-                    } else {
-                        EGL_PLATFORM_ANGLE_TYPE_DEFAULT_ANGLE
-                    } as egl::Attrib,
+                    EGL_PLATFORM_ANGLE_TYPE_DEFAULT_ANGLE as egl::Attrib,
                     EGL_PLATFORM_ANGLE_NATIVE_PLATFORM_TYPE_ANGLE as egl::Attrib,
                     EGL_PLATFORM_SURFACELESS_MESA as egl::Attrib,
                     EGL_PLATFORM_ANGLE_DEBUG_LAYERS_ENABLED as egl::Attrib,
@@ -325,7 +306,6 @@ impl super::Context {
         let (mut temp_xlib_handle, mut temp_xcb_handle);
         #[allow(trivial_casts)]
         let native_window_ptr = match surface.platform.window_handle {
-            Rwh::Xlib(handle) if cfg!(windows) => handle.window as *mut ffi::c_void,
             Rwh::Xlib(handle) => {
                 temp_xlib_handle = handle.window;
                 &mut temp_xlib_handle as *mut _ as *mut ffi::c_void
@@ -349,20 +329,6 @@ impl super::Context {
                     config.size.height as _,
                 ) as *mut _ as *mut ffi::c_void
             },
-            Rwh::Win32(handle) => handle.hwnd.get() as *mut ffi::c_void,
-            Rwh::AppKit(handle) => {
-                #[cfg(not(target_os = "macos"))]
-                let window_ptr = handle.ns_view.as_ptr();
-                #[cfg(target_os = "macos")]
-                let window_ptr = unsafe {
-                    use objc2::{msg_send, runtime::Object};
-                    // ns_view always have a layer and don't need to verify that it exists.
-                    let layer: *mut Object =
-                        msg_send![handle.ns_view.as_ptr() as *mut Object, layer];
-                    layer as *mut ffi::c_void
-                };
-                window_ptr
-            }
             other => {
                 panic!("Unable to connect with RWH {:?}", other);
             }
@@ -386,11 +352,7 @@ impl super::Context {
             // We don't want any of the buffering done by the driver, because we
             // manage a swapchain on our side.
             // Some drivers just fail on surface creation seeing `EGL_SINGLE_BUFFER`.
-            if cfg!(any(target_os = "android", target_os = "macos", windows)) {
-                egl::BACK_BUFFER
-            } else {
-                egl::SINGLE_BUFFER
-            },
+            egl::SINGLE_BUFFER,
         ];
 
         //TODO: detect if linear color space is supported
@@ -853,7 +815,6 @@ fn choose_config(
             ][..],
         ),
         ("presentation", &[egl::SURFACE_TYPE, egl::WINDOW_BIT][..]),
-        #[cfg(not(target_os = "android"))]
         (
             "native-render",
             &[egl::NATIVE_RENDERABLE, egl::TRUE as _][..],

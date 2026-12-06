@@ -1,7 +1,6 @@
 mod command;
 mod pipeline;
-#[cfg_attr(not(target_arch = "wasm32"), path = "egl.rs")]
-#[cfg_attr(target_arch = "wasm32", path = "web.rs")]
+#[path = "egl.rs"]
 mod platform;
 mod resource;
 

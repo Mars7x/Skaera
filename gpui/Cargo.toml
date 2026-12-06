@@ -35,23 +35,9 @@ repository = "https://github.com/zed-industries/zed"
 resolver = "2"
 
 [features]
-# Aera: Wayland alone, as Aera builds it; X11 and font-kit aren't kept up.
-default = [
-    "wayland",
-    "windows-manifest",
-]
+default = ["wayland"]
 inspector = ["gpui_macros/inspector"]
 leak-detection = ["backtrace"]
-macos-blade = [
-    "blade-graphics",
-    "blade-macros",
-    "blade-util",
-    "bytemuck",
-    "objc2",
-    "objc2-metal",
-]
-runtime_shaders = []
-screen-capture = ["scap"]
 test-support = [
     "leak-detection",
     "collections/test-support",
@@ -76,24 +62,6 @@ wayland = [
     "kbvm",
     "open",
 ]
-windows-manifest = []
-x11 = [
-    "blade-graphics",
-    "blade-macros",
-    "blade-util",
-    "bytemuck",
-    "ashpd",
-    "cosmic-text",
-    "font-kit",
-    "as-raw-xcb-connection",
-    "x11rb",
-    "xkbcommon",
-    "xim",
-    "x11-clipboard",
-    "filedescriptor",
-    "open",
-    "scap?/x11",
-]
 
 [lib]
 name = "gpui"
@@ -101,124 +69,12 @@ path = "src/gpui.rs"
 doctest = false
 
 [[example]]
-name = "animation"
-path = "examples/animation.rs"
-
-[[example]]
 name = "backdrop_blur"
 path = "examples/backdrop_blur.rs"
 
 [[example]]
-name = "data_table"
-path = "examples/data_table.rs"
-
-[[example]]
-name = "drag_drop"
-path = "examples/drag_drop.rs"
-
-[[example]]
-name = "gif_viewer"
-path = "examples/gif_viewer.rs"
-
-[[example]]
-name = "gradient"
-path = "examples/gradient.rs"
-
-[[example]]
-name = "grid_layout"
-path = "examples/grid_layout.rs"
-
-[[example]]
-name = "hello_world"
-path = "examples/hello_world.rs"
-
-[[example]]
-name = "image"
-path = "examples/image/image.rs"
-
-[[example]]
-name = "image_gallery"
-path = "examples/image_gallery.rs"
-
-[[example]]
-name = "image_loading"
-path = "examples/image_loading.rs"
-
-[[example]]
-name = "input"
-path = "examples/input.rs"
-
-[[example]]
-name = "on_window_close_quit"
-path = "examples/on_window_close_quit.rs"
-
-[[example]]
-name = "opacity"
-path = "examples/opacity.rs"
-
-[[example]]
-name = "ownership_post"
-path = "examples/ownership_post.rs"
-
-[[example]]
-name = "painting"
-path = "examples/painting.rs"
-
-[[example]]
-name = "paths_bench"
-path = "examples/paths_bench.rs"
-
-[[example]]
-name = "pattern"
-path = "examples/pattern.rs"
-
-[[example]]
-name = "scrollable"
-path = "examples/scrollable.rs"
-
-[[example]]
-name = "set_menus"
-path = "examples/set_menus.rs"
-
-[[example]]
-name = "shadow"
-path = "examples/shadow.rs"
-
-[[example]]
-name = "svg"
-path = "examples/svg/svg.rs"
-
-[[example]]
-name = "tab_stop"
-path = "examples/tab_stop.rs"
-
-[[example]]
-name = "text"
-path = "examples/text.rs"
-
-[[example]]
-name = "text_layout"
-path = "examples/text_layout.rs"
-
-[[example]]
-name = "text_wrapper"
-path = "examples/text_wrapper.rs"
-
-[[example]]
-name = "tree"
-path = "examples/tree.rs"
-
-[[example]]
-name = "uniform_list"
-path = "examples/uniform_list.rs"
-
-[[example]]
-name = "window"
-path = "examples/window.rs"
-
-[[example]]
-name = "window_positioning"
-path = "examples/window_positioning.rs"
+name = "text_input"
+path = "examples/text_input.rs"
 
 [[example]]
 name = "window_shadow"
@@ -453,60 +309,34 @@ version = "0.9"
 version = "0.2.2"
 package = "gpui_util"
 
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.accesskit_unix]
+[target.'cfg(target_os = "linux")'.dependencies.accesskit_unix]
 version = "0.21.0"
 
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.as-raw-xcb-connection]
-version = "1"
-optional = true
-
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.ashpd]
+[target.'cfg(target_os = "linux")'.dependencies.ashpd]
 version = "0.11"
 features = ["async-std"]
 optional = true
 default-features = false
 
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.blade-graphics]
-version = "0.7.0"
-optional = true
-
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.blade-macros]
-version = "0.3.0"
-optional = true
-
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.blade-util]
-version = "0.3.0"
-optional = true
-
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.bytemuck]
-version = "1"
-optional = true
-
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.calloop]
+[target.'cfg(target_os = "linux")'.dependencies.calloop]
 version = "0.13.0"
 
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.calloop-wayland-source]
+[target.'cfg(target_os = "linux")'.dependencies.calloop-wayland-source]
 version = "0.3.0"
 optional = true
 
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.cosmic-text]
+[target.'cfg(target_os = "linux")'.dependencies.cosmic-text]
 version = "0.14.0"
 optional = true
 
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.filedescriptor]
+[target.'cfg(target_os = "linux")'.dependencies.filedescriptor]
 version = "0.8.2"
 optional = true
 
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.flume]
+[target.'cfg(target_os = "linux")'.dependencies.flume]
 version = "0.11"
 
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.font-kit]
-version = "0.14.1-zed"
-features = ["source-fontconfig-dlopen"]
-optional = true
-package = "zed-font-kit"
-
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.oo7]
+[target.'cfg(target_os = "linux")'.dependencies.oo7]
 version = "0.5.0"
 features = [
     "async-std",
@@ -514,27 +344,27 @@ features = [
 ]
 default-features = false
 
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.open]
+[target.'cfg(target_os = "linux")'.dependencies.open]
 version = "5.2.0"
 optional = true
 
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.wayland-backend]
+[target.'cfg(target_os = "linux")'.dependencies.wayland-backend]
 version = "0.3.3"
 optional = true
 
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.wayland-client]
+[target.'cfg(target_os = "linux")'.dependencies.wayland-client]
 version = "0.31.2"
 optional = true
 
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.wayland-scanner]
+[target.'cfg(target_os = "linux")'.dependencies.wayland-scanner]
 version = "0.31.7"
 optional = true
 
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.wayland-cursor]
+[target.'cfg(target_os = "linux")'.dependencies.wayland-cursor]
 version = "0.31.1"
 optional = true
 
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.wayland-protocols]
+[target.'cfg(target_os = "linux")'.dependencies.wayland-protocols]
 version = "0.31.2"
 features = [
     "client",
@@ -543,200 +373,22 @@ features = [
 ]
 optional = true
 
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.wayland-protocols-plasma]
+[target.'cfg(target_os = "linux")'.dependencies.wayland-protocols-plasma]
 version = "0.2.0"
 features = ["client"]
 optional = true
 
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.x11-clipboard]
-version = "0.9.3"
-optional = true
-
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.x11rb]
-version = "0.13.1"
-features = [
-    "allow-unsafe-code",
-    "xkb",
-    "randr",
-    "xinput",
-    "cursor",
-    "resource_manager",
-    "sync",
-]
-optional = true
-
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.xim]
-version = "0.4.0-zed"
-features = [
-    "x11rb-xcb",
-    "x11rb-client",
-]
-optional = true
-package = "zed-xim"
-
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.kbvm]
+[target.'cfg(target_os = "linux")'.dependencies.kbvm]
 version = "0.2"
 features = ["compose"]
 optional = true
 
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.xkbcommon]
-version = "0.8.0"
-features = [
-    "wayland",
-    "x11",
-]
-optional = true
-
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.build-dependencies.naga]
+[target.'cfg(target_os = "linux")'.build-dependencies.naga]
 version = "25.0"
 features = ["wgsl-in"]
 
-[target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "macos"))'.dependencies.pathfinder_geometry]
+[target.'cfg(target_os = "linux")'.dependencies.pathfinder_geometry]
 version = "0.5"
-
-[target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "windows"))'.dependencies.scap]
-version = "0.0.8-zed"
-optional = true
-default-features = false
-package = "zed-scap"
-
-[target.'cfg(target_os = "macos")'.dependencies.block]
-version = "0.1"
-
-[target.'cfg(target_os = "macos")'.dependencies.cocoa]
-version = "=0.26.0"
-
-[target.'cfg(target_os = "macos")'.dependencies.cocoa-foundation]
-version = "=0.2.0"
-
-[target.'cfg(target_os = "macos")'.dependencies.core-foundation]
-version = "=0.10.0"
-
-[target.'cfg(target_os = "macos")'.dependencies.core-foundation-sys]
-version = "0.8.6"
-
-[target.'cfg(target_os = "macos")'.dependencies.core-graphics]
-version = "0.24"
-
-[target.'cfg(target_os = "macos")'.dependencies.core-text]
-version = "21"
-
-[target.'cfg(target_os = "macos")'.dependencies.core-video]
-version = "0.4.3"
-features = ["metal"]
-
-[target.'cfg(target_os = "macos")'.dependencies.font-kit]
-version = "0.14.1-zed"
-optional = true
-package = "zed-font-kit"
-
-[target.'cfg(target_os = "macos")'.dependencies.foreign-types]
-version = "0.5"
-
-[target.'cfg(target_os = "macos")'.dependencies.log]
-version = "0.4.16"
-features = [
-    "kv_unstable_serde",
-    "serde",
-]
-
-[target.'cfg(target_os = "macos")'.dependencies.media]
-version = "0.2.2"
-package = "gpui_media"
-
-[target.'cfg(target_os = "macos")'.dependencies.metal]
-version = "0.29"
-
-[target.'cfg(target_os = "macos")'.dependencies.objc]
-version = "0.2"
-
-[target.'cfg(target_os = "macos")'.dependencies.objc2]
-version = "0.6"
-optional = true
-
-[target.'cfg(target_os = "macos")'.dependencies.objc2-metal]
-version = "0.3"
-optional = true
-
-[target.'cfg(target_os = "macos")'.build-dependencies.bindgen]
-version = "0.71"
-
-[target.'cfg(target_os = "macos")'.build-dependencies.cbindgen]
-version = "0.28.0"
-default-features = false
-
-[target.'cfg(target_os = "macos")'.build-dependencies.naga]
-version = "25.0"
-features = ["wgsl-in"]
-
-[target.'cfg(target_os = "windows")'.dependencies.flume]
-version = "0.11"
-
-[target.'cfg(target_os = "windows")'.dependencies.rand]
-version = "0.9"
-
-[target.'cfg(target_os = "windows")'.dependencies.windows]
-version = "0.61"
-features = [
-    "Foundation_Numerics",
-    "Storage_Search",
-    "Storage_Streams",
-    "System_Threading",
-    "UI_ViewManagement",
-    "Wdk_System_SystemServices",
-    "Win32_Globalization",
-    "Win32_Graphics_Direct3D",
-    "Win32_Graphics_Direct3D11",
-    "Win32_Graphics_Direct3D_Fxc",
-    "Win32_Graphics_DirectComposition",
-    "Win32_Graphics_DirectWrite",
-    "Win32_Graphics_Dwm",
-    "Win32_Graphics_Dxgi",
-    "Win32_Graphics_Dxgi_Common",
-    "Win32_Graphics_Gdi",
-    "Win32_Graphics_Imaging",
-    "Win32_Graphics_Hlsl",
-    "Win32_Networking_WinSock",
-    "Win32_Security",
-    "Win32_Security_Credentials",
-    "Win32_Security_Cryptography",
-    "Win32_Storage_FileSystem",
-    "Win32_System_Com",
-    "Win32_System_Com_StructuredStorage",
-    "Win32_System_Console",
-    "Win32_System_DataExchange",
-    "Win32_System_IO",
-    "Win32_System_LibraryLoader",
-    "Win32_System_Memory",
-    "Win32_System_Ole",
-    "Win32_System_Performance",
-    "Win32_System_Pipes",
-    "Win32_System_SystemInformation",
-    "Win32_System_SystemServices",
-    "Win32_System_Threading",
-    "Win32_System_Variant",
-    "Win32_System_WinRT",
-    "Win32_UI_Controls",
-    "Win32_UI_HiDpi",
-    "Win32_UI_Input_Ime",
-    "Win32_UI_Input_KeyboardAndMouse",
-    "Win32_UI_Shell",
-    "Win32_UI_Shell_Common",
-    "Win32_UI_Shell_PropertiesSystem",
-    "Win32_UI_WindowsAndMessaging",
-]
-
-[target.'cfg(target_os = "windows")'.dependencies.windows-core]
-version = "0.61"
-
-[target.'cfg(target_os = "windows")'.dependencies.windows-numerics]
-version = "0.2"
-
-[target.'cfg(target_os = "windows")'.dependencies.windows-registry]
-version = "0.5"
-
-[target.'cfg(target_os = "windows")'.build-dependencies.embed-resource]
-version = "3.0"
 
 [lints.clippy]
 dbg_macro = "deny"

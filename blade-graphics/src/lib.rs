@@ -48,24 +48,8 @@ pub const IDENTITY_TRANSFORM: Transform = mint::RowMatrix3x4 {
 };
 
 pub mod derive;
-#[cfg_attr(
-    all(not(vulkan), not(gles), any(target_os = "ios", target_os = "macos")),
-    path = "metal/mod.rs"
-)]
-#[cfg_attr(
-    all(
-        not(gles),
-        any(
-            vulkan,
-            windows,
-            target_os = "linux",
-            target_os = "android",
-            target_os = "freebsd"
-        )
-    ),
-    path = "vulkan/mod.rs"
-)]
-#[cfg_attr(any(gles, target_arch = "wasm32"), path = "gles/mod.rs")]
+#[cfg_attr(not(gles), path = "vulkan/mod.rs")]
+#[cfg_attr(gles, path = "gles/mod.rs")]
 mod hal;
 mod shader;
 pub mod traits;
@@ -85,8 +69,6 @@ pub mod limits {
 
 pub use hal::*;
 
-#[cfg(target_arch = "wasm32")]
-pub const CANVAS_ID: &str = "blade";
 
 use std::{fmt, num::NonZeroU32};
 
@@ -170,16 +152,10 @@ pub enum Memory {
 //TODO add D3D11, D3D12 and metal support
 #[derive(Clone, Copy, Debug, PartialEq, Hash)]
 pub enum ExternalMemorySource {
-    #[cfg(target_os = "windows")]
-    Win32(Option<isize>),
 
-    #[cfg(target_os = "windows")]
-    Win32KMT(Option<isize>),
 
-    #[cfg(not(target_os = "windows"))]
     Fd(Option<i32>),
 
-    #[cfg(target_os = "linux")]
     Dma(Option<i32>),
 
     /// Is a pointer cast to usize, reason being it otherwise can't be used as sync and send, you should manage memory access to this yourself

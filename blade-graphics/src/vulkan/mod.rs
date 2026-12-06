@@ -4,7 +4,6 @@ use ash::{
 };
 use std::{mem, num::NonZeroU32, path::PathBuf, ptr, sync::Mutex};
 
-#[cfg(target_os = "linux")]
 mod aera_dma_buf;
 mod command;
 mod descriptor;
@@ -61,9 +60,6 @@ struct Device {
     buffer_marker: Option<ash::amd::buffer_marker::Device>,
     shader_info: Option<ash::amd::shader_info::Device>,
     full_screen_exclusive: Option<ash::ext::full_screen_exclusive::Device>,
-    #[cfg(target_os = "windows")]
-    external_memory: Option<ash::khr::external_memory_win32::Device>,
-    #[cfg(not(target_os = "windows"))]
     external_memory: Option<ash::khr::external_memory_fd::Device>,
     /// Aera: exports a submission's completion as a sync file.
     external_semaphore: Option<khr::external_semaphore_fd::Device>,

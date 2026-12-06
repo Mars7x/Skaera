@@ -33,8 +33,6 @@ struct RayTracingCapabilities {
 struct SystemBugs {
     /// https://gitlab.freedesktop.org/mesa/mesa/-/issues/4688
     intel_unable_to_present: bool,
-    /// https://github.com/kvark/blade/issues/117
-    intel_fix_descriptor_pool_leak: bool,
 }
 
 #[derive(Debug)]
@@ -56,7 +54,6 @@ struct AdapterCapabilities {
     /// Aera: images can be laid out by DRM format modifiers, for dma-bufs.
     drm_format_modifier: bool,
     timing: bool,
-    bugs: SystemBugs,
 }
 
 // See https://github.com/canonical/nvidia-prime/blob/587c5012be9dddcc17ab4d958f10a24fa3342b4d/prime-select#L56
@@ -135,7 +132,6 @@ unsafe fn inspect_adapter(
         // for GLX it should be safe to assume they want it for Vulkan as well.
         intel_unable_to_present: is_nvidia_prime_forced()
             && properties.vendor_id == db::intel::VENDOR,
-        intel_fix_descriptor_pool_leak: cfg!(windows) && properties.vendor_id == db::intel::VENDOR,
     };
 
     let queue_family_index = 0; //TODO
@@ -199,19 +195,13 @@ unsafe fn inspect_adapter(
 
     let external_memory = supported_extensions.contains(&vk::KHR_EXTERNAL_MEMORY_NAME);
     let external_memory = external_memory
-        && supported_extensions.contains(if cfg!(target_os = "windows") {
-            &vk::KHR_EXTERNAL_MEMORY_WIN32_NAME
-        } else {
-            &vk::KHR_EXTERNAL_MEMORY_FD_NAME
-        });
-    let dma_buf = cfg!(target_os = "linux")
-        && external_memory
+        && supported_extensions.contains(&vk::KHR_EXTERNAL_MEMORY_FD_NAME);
+    let dma_buf = external_memory
         && supported_extensions.contains(&vk::EXT_EXTERNAL_MEMORY_DMA_BUF_NAME);
     let drm_format_modifier = dma_buf
         && api_version >= vk::API_VERSION_1_2
         && supported_extensions.contains(&vk::EXT_IMAGE_DRM_FORMAT_MODIFIER_NAME);
-    let sync_file = cfg!(target_os = "linux")
-        && supported_extensions.contains(&vk::KHR_EXTERNAL_SEMAPHORE_FD_NAME)
+    let sync_file = supported_extensions.contains(&vk::KHR_EXTERNAL_SEMAPHORE_FD_NAME)
         && {
             let mut properties = vk::ExternalSemaphoreProperties::default();
             instance.core.get_physical_device_external_semaphore_properties(
@@ -309,7 +299,6 @@ unsafe fn inspect_adapter(
         sync_file,
         drm_format_modifier,
         timing,
-        bugs,
     })
 }
 
@@ -504,11 +493,7 @@ impl super::Context {
             }
             if capabilities.external_memory {
                 device_extensions.push(vk::KHR_EXTERNAL_MEMORY_NAME);
-                device_extensions.push(if cfg!(target_os = "windows") {
-                    vk::KHR_EXTERNAL_MEMORY_WIN32_NAME
-                } else {
-                    vk::KHR_EXTERNAL_MEMORY_FD_NAME
-                });
+                device_extensions.push(vk::KHR_EXTERNAL_MEMORY_FD_NAME);
             }
             if capabilities.dma_buf {
                 device_extensions.push(vk::EXT_EXTERNAL_MEMORY_DMA_BUF_NAME);
@@ -628,10 +613,7 @@ impl super::Context {
                 .sync_file
                 .then(|| khr::external_semaphore_fd::Device::new(&instance.core, &device_core)),
             external_memory: if capabilities.external_memory {
-                #[cfg(not(target_os = "windows"))]
                 use khr::external_memory_fd::Device;
-                #[cfg(target_os = "windows")]
-                use khr::external_memory_win32::Device;
 
                 Some(Device::new(&instance.core, &device_core))
             } else {
@@ -661,14 +643,7 @@ impl super::Context {
                     } else {
                         vk::AccessFlags::NONE
                     },
-                extra_descriptor_pool_create_flags: if capabilities
-                    .bugs
-                    .intel_fix_descriptor_pool_leak
-                {
-                    vk::DescriptorPoolCreateFlags::FREE_DESCRIPTOR_SET
-                } else {
-                    vk::DescriptorPoolCreateFlags::empty()
-                },
+                extra_descriptor_pool_create_flags: vk::DescriptorPoolCreateFlags::empty(),
             },
         };
 

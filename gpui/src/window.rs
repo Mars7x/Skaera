@@ -21,8 +21,6 @@ use crate::{
 };
 use anyhow::{Context as _, Result, anyhow};
 use collections::{FxHashMap, FxHashSet};
-#[cfg(target_os = "macos")]
-use core_video::pixel_buffer::CVPixelBuffer;
 use derive_more::{Deref, DerefMut};
 use futures::FutureExt;
 use futures::channel::oneshot;
@@ -58,7 +56,6 @@ pub(crate) mod a11y;
 mod prompts;
 
 use self::a11y::A11y;
-#[cfg(not(target_family = "wasm"))]
 use self::a11y::ROOT_NODE_ID;
 use crate::util::atomic_incr_if_not_zero;
 pub use prompts::*;
@@ -982,7 +979,7 @@ impl Window {
             app_id,
             window_min_size,
             window_decorations,
-            #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+            #[allow(unused_variables)]
             tabbing_identifier,
             popup_anchor,
         } = options;
@@ -1003,8 +1000,6 @@ impl Window {
                 show,
                 display_id,
                 window_min_size,
-                #[cfg(target_os = "macos")]
-                tabbing_identifier,
                 app_id: app_id.clone(),
                 popup_anchor,
             },
@@ -1048,7 +1043,6 @@ impl Window {
         let accessibility_force_disabled = cx.accessibility_force_disabled;
         let a11y_active_flag = Arc::new(AtomicBool::new(false));
 
-        #[cfg(not(target_family = "wasm"))]
         if !accessibility_force_disabled {
             let initial_tree = accesskit::TreeUpdate {
                 nodes: vec![(ROOT_NODE_ID, accesskit::Node::new(accesskit::Role::Window))],
@@ -1138,10 +1132,8 @@ impl Window {
         platform_window.on_request_frame(Box::new({
             let mut cx = cx.to_async();
             let invalidator = invalidator.clone();
-            let active = active.clone();
             let needs_present = needs_present.clone();
             let next_frame_callbacks = next_frame_callbacks.clone();
-            let last_input_timestamp = last_input_timestamp.clone();
             move |request_frame_options| {
                 let next_frame_callbacks = next_frame_callbacks.take();
                 if !next_frame_callbacks.is_empty() {
@@ -1154,16 +1146,12 @@ impl Window {
                         .log_err();
                 }
 
-                // Keep presenting the current scene for 1 extra second since the
-                // last input to prevent the display from underclocking the refresh rate.
-                // macOS only: on a variable refresh rate display under Linux the
-                // duplicate frames hold the panel at its peak rate, then the abrupt
-                // stop drops it, which OLED panels show as a brightness flicker.
-                let needs_present = request_frame_options.require_presentation
-                    || needs_present.get()
-                    || (cfg!(target_os = "macos")
-                        && active.get()
-                        && last_input_timestamp.get().elapsed() < Duration::from_secs(1));
+                // No extra frames after input to hold the refresh rate up: on a
+                // variable refresh rate display the duplicate frames hold the panel
+                // at its peak rate, then the abrupt stop drops it, which OLED panels
+                // show as a brightness flicker.
+                let needs_present =
+                    request_frame_options.require_presentation || needs_present.get();
 
                 if invalidator.is_dirty() || request_frame_options.force_render {
                     measure("frame duration", || {
@@ -1963,17 +1951,8 @@ impl Window {
 
     /// Returns whether this window is considered to be the window
     /// that currently owns the mouse cursor.
-    /// On mac, this is equivalent to `is_window_active`.
     pub fn is_window_hovered(&self) -> bool {
-        if cfg!(any(
-            target_os = "windows",
-            target_os = "linux",
-            target_os = "freebsd"
-        )) {
-            self.hovered.get()
-        } else {
-            self.is_window_active()
-        }
+        self.hovered.get()
     }
 
     /// Toggle zoom on the window.
@@ -3365,9 +3344,7 @@ impl Window {
         let element_opacity = self.element_opacity();
         let scale_factor = self.scale_factor();
         let mut glyph_origin = (origin + shadow.offset).scale(scale_factor);
-        if cfg!(target_os = "linux") {
-            glyph_origin.x = glyph_origin.x.round();
-        }
+        glyph_origin.x = glyph_origin.x.round();
         let subpixel_variant = Point {
             x: (glyph_origin.x.0.fract() * SUBPIXEL_VARIANTS_X as f32).floor() as u8,
             y: (glyph_origin.y.0.fract() * SUBPIXEL_VARIANTS_Y as f32).floor() as u8,
@@ -3445,13 +3422,10 @@ impl Window {
         let element_opacity = self.element_opacity();
         let scale_factor = self.scale_factor();
         let mut glyph_origin = origin.scale(scale_factor);
-        // Aera: on Linux a glyph is drawn on a whole device pixel, its
-        // advance rounded when laid out: every glyph equally crisp, where one
-        // at a fraction of a pixel drew softer and lighter than its
-        // neighbours.
-        if cfg!(target_os = "linux") {
-            glyph_origin.x = glyph_origin.x.round();
-        }
+        // Aera: a glyph is drawn on a whole device pixel, its advance
+        // rounded when laid out: every glyph equally crisp, where one at a
+        // fraction of a pixel drew softer and lighter than its neighbours.
+        glyph_origin.x = glyph_origin.x.round();
 
         let subpixel_variant = Point {
             x: (glyph_origin.x.0.fract() * SUBPIXEL_VARIANTS_X as f32).floor() as u8,
@@ -3666,30 +3640,9 @@ impl Window {
         Ok(())
     }
 
-    /// Paint a surface into the scene for the next frame at the current z-index.
-    ///
-    /// This method should only be called as part of the paint phase of element drawing.
-    #[cfg(target_os = "macos")]
-    pub fn paint_surface(&mut self, bounds: Bounds<Pixels>, image_buffer: CVPixelBuffer) {
-        use crate::PaintSurface;
-
-        self.invalidator.debug_assert_paint();
-
-        let scale_factor = self.scale_factor();
-        let bounds = bounds.scale(scale_factor);
-        let content_mask = self.content_mask().scale(scale_factor);
-        self.next_frame.scene.insert_primitive(PaintSurface {
-            order: 0,
-            bounds,
-            content_mask,
-            image_buffer,
-        });
-    }
-
     /// Aera: paints another process's GPU frame (a dma-buf, [`DmaBufFrame`])
     /// into `bounds`, stretched to fill them, without copying it. Linux
     /// only. This method should only be called as part of the paint phase.
-    #[cfg(target_os = "linux")]
     pub fn paint_dma_buf(&mut self, bounds: Bounds<Pixels>, frame: crate::DmaBufFrame) {
         use crate::PaintSurface;
 
@@ -4989,7 +4942,6 @@ impl Window {
             .push((action, Box::new(listener)));
     }
 
-    #[cfg(not(target_family = "wasm"))]
     pub(crate) fn handle_a11y_action(&mut self, request: accesskit::ActionRequest, cx: &mut App) {
         // Take listeners out temporarily so the closures can borrow Window
         // mutably, then restore them afterward.
@@ -5865,7 +5817,6 @@ mod text_shadow_tests {
             assert_eq!(mask.corner_bounds, cover.corner_bounds);
         }
     }
-
 }
 
 #[cfg(test)]

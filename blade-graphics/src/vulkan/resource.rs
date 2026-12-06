@@ -60,22 +60,11 @@ impl super::Context {
 
                 let handle_type = external_source_handle_type(e);
                 let external_info: &mut dyn vk::ExtendsMemoryAllocateInfo = match e {
-                    #[cfg(target_os = "windows")]
-                    crate::ExternalMemorySource::Win32(Some(handle))
-                    | crate::ExternalMemorySource::Win32KMT(Some(handle)) => {
-                        &mut vk::ImportMemoryWin32HandleInfoKHR {
-                            handle_type,
-                            handle,
-                            ..Default::default()
-                        }
-                    }
-                    #[cfg(not(target_os = "windows"))]
                     crate::ExternalMemorySource::Fd(Some(fd)) => &mut vk::ImportMemoryFdInfoKHR {
                         handle_type,
                         fd,
                         ..Default::default()
                     },
-                    #[cfg(target_os = "linux")]
                     crate::ExternalMemorySource::Dma(Some(fd)) => &mut vk::ImportMemoryFdInfoKHR {
                         handle_type,
                         fd,
@@ -279,14 +268,12 @@ impl super::Context {
 
     /// Aera: an exported dma-buf texture's DRM format modifier: its own,
     /// or linear (0).
-    #[cfg(target_os = "linux")]
     pub fn dma_buf_modifier(&self, texture: super::Texture) -> u64 {
         texture.drm_modifier.unwrap_or(0)
     }
 
     /// Aera: an exported dma-buf texture's file descriptor, and its pixels'
     /// offset and row pitch in bytes.
-    #[cfg(target_os = "linux")]
     pub fn dma_buf_layout(&self, texture: super::Texture) -> Option<(i32, u64, u64)> {
         let Some(crate::ExternalMemorySource::Dma(Some(fd))) = texture.external else {
             return None;
@@ -717,15 +704,7 @@ fn external_source_handle_type(
     source: crate::ExternalMemorySource,
 ) -> vk::ExternalMemoryHandleTypeFlags {
     match source {
-        #[cfg(target_os = "windows")]
-        crate::ExternalMemorySource::Win32(_) => vk::ExternalMemoryHandleTypeFlags::OPAQUE_WIN32,
-        #[cfg(target_os = "windows")]
-        crate::ExternalMemorySource::Win32KMT(_) => {
-            vk::ExternalMemoryHandleTypeFlags::OPAQUE_WIN32_KMT
-        }
-        #[cfg(not(target_os = "windows"))]
         crate::ExternalMemorySource::Fd(_) => vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD,
-        #[cfg(target_os = "linux")]
         crate::ExternalMemorySource::Dma(_) => vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT,
         crate::ExternalMemorySource::HostAllocation(_) => {
             vk::ExternalMemoryHandleTypeFlags::HOST_ALLOCATION_EXT
@@ -747,27 +726,6 @@ pub(super) fn fetch_external_source(
             let handle_type = external_source_handle_type(e);
 
             Some(match e {
-                #[cfg(target_os = "windows")]
-                crate::ExternalMemorySource::Win32KMT(None)
-                | crate::ExternalMemorySource::Win32(None) => {
-                    let info = vk::MemoryGetWin32HandleInfoKHR {
-                        memory,
-                        handle_type,
-                        ..vk::MemoryGetWin32HandleInfoKHR::default()
-                    };
-
-                    let handle = unsafe { device.get_memory_win32_handle(&info).unwrap() };
-                    match e {
-                        crate::ExternalMemorySource::Win32(_) => {
-                            crate::ExternalMemorySource::Win32(Some(handle))
-                        }
-                        crate::ExternalMemorySource::Win32KMT(_) => {
-                            crate::ExternalMemorySource::Win32KMT(Some(handle))
-                        }
-                        _ => unreachable!(),
-                    }
-                }
-                #[cfg(not(target_os = "windows"))]
                 crate::ExternalMemorySource::Fd(None) => {
                     let info = vk::MemoryGetFdInfoKHR {
                         memory,
@@ -778,7 +736,6 @@ pub(super) fn fetch_external_source(
                     let handle = unsafe { device.get_memory_fd(&info).unwrap() };
                     crate::ExternalMemorySource::Fd(Some(handle))
                 }
-                #[cfg(target_os = "linux")]
                 crate::ExternalMemorySource::Dma(None) => {
                     let info = vk::MemoryGetFdInfoKHR {
                         memory,

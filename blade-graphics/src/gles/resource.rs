@@ -78,7 +78,6 @@ impl crate::traits::ResourceDevice for super::Context {
                 data = Vec::leak(data_vec).as_mut_ptr();
             }
             gl.bind_buffer(glow::ARRAY_BUFFER, None);
-            #[cfg(not(target_arch = "wasm32"))]
             if !desc.name.is_empty() && gl.supports_debug() {
                 gl.object_label(glow::BUFFER, std::mem::transmute(raw), Some(desc.name));
             }
@@ -148,7 +147,6 @@ impl crate::traits::ResourceDevice for super::Context {
                 }
 
                 gl.bind_renderbuffer(glow::RENDERBUFFER, None);
-                #[cfg(not(target_arch = "wasm32"))]
                 if !desc.name.is_empty() && gl.supports_debug() {
                     gl.object_label(
                         glow::RENDERBUFFER,
@@ -246,7 +244,6 @@ impl crate::traits::ResourceDevice for super::Context {
                 }
 
                 gl.bind_texture(target, None);
-                #[cfg(not(target_arch = "wasm32"))]
                 if !desc.name.is_empty() && gl.supports_debug() {
                     gl.object_label(glow::TEXTURE, std::mem::transmute(raw), Some(desc.name));
                 }
@@ -340,7 +337,6 @@ impl crate::traits::ResourceDevice for super::Context {
                 );
             }
 
-            #[cfg(not(target_arch = "wasm32"))]
             if !desc.name.is_empty() && gl.supports_debug() {
                 gl.object_label(glow::SAMPLER, std::mem::transmute(raw), Some(desc.name));
             }
