@@ -1,0 +1,286 @@
+//! On/off switches.
+//!
+//! A switch is a 48 × 28 track with a 20-point knob kept 4 points from every
+//! edge. When it changes, the knob slides along the shared bounce
+//! ([`SwitchSpring`]: firm, with a slight overshoot) while the track and
+//! knob blend between their off and on colours: off, [`Style::switch_off`]
+//! and [`Style::knob_off`]; on, the muted accent and [`Style::knob_on`].
+//! Under the pointer, on the switch or anywhere on its row
+//! ([`Switch::row_hover`]), the track takes a faint tint of the text colour;
+//! the row itself stays plain.
+//!
+//! The switch keeps its spring in GPUI's element state, under its id: an
+//! app only says whether it's on.
+
+use crate::motion::{self, SwitchSpring};
+use crate::style::Style;
+use gpui::prelude::*;
+use gpui::{
+    App, BorderStyle, Bounds, Div, ElementId, HitboxBehavior, Hsla, MouseMoveEvent, Pixels,
+    SharedString, Stateful, Window, canvas, div, point, px, quad, size, transparent_black,
+};
+use std::cell::Cell;
+use std::rc::Rc;
+
+/// How strongly a hovered switch's track takes the text colour.
+pub const HOVER_TINT: f32 = 0.1;
+
+/// Whether the pointer is over a switch's row, as [`hover_probe`] finds it,
+/// for the switch to show. Made afresh for each frame's row.
+pub type SwitchHover = Rc<Cell<bool>>;
+
+#[cfg(any(test, feature = "test-support"))]
+thread_local! {
+    /// How many times a switch has been painted tinted for hover.
+    static TINTED: Cell<usize> = const { Cell::new(0) };
+}
+
+/// How many times a switch has been painted tinted for hover on this
+/// thread, for tests.
+#[cfg(any(test, feature = "test-support"))]
+pub fn tinted_paints() -> usize {
+    TINTED.with(Cell::get)
+}
+
+/// Notes into `hover` whether the pointer is over the row it fills. Put it
+/// first in a `relative` row, so it paints before the switch does: a row
+/// whose control is a switch lights the switch, not itself.
+pub fn hover_probe(hover: SwitchHover) -> impl IntoElement {
+    canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |_, hitbox, window, _| {
+            let hovered = hitbox.is_hovered(window);
+            hover.set(hovered);
+            redraw_on_hover_change(hitbox, hovered, window);
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
+/// Draws again once the pointer comes onto or leaves `hitbox`, which was
+/// `hovered` as it was drawn: hover is known at paint, and GPUI redraws on
+/// a hover change only for an element with a hover style.
+fn redraw_on_hover_change(hitbox: gpui::Hitbox, hovered: bool, window: &mut Window) {
+    window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, _| {
+        if phase.bubble() && hitbox.is_hovered(window) != hovered {
+            window.refresh();
+        }
+    });
+}
+
+type ToggleHandler = Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
+
+/// An on/off switch.
+///
+/// With [`Switch::on_toggle`], it's a control of its own: it takes focus,
+/// is announced as a switch, and a click turns it over. Without, it's drawn
+/// for a row that does all that and speaks for it.
+#[derive(IntoElement)]
+pub struct Switch {
+    id: SharedString,
+    on: bool,
+    hover: Option<SwitchHover>,
+    label: Option<SharedString>,
+    on_toggle: Option<ToggleHandler>,
+}
+
+impl Switch {
+    /// The switch called `id`, on or off. A switch seen for the first time
+    /// starts at rest; after that, a change slides.
+    pub fn new(id: impl Into<SharedString>, on: bool) -> Self {
+        Switch {
+            id: id.into(),
+            on,
+            hover: None,
+            label: None,
+            on_toggle: None,
+        }
+    }
+
+    /// Tinted while `hover` says the pointer is on its row ([`hover_probe`]).
+    pub fn row_hover(mut self, hover: SwitchHover) -> Self {
+        self.hover = Some(hover);
+        self
+    }
+
+    /// What screen readers call it.
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// What turning it over does: called with whether it's now on. Taken
+    /// by reference, so `cx.listener` makes one.
+    pub fn on_toggle(mut self, handler: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Self {
+        self.on_toggle = Some(Rc::new(handler));
+        self
+    }
+
+    /// The switch drawn in `style`.
+    pub fn build(self, style: &Style) -> Stateful<Div> {
+        let Switch {
+            id,
+            on,
+            hover,
+            label,
+            on_toggle,
+        } = self;
+        let (track_off, knob_off) = (style.switch_off, style.knob_off);
+        let (track_on, knob_on, text) = (style.accent, style.knob_on, style.text);
+        let spring_id = ElementId::from(SharedString::from(format!("{id}-spring")));
+        let switch = div().id(id).w(px(48.)).h(px(28.)).flex_none().child(
+            canvas(
+                |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+                move |bounds, hitbox, window, cx| {
+                    let animate = motion::animate(cx);
+                    let (travel, active) = window.with_global_id(spring_id, |global, window| {
+                        window.with_element_state(
+                            global,
+                            |state: Option<(SwitchSpring, bool)>, _| {
+                                let (mut spring, was) = state.unwrap_or((SwitchSpring::new(on), on));
+                                if was != on {
+                                    spring.retarget(on, animate);
+                                }
+                                if !animate {
+                                    spring.settle();
+                                }
+                                (spring.sample(motion::now()), (spring, on))
+                            },
+                        )
+                    });
+                    if active {
+                        motion::next_frame(window);
+                    }
+                    let hovered = hitbox.is_hovered(window);
+                    redraw_on_hover_change(hitbox, hovered, window);
+                    let hovered = hovered || hover.as_ref().is_some_and(|hover| hover.get());
+                    // The knob bounces a touch past its end; the colours don't.
+                    let travel = travel.clamp(-0.1, 1.1);
+                    let progress = travel.clamp(0., 1.);
+                    // Both ends on device pixels, or the right end loses its
+                    // last, antialiased column and looks cut.
+                    let scale = window.scale_factor();
+                    let snap = |v: Pixels| px((f32::from(v) * scale).round() / scale);
+                    let bounds = Bounds::from_corners(
+                        point(snap(bounds.left()), snap(bounds.top())),
+                        point(snap(bounds.right()), snap(bounds.bottom())),
+                    );
+                    let fill = |bounds, radius: f32, colour: Hsla| {
+                        quad(
+                            bounds,
+                            px(radius),
+                            colour,
+                            px(0.),
+                            transparent_black(),
+                            BorderStyle::default(),
+                        )
+                    };
+                    window.paint_quad(fill(bounds, 14., motion::mix(track_off, track_on, progress)));
+                    if hovered {
+                        #[cfg(any(test, feature = "test-support"))]
+                        TINTED.with(|tinted| tinted.set(tinted.get() + 1));
+                        window.paint_quad(fill(bounds, 14., text.opacity(HOVER_TINT)));
+                    }
+                    let knob = Bounds::new(
+                        bounds.origin + point(px(4. + 20. * travel), px(4.)),
+                        size(px(20.), px(20.)),
+                    );
+                    window.paint_quad(fill(knob, 10., motion::mix(knob_off, knob_on, progress)));
+                },
+            )
+            .size_full(),
+        );
+        match on_toggle {
+            Some(toggle) => switch
+                .tab_index(0)
+                .role(gpui::Role::Switch)
+                .aria_toggled(if on {
+                    gpui::Toggled::True
+                } else {
+                    gpui::Toggled::False
+                })
+                .when_some(label, |switch, label| switch.aria_label(label))
+                .on_click(move |_, window, cx| toggle(&!on, window, cx)),
+            None => switch,
+        }
+    }
+}
+
+impl RenderOnce for Switch {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        self.build(cx.global::<Style>())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{Context, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Render, TestAppContext};
+
+    /// A window holding one switch, which turns itself over and notes each
+    /// time it's told to.
+    struct Toggles {
+        on: bool,
+        told: Vec<bool>,
+    }
+
+    impl Render for Toggles {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let style = cx.global::<Style>().clone();
+            let view = cx.entity().downgrade();
+            div().p(px(20.)).child(
+                Switch::new("wifi", self.on)
+                    .label("Wi-Fi")
+                    .on_toggle(move |&on, _, cx| {
+                        view.update(cx, |toggles, cx| {
+                            toggles.on = on;
+                            toggles.told.push(on);
+                            cx.notify();
+                        })
+                        .ok();
+                    })
+                    .build(&style)
+                    .debug_selector(|| "wifi".into()),
+            )
+        }
+    }
+
+    #[gpui::test]
+    fn a_switch_toggles_and_calls_back(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            cx.set_global(Style::for_scheme(
+                "Inter".into(),
+                false,
+                crate::style::DEFAULT_ACCENT,
+            ))
+        });
+        let (view, window) = cx.add_window_view(|_, _| Toggles {
+            on: false,
+            told: Vec::new(),
+        });
+        window.run_until_parked();
+        let at = window.debug_bounds("wifi").unwrap().center();
+        assert_eq!(window.debug_bounds("wifi").unwrap().size, gpui::size(px(48.), px(28.)));
+        for _ in 0..2 {
+            window.simulate_event(MouseDownEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+                first_mouse: false,
+            });
+            window.simulate_event(MouseUpEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+            });
+            window.run_until_parked();
+        }
+        view.read_with(window, |toggles, _| {
+            assert_eq!(toggles.told, [true, false]);
+            assert!(!toggles.on);
+        });
+    }
+}

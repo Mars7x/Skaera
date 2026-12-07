@@ -199,10 +199,29 @@ Some names carry an `AERA_` or `aera:` prefix (`AERA_SHM_FRAMES`,
 | `gpui/` | crates.io `gpui` 0.2.2 (zed-industries/zed `69e2130`, `crates/gpui`) | Apache-2.0 (`gpui/LICENSE-APACHE`, `LICENSE-APACHE`) |
 | `blade-graphics/` | crates.io `blade-graphics` 0.7.0 (kvark/blade `896b1cc`) | MIT (`LICENSE-MIT`) |
 | `kbvm/` | crates.io `kbvm` 0.2.0 (mahkoh/kbvm `c590a12`) | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) |
-| `crates/` but blade's | crates.io `gpui-macros`, `gpui_collections`, `gpui_derive_refineable`, `gpui_refineable`, `gpui_sum_tree`, `gpui_util` 0.2.2 (zed-industries/zed) | Apache-2.0 (each crate's `LICENSE-APACHE`) |
+| `crates/` but blade's and `widgets` | crates.io `gpui-macros`, `gpui_collections`, `gpui_derive_refineable`, `gpui_refineable`, `gpui_sum_tree`, `gpui_util` 0.2.2 (zed-industries/zed) | Apache-2.0 (each crate's `LICENSE-APACHE`) |
 | `crates/blade-util/`, `crates/blade-macros/` | crates.io `blade-util` 0.3.0, `blade-macros` 0.3.0 (kvark/blade) | MIT (`LICENSE-MIT`) |
+| `crates/widgets/` | None: moved in from Skiff and Aera | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`); its Inter fonts are OFL (`assets/fonts/LICENSE-OFL.txt`), and eight of its icons Lucide's, ISC (`assets/icons/LICENSE-Lucide.txt`) |
 
 Changes to each crate are offered under that crate's license.
+
+## Widgets
+
+`crates/widgets` holds the ready-made pieces Skiff and Aera share, built on
+gpui: so far the foundations, `Style` (the design tokens as a global,
+following the desktop's colour scheme and accent), motion, press and hover
+fills, the focus ring, shared icons and the Inter typeface; then the window's
+frame (`widgets::window`: the shadow's room, the outline, resize edges,
+GNOME's window buttons and title bar double click) and `HeaderBar`. An app
+calls `widgets::init` before its first window. Its tests: `cargo test -p
+widgets`; to see the header bar, `cargo run -p widgets --example header_bar`,
+the preference groups, rows and dialog (`widgets::preferences`),
+`cargo run -p widgets --example preferences`, and an app's About dialog
+(`widgets::about`), `cargo run -p widgets --example about`.
+
+gpui gained `Hitbox::is_topmost` for it: a header's backdrop tells a press
+on its own empty space from one on a control drawn over it, so a double
+click on a button never maximizes the window.
 
 ## Using it
 

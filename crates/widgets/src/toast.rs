@@ -1,0 +1,897 @@
+//! Toasts: a short message in a frosted strip at the window's foot, centred,
+//! that goes by itself after a while, as libadwaita's `AdwToast`.
+//!
+//! - [`Toast`]: what one says, and what more it carries: a symbol or a
+//!   picture with a tick or an alert on it, a detail, buttons, a progress
+//!   line, a line draining for the time it has left.
+//! - [`Toasts`]: the entity holding the one shown, its timing and its hold
+//!   while the pointer is on it. An app keeps a handle to it and
+//!   [`Toasts::push`]es to it from anywhere.
+//! - [`ToastOverlay`]: the element drawing it, which tells the app of a
+//!   press on a toast's button ([`ToastOverlay::on_action`]).
+//!
+//! One toast shows at a time: a new one takes the place of the one showing.
+//! A toast rises and fades in from the foot ([`Presence`]), and fades out
+//! as it goes. It goes after the timeout [`Toasts::new`] is given (or its
+//! own), counted only while the pointer isn't on it; a failure
+//! ([`Toast::failed`]) stays until it's closed.
+//!
+//! Work under way that the app tracks itself (a copy's progress, say) can
+//! stand in the same stack, above the timed toast, as a live toast
+//! ([`ToastOverlay::live`]): drawn alike, but from the app's state each
+//! frame, with no timing of its own.
+//!
+//! Times are read from GPUI's executor, so tests move them with its clock.
+
+use crate::button::{Button, ButtonRole, ButtonSize};
+use crate::icons::icon;
+use crate::motion::{self, Phase, Presence};
+use crate::press::{Fill, press_fill};
+use crate::progress::ProgressBar;
+use crate::style::{Style, radius, space, text};
+use gpui::prelude::*;
+use gpui::{
+    AnyElement, App, Context, Div, Entity, FontWeight, Hsla, SharedString, Stateful, Task,
+    Window, div, px, relative,
+};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+/// How far above the window's foot toasts sit, in points.
+pub const BOTTOM: f32 = 24.;
+/// The widest a toast grows, in points.
+pub const MAX_WIDTH: f32 = 560.;
+/// How wide a toast with a progress line is, so the line doesn't change
+/// length as its words do.
+pub const PROGRESS_WIDTH: f32 = 400.;
+/// How large a toast's picture is drawn, in points.
+pub const PICTURE: f32 = 36.;
+
+/// Which toast: the one [`Toasts::push`] gave back, or one a live toast was
+/// given ([`Toast::id`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ToastId(pub u64);
+
+/// How what a toast reports went: a tick or an alert on its picture, or,
+/// without one, a symbol in the colour of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Success,
+    Failure,
+}
+
+/// A button on a toast.
+#[derive(Clone, Debug)]
+pub struct ToastButton {
+    /// What [`ToastOverlay::on_action`] is told; the button's element id and
+    /// debug selector too.
+    pub id: SharedString,
+    pub label: SharedString,
+    pub role: ButtonRole,
+}
+
+/// A press on a toast's button: which toast, and which button.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToastAction {
+    pub toast: ToastId,
+    pub action: SharedString,
+}
+
+/// Draws a toast's picture, [`PICTURE`] points square.
+type Picture = Rc<dyn Fn(f32, &mut Window, &mut App) -> AnyElement>;
+
+/// How long a toast stays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stay {
+    /// The timeout [`Toasts`] was given.
+    Usual,
+    /// Until it's closed.
+    Closed,
+    For(Duration),
+}
+
+/// What a toast says, and what more it carries.
+///
+/// ```ignore
+/// Toast::new("Moved 3 items to Trash").action("undo", "Undo")
+/// Toast::new("Couldn't finish copying").detail(error).failed()
+/// ```
+#[derive(Clone)]
+pub struct Toast {
+    id: Option<ToastId>,
+    title: SharedString,
+    detail: Option<SharedString>,
+    icon: Option<SharedString>,
+    picture: Option<Picture>,
+    outcome: Option<Outcome>,
+    actions: Vec<ToastButton>,
+    progress: Option<f32>,
+    stay: Stay,
+    drain: bool,
+    closes: bool,
+}
+
+impl Toast {
+    pub fn new(title: impl Into<SharedString>) -> Self {
+        Toast {
+            id: None,
+            title: title.into(),
+            detail: None,
+            icon: None,
+            picture: None,
+            outcome: None,
+            actions: Vec::new(),
+            progress: None,
+            stay: Stay::Usual,
+            drain: false,
+            closes: true,
+        }
+    }
+
+    /// A line under the title, muted.
+    pub fn detail(mut self, detail: impl Into<SharedString>) -> Self {
+        self.detail = Some(detail.into());
+        self
+    }
+
+    /// A symbol before the words, by icon name.
+    pub fn icon(mut self, name: impl Into<SharedString>) -> Self {
+        self.icon = Some(name.into());
+        self
+    }
+
+    /// A picture before the words (what it acted on), drawn at the size
+    /// it's given; with an [`Outcome`], a tick or an alert sits on its
+    /// corner.
+    pub fn picture(
+        mut self,
+        draw: impl Fn(f32, &mut Window, &mut App) -> AnyElement + 'static,
+    ) -> Self {
+        self.picture = Some(Rc::new(draw));
+        self
+    }
+
+    /// It reports something done: a tick on its picture, or, without one,
+    /// a tick in the success colour.
+    pub fn succeeded(mut self) -> Self {
+        self.outcome = Some(Outcome::Success);
+        self
+    }
+
+    /// It reports a failure: an alert on its picture or in its place. It
+    /// stays until it's closed.
+    pub fn failed(mut self) -> Self {
+        self.outcome = Some(Outcome::Failure);
+        self.stay = Stay::Closed;
+        self
+    }
+
+    /// A button, after any earlier one: a neutral one.
+    pub fn action(self, id: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
+        self.action_with_role(id, label, ButtonRole::Neutral)
+    }
+
+    /// A button, after any earlier one, in `role`.
+    pub fn action_with_role(
+        mut self,
+        id: impl Into<SharedString>,
+        label: impl Into<SharedString>,
+        role: ButtonRole,
+    ) -> Self {
+        self.actions.push(ToastButton {
+            id: id.into(),
+            label: label.into(),
+            role,
+        });
+        self
+    }
+
+    /// A progress line under the words, `fraction` full.
+    pub fn progress(mut self, fraction: f32) -> Self {
+        self.progress = Some(fraction);
+        self
+    }
+
+    /// Stays until it's closed.
+    pub fn stays(mut self) -> Self {
+        self.stay = Stay::Closed;
+        self
+    }
+
+    /// Stays for `timeout`, not the usual time.
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.stay = Stay::For(timeout);
+        self
+    }
+
+    /// A line along its foot drains for the time it has left. Off by
+    /// default.
+    pub fn drain(mut self, drain: bool) -> Self {
+        self.drain = drain;
+        self
+    }
+
+    /// Whether it has a button to close it: on by default; a live toast
+    /// never has.
+    pub fn closes(mut self, closes: bool) -> Self {
+        self.closes = closes;
+        self
+    }
+
+    /// The id a live toast is told by in [`ToastOverlay::on_action`].
+    pub fn id(mut self, id: ToastId) -> Self {
+        self.id = Some(id);
+        self
+    }
+
+    /// What it says.
+    pub fn title(&self) -> &SharedString {
+        &self.title
+    }
+
+    /// Its line under the title.
+    pub fn detail_text(&self) -> Option<&SharedString> {
+        self.detail.as_ref()
+    }
+
+    /// Its buttons.
+    pub fn actions(&self) -> &[ToastButton] {
+        &self.actions
+    }
+
+    /// How it went, if it says.
+    pub fn outcome(&self) -> Option<Outcome> {
+        self.outcome
+    }
+}
+
+/// The toast showing, and its timing.
+#[derive(Clone)]
+struct Shown {
+    id: ToastId,
+    toast: Toast,
+    /// When it showed, by the executor's clock.
+    since: Instant,
+    /// How long the pointer held it before now.
+    held: Duration,
+    /// Since when the pointer holds it now.
+    holding: Option<Instant>,
+}
+
+impl Shown {
+    /// How long it has stayed at `now`, not counting while it was held.
+    fn stayed(&self, now: Instant) -> Duration {
+        let holding = self
+            .holding
+            .map_or(Duration::ZERO, |since| now.saturating_duration_since(since));
+        now.saturating_duration_since(self.since)
+            .saturating_sub(self.held + holding)
+    }
+}
+
+/// The toast showing in a window, its timing and its hold: an entity an app
+/// keeps a handle to, drawn by a [`ToastOverlay`].
+pub struct Toasts {
+    timeout: Duration,
+    next: u64,
+    shown: Option<Shown>,
+    presence: Presence<Shown>,
+    timer: Option<Task<()>>,
+}
+
+impl Toasts {
+    /// No toast yet; each stays for `timeout` unless it says otherwise.
+    pub fn new(timeout: Duration) -> Self {
+        Toasts {
+            timeout,
+            next: 1,
+            shown: None,
+            presence: Presence::new(),
+            timer: None,
+        }
+    }
+
+    /// Shows `toast` in place of any showing, and gives back its id.
+    pub fn push(&mut self, toast: Toast, cx: &mut Context<Self>) -> ToastId {
+        let id = ToastId(self.next);
+        self.next += 1;
+        self.shown = Some(Shown {
+            id,
+            toast,
+            since: cx.background_executor().now(),
+            held: Duration::ZERO,
+            holding: None,
+        });
+        self.schedule(cx);
+        cx.notify();
+        id
+    }
+
+    /// Takes the toast `id` away, if it's showing: it fades out.
+    pub fn dismiss(&mut self, id: ToastId, cx: &mut Context<Self>) {
+        if self.shown.as_ref().is_some_and(|shown| shown.id == id) {
+            self.shown = None;
+            self.timer = None;
+            cx.notify();
+        }
+    }
+
+    /// Takes away whatever toast is showing.
+    pub fn dismiss_all(&mut self, cx: &mut Context<Self>) {
+        if let Some(shown) = &self.shown {
+            let id = shown.id;
+            self.dismiss(id, cx);
+        }
+    }
+
+    /// The toast showing, if any (not one fading out).
+    pub fn current(&self) -> Option<(ToastId, &Toast)> {
+        self.shown.as_ref().map(|shown| (shown.id, &shown.toast))
+    }
+
+    /// The pointer came onto toast `id` or left it: its time stands still
+    /// while it's on it.
+    pub fn hold(&mut self, id: ToastId, inside: bool, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        let Some(shown) = self.shown.as_mut().filter(|shown| shown.id == id) else {
+            return;
+        };
+        match (inside, shown.holding) {
+            (true, None) => {
+                shown.holding = Some(now);
+                self.timer = None;
+            }
+            (false, Some(since)) => {
+                shown.held += now.saturating_duration_since(since);
+                shown.holding = None;
+                self.schedule(cx);
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    /// How long `toast` stays, if not until it's closed.
+    fn stay(&self, toast: &Toast) -> Option<Duration> {
+        match toast.stay {
+            Stay::Usual => Some(self.timeout),
+            Stay::Closed => None,
+            Stay::For(timeout) => Some(timeout),
+        }
+    }
+
+    /// How much of the showing toast's time is left at `now`, 1 to 0, while
+    /// it drains: what its drain line shows, and whether it's moving.
+    fn left(&self, now: Instant) -> Option<(f32, bool)> {
+        let shown = self.shown.as_ref()?;
+        let stay = self.stay(&shown.toast)?;
+        let left = 1. - shown.stayed(now).as_secs_f32() / stay.as_secs_f32();
+        Some((left.clamp(0., 1.), shown.holding.is_none()))
+    }
+
+    /// Times the showing toast out after what's left of its stay, unless
+    /// it stays or the pointer holds it.
+    fn schedule(&mut self, cx: &mut Context<Self>) {
+        self.timer = None;
+        let Some(shown) = &self.shown else {
+            return;
+        };
+        let Some(stay) = self.stay(&shown.toast) else {
+            return;
+        };
+        if shown.holding.is_some() {
+            return;
+        }
+        let (id, stayed) = (shown.id, shown.stayed(cx.background_executor().now()));
+        if stayed >= stay {
+            self.dismiss(id, cx);
+            return;
+        }
+        let wait = stay - stayed;
+        self.timer = Some(cx.spawn(async move |toasts, cx| {
+            cx.background_executor().timer(wait).await;
+            let _ = toasts.update(cx, |toasts, cx| {
+                if toasts.shown.as_ref().is_some_and(|shown| shown.id == id) {
+                    toasts.schedule(cx);
+                }
+            });
+        }));
+    }
+}
+
+type ActionHandler = Rc<dyn Fn(&ToastAction, &mut Window, &mut App)>;
+
+/// Draws the toasts in [`Toasts`], and any live ones, at the foot of the
+/// element it's put in (it's absolutely placed, across its width): put it
+/// last in the window's content, over the page.
+///
+/// A live toast rises and fades in as the timed one does, the first frame
+/// it's drawn under its id; it goes at once, when the app stops giving it.
+///
+/// The timed toast's debug selector is `toast`, a live one's
+/// `toast-live`; their parts' are `toast-dismiss`, `toast-picture`,
+/// `toast-success` or `toast-failure` (the badge), `toast-detail`,
+/// `toast-progress` and `toast-drain`, and each button's its id.
+#[derive(IntoElement)]
+pub struct ToastOverlay {
+    toasts: Entity<Toasts>,
+    live: Vec<Toast>,
+    on_action: Option<ActionHandler>,
+    palette: Option<Style>,
+}
+
+impl ToastOverlay {
+    pub fn new(toasts: &Entity<Toasts>) -> Self {
+        ToastOverlay {
+            toasts: toasts.clone(),
+            live: Vec::new(),
+            on_action: None,
+            palette: None,
+        }
+    }
+
+    /// A live toast above the timed one: drawn from the app's state each
+    /// frame, without a close button or timing. Give it an id
+    /// ([`Toast::id`]) to tell its buttons apart.
+    pub fn live(mut self, toast: Toast) -> Self {
+        self.live.push(toast);
+        self
+    }
+
+    /// What a press on a toast's button does. A timed toast goes first.
+    pub fn on_action(
+        mut self,
+        handler: impl Fn(&ToastAction, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_action = Some(Rc::new(handler));
+        self
+    }
+
+    /// The colours to draw in (frosted, [`Style::on_glass`], from these);
+    /// otherwise the [`Style`] global's.
+    pub fn palette(mut self, style: &Style) -> Self {
+        self.palette = Some(style.clone());
+        self
+    }
+}
+
+impl RenderOnce for ToastOverlay {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let style = match self.palette {
+            Some(style) => style,
+            None => cx.global::<Style>().clone(),
+        };
+        let glass = style.on_glass();
+        let animate = motion::animate(cx);
+        // Drawn again whenever the toasts change (pushed, timed out,
+        // dismissed), wherever that happens.
+        let toasts = self.toasts.clone();
+        window.use_keyed_state(("toasts", toasts.entity_id()), cx, |_, cx| {
+            cx.observe(&toasts, |_, _, cx| cx.notify())
+        });
+        let now = cx.background_executor().now();
+        let (moving, shown, left) = self.toasts.update(cx, |toasts, _| {
+            let moving = toasts.presence.sync(toasts.shown.as_ref(), animate);
+            let shown = toasts
+                .presence
+                .shown()
+                .map(|(shown, phase)| (shown.clone(), phase));
+            (moving, shown, toasts.left(now))
+        });
+        if moving {
+            motion::next_frame(window);
+        }
+        let live: Vec<AnyElement> = self
+            .live
+            .into_iter()
+            .enumerate()
+            .map(|(index, toast)| {
+                let id = toast.id.unwrap_or(ToastId(index as u64));
+                // It rises and fades in as the timed one does, from when
+                // it was first drawn.
+                let first = window.use_keyed_state(("toast-live", id.0), cx, |_, _| motion::now());
+                let t = if animate {
+                    motion::elapsed(*first.read(cx)).as_secs_f32() / motion::ENTER
+                } else {
+                    1.
+                };
+                if t < 1. {
+                    motion::next_frame(window);
+                }
+                let phase = Phase {
+                    t: t.min(1.),
+                    leaving: false,
+                };
+                phase
+                    .panel(
+                        Strip {
+                            id,
+                            toast,
+                            queued: None,
+                            drain: None,
+                            on_action: self.on_action.clone(),
+                        }
+                        .build(&glass, window, cx),
+                    )
+                    .into_any_element()
+            })
+            .collect();
+        let timed = shown.map(|(shown, phase)| {
+            // Draining only while it's the one showing, not fading out.
+            let drain = left
+                .filter(|_| shown.toast.drain && !phase.leaving)
+                .inspect(|(_, moving)| {
+                    if *moving {
+                        motion::next_frame(window);
+                    }
+                })
+                .map(|(left, _)| left);
+            phase.panel(
+                Strip {
+                    id: shown.id,
+                    toast: shown.toast,
+                    queued: Some(self.toasts.clone()),
+                    drain,
+                    on_action: self.on_action.clone(),
+                }
+                .build(&glass, window, cx),
+            )
+        });
+        div()
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom(px(BOTTOM))
+            .px(px(space::L))
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(space::S))
+            .children(live)
+            .children(timed)
+    }
+}
+
+/// One toast drawn.
+struct Strip {
+    id: ToastId,
+    toast: Toast,
+    /// The entity it's from, for a timed toast.
+    queued: Option<Entity<Toasts>>,
+    /// How much of its drain line is left.
+    drain: Option<f32>,
+    on_action: Option<ActionHandler>,
+}
+
+impl Strip {
+    /// The strip in `glass` (a palette for frosted glass).
+    fn build(self, glass: &Style, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+        let Strip {
+            id,
+            toast,
+            queued,
+            drain,
+            on_action,
+        } = self;
+        let live = queued.is_none();
+        let selector = if live { "toast-live" } else { "toast" };
+        let leading = leading(&toast, glass, window, cx);
+        let words = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .child(toast.title.clone())
+            .children(toast.detail.clone().map(|detail| {
+                div()
+                    .debug_selector(|| "toast-detail".into())
+                    .truncate()
+                    .text_size(px(text::CAPTION.size))
+                    .text_color(glass.muted)
+                    .font_weight(FontWeight::NORMAL)
+                    .child(detail)
+            }))
+            .children(toast.progress.map(|fraction| {
+                div().pt(px(6.)).pb(px(4.)).child(
+                    ProgressBar::new(fraction)
+                        .glide(("toast-progress", id.0))
+                        .build(glass)
+                        .debug_selector(|| "toast-progress".into()),
+                )
+            }));
+        let actions = toast.actions.iter().map(|action| {
+            let selector = action.id.clone();
+            let pressed = ToastAction {
+                toast: id,
+                action: action.id.clone(),
+            };
+            let (queued, on_action) = (queued.clone(), on_action.clone());
+            Button::new(action.id.clone())
+                .role(action.role)
+                .size(ButtonSize::Small)
+                .label(action.label.clone())
+                .on_click(move |_, window, cx| {
+                    if let Some(toasts) = &queued {
+                        toasts.update(cx, |toasts, cx| toasts.dismiss(pressed.toast, cx));
+                    }
+                    if let Some(on_action) = &on_action {
+                        on_action(&pressed, window, cx);
+                    }
+                })
+                .build(glass)
+                .debug_selector(move || selector.to_string())
+        });
+        let dismiss = queued
+            .clone()
+            .filter(|_| toast.closes)
+            .map(|toasts| dismiss_button(id, toasts, glass));
+        let hold = queued.clone();
+        div()
+            .id(("toast", id.0))
+            .debug_selector(move || selector.into())
+            .occlude()
+            .relative()
+            .max_w(px(MAX_WIDTH))
+            .when(toast.progress.is_some(), |strip| strip.w(px(PROGRESS_WIDTH)))
+            .pl(px(if leading.is_some() { 10. } else { 18. }))
+            .pr(px(6.))
+            .py(px(6.))
+            .min_h(px(42.))
+            .flex()
+            .items_center()
+            .gap(px(space::M))
+            .rounded(px(radius::SURFACE))
+            // Frosted, as the menus are: the page shows through.
+            .glass(glass.main)
+            .shadow(vec![crate::dialog::shadow(glass)])
+            .text_color(glass.text)
+            .text_size(px(text::SECONDARY.size))
+            .children(leading)
+            .child(words)
+            .children(actions)
+            .children(dismiss)
+            .children(drain.map(|left| drain_line(left, glass)))
+            // It stays while the pointer is on it, to be read.
+            .when_some(hold, |strip, toasts| {
+                strip.on_hover(move |inside, _, cx| {
+                    toasts.update(cx, |toasts, cx| toasts.hold(id, *inside, cx))
+                })
+            })
+    }
+}
+
+/// What goes before a toast's words: its picture, with a badge for how it
+/// went, or its symbol.
+fn leading(toast: &Toast, glass: &Style, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
+    let colour = |outcome: Outcome| match outcome {
+        Outcome::Success => glass.success,
+        Outcome::Failure => glass.destructive,
+    };
+    if let Some(picture) = &toast.picture {
+        let badge = toast.outcome.map(|outcome| {
+            let (name, glyph) = match outcome {
+                Outcome::Success => ("toast-success", "object-select"),
+                Outcome::Failure => ("toast-failure", "window-close"),
+            };
+            div()
+                .debug_selector(move || name.into())
+                .absolute()
+                .right(px(-5.))
+                .bottom(px(-5.))
+                .size(px(18.))
+                .rounded(px(radius::PILL))
+                .border_2()
+                .border_color(glass.surface)
+                .bg(colour(outcome))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon(glyph, 11.).text_color(glass.on_accent))
+        });
+        return Some(
+            div()
+                .debug_selector(|| "toast-picture".into())
+                .flex_none()
+                .relative()
+                .size(px(PICTURE))
+                .child(picture(PICTURE, window, cx))
+                .children(badge)
+                .into_any_element(),
+        );
+    }
+    let name = toast.icon.clone().or_else(|| {
+        toast.outcome.map(|outcome| {
+            match outcome {
+                Outcome::Success => "object-select",
+                Outcome::Failure => "dialog-warning",
+            }
+            .into()
+        })
+    })?;
+    let tint: Hsla = toast.outcome.map_or(glass.muted, colour);
+    Some(icon(name, 20.).text_color(tint).into_any_element())
+}
+
+/// The button closing a toast: a glyph on a disc that shows under the
+/// pointer.
+fn dismiss_button(id: ToastId, toasts: Entity<Toasts>, glass: &Style) -> Stateful<Div> {
+    let hover = glass.selected;
+    div()
+        .id("toast-dismiss")
+        .debug_selector(|| "toast-dismiss".into())
+        .tab_index(0)
+        .role(gpui::Role::Button)
+        .aria_label("Dismiss")
+        .relative()
+        .size(px(30.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .on_click(move |_, _, cx| toasts.update(cx, |toasts, cx| toasts.dismiss(id, cx)))
+        .child(press_fill(
+            "toast-dismiss",
+            Fill {
+                rest: gpui::transparent_black(),
+                hover,
+                pressed: hover,
+                radius: 15.,
+                spring: false,
+            },
+        ))
+        .child(icon("window-close", 14.).text_color(glass.muted))
+}
+
+/// The line along a toast's foot, `left` of it still to drain.
+fn drain_line(left: f32, glass: &Style) -> Div {
+    div()
+        .absolute()
+        .bottom_0()
+        .left(px(space::M))
+        .right(px(space::M))
+        .h(px(2.))
+        .child(
+            div()
+                .debug_selector(|| "toast-drain".into())
+                .h_full()
+                .w(relative(left))
+                .rounded(px(1.))
+                .bg(glass.accent),
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{Modifiers, Render, TestAppContext, VisualTestContext, point};
+    use std::cell::RefCell;
+
+    const TIMEOUT: Duration = Duration::from_secs(6);
+
+    struct Page {
+        toasts: Entity<Toasts>,
+        pressed: Rc<RefCell<Vec<ToastAction>>>,
+    }
+
+    impl Render for Page {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let pressed = self.pressed.clone();
+            div().size_full().relative().child(
+                ToastOverlay::new(&self.toasts)
+                    .on_action(move |action, _, _| pressed.borrow_mut().push(action.clone())),
+            )
+        }
+    }
+
+    fn open(
+        cx: &mut TestAppContext,
+    ) -> (Entity<Toasts>, Rc<RefCell<Vec<ToastAction>>>, &mut VisualTestContext) {
+        cx.update(|cx| {
+            cx.set_global(Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT));
+            cx.set_animations_enabled(false);
+        });
+        let toasts = cx.new(|_| Toasts::new(TIMEOUT));
+        let pressed = Rc::new(RefCell::new(Vec::new()));
+        let (_, window) = cx.add_window_view(|_, _| Page {
+            toasts: toasts.clone(),
+            pressed: pressed.clone(),
+        });
+        window.run_until_parked();
+        (toasts, pressed, window)
+    }
+
+    fn push(window: &mut VisualTestContext, toasts: &Entity<Toasts>, toast: Toast) -> ToastId {
+        let id = window.update(|_, cx| toasts.update(cx, |toasts, cx| toasts.push(toast, cx)));
+        window.run_until_parked();
+        id
+    }
+
+    fn wait(window: &mut VisualTestContext, time: Duration) {
+        window.executor().advance_clock(time);
+        window.run_until_parked();
+    }
+
+    fn showing(window: &mut VisualTestContext, toasts: &Entity<Toasts>) -> bool {
+        window.update(|_, cx| toasts.read(cx).current().is_some())
+    }
+
+    #[gpui::test]
+    fn a_toast_goes_after_its_time(cx: &mut TestAppContext) {
+        let (toasts, _, window) = open(cx);
+        push(window, &toasts, Toast::new("Refused"));
+        assert!(window.debug_bounds("toast").is_some());
+        wait(window, TIMEOUT - Duration::from_millis(100));
+        assert!(showing(window, &toasts));
+        wait(window, Duration::from_millis(200));
+        assert!(!showing(window, &toasts));
+        assert!(window.debug_bounds("toast").is_none());
+    }
+
+    #[gpui::test]
+    fn a_toast_stays_while_the_pointer_is_on_it(cx: &mut TestAppContext) {
+        let (toasts, _, window) = open(cx);
+        push(window, &toasts, Toast::new("Moved to Trash").drain(true));
+        wait(window, Duration::from_secs(2));
+        let strip = window.debug_bounds("toast").unwrap();
+        window.simulate_mouse_move(strip.center(), None, Modifiers::default());
+        window.run_until_parked();
+        wait(window, Duration::from_secs(30));
+        assert!(showing(window, &toasts), "it went while held");
+        assert!(window.debug_bounds("toast-drain").is_some());
+        // Let go, it has the four seconds it had left.
+        window.simulate_mouse_move(point(px(1.), px(1.)), None, Modifiers::default());
+        window.run_until_parked();
+        wait(window, Duration::from_millis(3900));
+        assert!(showing(window, &toasts));
+        wait(window, Duration::from_millis(200));
+        assert!(!showing(window, &toasts));
+    }
+
+    #[gpui::test]
+    fn a_failure_stays_until_closed(cx: &mut TestAppContext) {
+        let (toasts, _, window) = open(cx);
+        push(window, &toasts, Toast::new("Couldn't copy").failed());
+        wait(window, Duration::from_secs(60));
+        assert!(showing(window, &toasts));
+        assert!(window.debug_bounds("toast-failure").is_none(), "no picture, no badge");
+        let close = window.debug_bounds("toast-dismiss").unwrap();
+        window.simulate_click(close.center(), Modifiers::default());
+        window.run_until_parked();
+        assert!(!showing(window, &toasts));
+    }
+
+    #[gpui::test]
+    fn a_toasts_button_says_which_and_closes_it(cx: &mut TestAppContext) {
+        let (toasts, pressed, window) = open(cx);
+        let id = push(
+            window,
+            &toasts,
+            Toast::new("Moved to Trash").action("undo", "Undo").progress(0.5),
+        );
+        assert!(window.debug_bounds("toast-progress").is_some());
+        let undo = window.debug_bounds("undo").unwrap();
+        window.simulate_click(undo.center(), Modifiers::default());
+        window.run_until_parked();
+        assert_eq!(
+            *pressed.borrow(),
+            [ToastAction {
+                toast: id,
+                action: "undo".into()
+            }]
+        );
+        assert!(!showing(window, &toasts));
+    }
+
+    #[gpui::test]
+    fn a_new_toast_takes_the_old_ones_place(cx: &mut TestAppContext) {
+        let (toasts, _, window) = open(cx);
+        push(window, &toasts, Toast::new("One"));
+        wait(window, Duration::from_secs(5));
+        push(window, &toasts, Toast::new("Two"));
+        // The first one's timer doesn't take the second away.
+        wait(window, Duration::from_secs(2));
+        let title = window.update(|_, cx| toasts.read(cx).current().map(|(_, t)| t.title().clone()));
+        assert_eq!(title.as_ref().map(|t| t.as_ref()), Some("Two"));
+    }
+}

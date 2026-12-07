@@ -10,6 +10,7 @@ members = [
     "crates/refineable/derive_refineable",
     "crates/sum_tree",
     "crates/util",
+    "crates/widgets",
 ]
 # kbvm is not a member: its tests read data files the published crate
 # doesn't ship. It is still built as gpui's dependency.

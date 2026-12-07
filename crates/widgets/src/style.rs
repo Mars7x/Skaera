@@ -1,0 +1,792 @@
+//! The design tokens: colours, type, shapes, spacing and sizes, the same in
+//! every app built on these widgets.
+//!
+//! [`Style`] is a GPUI global holding the palette for the desktop's colour
+//! scheme and accent (`cx.global::<Style>()`), kept current by
+//! [`crate::init`]. The palette's values are in [`Colours`], one table for
+//! the dark scheme and one for the light, so code drawing without a `cx` to
+//! hand can read the same values. The scales that don't change with the
+//! scheme (type, radii, spacing, control sizes) are constants in the
+//! [`text`], [`radius`], [`space`] and [`size`] modules.
+//!
+//! Anything drawn from values that aren't on these scales is a bug, not a
+//! variant.
+
+use gpui::{Global, Hsla, SharedString, WindowAppearance, rgb};
+
+/// GNOME's default blue, used until (or unless) the desktop gives an accent.
+pub const DEFAULT_ACCENT: u32 = 0x3584e4;
+
+/// The palette's colours for one colour scheme, as 0xRRGGBB. [`Style`] holds
+/// them as [`Hsla`]; these are for code that draws without a `cx`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Colours {
+    /// The window's page.
+    pub main: u32,
+    /// The sidebar, and cards on the page.
+    pub sidebar: u32,
+    /// A pane between the sidebar and the page, a shade between theirs.
+    pub pane: u32,
+    /// Floating surfaces: menus and dialogs.
+    pub surface: u32,
+    /// Inset cards and groups.
+    pub inset: u32,
+    /// Filled boxes: badges, buttons at rest, placeholders.
+    pub fill: u32,
+    /// A chosen control: the sidebar's place, a filter pill.
+    pub selected: u32,
+    /// Text.
+    pub text: u32,
+    /// Secondary text, and icons at rest.
+    pub muted: u32,
+    /// Errors.
+    pub error: u32,
+    /// Lines between rows in a card, on a page of cards.
+    pub rule: u32,
+    /// A window button's disc under the pointer, and pressed: steps above
+    /// its rest ([`Colours::fill`]), as GNOME's are.
+    pub window_button_hover: u32,
+    pub window_button_pressed: u32,
+    /// A switch's track when off.
+    pub switch_off: u32,
+    /// A switch's knob when off.
+    pub knob_off: u32,
+    /// Lines round menus and between their sections.
+    pub border: u32,
+    /// The hairline between rows of a group.
+    pub divider: u32,
+    /// The hairlines between rows on a settings page's own background.
+    pub settings_divider: u32,
+    /// The edge round a control on a settings page: with its own fill, it
+    /// stands off the page at rest and when highlighted.
+    pub control_edge: u32,
+    /// A settings group's heading, and a row's description.
+    pub settings_heading: u32,
+    pub settings_description: u32,
+    /// A small button on a settings row, such as a menu or Reset, at rest
+    /// and under the pointer.
+    pub row_button: u32,
+    pub row_button_hover: u32,
+    /// A dialog's Cancel and other secondary buttons, at rest and under the
+    /// pointer.
+    pub button_neutral: u32,
+    pub button_neutral_hover: u32,
+    /// Irreversible actions, at rest and under the pointer.
+    pub destructive: u32,
+    pub destructive_hover: u32,
+    /// Something done: GNOME's green.
+    pub success: u32,
+    /// A menu over a dialog: a step above the dialog, so it floats.
+    pub menu_over_dialog: u32,
+    /// Selected text in fields: 2.1:1 against the field, its text 7:1.
+    pub text_selection: u32,
+}
+
+impl Colours {
+    /// The dark scheme's colours.
+    pub const DARK: Colours = Colours {
+        main: 0x101010,
+        sidebar: 0x171717,
+        pane: 0x131313,
+        surface: 0x191919,
+        inset: 0x1c1c1c,
+        fill: 0x242424,
+        selected: 0x2b2b2b,
+        text: 0xf0f0f0,
+        muted: 0x9a9a9a,
+        error: 0xf28b82,
+        rule: 0x1f1f1f,
+        window_button_hover: 0x303030,
+        window_button_pressed: 0x3a3a3a,
+        switch_off: 0x3b3b3b,
+        knob_off: 0xbdbdbd,
+        border: 0x303030,
+        divider: 0x262626,
+        settings_divider: 0x242424,
+        control_edge: 0x474747,
+        settings_heading: 0xbdbdbd,
+        settings_description: 0xa3a3a3,
+        row_button: 0x303030,
+        row_button_hover: 0x3a3a3a,
+        button_neutral: 0x262626,
+        button_neutral_hover: 0x303030,
+        destructive: 0xb3261e,
+        destructive_hover: 0xc03228,
+        success: 0x26a269,
+        menu_over_dialog: 0x232323,
+        text_selection: 0x505050,
+    };
+
+    /// The light scheme's colours.
+    pub const LIGHT: Colours = Colours {
+        main: 0xfafafa,
+        sidebar: 0xefefef,
+        pane: 0xf5f5f5,
+        surface: 0xf6f6f6,
+        inset: 0xf0f0f0,
+        fill: 0xe6e6e6,
+        selected: 0xe2e2e2,
+        text: 0x1f1f1f,
+        muted: 0x6b6b6b,
+        error: 0xc62828,
+        rule: 0xe4e4e4,
+        window_button_hover: 0xd9d9d9,
+        window_button_pressed: 0xcdcdcd,
+        switch_off: 0xd0d0d0,
+        knob_off: 0xffffff,
+        border: 0xdcdcdc,
+        divider: 0xe2e2e2,
+        settings_divider: 0xe6e6e6,
+        control_edge: 0xcdcdcd,
+        settings_heading: 0x4a4a4a,
+        settings_description: 0x6b6b6b,
+        row_button: 0xe6e6e6,
+        row_button_hover: 0xdadada,
+        button_neutral: 0xe4e4e4,
+        button_neutral_hover: 0xd9d9d9,
+        destructive: 0xc0392b,
+        destructive_hover: 0xa93226,
+        success: 0x26a269,
+        menu_over_dialog: 0xffffff,
+        text_selection: 0xc6c6c6,
+    };
+
+    /// The colours for the light scheme, or the dark.
+    pub const fn of(light: bool) -> &'static Colours {
+        if light { &Colours::LIGHT } else { &Colours::DARK }
+    }
+
+    /// How dark the dim behind a dialog is, over the window.
+    pub const fn scrim_opacity(light: bool) -> f32 {
+        if light { 0.25 } else { 0.44 }
+    }
+
+    /// The window's one-pixel outline when floating, and the edge every
+    /// floating surface shares with it: 7% white, or 12% black in the light
+    /// scheme, as (colour, opacity).
+    pub const fn edge(light: bool) -> (u32, f32) {
+        if light { (0x000000, 0.12) } else { (0xffffff, 0.07) }
+    }
+
+    /// How dark a floating surface's shadow is.
+    pub const fn shadow_opacity(light: bool) -> f32 {
+        if light { 0.12 } else { 0.18 }
+    }
+}
+
+/// The palette, as a GPUI global (`cx.global::<Style>()`): every colour a
+/// widget draws in, for the desktop's colour scheme and accent.
+///
+/// Variants for part of a window ([`Style::on_glass`], [`Style::over_art`],
+/// [`Style::shop`]) and between two palettes ([`Style::mix`]) are made from
+/// one, for an app to draw a subtree in.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Style {
+    /// The typeface.
+    pub font: SharedString,
+    /// The page.
+    pub main: Hsla,
+    /// The sidebar, and cards on the page.
+    pub sidebar: Hsla,
+    /// A pane between the sidebar and the page, a shade between theirs.
+    pub pane: Hsla,
+    /// Behind a dialog, over the window.
+    pub scrim: Hsla,
+    /// Floating surfaces: menus and dialogs.
+    pub surface: Hsla,
+    /// Inset cards.
+    pub inset: Hsla,
+    /// Filled boxes: badges, buttons at rest, placeholders, a switch that's off.
+    pub fill: Hsla,
+    /// A chosen control: the sidebar's place, a filter pill.
+    pub selected: Hsla,
+    /// Text.
+    pub text: Hsla,
+    /// Secondary text, and icons at rest.
+    pub muted: Hsla,
+    /// Errors.
+    pub error: Hsla,
+    /// Lines between rows in a card.
+    pub rule: Hsla,
+    /// The window's one-pixel outline when floating ([`Colours::edge`]).
+    /// Translucent, so over art it's a shade of the art, not a grey line.
+    pub edge: Hsla,
+    /// A floating surface's shadow colour.
+    pub shadow: Hsla,
+    /// The accent: a primary button, progress, a switch that's on. The
+    /// muted colour for the desktop's accent ([`muted_accent`]), not the
+    /// desktop's own.
+    pub accent: Hsla,
+    /// The desktop's accent as it gave it, 0xRRGGBB, kept to choose the
+    /// accent again when the palette changes.
+    desktop_accent: u32,
+    /// Whether this is the light palette.
+    pub light: bool,
+    /// A window button's disc under the pointer, and pressed.
+    pub window_button_hover: Hsla,
+    pub window_button_pressed: Hsla,
+    /// The accent under the pointer: 12% toward white.
+    pub accent_hover: Hsla,
+    /// Text on the accent.
+    pub on_accent: Hsla,
+    /// Behind a badge or button laid over art. Dark in both palettes, since
+    /// art can be any colour.
+    pub badge: Hsla,
+    /// Text and icons on [`Style::badge`].
+    pub on_badge: Hsla,
+    /// A switch's knob when on: white with a little of the accent.
+    pub knob_on: Hsla,
+    /// A switch's track when off.
+    pub switch_off: Hsla,
+    /// A switch's knob when off.
+    pub knob_off: Hsla,
+    /// A thin light edge round controls on frosted glass, as GNOME's dock
+    /// draws round its tiles ([`Style::on_glass`]); none elsewhere.
+    pub rim: Option<Hsla>,
+    /// Lines round menus and between their sections.
+    pub border: Hsla,
+    /// The hairline between rows of a group.
+    pub divider: Hsla,
+    /// The hairlines between rows on a settings page's own background.
+    pub settings_divider: Hsla,
+    /// The edge round a control on a settings page.
+    pub control_edge: Hsla,
+    /// A settings group's heading, and a row's description.
+    pub settings_heading: Hsla,
+    pub settings_description: Hsla,
+    /// A small button on a settings row, at rest and under the pointer.
+    pub row_button: Hsla,
+    pub row_button_hover: Hsla,
+    /// A dialog's secondary buttons, at rest and under the pointer.
+    pub button_neutral: Hsla,
+    pub button_neutral_hover: Hsla,
+    /// Irreversible actions, at rest and under the pointer.
+    pub destructive: Hsla,
+    pub destructive_hover: Hsla,
+    /// Something done.
+    pub success: Hsla,
+    /// A menu over a dialog.
+    pub menu_over_dialog: Hsla,
+    /// Selected text in fields.
+    pub text_selection: Hsla,
+}
+
+impl Global for Style {}
+
+/// `colour` (`0xRRGGBB`) lighter by about `lift` levels a channel, its
+/// tint kept: a channel above the darkest rises a little more, as the
+/// darkest's share of the colour shrinks.
+fn lifted(colour: u32, lift: u32) -> u32 {
+    let channels = [(colour >> 16) & 0xff, (colour >> 8) & 0xff, colour & 0xff];
+    let darkest = channels.into_iter().min().unwrap_or(0);
+    let [r, g, b] = channels.map(|channel| {
+        let extra = lift * (channel - darkest) / 32;
+        (channel + lift + extra).min(0xff)
+    });
+    (r << 16) | (g << 8) | b
+}
+
+/// Whether GPUI's `appearance` is a light one. "No preference" counts as
+/// light, as GTK treats it.
+pub fn is_light(appearance: WindowAppearance) -> bool {
+    matches!(
+        appearance,
+        WindowAppearance::Light | WindowAppearance::VibrantLight
+    )
+}
+
+impl Style {
+    /// The palette for the window's `appearance`, with the desktop's
+    /// `accent` as 0xRRGGBB.
+    pub fn new(font: SharedString, appearance: WindowAppearance, accent: u32) -> Style {
+        Style::for_scheme(font, is_light(appearance), accent)
+    }
+
+    /// The palette for the light scheme or the dark, with the desktop's
+    /// `accent` as 0xRRGGBB.
+    pub fn for_scheme(font: SharedString, light: bool, accent: u32) -> Style {
+        let c = Colours::of(light);
+        let hsla = |colour: u32| -> Hsla { rgb(colour).into() };
+        let chosen = muted_accent(accent, light);
+        // GPUI's own black and white, as `Colours::edge` names them.
+        let edge = if light { gpui::black() } else { gpui::white() };
+        Style {
+            font,
+            main: hsla(c.main),
+            sidebar: hsla(c.sidebar),
+            pane: hsla(c.pane),
+            scrim: gpui::black().opacity(Colours::scrim_opacity(light)),
+            surface: hsla(c.surface),
+            inset: hsla(c.inset),
+            fill: hsla(c.fill),
+            selected: hsla(c.selected),
+            text: hsla(c.text),
+            muted: hsla(c.muted),
+            error: hsla(c.error),
+            rule: hsla(c.rule),
+            edge: edge.opacity(Colours::edge(light).1),
+            shadow: gpui::black().opacity(Colours::shadow_opacity(light)),
+            accent: hsla(chosen),
+            accent_hover: hsla(blend(chosen, 0xffffff, 0.12)),
+            desktop_accent: accent,
+            light,
+            window_button_hover: hsla(c.window_button_hover),
+            window_button_pressed: hsla(c.window_button_pressed),
+            on_accent: gpui::white(),
+            badge: hsla(0x101010).opacity(0.72),
+            on_badge: hsla(0xf0f0f0),
+            knob_on: hsla(blend(0xffffff, chosen, 0.14)),
+            switch_off: hsla(c.switch_off),
+            knob_off: hsla(c.knob_off),
+            rim: None,
+            border: hsla(c.border),
+            divider: hsla(c.divider),
+            settings_divider: hsla(c.settings_divider),
+            control_edge: hsla(c.control_edge),
+            settings_heading: hsla(c.settings_heading),
+            settings_description: hsla(c.settings_description),
+            row_button: hsla(c.row_button),
+            row_button_hover: hsla(c.row_button_hover),
+            button_neutral: hsla(c.button_neutral),
+            button_neutral_hover: hsla(c.button_neutral_hover),
+            destructive: hsla(c.destructive),
+            destructive_hover: hsla(c.destructive_hover),
+            success: hsla(c.success),
+            menu_over_dialog: hsla(c.menu_over_dialog),
+            text_selection: hsla(c.text_selection),
+        }
+    }
+
+    /// The same palette for `window`'s colour scheme now: what to set the
+    /// global to when GPUI says the scheme changed
+    /// (`cx.observe_window_appearance`).
+    pub fn follow_window(window: &gpui::Window, cx: &mut gpui::App) {
+        let style = cx.global::<Style>();
+        let style = Style::new(style.font.clone(), window.appearance(), style.accent_rgb());
+        cx.set_global(style);
+    }
+
+    /// The palette on frosted glass (GPUI's `glass`): fills are faint
+    /// washes, so the glass shows through them, each inside a light rim.
+    pub fn on_glass(&self) -> Style {
+        let wash = gpui::white();
+        let rim = if self.light {
+            gpui::black().opacity(0.07)
+        } else {
+            gpui::white().opacity(0.09)
+        };
+        let shade = |amount: f32| wash.opacity(amount);
+        let (fill, selected, inset) = if self.light {
+            (shade(0.45), shade(0.75), shade(0.3))
+        } else {
+            (shade(0.06), shade(0.12), shade(0.04))
+        };
+        Style {
+            sidebar: inset,
+            inset,
+            fill,
+            selected,
+            rule: rim,
+            window_button_hover: if self.light { shade(0.7) } else { shade(0.1) },
+            window_button_pressed: if self.light { shade(0.9) } else { shade(0.15) },
+            rim: Some(rim),
+            ..self.clone()
+        }
+    }
+
+    /// The palette over art's ambient colour: cards, fills and lines are
+    /// translucent shades of the text colour, so they take on the colour
+    /// beneath rather than sitting on it as grey.
+    pub fn over_art(&self) -> Style {
+        let shade = |amount: f32| self.text.opacity(amount);
+        Style {
+            sidebar: shade(0.06),
+            inset: shade(0.06),
+            fill: shade(0.1),
+            selected: shade(0.14),
+            rule: shade(0.08),
+            window_button_hover: shade(0.16),
+            window_button_pressed: shade(0.22),
+            switch_off: shade(0.24),
+            ..self.clone()
+        }
+    }
+
+    /// The palette beside a web page's own colours: always dark, as sites
+    /// are, the page and header in the site's top bar's colour (`page`,
+    /// `0xRRGGBB`), the sidebar in the colour the site gives it (`behind`)
+    /// or a lighter shade, and highlights, hovers and fills lighter shades
+    /// of the bar's, so nothing grey sits beside it.
+    pub fn shop(&self, page: u32, behind: Option<u32>) -> Style {
+        let dark = Style::for_scheme(self.font.clone(), false, self.desktop_accent);
+        let shade = |lift: u32| rgb(lifted(page, lift)).into();
+        Style {
+            main: rgb(page).into(),
+            sidebar: behind.map_or_else(|| shade(10), |behind| rgb(behind).into()),
+            inset: shade(15),
+            fill: shade(20),
+            selected: shade(28),
+            rule: shade(18),
+            window_button_hover: shade(32),
+            window_button_pressed: shade(41),
+            ..dark
+        }
+    }
+
+    /// The palette `t` of the way from this one to `to`, every colour mixed
+    /// ([`crate::motion::mix`]): how a window's colours change from one
+    /// palette to another.
+    pub fn mix(&self, to: &Style, t: f32) -> Style {
+        if t <= 0. {
+            return self.clone();
+        }
+        if t >= 1. {
+            return to.clone();
+        }
+        let mix = |a: Hsla, b: Hsla| crate::motion::mix(a, b, t);
+        Style {
+            font: to.font.clone(),
+            main: mix(self.main, to.main),
+            sidebar: mix(self.sidebar, to.sidebar),
+            pane: mix(self.pane, to.pane),
+            scrim: mix(self.scrim, to.scrim),
+            surface: mix(self.surface, to.surface),
+            inset: mix(self.inset, to.inset),
+            fill: mix(self.fill, to.fill),
+            selected: mix(self.selected, to.selected),
+            text: mix(self.text, to.text),
+            muted: mix(self.muted, to.muted),
+            error: mix(self.error, to.error),
+            rule: mix(self.rule, to.rule),
+            edge: mix(self.edge, to.edge),
+            shadow: mix(self.shadow, to.shadow),
+            accent: mix(self.accent, to.accent),
+            desktop_accent: to.desktop_accent,
+            light: if t < 0.5 { self.light } else { to.light },
+            window_button_hover: mix(self.window_button_hover, to.window_button_hover),
+            window_button_pressed: mix(self.window_button_pressed, to.window_button_pressed),
+            accent_hover: mix(self.accent_hover, to.accent_hover),
+            on_accent: mix(self.on_accent, to.on_accent),
+            badge: mix(self.badge, to.badge),
+            on_badge: mix(self.on_badge, to.on_badge),
+            knob_on: mix(self.knob_on, to.knob_on),
+            switch_off: mix(self.switch_off, to.switch_off),
+            knob_off: mix(self.knob_off, to.knob_off),
+            // A rim comes and goes with frosted glass, fading as it does.
+            rim: match (self.rim, to.rim) {
+                (Some(a), Some(b)) => Some(mix(a, b)),
+                (Some(a), None) => Some(a.opacity(1. - t)),
+                (None, Some(b)) => Some(b.opacity(t)),
+                (None, None) => None,
+            },
+            border: mix(self.border, to.border),
+            divider: mix(self.divider, to.divider),
+            settings_divider: mix(self.settings_divider, to.settings_divider),
+            control_edge: mix(self.control_edge, to.control_edge),
+            settings_heading: mix(self.settings_heading, to.settings_heading),
+            settings_description: mix(self.settings_description, to.settings_description),
+            row_button: mix(self.row_button, to.row_button),
+            row_button_hover: mix(self.row_button_hover, to.row_button_hover),
+            button_neutral: mix(self.button_neutral, to.button_neutral),
+            button_neutral_hover: mix(self.button_neutral_hover, to.button_neutral_hover),
+            destructive: mix(self.destructive, to.destructive),
+            destructive_hover: mix(self.destructive_hover, to.destructive_hover),
+            success: mix(self.success, to.success),
+            menu_over_dialog: mix(self.menu_over_dialog, to.menu_over_dialog),
+            text_selection: mix(self.text_selection, to.text_selection),
+        }
+    }
+
+    /// The same palette with another desktop accent.
+    pub fn with_accent(&self, accent: u32) -> Style {
+        let chosen = muted_accent(accent, self.light);
+        Style {
+            accent: rgb(chosen).into(),
+            accent_hover: rgb(blend(chosen, 0xffffff, 0.12)).into(),
+            desktop_accent: accent,
+            knob_on: rgb(blend(0xffffff, chosen, 0.14)).into(),
+            ..self.clone()
+        }
+    }
+
+    /// The desktop's accent as 0xRRGGBB, as it gave it: to carry over to a
+    /// new palette.
+    pub fn accent_rgb(&self) -> u32 {
+        self.desktop_accent
+    }
+}
+
+/// One of the muted accent colours: the desktop's accent hue it stands for
+/// (`None` for a desktop accent with too little colour to match), and the
+/// colour in the dark palette and in the light one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AccentFamily {
+    pub anchor: Option<u32>,
+    pub dark: u32,
+    pub light: u32,
+}
+
+/// The muted accents: for each of the desktop's accent hues (GNOME's, with
+/// its blue first), a colour muted to sit with the palette's greys. The
+/// last, with no hue, is for a desktop accent too grey to match. These are
+/// also the colours of Aera's folders.
+pub const ACCENTS: [AccentFamily; 9] = [
+    family(Some(DEFAULT_ACCENT), 0x668db6, 0x4e729c), // Slate Blue
+    family(Some(0x2190a4), 0x5e9b96, 0x607a76),       // Smoky Teal
+    family(Some(0x3a944a), 0x849765, 0x5d713d),       // Moss Green
+    family(Some(0xc88800), 0xb39357, 0x7f632c),       // Honey Gold
+    family(Some(0xed5b00), 0xbb8768, 0x93563c),       // Terracotta
+    family(Some(0xe62d42), 0xbc8080, 0x934d55),       // Rosewood
+    family(Some(0xd56199), 0xb887a1, 0x8c5272),       // Dusty Rose
+    family(Some(0x9141ac), 0x9883ad, 0x74588d),       // Dusty Plum
+    family(None, 0x828b98, 0x636e7d),                 // Cool Graphite
+];
+
+const fn family(anchor: Option<u32>, dark: u32, light: u32) -> AccentFamily {
+    AccentFamily {
+        anchor,
+        dark,
+        light,
+    }
+}
+
+/// Which of [`ACCENTS`] is closest in hue to the desktop's `accent`; a
+/// greyish accent takes the last, Cool Graphite.
+pub fn accent_family(accent: u32) -> usize {
+    let desktop = Hsla::from(rgb(accent));
+    if desktop.s <= 0.18 {
+        return ACCENTS.len() - 1;
+    }
+    ACCENTS
+        .iter()
+        .enumerate()
+        .filter_map(|(index, family)| {
+            let anchor = Hsla::from(rgb(family.anchor?));
+            let difference = (desktop.h - anchor.h).abs();
+            Some((index, difference.min(1. - difference)))
+        })
+        .min_by(|(_, a), (_, b)| a.total_cmp(b))
+        .map_or(0, |(index, _)| index)
+}
+
+/// The muted accent for the desktop's `accent`, in the shade for the
+/// `light` or dark palette ([`ACCENTS`], [`accent_family`]).
+pub fn muted_accent(accent: u32, light: bool) -> u32 {
+    let family = &ACCENTS[accent_family(accent)];
+    if light { family.light } else { family.dark }
+}
+
+/// `a` moved `t` of the way to `b`, per channel, as 0xRRGGBB.
+pub fn blend(a: u32, b: u32, t: f32) -> u32 {
+    [16, 8, 0].into_iter().fold(0, |out, shift| {
+        let (x, y) = (((a >> shift) & 255) as f32, ((b >> shift) & 255) as f32);
+        out | (((x + (y - x) * t).round() as u32) << shift)
+    })
+}
+
+/// A size of text and the line it sits on, in points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TextSize {
+    pub size: f32,
+    pub line: f32,
+}
+
+/// The type scale.
+pub mod text {
+    use super::TextSize;
+
+    /// A page's large title, at phone width.
+    pub const LARGE_TITLE: TextSize = TextSize {
+        size: 24.,
+        line: 30.,
+    };
+    /// Dialog titles.
+    pub const TITLE: TextSize = TextSize {
+        size: 17.,
+        line: 24.,
+    };
+    /// Rows, menu items, buttons, fields and body copy.
+    pub const BODY: TextSize = TextSize {
+        size: 14.,
+        line: 20.,
+    };
+    /// Group headings, values, shortcuts and supporting copy.
+    pub const SECONDARY: TextSize = TextSize {
+        size: 13.,
+        line: 18.,
+    };
+    /// Footnotes and descriptions.
+    pub const CAPTION: TextSize = TextSize {
+        size: 12.,
+        line: 16.,
+    };
+}
+
+/// Corner radii, in points.
+pub mod radius {
+    /// Small rounded rectangles that aren't controls: settings rows, list
+    /// rows, a picture's box.
+    pub const CONTROL: f32 = 8.;
+    /// Menus, dialogs, groups, notices and the window.
+    pub const SURFACE: f32 = 12.;
+    /// A sheet's top corners at phone width: rounder than a dialog's, as a
+    /// phone's sheets are.
+    pub const SHEET: f32 = 20.;
+    /// Round at its ends, a pill (or a circle when it's as wide as it's
+    /// tall): drawn clamped to half the shorter side.
+    pub const PILL: f32 = 9999.;
+}
+
+/// The spacing scale, in points.
+pub mod space {
+    pub const XS: f32 = 4.;
+    pub const S: f32 = 8.;
+    pub const M: f32 = 12.;
+    pub const L: f32 = 16.;
+    pub const XL: f32 = 20.;
+}
+
+/// Sizes of the window and its controls, in points. `touch` is for a
+/// touchscreen, where controls grow to take a finger.
+pub mod size {
+    use gpui::{Pixels, px};
+
+    /// Around a floating window, where its shadow fades out and the pointer
+    /// can take its edge to resize it.
+    pub const RESIZE_INSET: f32 = 18.;
+    /// The window's corner radius.
+    pub const WINDOW_RADIUS: Pixels = px(super::radius::SURFACE);
+
+    /// Buttons, menu rows and fields.
+    pub const fn control_height(touch: bool) -> f32 {
+        if touch { 48. } else { 36. }
+    }
+
+    /// Rows in a settings group.
+    pub const fn row_height(touch: bool) -> f32 {
+        if touch { 52. } else { 44. }
+    }
+
+    /// A window's header bar.
+    pub const fn header_height(touch: bool) -> f32 {
+        if touch { 64. } else { 56. }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hsla(colour: u32) -> Hsla {
+        rgb(colour).into()
+    }
+
+    #[test]
+    fn each_scheme_has_its_own_colours() {
+        let dark = Style::new("Inter".into(), WindowAppearance::Dark, DEFAULT_ACCENT);
+        let light = Style::new("Inter".into(), WindowAppearance::Light, DEFAULT_ACCENT);
+        assert!(!dark.light && light.light);
+        assert_eq!(dark.main, hsla(0x101010));
+        assert_eq!(light.main, hsla(0xfafafa));
+        assert_eq!(dark.text, hsla(0xf0f0f0));
+        assert_eq!(light.text, hsla(0x1f1f1f));
+        assert_eq!(dark.divider, hsla(0x262626));
+        assert_eq!(light.control_edge, hsla(0xcdcdcd));
+        assert_eq!(dark.scrim, gpui::black().opacity(0.44));
+        assert_eq!(light.edge, gpui::black().opacity(0.12));
+        assert!(is_light(WindowAppearance::VibrantLight));
+        assert!(!is_light(WindowAppearance::VibrantDark));
+    }
+
+    #[test]
+    fn on_glass_fills_are_washes_inside_rims() {
+        for appearance in [WindowAppearance::Dark, WindowAppearance::Light] {
+            let style = Style::new("Inter".into(), appearance, DEFAULT_ACCENT);
+            assert!(style.rim.is_none());
+            let glass = style.on_glass();
+            assert!(glass.rim.is_some());
+            assert!(glass.fill.a < 1. && glass.selected.a < 1. && glass.inset.a < 1.);
+        }
+    }
+
+    #[test]
+    fn a_shops_shades_keep_its_tint() {
+        assert_eq!(lifted(0x101014, 10), 0x1a1a1f);
+        assert_eq!(lifted(0x000000, 20), 0x141414);
+        assert_eq!(lifted(0xfafafa, 20), 0xffffff);
+        let shop = Style::new("Inter".into(), WindowAppearance::Light, DEFAULT_ACCENT)
+            .shop(0x1b2838, None);
+        assert!(!shop.light);
+        assert_eq!(shop.main, hsla(0x1b2838));
+    }
+
+    #[test]
+    fn accent_survives_a_change_of_palette() {
+        let dark = Style::new("Inter".into(), WindowAppearance::Dark, DEFAULT_ACCENT);
+        assert_eq!(dark.accent_rgb(), DEFAULT_ACCENT);
+        let light = Style::new("Inter".into(), WindowAppearance::Light, dark.accent_rgb());
+        assert_eq!(light.accent_rgb(), DEFAULT_ACCENT);
+        assert_ne!(light.main, dark.main);
+        let teal = dark.with_accent(0x2190a4);
+        assert_eq!(teal.accent_rgb(), 0x2190a4);
+        assert_eq!(teal.accent, hsla(0x5e9b96));
+        assert_eq!(teal.main, dark.main);
+    }
+
+    #[test]
+    fn the_accent_is_the_muted_one_closest_to_the_desktops() {
+        // GNOME's teal is Smoky Teal, in each palette's shade.
+        assert_eq!(muted_accent(0x2190a4, false), 0x5e9b96);
+        assert_eq!(muted_accent(0x2190a4, true), 0x607a76);
+        // A near-teal still finds it; a grey takes Cool Graphite.
+        assert_eq!(muted_accent(0x1a9aa8, false), 0x5e9b96);
+        assert_eq!(muted_accent(0x808080, false), 0x828b98);
+        assert_eq!(accent_family(0x808080), ACCENTS.len() - 1);
+        // GNOME's blue is Slate Blue.
+        assert_eq!(muted_accent(DEFAULT_ACCENT, false), 0x668db6);
+        assert_eq!(accent_family(DEFAULT_ACCENT), 0);
+        let style = Style::new("Inter".into(), WindowAppearance::Dark, 0x2190a4);
+        assert_eq!(style.accent, hsla(0x5e9b96));
+        assert_eq!(style.accent_hover, hsla(blend(0x5e9b96, 0xffffff, 0.12)));
+    }
+
+    #[test]
+    fn the_knob_takes_a_little_accent() {
+        // The knob for GNOME's blue.
+        assert_eq!(blend(0xffffff, 0x3584e4, 0.14), 0xe3eefb);
+        assert_eq!(blend(0x000000, 0xffffff, 0.5), 0x808080);
+        assert_eq!(blend(0x123456, 0x654321, 0.), 0x123456);
+        assert_eq!(blend(0x123456, 0x654321, 1.), 0x654321);
+    }
+
+    #[test]
+    fn a_mix_runs_from_one_palette_to_the_other() {
+        let dark = Style::new("Inter".into(), WindowAppearance::Dark, DEFAULT_ACCENT);
+        let light = Style::new("Inter".into(), WindowAppearance::Light, DEFAULT_ACCENT);
+        assert_eq!(dark.mix(&light, 0.), dark);
+        assert_eq!(dark.mix(&light, 1.), light);
+        let halfway = dark.mix(&light, 0.5);
+        let (a, b, m) = (
+            dark.main.to_rgb(),
+            light.main.to_rgb(),
+            halfway.main.to_rgb(),
+        );
+        assert!(m.r > a.r && m.r < b.r, "{m:?}");
+        assert!(halfway.light, "the light palette from halfway");
+        // A rim fades in with the glass.
+        let glass = dark.on_glass();
+        let rim = dark.mix(&glass, 0.25).rim.unwrap();
+        assert!((rim.a - glass.rim.unwrap().a * 0.25).abs() < 0.001);
+    }
+
+    #[test]
+    fn the_scales_are_aeras() {
+        assert_eq!(text::BODY.size, 14.);
+        assert_eq!(text::TITLE.line, 24.);
+        assert_eq!(radius::SHEET, 20.);
+        assert_eq!(space::XL, 20.);
+        assert_eq!(size::control_height(true), 48.);
+        assert_eq!(size::row_height(false), 44.);
+        assert_eq!(size::header_height(false), 56.);
+    }
+}

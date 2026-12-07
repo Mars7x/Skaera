@@ -580,6 +580,15 @@ impl Hitbox {
         self.id.is_hovered(window)
     }
 
+    /// Checks if the hitbox is the frontmost one under the mouse: hovered,
+    /// with no other hitbox inserted after it (a child drawn over it) at the
+    /// mouse's position. A container's backdrop uses this to tell a press
+    /// on its own empty space from one on a control inside it, as a header
+    /// bar does to decide what a double click there means.
+    pub fn is_topmost(&self, window: &Window) -> bool {
+        window.mouse_hit_test.ids.first() == Some(&self.id)
+    }
+
     /// Checks if the hitbox contains the mouse and should handle scroll events. Typically this
     /// should only be used when handling `ScrollWheelEvent`, and otherwise `is_hovered` should be
     /// used. See the documentation of `Hitbox::is_hovered` for details about this distinction.
