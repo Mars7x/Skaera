@@ -18,8 +18,21 @@ fn check_wgsl_shaders() {
     let shader_source = std::fs::read_to_string(&shader_path).unwrap();
 
     match naga::front::wgsl::parse_str(&shader_source) {
-        Ok(_) => {
-            // All clear
+        Ok(module) => {
+            // Validated as Blade validates it when it loads the shader
+            // (bindings are set up then), so type errors fail the build
+            // rather than the first window.
+            let flags =
+                naga::valid::ValidationFlags::all() ^ naga::valid::ValidationFlags::BINDINGS;
+            if let Err(e) = naga::valid::Validator::new(flags, naga::valid::Capabilities::empty())
+                .validate(&module)
+            {
+                println!(
+                    "cargo::error=WGSL shader validation failed:\n{}",
+                    e.emit_to_string(&shader_source)
+                );
+                process::exit(1);
+            }
         }
         Err(e) => {
             println!("cargo::error=WGSL shader compilation failed:\n{}", e);

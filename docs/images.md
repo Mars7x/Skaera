@@ -11,11 +11,11 @@ in sandboxed worker processes (`docs/sandboxing.md`).
 
 | Format | Decoder | Animates | Colour profile | Notes |
 | --- | --- | --- | --- | --- |
-| PNG, APNG | `image` (`png`) | APNG | iCCP | |
+| PNG, APNG | `image` (`png`) | APNG | iCCP; `cICP` for HDR | HDR (PQ, HLG) through `png` directly |
 | JPEG | `image` (`zune-jpeg`) | | ICC | EXIF orientation applied |
 | WebP | `image` (`image-webp`) | yes | ICCP | EXIF orientation applied (stills) |
 | GIF | `image` (`gif`) | yes | | |
-| JPEG XL | `jxl` (jxl-rs) 0.8 | yes | ICC or its own encoding | orientation applied by jxl-rs |
+| JPEG XL | `jxl` (jxl-rs) 0.8 | yes | ICC or its own encoding | orientation applied by jxl-rs; HDR (PQ, HLG, linear) in float |
 | SVG | resvg | | | drawn at the size shown |
 
 Everything is pure Rust. The `image` crate stays for PNG, JPEG, WebP and
@@ -58,10 +58,13 @@ An SVG's `<image>` may only name a `data:` URL: usvg would otherwise read
 any file it names, relative to the current folder, so a picture from the
 web could draw a local file into itself.
 
-Decoded pictures carry `ImageColorSpace` (only `Srgb` today) on
-`DecodedImage` and `RenderImage::color_space()`. That's the seam for HDR
-(phase 7): PQ and HLG pictures will decode to linear light in 16-bit float
-and say so there.
+Decoded pictures carry `ImageColorSpace` on `DecodedImage` and
+`RenderImage::color_space()`: `Srgb`, or for HDR pictures `Pq`, `Hlg` or
+`LinearExtended`. An HDR picture (a JPEG XL or a PNG with a `cICP` chunk
+saying PQ or HLG) also carries `DecodedImage::hdr`: its frames in 16-bit
+float, linear BT.2020 with 1.0 at SDR reference white, which a window drawn
+in HDR shows at their true brightness; its 8-bit frames are tone mapped
+from them. `docs/hdr.md`.
 
 A `RenderImage` decoded smaller than the picture keeps laying out at the
 picture's own size: its scale factor is the decoded width over the
@@ -81,8 +84,9 @@ picture's width (the mechanism SVGs already used at twice their size).
 - **Short frame delays.** GIF, APNG and animated WebP frames asking for
   10 ms or less are shown for 100 ms, as browsers do; animations are made
   to look right there, and a delay of 0 would redraw every frame. It stays.
-- **HDR JPEG XL** (PQ or HLG) is converted to sRGB like any profile, so
-  highlights clip, until phase 7.
+- **HDR described by an ICC profile** (rather than a JPEG XL colour encoding
+  or a PNG `cICP` chunk) is converted to sRGB like any profile, so its
+  highlights clip; gain-mapped photos show their SDR base (`docs/hdr.md`).
 - **No JPEG XL ICC fixture.** There's no JXL encoder here that writes an
   ICC profile; the test checks the profile jxl-rs reports for a P3 file is
   converted, not a decoded file.
@@ -180,7 +184,9 @@ which the allocator keeps.
 
 - `crates/skaero-decode/tests/decoding.rs`: each format's size, scaling,
   alpha, animation frames and delays, an animation's first frame alone,
-  EXIF orientation, ICC conversion, SVG at any size, and errors. Fixtures
+  EXIF orientation, ICC conversion, SVG at any size, errors, and HDR: PQ and
+  HLG JPEG XLs (`hdr_pq.jxl`, `hdr_hlg.jxl`, made with ffmpeg's libjxl)
+  decoding to the right luminances, scaling, and PNGs with a `cICP` chunk. Fixtures
   are made in the test where an encoder exists; `tests/fixtures/` holds a
   lossless JPEG XL, a five-frame JPEG XL from jxl-rs's test data, and an
   animated WebP.

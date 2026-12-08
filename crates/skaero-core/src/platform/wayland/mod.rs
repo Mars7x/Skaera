@@ -1,5 +1,5 @@
-mod background_effect;
 mod client;
+mod colour;
 mod clipboard;
 mod cursor;
 mod display;

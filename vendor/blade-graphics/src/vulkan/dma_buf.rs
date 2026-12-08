@@ -85,6 +85,38 @@ impl super::Context {
                 .contains(vk::ExternalMemoryFeatureFlags::EXPORTABLE)
     }
 
+    /// Whether `format` can be drawn into and exported as a linearly laid
+    /// out dma-buf: what `create_texture` makes for
+    /// `ExternalMemorySource::Dma(None)`, which otherwise fails outright on
+    /// a format the driver can't do that with.
+    pub fn dma_buf_linear_supported(&self, format: crate::TextureFormat) -> bool {
+        let mut external_info = vk::PhysicalDeviceExternalImageFormatInfo::default()
+            .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
+        let info = vk::PhysicalDeviceImageFormatInfo2::default()
+            .format(super::map_texture_format(format))
+            .ty(vk::ImageType::TYPE_2D)
+            .tiling(vk::ImageTiling::LINEAR)
+            .usage(vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC)
+            .push_next(&mut external_info);
+        let mut external = vk::ExternalImageFormatProperties::default();
+        let mut properties = vk::ImageFormatProperties2::default().push_next(&mut external);
+        let supported = unsafe {
+            self.instance
+                .core
+                .get_physical_device_image_format_properties2(
+                    self.physical_device,
+                    &info,
+                    &mut properties,
+                )
+                .is_ok()
+        };
+        supported
+            && external
+                .external_memory_properties
+                .external_memory_features
+                .contains(vk::ExternalMemoryFeatureFlags::EXPORTABLE)
+    }
+
     /// An exported dma-buf texture laid out by one of `modifiers`, the
     /// driver's pick; None if it can't be made.
     pub fn create_dma_buf_texture(

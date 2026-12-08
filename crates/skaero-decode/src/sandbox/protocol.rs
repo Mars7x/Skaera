@@ -7,13 +7,16 @@
 //! passed with `SCM_RIGHTS`. A decoded picture comes back in a sealed memfd:
 //! a table of frames (16 bytes each: width, height, and the delay's
 //! numerator and denominator in milliseconds), then each frame's BGRA
-//! pixels. Errors come back as text after the header.
+//! pixels, then for an HDR picture each frame again in RGBA 16-bit float
+//! (eight bytes a pixel). Errors come back as text after the header.
 //!
 //! The worker isn't trusted: the app checks every number it sends, and
 //! that the memfd is sealed against writes and resizing before mapping it,
 //! so its pixels can't change while they're read.
 
-use crate::{DecodeError, DecodeTarget, DecodedImage, ImageColorSpace, ImageInfo};
+use crate::{
+    DecodeError, DecodeTarget, DecodedImage, HdrFrame, HdrFrames, ImageColorSpace, ImageInfo,
+};
 use image::{Delay, Frame, RgbaImage};
 use rustix::{
     fd::{AsFd, BorrowedFd, OwnedFd},
@@ -176,11 +179,14 @@ pub(super) enum Response {
     },
     /// The worker couldn't confine itself: it decodes nothing. Text follows.
     Refused,
-    /// A decoded picture, in the memfd that comes with it.
+    /// A decoded picture, in the memfd that comes with it. An HDR colour
+    /// space means HDR frames follow the 8-bit ones, with this peak.
     Decoded {
         info: ImageInfo,
         frames: u32,
         memfd_len: u64,
+        color_space: ImageColorSpace,
+        peak: f32,
     },
     /// A probed size.
     Probed(ImageInfo),
@@ -205,7 +211,13 @@ impl Response {
                 info,
                 frames,
                 memfd_len,
-            } => (3, Some(info), frames, memfd_len),
+                color_space,
+                peak,
+            } => {
+                out[6] = color_space.to_u8();
+                out[20..24].copy_from_slice(&peak.to_bits().to_le_bytes());
+                (3, Some(info), frames, memfd_len)
+            }
             Response::Probed(info) => (4, Some(info), 0, 0),
             Response::Failed => (5, None, 0, 0),
             Response::Tested { errno } => (6, None, errno, 0),
@@ -216,7 +228,6 @@ impl Response {
             out[8..12].copy_from_slice(&info.width.to_le_bytes());
             out[12..16].copy_from_slice(&info.height.to_le_bytes());
         }
-        // The colour space (only sRGB today) goes at 6 when there are more.
         out[16..20].copy_from_slice(&a.to_le_bytes());
         out[24..32].copy_from_slice(&b.to_le_bytes());
         out
@@ -243,6 +254,8 @@ impl Response {
                 info,
                 frames: a,
                 memfd_len: b,
+                color_space: ImageColorSpace::from_u8(bytes[6])?,
+                peak: f32::from_bits(u32_at(bytes, 20)),
             },
             4 => Response::Probed(info),
             5 => Response::Failed,
@@ -407,6 +420,14 @@ pub(super) fn decoded_len(decoded: &DecodedImage) -> usize {
             .iter()
             .map(|frame| frame.buffer().as_raw().len())
             .sum::<usize>()
+        + hdr_frames(decoded)
+            .map(|frame| frame.as_bytes().len())
+            .sum::<usize>()
+}
+
+/// A decoded picture's HDR frames, if it has them.
+fn hdr_frames(decoded: &DecodedImage) -> impl Iterator<Item = &HdrFrame> {
+    decoded.hdr.iter().flat_map(|hdr| hdr.frames.iter())
 }
 
 /// Writes a decoded picture's frames into `out` (of [`decoded_len`] bytes).
@@ -427,6 +448,26 @@ pub(super) fn write_frames(decoded: &DecodedImage, out: &mut [u8]) {
         this.copy_from_slice(raw);
         pixels = rest;
     }
+    for frame in hdr_frames(decoded) {
+        let raw = frame.as_bytes();
+        let (this, rest) = pixels.split_at_mut(raw.len());
+        this.copy_from_slice(raw);
+        pixels = rest;
+    }
+}
+
+/// The highest peak a worker may claim, over reference white: PQ's full
+/// 10 000 cd/m² is about 49.
+const MAX_PEAK: f32 = 64.0;
+
+/// What a worker's reply says a decoded picture is.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct DecodedHeader {
+    pub info: ImageInfo,
+    pub frames: u32,
+    pub memfd_len: u64,
+    pub color_space: ImageColorSpace,
+    pub peak: f32,
 }
 
 /// Reads a decoded picture back from a worker's memfd, checking it all:
@@ -434,15 +475,24 @@ pub(super) fn write_frames(decoded: &DecodedImage, out: &mut [u8]) {
 /// bigger than `max_len`.
 pub(super) fn read_frames(
     fd: OwnedFd,
-    info: ImageInfo,
-    frame_count: u32,
-    memfd_len: u64,
+    header: DecodedHeader,
     max_len: u64,
 ) -> Result<DecodedImage, DecodeError> {
+    let DecodedHeader {
+        info,
+        frames: frame_count,
+        memfd_len,
+        color_space,
+        peak,
+    } = header;
     let bad = |why: &str| DecodeError::Sandbox(format!("the worker's reply was invalid: {why}"));
     let frame_count = frame_count as usize;
     if frame_count == 0 || frame_count > MAX_FRAMES {
         return Err(bad("frame count"));
+    }
+    let hdr = color_space.is_hdr();
+    if hdr && !(1.0..=MAX_PEAK).contains(&peak) {
+        return Err(bad("peak"));
     }
     let seals = rustix::fs::fcntl_get_seals(&fd).map_err(|_| bad("not a memfd"))?;
     if !seals.contains(required_seals()) {
@@ -475,7 +525,15 @@ pub(super) fn read_frames(
             .checked_mul(height as usize)
             .and_then(|pixels| pixels.checked_mul(4))
             .ok_or_else(|| bad("frame size"))?;
-        total = total.checked_add(frame_len).ok_or_else(|| bad("size"))?;
+        // An HDR frame follows for each, twice the size.
+        let with_hdr = if hdr {
+            frame_len.checked_mul(3)
+        } else {
+            Some(frame_len)
+        };
+        total = with_hdr
+            .and_then(|len| total.checked_add(len))
+            .ok_or_else(|| bad("size"))?;
         sizes.push((width, height, frame_len, delay));
     }
     if total != pixels.len() {
@@ -489,17 +547,47 @@ pub(super) fn read_frames(
     // a mapping and upload straight from it.
     let mut frames = SmallVec::with_capacity(frame_count);
     let mut rest = pixels;
-    for (width, height, frame_len, delay) in sizes {
+    for &(width, height, frame_len, delay) in &sizes {
         let (this, after) = rest.split_at(frame_len);
         rest = after;
         let buffer = RgbaImage::from_raw(width, height, this.to_vec()).expect("sized above");
         frames.push(Frame::from_parts(buffer, 0, 0, delay));
     }
+    let hdr = hdr.then(|| {
+        let frames = sizes
+            .iter()
+            .map(|&(width, height, frame_len, _)| {
+                let (this, after) = rest.split_at(frame_len * 2);
+                rest = after;
+                HdrFrame {
+                    width,
+                    height,
+                    pixels: this.chunks_exact(2).map(sane_half).collect(),
+                }
+            })
+            .collect();
+        HdrFrames { frames, peak }
+    });
     Ok(DecodedImage {
         frames,
         info,
-        color_space: ImageColorSpace::Srgb,
+        color_space,
+        hdr,
     })
+}
+
+/// One HDR sample from a worker, as the renderer may take it: a NaN or an
+/// infinity (which a frosted backdrop's blur would spread over the window)
+/// or a negative value is zero.
+fn sane_half(bytes: &[u8]) -> half::f16 {
+    let bits = u16::from_ne_bytes([bytes[0], bytes[1]]);
+    let exponent_all_ones = bits & 0x7c00 == 0x7c00;
+    let negative = bits & 0x8000 != 0;
+    if exponent_all_ones || negative {
+        half::f16::ZERO
+    } else {
+        half::f16::from_bits(bits)
+    }
 }
 
 #[cfg(test)]
@@ -546,6 +634,15 @@ mod tests {
                 info,
                 frames: 3,
                 memfd_len: 1 << 33,
+                color_space: ImageColorSpace::Srgb,
+                peak: 1.0,
+            },
+            Response::Decoded {
+                info,
+                frames: 1,
+                memfd_len: 1 << 20,
+                color_space: ImageColorSpace::Hlg,
+                peak: 4.9,
             },
             Response::Probed(info),
             Response::Failed,
@@ -572,6 +669,17 @@ mod tests {
                 vector: false,
             },
             color_space: ImageColorSpace::Srgb,
+            hdr: None,
+        }
+    }
+
+    fn header(decoded: &DecodedImage, frames: u32, len: usize) -> DecodedHeader {
+        DecodedHeader {
+            info: decoded.info,
+            frames,
+            memfd_len: len as u64,
+            color_space: decoded.color_space,
+            peak: decoded.hdr.as_ref().map_or(1.0, |hdr| hdr.peak),
         }
     }
 
@@ -586,7 +694,7 @@ mod tests {
         assert!(rustix::fs::ftruncate(&fd, 1).is_err());
         assert!(Mapping::new(fd.as_fd(), len, true).is_err());
 
-        let back = read_frames(fd, decoded.info, 2, len as u64, u64::MAX).unwrap();
+        let back = read_frames(fd, header(&decoded, 2, len), u64::MAX).unwrap();
         assert_eq!(back.info, decoded.info);
         assert_eq!(back.frames.len(), 2);
         for (a, b) in back.frames.iter().zip(&decoded.frames) {
@@ -603,13 +711,73 @@ mod tests {
         // Not sealed: the worker could change the pixels as they're read.
         let unsealed = rustix::fs::memfd_create(c"test", MemfdFlags::CLOEXEC).unwrap();
         rustix::fs::ftruncate(&unsealed, len as u64).unwrap();
-        assert!(read_frames(unsealed, info, 2, len as u64, u64::MAX).is_err());
+        let _ = info;
+        assert!(read_frames(unsealed, header(&decoded, 2, len), u64::MAX).is_err());
         // Sealed, but saying more frames than it holds, a different size,
         // or more than the limit.
         let sealed = || sealed_memfd(len, |out| write_frames(&decoded, out)).unwrap();
-        assert!(read_frames(sealed(), info, 3, len as u64, u64::MAX).is_err());
-        assert!(read_frames(sealed(), info, 2, len as u64 + 1, u64::MAX).is_err());
-        assert!(read_frames(sealed(), info, 2, len as u64, 10).is_err());
-        assert!(read_frames(sealed(), info, 0, len as u64, u64::MAX).is_err());
+        assert!(read_frames(sealed(), header(&decoded, 3, len), u64::MAX).is_err());
+        assert!(read_frames(sealed(), header(&decoded, 2, len + 1), u64::MAX).is_err());
+        assert!(read_frames(sealed(), header(&decoded, 2, len), 10).is_err());
+        assert!(read_frames(sealed(), header(&decoded, 0, len), u64::MAX).is_err());
+        // Saying HDR when there are no HDR frames.
+        let mut hdr = header(&decoded, 2, len);
+        hdr.color_space = ImageColorSpace::Pq;
+        hdr.peak = 4.0;
+        assert!(read_frames(sealed(), hdr, u64::MAX).is_err());
+    }
+
+    fn hdr_picture() -> DecodedImage {
+        let mut decoded = animation();
+        decoded.frames.truncate(1);
+        decoded.color_space = ImageColorSpace::Pq;
+        let pixels = [2.0_f32, 1.0, 0.5, 1.0]
+            .iter()
+            .cycle()
+            .take(3 * 2 * 4)
+            .map(|v| half::f16::from_f32(*v))
+            .collect();
+        decoded.hdr = Some(HdrFrames {
+            frames: SmallVec::from_elem(
+                HdrFrame {
+                    width: 3,
+                    height: 2,
+                    pixels,
+                },
+                1,
+            ),
+            peak: 2.0,
+        });
+        decoded
+    }
+
+    #[test]
+    fn hdr_frames_round_trip_and_are_made_safe() {
+        let decoded = hdr_picture();
+        let len = decoded_len(&decoded);
+        assert_eq!(len, FRAME_ENTRY + 3 * 2 * 4 + 3 * 2 * 8);
+        let fd = sealed_memfd(len, |out| write_frames(&decoded, out)).unwrap();
+        let back = read_frames(fd, header(&decoded, 1, len), u64::MAX).unwrap();
+        assert_eq!(back.color_space, ImageColorSpace::Pq);
+        let hdr = back.hdr.expect("HDR frames");
+        assert_eq!(hdr.peak, 2.0);
+        assert_eq!(
+            hdr.frames[0].pixels,
+            decoded.hdr.as_ref().unwrap().frames[0].pixels
+        );
+        // A peak out of range is refused.
+        let fd = sealed_memfd(len, |out| write_frames(&decoded, out)).unwrap();
+        let mut bad = header(&decoded, 1, len);
+        bad.peak = f32::NAN;
+        assert!(read_frames(fd, bad, u64::MAX).is_err());
+        // NaN, infinity and negative samples come back as zero.
+        let nan = half::f16::NAN.to_bits().to_ne_bytes();
+        let inf = half::f16::INFINITY.to_bits().to_ne_bytes();
+        let negative = half::f16::from_f32(-1.0).to_bits().to_ne_bytes();
+        for bytes in [nan, inf, negative] {
+            assert_eq!(sane_half(&bytes), half::f16::ZERO);
+        }
+        let one = half::f16::ONE.to_bits().to_ne_bytes();
+        assert_eq!(sane_half(&one), half::f16::ONE);
     }
 }

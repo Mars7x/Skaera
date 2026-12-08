@@ -91,7 +91,11 @@ channels, and an app that's already compromised.
    picture comes back as a header and a sealed memfd holding a frame table
    (width, height and delay of each frame) and the BGRA pixels. Errors come
    back as text (at most 1 KiB). The app maps the memfd read-only and copies
-   each frame into the `Vec` its `RenderImage` keeps (see the gaps).
+   each frame into the `Vec` its `RenderImage` keeps (see the gaps). An HDR
+   picture's reply also says its colour space and peak, and its frames
+   follow the BGRA ones again in 16-bit float; the app checks the peak and
+   turns any NaN, infinity or negative sample into 0 as it copies them
+   (`docs/hdr.md`).
 6. **Failure.** A worker that crashes or runs out of memory closes its
    socket: the app sees it at once, reaps it, and fails that request with
    `DecodeError::Sandbox`. One that takes longer than the timeout (10 s) is
@@ -263,14 +267,15 @@ file access of its own.
     kernels without it); decoding and probing in a worker give exactly the
     bytes, sizes and delays decoding in-process does, for PNG (inline and
     in a memfd, with a P3 profile), JPEG, GIF, animated WebP, JPEG XL still
-    and animated, and SVG with text, at three targets; bad pictures fail
+    and animated, HDR JPEG XLs (PQ and HLG, with their 16-bit frames), and
+    SVG with text, at three targets; bad pictures fail
     and the worker carries on; a crashed worker and one out of memory are
     noticed at once and replaced; a hung one is killed at the timeout and
     replaced; workers killed while idle are replaced without a picture
     failing; eight threads share two workers; idle workers give memory
     back.
-  - unit tests: requests and replies round-trip; frames round-trip through
-    a sealed memfd, which then can't be resized or mapped writable; unsealed
+  - unit tests: requests and replies round-trip; frames (and an HDR
+    picture's 16-bit frames) round-trip through a sealed memfd, which then can't be resized or mapped writable; unsealed
     or inconsistent replies are refused; the filter compiles for the
     machine; Landlock's rights per ABI; the restart delays.
 - The workers' state by hand: run an app or

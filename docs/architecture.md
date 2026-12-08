@@ -18,9 +18,9 @@ apps depend on. This page is about the core.
 | `style/` | `Style` and the `Styled` builder methods, colours, and the default colours (`skaero::colors`) |
 | `layout/` | Geometry (`Pixels`, `Point`, `Bounds` and the rest) and the taffy layout engine |
 | `text/` | The text system: fonts, shaping, line layout and wrapping, `SharedString`, and the cosmic-text backend (`cosmic.rs`) |
-| `render/` | The `Scene` a frame paints into, its bounds tree, path building, SVG rasterizing, and the Blade (Vulkan) renderer in `blade/` with its shaders |
+| `render/` | The `Scene` a frame paints into, its bounds tree, path building, SVG rasterizing, and the Blade (Vulkan) renderer in `blade/` with its shaders, which draw 8-bit sRGB frames or, on an HDR display, 16-bit linear ones (`docs/hdr.md`; `colour.rs` mirrors the shaders' HDR output pass for tests) |
 | `input/` | Actions, keymaps and key dispatch, keystrokes, input events, the text-input handler and tab stops |
-| `platform/` | The platform traits (`mod.rs`), app menus, keyboard layouts, and the backends: `linux/` (what Wayland and headless share: the `LinuxPlatform`, xkb, the desktop portal), `wayland/`, `headless/` and `test/` |
+| `platform/` | The platform traits (`mod.rs`), app menus, keyboard layouts, what a window's display can show (`display_colour.rs`: `DisplayColour` and the HDR decisions), and the backends: `linux/` (what Wayland and headless share: the `LinuxPlatform`, xkb, the desktop portal), `wayland/` (with `colour.rs`, its colour management), `headless/` and `test/` |
 | `images/` | The shared loader `img()` uses: decoding at the size shown, off the main thread and in sandboxed workers (the decoders are `skaero-decode`'s, re-exported here with `skaero::sandbox`), and a cache with a memory budget (`docs/images.md`) |
 | `executor/` | The foreground and background executors, and the Linux dispatcher that runs their tasks |
 | `util/` | Helpers carried from Zed: `collections`, `sum_tree`, `Refineable`, `ArcCow` and logging |
@@ -53,7 +53,11 @@ call is where they branch off (`docs/sandboxing.md`).
 4. The Blade renderer draws the scene with Vulkan into one of three images
    per window, handed to the compositor as a dma-buf (or copied into shared
    memory where that isn't possible). `render/blade/frames.rs` has the
-   details.
+   details. The images are 8-bit sRGB, or on a display the desktop runs in
+   HDR, 16-bit float in linear light, which the window describes to the
+   compositor itself through Wayland's colour management: the interface
+   stays at SDR reference white and only HDR pictures go brighter
+   (`Window::display_colour`; `docs/hdr.md`).
 5. Input comes back the other way: the Wayland client turns events into
    `PlatformInput`, the window hit-tests mouse events against the frame's
    hitboxes and dispatches keys through the key-dispatch tree.

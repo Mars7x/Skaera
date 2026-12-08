@@ -36,6 +36,9 @@ use wayland_client::{
         wl_shm_pool, wl_surface, wl_touch,
     },
 };
+use wayland_protocols::ext::background_effect::v1::client::{
+    ext_background_effect_manager_v1, ext_background_effect_surface_v1,
+};
 use wayland_protocols::wp::linux_dmabuf::zv1::client::{
     zwp_linux_buffer_params_v1, zwp_linux_dmabuf_v1,
 };
@@ -118,20 +121,34 @@ pub struct Globals {
     pub decoration_manager: Option<zxdg_decoration_manager_v1::ZxdgDecorationManagerV1>,
     pub blur_manager: Option<org_kde_kwin_blur_manager::OrgKdeKwinBlurManager>,
     /// The standard background blur (GNOME 51, Plasma 6.7).
-    pub background_effect_manager: Option<
-        super::background_effect::ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1,
-    >,
+    pub background_effect_manager:
+        Option<ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1>,
     pub text_input_manager: Option<zwp_text_input_manager_v3::ZwpTextInputManagerV3>,
     /// For handing frames to the compositor as dma-bufs, and the
     /// tiled layouts it takes them in (sent as it's bound).
     pub dmabuf: Option<zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1>,
     pub dmabuf_layouts: Rc<RefCell<crate::render::blade::Layouts>>,
+    /// The formats `wl_shm` takes (sent as it's bound).
+    pub shm_formats: Rc<RefCell<Vec<u32>>>,
+    /// Colour management, for HDR (`colour.rs`), and what it offers (sent
+    /// as it's bound).
+    pub colour_manager: Option<
+        wayland_protocols::wp::color_management::v1::client::wp_color_manager_v1::WpColorManagerV1,
+    >,
+    pub colour_support: Rc<RefCell<super::colour::ColourSupport>>,
     /// For exporting a window's handle to portal dialogs.
     pub exporter: Option<zxdg_exporter_v2::ZxdgExporterV2>,
     pub executor: ForegroundExecutor,
 }
 
 impl Globals {
+    /// Whether `wl_shm` takes 16-bit float frames, with and without alpha.
+    pub(crate) fn shm_half_float(&self) -> bool {
+        use crate::render::blade::{ABGR16161616F, XBGR16161616F};
+        let formats = self.shm_formats.borrow();
+        formats.contains(&ABGR16161616F) && formats.contains(&XBGR16161616F)
+    }
+
     fn new(
         globals: GlobalList,
         executor: ForegroundExecutor,
@@ -169,6 +186,11 @@ impl Globals {
             // Version 3, which lists the layouts as events.
             dmabuf: globals.bind(&qh, 3..=3, ()).ok(),
             dmabuf_layouts: Default::default(),
+            shm_formats: Default::default(),
+            // Version 2 (Mutter 51's) at most: `preferred_changed2` and
+            // `ready2` are handled, and 3 adds nothing Skaero uses.
+            colour_manager: globals.bind(&qh, 1..=2, ()).ok(),
+            colour_support: Default::default(),
             exporter: globals.bind(&qh, 1..=1, ()).ok(),
             executor,
             qh,
@@ -262,7 +284,7 @@ impl Drop for NativeFileDrag {
 
 pub(crate) struct WaylandClientState {
     serial_tracker: SerialTracker,
-    globals: Globals,
+    pub(super) globals: Globals,
     gpu_context: BladeContext,
     wl_seat: wl_seat::WlSeat, // TODO: Multi seat support
     wl_pointer: Option<wl_pointer::WlPointer>,
@@ -1311,7 +1333,26 @@ delegate_noop!(WaylandClientStatePtr: ignore wp_cursor_shape_device_v1::WpCursor
 delegate_noop!(WaylandClientStatePtr: ignore wp_cursor_shape_manager_v1::WpCursorShapeManagerV1);
 delegate_noop!(WaylandClientStatePtr: ignore wl_data_device_manager::WlDataDeviceManager);
 delegate_noop!(WaylandClientStatePtr: ignore zwp_primary_selection_device_manager_v1::ZwpPrimarySelectionDeviceManagerV1);
-delegate_noop!(WaylandClientStatePtr: ignore wl_shm::WlShm);
+/// The formats shared memory takes.
+impl Dispatch<wl_shm::WlShm, ()> for WaylandClientStatePtr {
+    fn event(
+        this: &mut Self,
+        _: &wl_shm::WlShm,
+        event: wl_shm::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_shm::Event::Format {
+            format: wayland_client::WEnum::Value(format),
+        } = event
+        {
+            let client = this.get_client();
+            let state = client.borrow();
+            state.globals.shm_formats.borrow_mut().push(format.into());
+        }
+    }
+}
 delegate_noop!(WaylandClientStatePtr: ignore wl_shm_pool::WlShmPool);
 delegate_noop!(WaylandClientStatePtr: ignore wl_buffer::WlBuffer);
 /// The layouts the compositor takes dma-bufs in.
@@ -1324,8 +1365,7 @@ impl Dispatch<zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1, ()> for WaylandClientStateP
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        const ARGB8888: u32 = 0x3432_5241;
-        const XRGB8888: u32 = 0x3432_5258;
+        use crate::render::blade::{ABGR16161616F, ARGB8888, XBGR16161616F, XRGB8888};
         if let zwp_linux_dmabuf_v1::Event::Modifier {
             format,
             modifier_hi,
@@ -1339,6 +1379,8 @@ impl Dispatch<zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1, ()> for WaylandClientStateP
             match format {
                 ARGB8888 => layouts.argb.push(modifier),
                 XRGB8888 => layouts.xrgb.push(modifier),
+                ABGR16161616F => layouts.abgr16f.push(modifier),
+                XBGR16161616F => layouts.xbgr16f.push(modifier),
                 _ => {}
             }
         }
@@ -1374,8 +1416,8 @@ delegate_noop!(WaylandClientStatePtr: ignore zxdg_decoration_manager_v1::ZxdgDec
 delegate_noop!(WaylandClientStatePtr: ignore org_kde_kwin_blur_manager::OrgKdeKwinBlurManager);
 delegate_noop!(WaylandClientStatePtr: ignore zwp_text_input_manager_v3::ZwpTextInputManagerV3);
 delegate_noop!(WaylandClientStatePtr: ignore org_kde_kwin_blur::OrgKdeKwinBlur);
-delegate_noop!(WaylandClientStatePtr: ignore super::background_effect::ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1);
-delegate_noop!(WaylandClientStatePtr: ignore super::background_effect::ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1);
+delegate_noop!(WaylandClientStatePtr: ignore ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1);
+delegate_noop!(WaylandClientStatePtr: ignore ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1);
 delegate_noop!(WaylandClientStatePtr: ignore wp_viewporter::WpViewporter);
 delegate_noop!(WaylandClientStatePtr: ignore wp_viewport::WpViewport);
 
@@ -1401,7 +1443,7 @@ impl Dispatch<WlCallback, ObjectId> for WaylandClientStatePtr {
     }
 }
 
-fn get_window(
+pub(super) fn get_window(
     mut state: &mut RefMut<WaylandClientState>,
     surface_id: &ObjectId,
 ) -> Option<WaylandWindowStatePtr> {

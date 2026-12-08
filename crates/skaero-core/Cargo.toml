@@ -37,7 +37,6 @@ wayland = [
     "wayland-cursor",
     "wayland-protocols",
     "wayland-protocols-plasma",
-    "wayland-scanner",
     "filedescriptor",
     "kbvm",
 ]
@@ -106,14 +105,15 @@ rustix = { version = "1", features = ["fs"] }
 wayland-backend = { version = "0.3.3", optional = true }
 wayland-client = { version = "0.31.2", optional = true }
 wayland-cursor = { version = "0.31.1", optional = true }
-wayland-protocols = { version = "0.31.2", features = ["client", "staging", "unstable"], optional = true }
-wayland-protocols-plasma = { version = "0.2.0", features = ["client"], optional = true }
-wayland-scanner = { version = "0.31.7", optional = true }
+wayland-protocols = { version = "0.32.12", features = ["client", "staging", "unstable"], optional = true }
+wayland-protocols-plasma = { version = "0.3.12", features = ["client"], optional = true }
 
 [target.'cfg(target_os = "linux")'.build-dependencies]
 naga = { version = "25.0", features = ["wgsl-in"] }
 
 [dev-dependencies]
+# The shaders' struct layouts, checked against the Rust structs they mirror.
+naga = { version = "25.0", features = ["wgsl-in"] }
 postage = { version = "0.5", features = ["futures-traits"] }
 backtrace = "0.3"
 env_logger = "0.11"

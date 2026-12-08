@@ -916,6 +916,8 @@ pub struct Window {
     pub(crate) bounds_observers: SubscriberSet<(), AnyObserver>,
     appearance: WindowAppearance,
     pub(crate) appearance_observers: SubscriberSet<(), AnyObserver>,
+    display_colour: crate::DisplayColour,
+    pub(crate) display_colour_observers: SubscriberSet<(), AnyObserver>,
     active: Rc<Cell<bool>>,
     hovered: Rc<Cell<bool>>,
     /// The press now held moved the window ([`Window::start_window_move`]):
@@ -1049,6 +1051,7 @@ impl Window {
         let content_size = platform_window.content_size();
         let scale_factor = platform_window.scale_factor();
         let appearance = platform_window.appearance();
+        let display_colour = platform_window.display_colour();
         let text_system = Arc::new(WindowTextSystem::new(cx.text_system().clone()));
         let invalidator = WindowInvalidator::new();
         invalidator.set_waker(platform_window.redraw_waker());
@@ -1231,6 +1234,14 @@ impl Window {
                     .log_err();
             }
         }));
+        platform_window.on_display_colour_changed(Box::new({
+            let mut cx = cx.to_async();
+            move || {
+                handle
+                    .update(&mut cx, |_, window, cx| window.display_colour_changed(cx))
+                    .log_err();
+            }
+        }));
         platform_window.on_active_status_change(Box::new({
             let mut cx = cx.to_async();
             move |active| {
@@ -1385,6 +1396,8 @@ impl Window {
             bounds_observers: SubscriberSet::new(),
             appearance,
             appearance_observers: SubscriberSet::new(),
+            display_colour,
+            display_colour_observers: SubscriberSet::new(),
             active,
             hovered,
             press_moved_window: Cell::new(false),
@@ -1566,6 +1579,25 @@ impl Window {
         mut callback: impl FnMut(&mut Window, &mut App) + 'static,
     ) -> Subscription {
         let (subscription, activate) = self.appearance_observers.insert(
+            (),
+            Box::new(move |window, cx| {
+                callback(window, cx);
+                true
+            }),
+        );
+        activate();
+        subscription
+    }
+
+    /// Registers a callback to be invoked when the window's
+    /// [`display_colour`](Self::display_colour) changes: it moved to
+    /// another display, or the desktop turned HDR on or off or changed its
+    /// SDR brightness.
+    pub fn observe_display_colour(
+        &self,
+        mut callback: impl FnMut(&mut Window, &mut App) + 'static,
+    ) -> Subscription {
+        let (subscription, activate) = self.display_colour_observers.insert(
             (),
             Box::new(move |window, cx| {
                 callback(window, cx);
@@ -1976,6 +2008,29 @@ impl Window {
     /// Returns the appearance of the current window.
     pub fn appearance(&self) -> WindowAppearance {
         self.appearance
+    }
+
+    pub(crate) fn display_colour_changed(&mut self, cx: &mut App) {
+        let colour = self.platform_window.display_colour();
+        if colour == self.display_colour {
+            return;
+        }
+        self.display_colour = colour;
+        // Pictures switch between their HDR and SDR frames.
+        self.refresh();
+        self.display_colour_observers
+            .clone()
+            .retain(&(), |callback| callback(self, cx));
+    }
+
+    /// What the window's display can show, and whether the window is drawn
+    /// in HDR there. In HDR, HDR pictures (`RenderImage::hdr_peak`) are
+    /// drawn at their true brightness, up to
+    /// [`DisplayColour::headroom`](crate::DisplayColour::headroom) times
+    /// reference white; the interface looks as it does in SDR. Follow
+    /// changes with [`Window::observe_display_colour`]. `docs/hdr.md`.
+    pub fn display_colour(&self) -> crate::DisplayColour {
+        self.display_colour
     }
 
     /// Returns the size of the drawable area within the window.
@@ -3588,7 +3643,7 @@ impl Window {
 
             self.next_frame.scene.insert_primitive(PolychromeSprite {
                 order: 0,
-                pad: 0,
+                hdr_peak: 0.0,
                 grayscale: false,
                 bounds,
                 corner_radii: Default::default(),
@@ -3679,19 +3734,29 @@ impl Window {
 
         let scale_factor = self.scale_factor();
         let bounds = bounds.scale(scale_factor);
+        // An HDR picture's HDR frame in a window drawn in HDR; its 8-bit,
+        // tone-mapped frame everywhere else.
+        let hdr_peak = data
+            .hdr_peak()
+            .filter(|_| self.display_colour.hdr && data.hdr_bytes(frame_index).is_some());
         let params = RenderImageParams {
             image_id: data.id,
             frame_index,
+            hdr: hdr_peak.is_some(),
         };
 
         let tile = self
             .sprite_atlas
             .get_or_insert_with(&params.into(), &mut || {
+                let bytes = if hdr_peak.is_some() {
+                    data.hdr_bytes(frame_index)
+                } else {
+                    data.as_bytes(frame_index)
+                };
                 Ok(Some((
                     data.size(frame_index),
                     Cow::Borrowed(
-                        data.as_bytes(frame_index)
-                            .expect("It's the caller's job to pass a valid frame index"),
+                        bytes.expect("It's the caller's job to pass a valid frame index"),
                     ),
                 )))
             })?
@@ -3702,7 +3767,7 @@ impl Window {
 
         self.next_frame.scene.insert_primitive(PolychromeSprite {
             order: 0,
-            pad: 0,
+            hdr_peak: hdr_peak.unwrap_or(0.0),
             grayscale,
             bounds,
             content_mask,
@@ -3735,12 +3800,14 @@ impl Window {
     /// Removes an image from the sprite atlas.
     pub fn drop_image(&mut self, data: Arc<RenderImage>) -> Result<()> {
         for frame_index in 0..data.frame_count() {
-            let params = RenderImageParams {
-                image_id: data.id,
-                frame_index,
-            };
-
-            self.sprite_atlas.remove(&params.into());
+            for hdr in [false, true] {
+                let params = RenderImageParams {
+                    image_id: data.id,
+                    frame_index,
+                    hdr,
+                };
+                self.sprite_atlas.remove(&params.into());
+            }
         }
 
         Ok(())
@@ -5998,5 +6065,127 @@ mod inert_tests {
         assert!(cx.debug_bounds("button").is_some());
         cx.simulate_click(at, Modifiers::default());
         assert_eq!(clicks.get(), 1);
+    }
+}
+
+#[cfg(test)]
+mod display_colour_tests {
+    use crate::{
+        self as skaero, Context, DisplayColour, HdrFrame, HdrFrames, ImageColorSpace,
+        IntoElement, ParentElement, Render, RenderImage, Styled, TestAppContext, Window, div, img,
+        px,
+    };
+    use smallvec::SmallVec;
+    use std::{cell::Cell, rc::Rc, sync::Arc};
+
+    const HDR: DisplayColour = DisplayColour {
+        hdr: true,
+        reference_white: 203.0,
+        min_luminance: 0.005,
+        max_luminance: 1000.0,
+    };
+
+    /// A 2 × 2 HDR picture with a highlight 4 times reference white.
+    fn hdr_picture() -> Arc<RenderImage> {
+        let sdr = image::Frame::new(image::RgbaImage::from_pixel(2, 2, image::Rgba([255; 4])));
+        let pixels = [4.0_f32, 4.0, 4.0, 1.0]
+            .iter()
+            .cycle()
+            .take(16)
+            .map(|v| skaero_decode::f16::from_f32(*v))
+            .collect();
+        Arc::new(RenderImage::decoded(
+            SmallVec::from_elem(sdr, 1),
+            1.0,
+            ImageColorSpace::Pq,
+            Some(HdrFrames {
+                frames: SmallVec::from_elem(
+                    HdrFrame {
+                        width: 2,
+                        height: 2,
+                        pixels,
+                    },
+                    1,
+                ),
+                peak: 4.0,
+            }),
+        ))
+    }
+
+    struct Picture {
+        image: Arc<RenderImage>,
+        _subscription: skaero::Subscription,
+    }
+
+    impl Render for Picture {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(img(self.image.clone()).size(px(20.)))
+        }
+    }
+
+    #[skaero::test]
+    fn hdr_pictures_draw_their_hdr_frames_on_an_hdr_display(cx: &mut TestAppContext) {
+        let changes = Rc::new(Cell::new(0));
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let changes = changes.clone();
+            let subscription = cx.observe_display_colour(window, move |_, _, _| {
+                changes.set(changes.get() + 1);
+            });
+            Picture {
+                image: hdr_picture(),
+                _subscription: subscription,
+            }
+        });
+        cx.run_until_parked();
+        let peaks = |cx: &mut skaero::VisualTestContext| {
+            cx.update(|window, _| {
+                window
+                    .rendered_frame
+                    .scene
+                    .polychrome_sprites
+                    .iter()
+                    .map(|sprite| sprite.hdr_peak)
+                    .collect::<Vec<_>>()
+            })
+        };
+        // SDR: the picture's 8-bit, tone-mapped frame.
+        assert_eq!(cx.update(|window, _| window.display_colour()), DisplayColour::SDR);
+        assert_eq!(peaks(cx), [0.0]);
+
+        // The window moves to an HDR display: observers hear of it once,
+        // and the picture draws its HDR frame, with its peak.
+        cx.simulate_display_colour(HDR);
+        assert_eq!(changes.get(), 1);
+        let colour = cx.update(|window, _| window.display_colour());
+        assert!(colour.hdr && (colour.headroom() - 4.926).abs() < 0.01, "{colour:?}");
+        assert_eq!(peaks(cx), [4.0]);
+
+        // The same again isn't a change; back to SDR is.
+        cx.simulate_display_colour(HDR);
+        assert_eq!(changes.get(), 1);
+        cx.simulate_display_colour(DisplayColour::SDR);
+        assert_eq!(changes.get(), 2);
+        assert_eq!(peaks(cx), [0.0]);
+    }
+
+    #[skaero::test]
+    fn sdr_pictures_never_draw_as_hdr(cx: &mut TestAppContext) {
+        let (_, cx) = cx.add_window_view(|window, cx| Picture {
+            image: Arc::new(RenderImage::new([image::Frame::new(
+                image::RgbaImage::from_pixel(2, 2, image::Rgba([255; 4])),
+            )])),
+            _subscription: cx.observe_display_colour(window, |_, _, _| {}),
+        });
+        cx.simulate_display_colour(HDR);
+        let peaks: Vec<f32> = cx.update(|window, _| {
+            window
+                .rendered_frame
+                .scene
+                .polychrome_sprites
+                .iter()
+                .map(|sprite| sprite.hdr_peak)
+                .collect()
+        });
+        assert_eq!(peaks, [0.0]);
     }
 }

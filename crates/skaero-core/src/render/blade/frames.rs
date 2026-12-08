@@ -22,12 +22,95 @@ pub(crate) enum Sharing {
     Shm,
 }
 
-/// The tiled layouts (DRM format modifiers) the compositor takes dma-bufs
-/// in, for ARGB8888 and XRGB8888 frames; linear is always taken.
+/// What the compositor takes frames in: the layouts (DRM format modifiers)
+/// for each dma-buf format, and whether its shared memory takes 16-bit
+/// float.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Layouts {
+    /// ARGB8888 and XRGB8888: tiled layouts (linear is always taken).
     pub argb: Vec<u64>,
     pub xrgb: Vec<u64>,
+    /// ABGR16161616F and XBGR16161616F, for HDR frames: every layout the
+    /// compositor lists, linear (0) only if it lists it.
+    pub abgr16f: Vec<u64>,
+    pub xbgr16f: Vec<u64>,
+    /// `wl_shm` lists both ABGR16161616F and XBGR16161616F.
+    pub shm_half_float: bool,
+}
+
+/// DRM's linear layout.
+const LINEAR: u64 = 0;
+
+/// The formats a window's frames come in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FrameFormat {
+    /// 8 bits a channel, blue first in memory (Wayland's ARGB8888 and
+    /// XRGB8888), holding sRGB-encoded values: SDR. Plain UNORM, as the
+    /// swapchain's was: Skaero's shaders write sRGB values themselves.
+    Bgra8,
+    /// 16-bit float a channel, red first (ABGR16161616F and XBGR16161616F),
+    /// holding linear light: HDR, described to the compositor through
+    /// colour management (`docs/hdr.md`).
+    Rgba16Float,
+}
+
+impl FrameFormat {
+    pub(crate) fn texture_format(self) -> gpu::TextureFormat {
+        match self {
+            FrameFormat::Bgra8 => gpu::TextureFormat::Bgra8Unorm,
+            FrameFormat::Rgba16Float => gpu::TextureFormat::Rgba16Float,
+        }
+    }
+
+    pub(crate) fn bytes_per_pixel(self) -> u32 {
+        match self {
+            FrameFormat::Bgra8 => 4,
+            FrameFormat::Rgba16Float => 8,
+        }
+    }
+
+    /// The DRM fourcc (and `wl_shm` format, past the first two) of a frame
+    /// with alpha (`transparent`) or without.
+    pub(crate) fn drm_format(self, transparent: bool) -> u32 {
+        match (self, transparent) {
+            (FrameFormat::Bgra8, true) => ARGB8888,
+            (FrameFormat::Bgra8, false) => XRGB8888,
+            (FrameFormat::Rgba16Float, true) => ABGR16161616F,
+            (FrameFormat::Rgba16Float, false) => XBGR16161616F,
+        }
+    }
+}
+
+/// DRM fourccs.
+pub(crate) const ARGB8888: u32 = 0x3432_5241;
+pub(crate) const XRGB8888: u32 = 0x3432_5258;
+pub(crate) const ABGR16161616F: u32 = 0x4834_4241;
+pub(crate) const XBGR16161616F: u32 = 0x4834_4258;
+
+/// Whether HDR (16-bit float) frames can be shared, as `sharing` shares
+/// them: the compositor takes the format both with and without alpha, in a
+/// layout the GPU can draw and export (one of `gpu_tiled`, or linear where
+/// `gpu_linear`).
+pub(crate) fn half_float_frames(
+    sharing: Sharing,
+    compositor: &Layouts,
+    gpu_tiled: &[u64],
+    gpu_linear: bool,
+) -> bool {
+    match sharing {
+        Sharing::Shm => compositor.shm_half_float,
+        Sharing::DmaBuf => [&compositor.abgr16f, &compositor.xbgr16f]
+            .iter()
+            .all(|taken| {
+                taken.iter().any(|&layout| {
+                    if layout == LINEAR {
+                        gpu_linear
+                    } else {
+                        gpu_tiled.contains(&layout)
+                    }
+                })
+            }),
+    }
 }
 
 /// One image to draw a frame into: handles, copied freely.
@@ -121,17 +204,15 @@ pub(crate) struct Frames {
     gpu: Arc<gpu::Context>,
     config: gpu::SurfaceConfig,
     sharing: Sharing,
+    format: FrameFormat,
     frames: Vec<Frame>,
     rotation: Rotation,
     /// The compositor's tiled layouts, and those of them the GPU can draw
     /// into and share.
     layouts: Layouts,
+    /// Whether HDR frames can be made and shared (`half_float_frames`).
+    half_float: bool,
 }
-
-/// The images' format: 8 bits a channel, blue first in memory, as Wayland's
-/// ARGB8888 and XRGB8888 are. Plain UNORM, as the swapchain's was: Skaero's
-/// shaders already write sRGB values.
-const FORMAT: gpu::TextureFormat = gpu::TextureFormat::Bgra8Unorm;
 
 impl Frames {
     pub(crate) fn new(
@@ -140,22 +221,36 @@ impl Frames {
         sharing: Sharing,
         compositor: Layouts,
     ) -> Self {
+        let dma_buf = sharing == Sharing::DmaBuf;
+        let half_float_format = FrameFormat::Rgba16Float.texture_format();
+        let gpu_tiled_half = if dma_buf {
+            gpu.dma_buf_modifiers(half_float_format)
+        } else {
+            Vec::new()
+        };
+        let half_float = half_float_frames(
+            sharing,
+            &compositor,
+            &gpu_tiled_half,
+            dma_buf && gpu.dma_buf_linear_supported(half_float_format),
+        );
         // Tiled layouts both the GPU and the compositor take, unless asked
         // for linear frames (`SKAERO_LINEAR_FRAMES`).
-        let layouts = if sharing == Sharing::DmaBuf
-            && std::env::var_os("SKAERO_LINEAR_FRAMES").is_none()
-        {
-            let gpu_layouts = gpu.dma_buf_modifiers(FORMAT);
-            let shared = |wanted: &[u64]| -> Vec<u64> {
+        let layouts = if dma_buf && std::env::var_os("SKAERO_LINEAR_FRAMES").is_none() {
+            let gpu_layouts = gpu.dma_buf_modifiers(FrameFormat::Bgra8.texture_format());
+            let shared = |gpu_layouts: &[u64], wanted: &[u64]| -> Vec<u64> {
                 gpu_layouts
                     .iter()
                     .copied()
-                    .filter(|m| wanted.contains(m))
+                    .filter(|m| *m != LINEAR && wanted.contains(m))
                     .collect()
             };
             Layouts {
-                argb: shared(&compositor.argb),
-                xrgb: shared(&compositor.xrgb),
+                argb: shared(&gpu_layouts, &compositor.argb),
+                xrgb: shared(&gpu_layouts, &compositor.xrgb),
+                abgr16f: shared(&gpu_tiled_half, &compositor.abgr16f),
+                xbgr16f: shared(&gpu_tiled_half, &compositor.xbgr16f),
+                shm_half_float: compositor.shm_half_float,
             }
         } else {
             Layouts::default()
@@ -164,12 +259,35 @@ impl Frames {
             gpu: Arc::clone(gpu),
             config,
             sharing,
+            format: FrameFormat::Bgra8,
             frames: Vec::new(),
             rotation: Rotation::default(),
             layouts,
+            half_float,
         };
         frames.create();
         frames
+    }
+
+    /// Whether HDR (16-bit float) frames can be made and shared here.
+    pub(crate) fn half_float_supported(&self) -> bool {
+        self.half_float
+    }
+
+    pub(crate) fn format(&self) -> FrameFormat {
+        self.format
+    }
+
+    /// New images in `format`, if it's not the current one. Returns
+    /// whether it changed.
+    pub(crate) fn set_format(&mut self, format: FrameFormat) -> bool {
+        if format == self.format || (format == FrameFormat::Rgba16Float && !self.half_float) {
+            return false;
+        }
+        self.format = format;
+        self.destroy_frames();
+        self.create();
+        true
     }
 
     fn create(&mut self) {
@@ -179,10 +297,11 @@ impl Frames {
             depth: 1,
         };
         let dma_buf = self.sharing == Sharing::DmaBuf;
+        let format = self.format.texture_format();
         for i in 0..FRAMES {
             let desc = || gpu::TextureDesc {
                 name: "window frame",
-                format: FORMAT,
+                format,
                 size,
                 array_layer_count: 1,
                 mip_level_count: 1,
@@ -192,10 +311,11 @@ impl Frames {
                 external: dma_buf.then_some(gpu::ExternalMemorySource::Dma(None)),
             };
             // A tiled layout where both sides take one, else linear.
-            let tiled = if self.config.transparent {
-                &self.layouts.argb
-            } else {
-                &self.layouts.xrgb
+            let tiled = match (self.format, self.config.transparent) {
+                (FrameFormat::Bgra8, true) => &self.layouts.argb,
+                (FrameFormat::Bgra8, false) => &self.layouts.xrgb,
+                (FrameFormat::Rgba16Float, true) => &self.layouts.abgr16f,
+                (FrameFormat::Rgba16Float, false) => &self.layouts.xbgr16f,
             };
             let texture = (dma_buf && !tiled.is_empty())
                 .then(|| self.gpu.create_dma_buf_texture(desc(), tiled))
@@ -205,7 +325,7 @@ impl Frames {
                 texture,
                 gpu::TextureViewDesc {
                     name: "window frame",
-                    format: FORMAT,
+                    format,
                     dimension: gpu::ViewDimension::D2,
                     subresources: &Default::default(),
                 },
@@ -213,7 +333,9 @@ impl Frames {
             let readback = (!dma_buf).then(|| {
                 self.gpu.create_buffer(gpu::BufferDesc {
                     name: "window frame readback",
-                    size: u64::from(size.width) * u64::from(size.height) * 4,
+                    size: u64::from(size.width)
+                        * u64::from(size.height)
+                        * u64::from(self.format.bytes_per_pixel()),
                     memory: gpu::Memory::Shared,
                 })
             });
@@ -246,7 +368,7 @@ impl Frames {
     /// The images' format and how their alpha is meant.
     pub(crate) fn info(&self) -> gpu::SurfaceInfo {
         gpu::SurfaceInfo {
-            format: FORMAT,
+            format: self.format.texture_format(),
             alpha: if self.config.transparent {
                 gpu::AlphaMode::PreMultiplied
             } else {
@@ -283,7 +405,12 @@ impl Frames {
             depth: 1,
         };
         let mut transfer = encoder.transfer("window frame readback");
-        transfer.copy_texture_to_buffer(frame.texture.into(), buffer.into(), size.width * 4, size);
+        transfer.copy_texture_to_buffer(
+            frame.texture.into(),
+            buffer.into(),
+            size.width * self.format.bytes_per_pixel(),
+            size,
+        );
     }
 
     /// Notes that `index` is drawn, the GPU done with it.
@@ -357,7 +484,7 @@ impl Frames {
     pub(crate) fn pixels(&self, index: usize) -> Option<&[u8]> {
         let buffer = self.frames[index].readback?;
         let (width, height) = self.size();
-        let len = width as usize * height as usize * 4;
+        let len = width as usize * height as usize * self.format.bytes_per_pixel() as usize;
         // Shared memory stays mapped for the buffer's life.
         Some(unsafe { std::slice::from_raw_parts(buffer.data(), len) })
     }
@@ -369,7 +496,49 @@ impl Frames {
 
 #[cfg(test)]
 mod tests {
-    use super::{Drawn, FRAMES, Rotation};
+    use super::{Drawn, FRAMES, Layouts, Rotation, Sharing, half_float_frames};
+
+    #[test]
+    fn hdr_frames_need_both_formats_in_a_layout_both_sides_take() {
+        const TILED: u64 = 0x0200_0000_0000_0001;
+        const OTHER: u64 = 0x0200_0000_0000_0002;
+        let mutter = Layouts {
+            abgr16f: vec![0, TILED],
+            xbgr16f: vec![0, TILED],
+            shm_half_float: true,
+            ..Default::default()
+        };
+        // A tiled layout both take, or linear where the GPU can.
+        assert!(half_float_frames(Sharing::DmaBuf, &mutter, &[TILED], false));
+        assert!(half_float_frames(Sharing::DmaBuf, &mutter, &[], true));
+        assert!(!half_float_frames(
+            Sharing::DmaBuf,
+            &mutter,
+            &[OTHER],
+            false
+        ));
+        // Only with alpha isn't enough: opaque windows need XBGR too.
+        let alpha_only = Layouts {
+            abgr16f: vec![0],
+            ..Default::default()
+        };
+        assert!(!half_float_frames(Sharing::DmaBuf, &alpha_only, &[], true));
+        // Linear only when the compositor lists it.
+        let tiled_only = Layouts {
+            abgr16f: vec![TILED],
+            xbgr16f: vec![TILED],
+            ..Default::default()
+        };
+        assert!(!half_float_frames(Sharing::DmaBuf, &tiled_only, &[], true));
+        // Shared memory: whatever `wl_shm` lists.
+        assert!(half_float_frames(Sharing::Shm, &mutter, &[], false));
+        assert!(!half_float_frames(
+            Sharing::Shm,
+            &tiled_only,
+            &[TILED],
+            true
+        ));
+    }
 
     #[test]
     fn images_rotate_and_wait_for_the_compositor() {

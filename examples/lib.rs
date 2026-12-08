@@ -9,6 +9,8 @@
 //! - `feedback`: widget group c, feedback and identity: a banner,
 //!   tooltips on icon buttons, avatars with status dots, badges and tags,
 //!   progress rows in each state, and a status page.
+//! - `hdr`: HDR: the interface at SDR reference white, a PQ gradient and an
+//!   HDR JPEG XL, to look at on an HDR display (`docs/hdr.md`).
 //! - `header_bar`: a window with the widgets' frame and header bar.
 //! - `inputs`: widget group d, inputs: entries, a password entry, a search
 //!   bar opened by Ctrl+F or typing, checks and radios, a link, spin

@@ -22,7 +22,8 @@ pub(crate) mod loader;
 use crate::{ImageCacheError, RenderImage};
 pub use loader::ImageLoaderStats;
 pub use skaero_decode::{
-    DecodeError, DecodeTarget, DecodedImage, ImageColorSpace, ImageInfo, sandbox,
+    DecodeError, DecodeTarget, DecodedImage, HdrFrame, HdrFrames, ImageColorSpace, ImageInfo, f16,
+    hdr, sandbox,
 };
 use std::sync::Arc;
 
@@ -61,7 +62,12 @@ impl From<DecodedImage> for RenderImage {
     /// size, whatever size it was decoded at.
     fn from(decoded: DecodedImage) -> Self {
         let scale_factor = decoded.scale_factor();
-        RenderImage::decoded(decoded.frames, scale_factor, decoded.color_space)
+        RenderImage::decoded(
+            decoded.frames,
+            scale_factor,
+            decoded.color_space,
+            decoded.hdr,
+        )
     }
 }
 

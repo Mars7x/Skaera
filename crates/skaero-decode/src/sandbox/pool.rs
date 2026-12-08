@@ -105,10 +105,22 @@ impl Pool {
                     info,
                     frames,
                     memfd_len,
+                    color_space,
+                    peak,
                 },
                 _,
                 Some(fd),
-            ) => protocol::read_frames(fd, info, frames, memfd_len, self.limits.memory),
+            ) => protocol::read_frames(
+                fd,
+                protocol::DecodedHeader {
+                    info,
+                    frames,
+                    memfd_len,
+                    color_space,
+                    peak,
+                },
+                self.limits.memory,
+            ),
             _ => Err(DecodeError::Sandbox(
                 "the worker's reply was invalid".into(),
             )),

@@ -27,6 +27,8 @@ pub(crate) struct TestWindowState {
     hover_status_change_callback: Option<Box<dyn FnMut(bool)>>,
     resize_callback: Option<Box<dyn FnMut(Size<Pixels>, f32)>>,
     moved_callback: Option<Box<dyn FnMut()>>,
+    display_colour: crate::DisplayColour,
+    display_colour_callback: Option<Box<dyn FnMut()>>,
     input_handler: Option<PlatformInputHandler>,
     is_fullscreen: bool,
     /// The accessibility tree, as a screen reader would have it:
@@ -77,6 +79,8 @@ impl TestWindow {
             hover_status_change_callback: None,
             resize_callback: None,
             moved_callback: None,
+            display_colour: crate::DisplayColour::SDR,
+            display_colour_callback: None,
             input_handler: None,
             is_fullscreen: false,
             a11y_nodes: Default::default(),
@@ -94,6 +98,19 @@ impl TestWindow {
         drop(lock);
         callback(size, scale_factor);
         self.0.lock().resize_callback = Some(callback);
+    }
+
+    /// The window moving to a display that shows `colour`, as the
+    /// compositor's colour-management feedback would say.
+    pub(crate) fn simulate_display_colour(&self, colour: crate::DisplayColour) {
+        let mut lock = self.0.lock();
+        lock.display_colour = colour;
+        let Some(mut callback) = lock.display_colour_callback.take() else {
+            return;
+        };
+        drop(lock);
+        callback();
+        self.0.lock().display_colour_callback = Some(callback);
     }
 
     pub(crate) fn simulate_active_status_change(&self, active: bool) {
@@ -287,6 +304,14 @@ impl PlatformWindow for TestWindow {
     }
 
     fn on_appearance_changed(&self, _callback: Box<dyn FnMut()>) {}
+
+    fn display_colour(&self) -> crate::DisplayColour {
+        self.0.lock().display_colour
+    }
+
+    fn on_display_colour_changed(&self, callback: Box<dyn FnMut()>) {
+        self.0.lock().display_colour_callback = Some(callback);
+    }
 
     fn draw(&self, _scene: &crate::Scene) {}
 

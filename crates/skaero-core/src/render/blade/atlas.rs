@@ -163,6 +163,10 @@ impl BladeAtlasState {
                 format = gpu::TextureFormat::Bgra8Unorm;
                 usage = gpu::TextureUsage::COPY | gpu::TextureUsage::RESOURCE;
             }
+            AtlasTextureKind::PolychromeHdr => {
+                format = gpu::TextureFormat::Rgba16Float;
+                usage = gpu::TextureUsage::COPY | gpu::TextureUsage::RESOURCE;
+            }
         }
 
         let raw = self.gpu.create_texture(gpu::TextureDesc {
@@ -261,6 +265,7 @@ impl BladeAtlasState {
 struct BladeAtlasStorage {
     monochrome_textures: AtlasTextureList<BladeAtlasTexture>,
     polychrome_textures: AtlasTextureList<BladeAtlasTexture>,
+    polychrome_hdr_textures: AtlasTextureList<BladeAtlasTexture>,
 }
 
 impl ops::Index<AtlasTextureKind> for BladeAtlasStorage {
@@ -269,6 +274,7 @@ impl ops::Index<AtlasTextureKind> for BladeAtlasStorage {
         match kind {
             crate::AtlasTextureKind::Monochrome => &self.monochrome_textures,
             crate::AtlasTextureKind::Polychrome => &self.polychrome_textures,
+            crate::AtlasTextureKind::PolychromeHdr => &self.polychrome_hdr_textures,
         }
     }
 }
@@ -278,6 +284,7 @@ impl ops::IndexMut<AtlasTextureKind> for BladeAtlasStorage {
         match kind {
             crate::AtlasTextureKind::Monochrome => &mut self.monochrome_textures,
             crate::AtlasTextureKind::Polychrome => &mut self.polychrome_textures,
+            crate::AtlasTextureKind::PolychromeHdr => &mut self.polychrome_hdr_textures,
         }
     }
 }
@@ -285,21 +292,20 @@ impl ops::IndexMut<AtlasTextureKind> for BladeAtlasStorage {
 impl ops::Index<AtlasTextureId> for BladeAtlasStorage {
     type Output = BladeAtlasTexture;
     fn index(&self, id: AtlasTextureId) -> &Self::Output {
-        let textures = match id.kind {
-            crate::AtlasTextureKind::Monochrome => &self.monochrome_textures,
-            crate::AtlasTextureKind::Polychrome => &self.polychrome_textures,
-        };
-        textures[id.index as usize].as_ref().unwrap()
+        self[id.kind][id.index as usize].as_ref().unwrap()
     }
 }
 
 impl BladeAtlasStorage {
     fn destroy(&mut self, gpu: &gpu::Context) {
-        for mut texture in self.monochrome_textures.drain().flatten() {
-            texture.destroy(gpu);
-        }
-        for mut texture in self.polychrome_textures.drain().flatten() {
-            texture.destroy(gpu);
+        for list in [
+            &mut self.monochrome_textures,
+            &mut self.polychrome_textures,
+            &mut self.polychrome_hdr_textures,
+        ] {
+            for mut texture in list.drain().flatten() {
+                texture.destroy(gpu);
+            }
         }
     }
 }

@@ -60,7 +60,12 @@ fn apply_contrast_and_gamma_correction(sample: f32, color: vec3<f32>, enhanced_c
 struct GlobalParams {
     viewport_size: vec2<f32>,
     premultiplied_alpha: u32,
-    pad: u32,
+    // 1 when the frame is HDR: see "output" below.
+    hdr_output: u32,
+    output_white: f32,
+    output_headroom: f32,
+    pad0: u32,
+    pad1: u32,
 }
 
 var<uniform> globals: GlobalParams;
@@ -390,10 +395,96 @@ fn content_mask_coverage(point: vec2<f32>, mask: ContentMask) -> f32 {
     return saturate(0.5 - quad_sdf(point, mask.corner_bounds, r));
 }
 
+// --- output: SDR or HDR frames --- //
+//
+// Everything is drawn and blended as sRGB-encoded values, in SDR and HDR
+// alike, so the interface (blending, text, glass) is the same in both. An
+// SDR frame (8-bit) takes those values as they are. In HDR the scene is
+// drawn into a 16-bit float target in the same encoding, and `fs_output`
+// then converts it to the frame: linear light with BT.2020 primaries, where
+// reference white is `output_white`. HDR pictures reach that target
+// encoded through the same curve, extended past 1.0 (and below 0, for
+// colours outside sRGB's gamut), so their highlights survive to the frame.
+// The Rust mirror of the encoding, with its tests, is `render/colour.rs`.
+
+const BT709_TO_BT2020: mat3x3<f32> = mat3x3<f32>(
+    vec3<f32>(0.6274039, 0.06909732, 0.01639144),
+    vec3<f32>(0.32928303, 0.91954035, 0.088013254),
+    vec3<f32>(0.043313086, 0.011362307, 0.8955953),
+);
+const BT2020_TO_BT709: mat3x3<f32> = mat3x3<f32>(
+    vec3<f32>(1.6604911, -0.12455054, -0.018150765),
+    vec3<f32>(-0.5876411, 1.1329, -0.10057883),
+    vec3<f32>(-0.07284991, -0.008349406, 1.1187296),
+);
+
+// The curve an SDR frame is shown with: Mutter reads sRGB as gamma 2.2,
+// so decoding with it makes the interface match every other SDR window.
+const SDR_GAMMA: f32 = 2.2;
+
+// The curve both ways, mirrored below 0 and unbounded above 1.
+fn encode_extended(linear: vec3<f32>) -> vec3<f32> {
+    return sign(linear) * pow(abs(linear), vec3<f32>(1.0 / SDR_GAMMA));
+}
+fn decode_extended(encoded: vec3<f32>) -> vec3<f32> {
+    return sign(encoded) * pow(abs(encoded), vec3<f32>(SDR_GAMMA));
+}
+
 fn blend_color(color: vec4<f32>, alpha_factor: f32) -> vec4<f32> {
     let alpha = color.a * alpha_factor;
     let multiplier = select(1.0, alpha, globals.premultiplied_alpha != 0u);
     return vec4<f32>(color.rgb * multiplier, alpha);
+}
+
+// Where tone mapping's shoulder starts, as a share of the headroom.
+const TONE_MAP_KNEE: f32 = 0.6;
+
+// Fits a linear value from a picture whose brightest is `peak` (over
+// reference white) onto a frame that shows up to `headroom`. The mirror of
+// `skaero_decode::hdr::tone_map_value`, which explains it.
+fn tone_map_value(x: f32, peak: f32, headroom_asked: f32) -> f32 {
+    let headroom = max(headroom_asked, 1.0);
+    if (peak <= headroom) {
+        return min(x, headroom);
+    }
+    let knee = TONE_MAP_KNEE * headroom;
+    if (x <= knee) {
+        return x;
+    }
+    let span = headroom - knee;
+    let white = (peak - knee) / span;
+    let u = min((x - knee) / span, white);
+    let r = u * (1.0 + u / (white * white)) / (1.0 + u);
+    return knee + span * r;
+}
+
+// Tone maps by the brightest channel, keeping the hue.
+fn tone_map(c: vec3<f32>, peak: f32, headroom: f32) -> vec3<f32> {
+    let m = max(c.r, max(c.g, c.b));
+    if (m <= 0.0) {
+        return c;
+    }
+    return c * (tone_map_value(m, peak, headroom) / m);
+}
+
+// An HDR picture's texel (linear BT.2020, 1.0 at reference white, straight
+// alpha) as the target takes it: at its true brightness in HDR, up to the
+// headroom; tone mapped into an SDR frame (which only happens for a
+// frame or so after the window leaves an HDR display: in SDR, pictures
+// draw their 8-bit frames).
+fn blend_hdr_color(color: vec4<f32>, peak: f32, alpha_factor: f32) -> vec4<f32> {
+    let alpha = color.a * alpha_factor;
+    let linear = max(color.rgb, vec3<f32>(0.0));
+    var rgb: vec3<f32>;
+    if (globals.hdr_output != 0u) {
+        // Encoded as the interface is, past 1.0 for highlights: `fs_output`
+        // decodes it back exactly.
+        rgb = encode_extended(BT2020_TO_BT709 * tone_map(linear, peak, globals.output_headroom));
+    } else {
+        rgb = linear_to_srgb(saturate(BT2020_TO_BT709 * tone_map(linear, peak, 1.0)));
+    }
+    let multiplier = select(1.0, alpha, globals.premultiplied_alpha != 0u);
+    return vec4<f32>(rgb * multiplier, alpha);
 }
 
 
@@ -1261,7 +1352,8 @@ fn fs_mono_sprite(input: MonoSpriteVarying) -> @location(0) vec4<f32> {
 
 struct PolychromeSprite {
     order: u32,
-    pad: u32,
+    // An HDR picture's peak; 0 for an 8-bit sRGB one.
+    hdr_peak: f32,
     grayscale: u32,
     opacity: f32,
     bounds: Bounds,
@@ -1317,7 +1409,11 @@ fn fs_poly_sprite(input: PolySpriteVarying) -> @location(0) vec4<f32> {
         color = vec4<f32>(vec3<f32>(grayscale), sample.a);
     }
     let clip = content_mask_coverage(input.position.xy, sprite.content_mask);
-    return blend_color(color, sprite.opacity * saturate(0.5 - distance) * clip);
+    let coverage = sprite.opacity * saturate(0.5 - distance) * clip;
+    if (sprite.hdr_peak > 0.0) {
+        return blend_hdr_color(color, sprite.hdr_peak, coverage);
+    }
+    return blend_color(color, coverage);
 }
 
 // --- surfaces --- //
@@ -1569,10 +1665,45 @@ fn fs_backdrop(input: BackdropVarying) -> @location(0) vec4<f32> {
     // The blur is worked in half floats; writing it to the 8-bit frame
     // rounds a soft gradient into bands. Half a level of noise a pixel
     // (interleaved gradient noise, fixed to the pixel) dithers the
-    // rounding away, too fine to see as grain.
+    // rounding away, too fine to see as grain. HDR's target is half floats
+    // too, and needs none.
     let pixel = floor(input.position.xy);
     let noise = fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
-    let dithered = vec4<f32>(blurred.rgb + (noise - 0.5) / 255.0, blurred.a);
+    let dither = select((noise - 0.5) / 255.0, 0.0, globals.hdr_output != 0u);
+    let dithered = vec4<f32>(blurred.rgb + dither, blurred.a);
 
     return mix(original, dithered, coverage);
+}
+
+// --- output: an HDR frame from the scene drawn in encoded values --- //
+
+var t_output: texture_2d<f32>;
+
+struct OutputVarying {
+    @builtin(position) position: vec4<f32>,
+}
+
+// One triangle covering the frame.
+@vertex
+fn vs_output(@builtin(vertex_index) vertex_id: u32) -> OutputVarying {
+    let uv = vec2<f32>(f32((vertex_id << 1u) & 2u), f32(vertex_id & 2u));
+    var out = OutputVarying();
+    out.position = vec4<f32>(uv * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0), 0.0, 1.0);
+    return out;
+}
+
+// Each pixel decoded from the encoded target, with its alpha as it was
+// (premultiplied in a transparent window), converted to BT.2020 and scaled
+// to reference white. Written without blending.
+@fragment
+fn fs_output(input: OutputVarying) -> @location(0) vec4<f32> {
+    let encoded = textureLoad(t_output, vec2<i32>(floor(input.position.xy)), 0);
+    let premultiplied = globals.premultiplied_alpha != 0u;
+    let a = encoded.a;
+    var straight = encoded.rgb;
+    if (premultiplied) {
+        straight = select(vec3<f32>(0.0), encoded.rgb / a, a > 0.0);
+    }
+    let linear = BT709_TO_BT2020 * decode_extended(straight) * globals.output_white;
+    return vec4<f32>(select(linear, linear * a, premultiplied), a);
 }

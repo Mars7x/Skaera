@@ -233,69 +233,22 @@ impl super::Context {
 
         let queue_families = [self.queue_family_index];
 
-        let mut supported_formats = Vec::new();
-        let (format, surface_format) = if surface.swapchain.target_size[0] > 0 {
-            let format = surface.swapchain.format;
-            log::info!("Retaining current format: {:?}", format);
-            let vk_color_space = match (format, config.color_space) {
-                (crate::TextureFormat::Bgra8Unorm, crate::ColorSpace::Srgb) => {
-                    vk::ColorSpaceKHR::SRGB_NONLINEAR
-                }
-                (crate::TextureFormat::Bgra8Unorm, crate::ColorSpace::Linear) => {
-                    vk::ColorSpaceKHR::EXTENDED_SRGB_LINEAR_EXT
-                }
-                (crate::TextureFormat::Bgra8UnormSrgb, crate::ColorSpace::Linear) => {
-                    vk::ColorSpaceKHR::default()
-                }
-                _ => panic!(
-                    "Unexpected format {:?} under color space {:?}",
-                    format, config.color_space
-                ),
-            };
-            (
-                format,
-                vk::SurfaceFormatKHR {
-                    format: super::map_texture_format(format),
-                    color_space: vk_color_space,
-                },
-            )
-        } else {
-            supported_formats = unsafe {
-                khr_surface
-                    .get_physical_device_surface_formats(self.physical_device, surface.raw)
-                    .unwrap()
-            };
-            match config.color_space {
-                crate::ColorSpace::Linear => {
-                    let surface_format = vk::SurfaceFormatKHR {
-                        format: vk::Format::B8G8R8A8_UNORM,
-                        color_space: vk::ColorSpaceKHR::EXTENDED_SRGB_LINEAR_EXT,
-                    };
-                    if supported_formats.contains(&surface_format) {
-                        log::info!("Using linear SRGB color space");
-                        (crate::TextureFormat::Bgra8Unorm, surface_format)
-                    } else {
-                        (
-                            crate::TextureFormat::Bgra8UnormSrgb,
-                            vk::SurfaceFormatKHR {
-                                format: vk::Format::B8G8R8A8_SRGB,
-                                color_space: vk::ColorSpaceKHR::default(),
-                            },
-                        )
-                    }
-                }
-                crate::ColorSpace::Srgb => (
-                    crate::TextureFormat::Bgra8Unorm,
-                    vk::SurfaceFormatKHR {
-                        format: vk::Format::B8G8R8A8_UNORM,
-                        color_space: vk::ColorSpaceKHR::SRGB_NONLINEAR,
-                    },
-                ),
-            }
+        // Patched: the formats are queried on every configuration, and the
+        // pick follows `config.color_space`, so a reconfiguration can change
+        // the format (to 16-bit float for HDR and back). It used to keep the
+        // first configuration's format, and panicked on any format but
+        // `Bgra8Unorm(Srgb)`. See `pick_surface_format` and PATCHES.md.
+        let supported_formats = unsafe {
+            khr_surface
+                .get_physical_device_surface_formats(self.physical_device, surface.raw)
+                .unwrap()
         };
-        if !supported_formats.is_empty() && !supported_formats.contains(&surface_format) {
-            log::error!("Surface formats are incompatible: {:?}", supported_formats);
-        }
+        let (format, surface_format) = pick_surface_format(config.color_space, &supported_formats);
+        log::info!(
+            "Using surface format {:?} for {:?}",
+            surface_format,
+            config.color_space
+        );
 
         let vk_usage = super::resource::map_texture_usage(config.usage, crate::TexelAspects::COLOR);
         if !capabilities.supported_usage_flags.contains(vk_usage) {
@@ -396,5 +349,140 @@ impl super::Context {
             alpha,
             target_size,
         };
+    }
+}
+
+/// The swapchain format and Vulkan colour space for `color_space`, out of
+/// what the surface supports: the first of its candidates that's
+/// supported, falling back down the list to plain 8-bit sRGB, which every
+/// surface takes.
+fn pick_surface_format(
+    color_space: crate::ColorSpace,
+    supported: &[vk::SurfaceFormatKHR],
+) -> (crate::TextureFormat, vk::SurfaceFormatKHR) {
+    use crate::TextureFormat as Tf;
+    let srgb = (
+        Tf::Bgra8Unorm,
+        vk::Format::B8G8R8A8_UNORM,
+        vk::ColorSpaceKHR::SRGB_NONLINEAR,
+    );
+    let linear = (
+        Tf::Bgra8UnormSrgb,
+        vk::Format::B8G8R8A8_SRGB,
+        vk::ColorSpaceKHR::SRGB_NONLINEAR,
+    );
+    let candidates: &[(Tf, vk::Format, vk::ColorSpaceKHR)] = match color_space {
+        crate::ColorSpace::Srgb => &[srgb],
+        crate::ColorSpace::Linear => &[linear, srgb],
+        crate::ColorSpace::ExtendedLinear => &[
+            (
+                Tf::Rgba16Float,
+                vk::Format::R16G16B16A16_SFLOAT,
+                vk::ColorSpaceKHR::EXTENDED_SRGB_LINEAR_EXT,
+            ),
+            linear,
+            srgb,
+        ],
+        crate::ColorSpace::PassThroughFloat => &[
+            (
+                Tf::Rgba16Float,
+                vk::Format::R16G16B16A16_SFLOAT,
+                vk::ColorSpaceKHR::PASS_THROUGH_EXT,
+            ),
+            srgb,
+        ],
+    };
+    let wanted = |&&(_, format, color_space): &&(Tf, vk::Format, vk::ColorSpaceKHR)| {
+        supported.contains(&vk::SurfaceFormatKHR {
+            format,
+            color_space,
+        })
+    };
+    let &(format, vk_format, vk_color_space) =
+        candidates.iter().find(wanted).unwrap_or_else(|| {
+            log::warn!(
+                "No surface format for {:?} among {:?}; using 8-bit sRGB",
+                color_space,
+                supported
+            );
+            &srgb
+        });
+    (
+        format,
+        vk::SurfaceFormatKHR {
+            format: vk_format,
+            color_space: vk_color_space,
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn format(format: vk::Format, color_space: vk::ColorSpaceKHR) -> vk::SurfaceFormatKHR {
+        vk::SurfaceFormatKHR {
+            format,
+            color_space,
+        }
+    }
+
+    #[test]
+    fn surface_formats_follow_the_colour_space_and_fall_back() {
+        use crate::{ColorSpace, TextureFormat as Tf};
+        let mesa_on_mutter = [
+            format(
+                vk::Format::B8G8R8A8_UNORM,
+                vk::ColorSpaceKHR::SRGB_NONLINEAR,
+            ),
+            format(vk::Format::B8G8R8A8_SRGB, vk::ColorSpaceKHR::SRGB_NONLINEAR),
+            format(
+                vk::Format::R16G16B16A16_SFLOAT,
+                vk::ColorSpaceKHR::SRGB_NONLINEAR,
+            ),
+            format(
+                vk::Format::R16G16B16A16_SFLOAT,
+                vk::ColorSpaceKHR::PASS_THROUGH_EXT,
+            ),
+            format(
+                vk::Format::B8G8R8A8_UNORM,
+                vk::ColorSpaceKHR::PASS_THROUGH_EXT,
+            ),
+        ];
+        let pick =
+            |space, supported: &[vk::SurfaceFormatKHR]| pick_surface_format(space, supported).0;
+        assert_eq!(pick(ColorSpace::Srgb, &mesa_on_mutter), Tf::Bgra8Unorm);
+        assert_eq!(
+            pick(ColorSpace::Linear, &mesa_on_mutter),
+            Tf::Bgra8UnormSrgb
+        );
+        assert_eq!(
+            pick_surface_format(ColorSpace::PassThroughFloat, &mesa_on_mutter).1,
+            format(
+                vk::Format::R16G16B16A16_SFLOAT,
+                vk::ColorSpaceKHR::PASS_THROUGH_EXT
+            )
+        );
+        // No scRGB on Mutter: extended linear falls back to 8-bit linear,
+        // never 8-bit UNORM with an extended colour space.
+        assert_eq!(
+            pick(ColorSpace::ExtendedLinear, &mesa_on_mutter),
+            Tf::Bgra8UnormSrgb
+        );
+        // A surface with only plain sRGB: everything comes down to it, no
+        // panic.
+        let plain = [format(
+            vk::Format::B8G8R8A8_UNORM,
+            vk::ColorSpaceKHR::SRGB_NONLINEAR,
+        )];
+        for space in [
+            ColorSpace::Srgb,
+            ColorSpace::Linear,
+            ColorSpace::ExtendedLinear,
+            ColorSpace::PassThroughFloat,
+        ] {
+            assert_eq!(pick(space, &plain), Tf::Bgra8Unorm, "{space:?}");
+        }
+        assert_eq!(pick(ColorSpace::PassThroughFloat, &[]), Tf::Bgra8Unorm);
     }
 }

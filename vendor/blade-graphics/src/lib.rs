@@ -1106,11 +1106,29 @@ pub enum DisplaySync {
     Tear,
 }
 
+/// How a surface's colours are meant, which picks its format.
+///
+/// Patched (PATCHES.md): `Linear` used to ask for 8-bit UNORM with the
+/// extended (scRGB) colour space, which no 8-bit format can carry and Mesa
+/// never offers on Mutter, so it always fell back; it's now plainly the sRGB
+/// format, and scRGB and pass-through are their own variants.
 #[derive(Copy, Clone, Debug, Default, Hash, Eq, PartialEq)]
 pub enum ColorSpace {
+    /// Shaders write linear light; an 8-bit sRGB format encodes it
+    /// (`B8G8R8A8_SRGB`, sRGB non-linear).
     #[default]
     Linear,
+    /// Shaders write sRGB-encoded values into 8-bit UNORM
+    /// (`B8G8R8A8_UNORM`, sRGB non-linear).
     Srgb,
+    /// scRGB: 16-bit float, linear, sRGB primaries, values beyond 0 to 1
+    /// (`EXTENDED_SRGB_LINEAR_EXT`), where the surface offers it; else as
+    /// `Linear`.
+    ExtendedLinear,
+    /// 16-bit float with `PASS_THROUGH_EXT`: the driver says nothing about
+    /// the colours, and the application tells the compositor itself (as
+    /// GTK does with Wayland's colour management). Else as `Srgb`.
+    PassThroughFloat,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

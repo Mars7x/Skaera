@@ -804,6 +804,15 @@ impl VisualTestContext {
         self.simulate_window_resize(self.window, size)
     }
 
+    /// The window moving to a display that shows `colour` (an HDR one, say),
+    /// as the compositor would tell it.
+    pub fn simulate_display_colour(&mut self, colour: crate::DisplayColour) {
+        self.cx
+            .test_window(self.window)
+            .simulate_display_colour(colour);
+        self.run_until_parked();
+    }
+
     /// The window's accessibility nodes, as a screen reader has them:
     /// each one's role, label, and toggled and selected states.
     pub fn a11y_nodes(

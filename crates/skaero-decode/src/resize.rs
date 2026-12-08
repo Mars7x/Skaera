@@ -50,6 +50,43 @@ pub(crate) fn resize_rgba(source: &RgbaImage, width: u32, height: u32, opaque: b
     output
 }
 
+/// Scales straight-alpha linear RGBA pixels in 32-bit float (HDR pictures,
+/// already linear) from `width` × `height` to `out_width` × `out_height`.
+pub(crate) fn resize_rgba_f32(
+    source: &[f32],
+    width: u32,
+    height: u32,
+    out_width: u32,
+    out_height: u32,
+) -> Vec<f32> {
+    if (width, height) == (out_width, out_height) {
+        return source.to_vec();
+    }
+    let (out_width, out_height) = (out_width.max(1), out_height.max(1));
+    let source = fast_image_resize::images::ImageRef::new(
+        width,
+        height,
+        bytemuck::cast_slice(source),
+        PixelType::F32x4,
+    )
+    .expect("width × height RGBA floats");
+    let mut output = vec![0f32; out_width as usize * out_height as usize * 4];
+    let mut output_view = Image::from_slice_u8(
+        out_width,
+        out_height,
+        bytemuck::cast_slice_mut(&mut output),
+        PixelType::F32x4,
+    )
+    .expect("sized");
+    let options = ResizeOptions::new()
+        .resize_alg(ResizeAlg::Convolution(FilterType::CatmullRom))
+        .use_alpha(true);
+    Resizer::new()
+        .resize(&source, &mut output_view, &options)
+        .expect("source and destination are both F32x4");
+    output
+}
+
 /// A read-only view of an `RgbaImage` for `fast_image_resize`.
 fn image_view(source: &RgbaImage) -> fast_image_resize::images::ImageRef<'_> {
     let (width, height) = source.dimensions();
@@ -87,6 +124,21 @@ mod tests {
         let scaled = resize_rgba(&source, 8, 1, true);
         let middle = scaled.get_pixel(4, 0)[0];
         assert!((180..=196).contains(&middle), "{middle}");
+    }
+
+    #[test]
+    fn float_pictures_scale_and_keep_highlights() {
+        // Linear light averaged as is: a 4.0 highlight beside black is 2.0.
+        let source: Vec<f32> = (0..16 * 4)
+            .flat_map(|x| {
+                let v = if x % 2 == 0 { 4.0 } else { 0.0 };
+                [v, v, v, 1.0]
+            })
+            .collect();
+        let scaled = resize_rgba_f32(&source, 16, 4, 4, 1);
+        assert_eq!(scaled.len(), 4 * 4);
+        assert!((scaled[4] - 2.0).abs() < 0.1, "{scaled:?}");
+        assert!((scaled[7] - 1.0).abs() < 1e-3);
     }
 
     #[test]

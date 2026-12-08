@@ -4,7 +4,7 @@
 use super::backdrop::{
     self, BackdropInstance, BackdropParams, BackdropTextures, BlurParams, BlurRegion,
 };
-use super::{BladeAtlas, BladeContext};
+use super::{BladeAtlas, BladeContext, FrameFormat};
 use crate::{
     Backdrop, Background, Bounds, ContentMask, DevicePixels, GpuSpecs, MonochromeSprite, Path, Point,
     PolychromeSprite, PrimitiveBatch, Quad, ScaledPixels, Scene, Shadow, Size, Underline,
@@ -21,7 +21,32 @@ const MAX_FRAME_TIME_MS: u32 = 10000;
 struct GlobalParams {
     viewport_size: [f32; 2],
     premultiplied_alpha: u32,
-    pad: u32,
+    /// 1 when frames are HDR (`OutputColour::Hdr`): linear BT.2020.
+    hdr_output: u32,
+    /// What reference white is written as, in HDR.
+    output_white: f32,
+    /// How far above reference white HDR pictures may go, in HDR.
+    output_headroom: f32,
+    pad: [u32; 2],
+}
+
+/// What a window's frames hold.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum OutputColour {
+    /// 8-bit sRGB-encoded values, blended as they are: SDR, as always.
+    Sdr,
+    /// 16-bit float, linear light with BT.2020 primaries: HDR. The scene is
+    /// drawn and blended in sRGB-encoded values, exactly as in SDR, into
+    /// a 16-bit target (HDR pictures encoded past 1.0), and a last pass
+    /// converts it into the frame (`shaders.wgsl`, `fs_output`).
+    Hdr {
+        /// The value reference white is written as: the frames are
+        /// described as extended linear from the display's minimum to its
+        /// peak luminance, so this is (reference − min) / (peak − min).
+        white: f32,
+        /// How far above reference white HDR pictures may go: 1 / `white`.
+        headroom: f32,
+    },
 }
 
 //Note: we can't use `Bounds` directly here because
@@ -165,6 +190,13 @@ struct ShaderBlurData {
     b_blur_regions: gpu::BufferPiece,
 }
 
+/// HDR's last pass: the scene, drawn in encoded values, into the frame.
+#[derive(blade_macros::ShaderData)]
+struct ShaderOutputData {
+    globals: GlobalParams,
+    t_output: gpu::TextureView,
+}
+
 #[derive(blade_macros::ShaderData)]
 struct ShaderBackdropsData {
     globals: GlobalParams,
@@ -209,6 +241,7 @@ struct BladePipelines {
     blur_down: gpu::RenderPipeline,
     blur_gaussian: gpu::RenderPipeline,
     backdrops: gpu::RenderPipeline,
+    output: gpu::RenderPipeline,
 }
 
 impl BladePipelines {
@@ -442,6 +475,24 @@ impl BladePipelines {
                 }],
                 multisample_state: gpu::MultisampleState::default(),
             }),
+            output: gpu.create_render_pipeline(gpu::RenderPipelineDesc {
+                name: "output",
+                data_layouts: &[&ShaderOutputData::layout()],
+                vertex: shader.at("vs_output"),
+                vertex_fetches: &[],
+                primitive: gpu::PrimitiveState {
+                    topology: gpu::PrimitiveTopology::TriangleList,
+                    ..Default::default()
+                },
+                depth_stencil: None,
+                fragment: Some(shader.at("fs_output")),
+                color_targets: &[gpu::ColorTargetState {
+                    format: surface_info.format,
+                    blend: None,
+                    write_mask: gpu::ColorWrites::default(),
+                }],
+                multisample_state: gpu::MultisampleState::default(),
+            }),
         }
     }
 
@@ -458,6 +509,7 @@ impl BladePipelines {
         gpu.destroy_render_pipeline(&mut self.blur_down);
         gpu.destroy_render_pipeline(&mut self.blur_gaussian);
         gpu.destroy_render_pipeline(&mut self.backdrops);
+        gpu.destroy_render_pipeline(&mut self.output);
     }
 }
 
@@ -491,6 +543,12 @@ pub struct BladeRenderer {
     /// Dma-bufs imported, by their key, and the frame count.
     dma_bufs: std::collections::HashMap<u64, DmaBufImport>,
     frame_count: u64,
+    /// What the frames hold: SDR, or HDR (`set_output`).
+    output: OutputColour,
+    /// In HDR, what the scene is drawn into, in sRGB-encoded values as an
+    /// SDR frame would hold them (16-bit float, the frame's size), before
+    /// the output pass converts it into the frame.
+    hdr_scene: Option<(gpu::Texture, gpu::TextureView)>,
 }
 
 impl BladeRenderer {
@@ -512,6 +570,8 @@ impl BladeRenderer {
             size: config.size,
             usage: gpu::TextureUsage::TARGET,
             display_sync: gpu::DisplaySync::Recent,
+            // Unused (frames aren't a Vulkan swapchain's): the frames'
+            // format is `FrameFormat`, set by `set_output`.
             color_space: gpu::ColorSpace::Srgb,
             allow_exclusive_full_screen: false,
             transparent: config.transparent,
@@ -584,7 +644,115 @@ impl BladeRenderer {
             rendering_parameters,
             dma_bufs: std::collections::HashMap::new(),
             frame_count: 0,
+            output: OutputColour::Sdr,
+            hdr_scene: None,
         })
+    }
+
+    /// The shaders' globals for this frame.
+    fn globals(&self) -> GlobalParams {
+        let (hdr_output, output_white, output_headroom) = match self.output {
+            OutputColour::Sdr => (0, 1.0, 1.0),
+            OutputColour::Hdr { white, headroom } => (1, white, headroom),
+        };
+        GlobalParams {
+            viewport_size: [
+                self.surface_config.size.width as f32,
+                self.surface_config.size.height as f32,
+            ],
+            premultiplied_alpha: match self.surface.info().alpha {
+                gpu::AlphaMode::Ignored | gpu::AlphaMode::PostMultiplied => 0,
+                gpu::AlphaMode::PreMultiplied => 1,
+            },
+            hdr_output,
+            output_white,
+            output_headroom,
+            pad: [0; 2],
+        }
+    }
+
+    /// Whether this window's frames can be HDR (16-bit float): the GPU
+    /// can draw and share them, and the compositor takes them.
+    pub(crate) fn hdr_frames_supported(&self) -> bool {
+        self.surface.half_float_supported()
+    }
+
+    /// Draws HDR or SDR frames from the next one on, with new images and
+    /// pipelines when that changes their format. HDR where the frames
+    /// can't be HDR stays SDR. Returns what the frames now hold.
+    pub(crate) fn set_output(&mut self, output: OutputColour) -> OutputColour {
+        let format = match output {
+            OutputColour::Sdr => FrameFormat::Bgra8,
+            OutputColour::Hdr { .. } if self.hdr_frames_supported() => FrameFormat::Rgba16Float,
+            OutputColour::Hdr { .. } => return self.output,
+        };
+        self.output = output;
+        if format != self.surface.format() {
+            self.wait_for_gpu();
+            self.surface.set_format(format);
+            self.recreate_format_dependents();
+        }
+        self.output
+    }
+
+    /// Everything made in the frames' format: the pipelines, the path
+    /// textures and the backdrop blur's copy of the frame.
+    fn recreate_format_dependents(&mut self) {
+        self.pipelines.destroy(&self.gpu);
+        self.pipelines = BladePipelines::new(
+            &self.gpu,
+            self.surface.info(),
+            self.rendering_parameters.path_sample_count,
+        );
+        self.backdrop_textures.destroy(&self.gpu);
+        self.backdrop_textures = BackdropTextures::new(self.surface.info().format);
+        self.recreate_path_textures();
+    }
+
+    fn recreate_path_textures(&mut self) {
+        let size = self.surface_config.size;
+        self.gpu.destroy_texture(self.path_intermediate_texture);
+        self.gpu
+            .destroy_texture_view(self.path_intermediate_texture_view);
+        if let Some(msaa_texture) = self.path_intermediate_msaa_texture {
+            self.gpu.destroy_texture(msaa_texture);
+        }
+        if let Some(msaa_view) = self.path_intermediate_msaa_texture_view {
+            self.gpu.destroy_texture_view(msaa_view);
+        }
+        let (path_intermediate_texture, path_intermediate_texture_view) =
+            create_path_intermediate_texture(
+                &self.gpu,
+                self.surface.info().format,
+                size.width,
+                size.height,
+            );
+        self.path_intermediate_texture = path_intermediate_texture;
+        self.path_intermediate_texture_view = path_intermediate_texture_view;
+        let (path_intermediate_msaa_texture, path_intermediate_msaa_texture_view) =
+            create_msaa_texture_if_needed(
+                &self.gpu,
+                self.surface.info().format,
+                size.width,
+                size.height,
+                self.rendering_parameters.path_sample_count,
+            )
+            .unzip();
+        self.path_intermediate_msaa_texture = path_intermediate_msaa_texture;
+        self.path_intermediate_msaa_texture_view = path_intermediate_msaa_texture_view;
+
+        if let Some((texture, view)) = self.hdr_scene.take() {
+            self.gpu.destroy_texture_view(view);
+            self.gpu.destroy_texture(texture);
+        }
+        if self.surface.format() == FrameFormat::Rgba16Float {
+            self.hdr_scene = Some(create_path_intermediate_texture(
+                &self.gpu,
+                self.surface.info().format,
+                size.width,
+                size.height,
+            ));
+        }
     }
 
     fn wait_for_gpu(&mut self) {
@@ -631,35 +799,7 @@ impl BladeRenderer {
             self.wait_for_gpu();
             self.surface_config.size = gpu_size;
             self.reconfigure();
-            self.gpu.destroy_texture(self.path_intermediate_texture);
-            self.gpu
-                .destroy_texture_view(self.path_intermediate_texture_view);
-            if let Some(msaa_texture) = self.path_intermediate_msaa_texture {
-                self.gpu.destroy_texture(msaa_texture);
-            }
-            if let Some(msaa_view) = self.path_intermediate_msaa_texture_view {
-                self.gpu.destroy_texture_view(msaa_view);
-            }
-            let (path_intermediate_texture, path_intermediate_texture_view) =
-                create_path_intermediate_texture(
-                    &self.gpu,
-                    self.surface.info().format,
-                    gpu_size.width,
-                    gpu_size.height,
-                );
-            self.path_intermediate_texture = path_intermediate_texture;
-            self.path_intermediate_texture_view = path_intermediate_texture_view;
-            let (path_intermediate_msaa_texture, path_intermediate_msaa_texture_view) =
-                create_msaa_texture_if_needed(
-                    &self.gpu,
-                    self.surface.info().format,
-                    gpu_size.width,
-                    gpu_size.height,
-                    self.rendering_parameters.path_sample_count,
-                )
-                .unzip();
-            self.path_intermediate_msaa_texture = path_intermediate_msaa_texture;
-            self.path_intermediate_msaa_texture_view = path_intermediate_msaa_texture_view;
+            self.recreate_path_textures();
         }
     }
 
@@ -744,6 +884,12 @@ impl BladeRenderer {
                 finish_op: gpu::FinishOp::Store,
             }
         };
+        // The intermediate texture is always premultiplied.
+        let globals = GlobalParams {
+            viewport_size: [width, height],
+            premultiplied_alpha: 0,
+            ..self.globals()
+        };
         if let mut pass = self.command_encoder.render(
             "rasterize paths",
             gpu::RenderTargetSet {
@@ -751,11 +897,6 @@ impl BladeRenderer {
                 depth_stencil: None,
             },
         ) {
-            let globals = GlobalParams {
-                viewport_size: [width, height],
-                premultiplied_alpha: 0,
-                pad: 0,
-            };
             let mut encoder = pass.with(&self.pipelines.path_rasterization);
 
             let mut vertices = Vec::new();
@@ -856,6 +997,10 @@ impl BladeRenderer {
             self.gpu.destroy_texture_view(msaa_view);
         }
         self.backdrop_textures.destroy(&self.gpu);
+        if let Some((texture, view)) = self.hdr_scene.take() {
+            self.gpu.destroy_texture_view(view);
+            self.gpu.destroy_texture(texture);
+        }
         for (_, import) in self.dma_bufs.drain() {
             self.gpu.destroy_texture_view(import.view);
             self.gpu.destroy_texture(import.texture);
@@ -1051,24 +1196,23 @@ impl BladeRenderer {
 
         let frame = self.surface.frame(index);
         self.command_encoder.init_texture(frame.texture());
-
-        let globals = GlobalParams {
-            viewport_size: [
-                self.surface_config.size.width as f32,
-                self.surface_config.size.height as f32,
-            ],
-            premultiplied_alpha: match self.surface.info().alpha {
-                gpu::AlphaMode::Ignored | gpu::AlphaMode::PostMultiplied => 0,
-                gpu::AlphaMode::PreMultiplied => 1,
-            },
-            pad: 0,
+        // In HDR the scene is drawn into its own target, then converted
+        // into the frame (`fs_output`); in SDR, into the frame itself.
+        let (target, target_view) = match self.hdr_scene {
+            Some((texture, view)) => {
+                self.command_encoder.init_texture(texture);
+                (texture, view)
+            }
+            None => (frame.texture(), frame.texture_view()),
         };
+
+        let globals = self.globals();
 
         let mut pass = self.command_encoder.render(
             "main",
             gpu::RenderTargetSet {
                 colors: &[gpu::RenderTarget {
-                    view: frame.texture_view(),
+                    view: target_view,
                     init_op: gpu::InitOp::Clear(gpu::TextureColor::TransparentBlack),
                     finish_op: gpu::FinishOp::Store,
                 }],
@@ -1118,7 +1262,7 @@ impl BladeRenderer {
                         "main",
                         gpu::RenderTargetSet {
                             colors: &[gpu::RenderTarget {
-                                view: frame.texture_view(),
+                                view: target_view,
                                 init_op: gpu::InitOp::Load,
                                 finish_op: gpu::FinishOp::Store,
                             }],
@@ -1247,13 +1391,13 @@ impl BladeRenderer {
                 PrimitiveBatch::Backdrops(mut backdrops) => {
                     while !backdrops.is_empty() {
                         drop(pass);
-                        let (consumed, blurred) = self.blur_backdrops(frame.texture(), backdrops);
+                        let (consumed, blurred) = self.blur_backdrops(target, backdrops);
                         backdrops = &backdrops[consumed..];
                         pass = self.command_encoder.render(
                             "main",
                             gpu::RenderTargetSet {
                                 colors: &[gpu::RenderTarget {
-                                    view: frame.texture_view(),
+                                    view: target_view,
                                     init_op: gpu::InitOp::Load,
                                     finish_op: gpu::FinishOp::Store,
                                 }],
@@ -1289,6 +1433,30 @@ impl BladeRenderer {
             }
         }
         drop(pass);
+
+        if self.hdr_scene.is_some() {
+            if let mut pass = self.command_encoder.render(
+                "output",
+                gpu::RenderTargetSet {
+                    colors: &[gpu::RenderTarget {
+                        view: frame.texture_view(),
+                        init_op: gpu::InitOp::DontCare,
+                        finish_op: gpu::FinishOp::Store,
+                    }],
+                    depth_stencil: None,
+                },
+            ) {
+                let mut encoder = pass.with(&self.pipelines.output);
+                encoder.bind(
+                    0,
+                    &ShaderOutputData {
+                        globals,
+                        t_output: target_view,
+                    },
+                );
+                encoder.draw(0, 3, 0, 1);
+            }
+        }
 
         self.surface.record_readback(&mut self.command_encoder, index);
         // A dma-buf frame's drawing also comes back as a sync file.
@@ -1467,5 +1635,35 @@ impl RenderingParameters {
             ratios[2] * NORM13,
             ratios[3] * NORM24,
         ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::GlobalParams;
+    use crate::PolychromeSprite;
+
+    /// The shader structs this change touched are the size their Rust
+    /// mirrors are (Blade checks every one when a window opens; this
+    /// catches it without a GPU).
+    #[test]
+    fn shader_structs_match_their_rust_mirrors() {
+        let source = include_str!("shaders.wgsl");
+        let module = naga::front::wgsl::parse_str(source).unwrap();
+        let mut layouter = naga::proc::Layouter::default();
+        layouter.update(module.to_ctx()).unwrap();
+        let size = |name: &str| {
+            let (handle, _) = module
+                .types
+                .iter()
+                .find(|(_, ty)| ty.name.as_deref() == Some(name))
+                .unwrap_or_else(|| panic!("no {name} in the shaders"));
+            layouter[handle].size as usize
+        };
+        assert_eq!(size("GlobalParams"), std::mem::size_of::<GlobalParams>());
+        assert_eq!(
+            size("PolychromeSprite"),
+            std::mem::size_of::<PolychromeSprite>()
+        );
     }
 }

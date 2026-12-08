@@ -1,4 +1,5 @@
 mod app_menu;
+pub(crate) mod display_colour;
 mod headless;
 mod keyboard;
 mod linux;
@@ -37,6 +38,7 @@ use strum::EnumIter;
 use uuid::Uuid;
 
 pub use app_menu::*;
+pub use display_colour::DisplayColour;
 pub(crate) use headless::*;
 pub use keyboard::*;
 pub(crate) use linux::*;
@@ -464,6 +466,12 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn on_hit_test_window_control(&self, callback: Box<dyn FnMut() -> Option<WindowControlArea>>);
     fn on_close(&self, callback: Box<dyn FnOnce()>);
     fn on_appearance_changed(&self, callback: Box<dyn FnMut()>);
+    /// What the window's display can show, and whether it's drawn in HDR.
+    fn display_colour(&self) -> DisplayColour {
+        DisplayColour::SDR
+    }
+    /// Called when [`PlatformWindow::display_colour`] changes.
+    fn on_display_colour_changed(&self, _callback: Box<dyn FnMut()>) {}
     fn draw(&self, scene: &Scene);
     fn completed_frame(&self) {}
     /// Called when the window needs drawing: for a platform whose frames
@@ -729,6 +737,7 @@ impl AtlasKey {
             }
             AtlasKey::BlurredGlyph(..) => AtlasTextureKind::Monochrome,
             AtlasKey::Svg(_) => AtlasTextureKind::Monochrome,
+            AtlasKey::Image(params) if params.hdr => AtlasTextureKind::PolychromeHdr,
             AtlasKey::Image(_) => AtlasTextureKind::Polychrome,
         }
     }
@@ -784,6 +793,8 @@ pub(crate) struct AtlasTextureId {
 pub(crate) enum AtlasTextureKind {
     Monochrome = 0,
     Polychrome = 1,
+    /// HDR pictures' frames: RGBA in 16-bit float, linear BT.2020.
+    PolychromeHdr = 2,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

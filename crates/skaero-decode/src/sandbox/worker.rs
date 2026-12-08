@@ -206,6 +206,8 @@ fn respond_decoded(
         info: decoded.info,
         frames: decoded.frames.len() as u32,
         memfd_len: len as u64,
+        color_space: decoded.color_space,
+        peak: decoded.hdr.as_ref().map_or(1.0, |hdr| hdr.peak),
     };
     drop(decoded);
     let sent = protocol::send(socket, &[&response.encode()], Some(memfd.as_fd()));

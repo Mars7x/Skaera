@@ -5,15 +5,18 @@
 //! what can't be: `still.jxl` (64 × 48, lossless, made with zune-jpegxl:
 //! red rising to the right, green rising downwards, blue 64, the right half
 //! at half alpha), `animated.jxl` (five numbered frames, from jxl-rs's test
-//! data, BSD-3-Clause, The JPEG XL Project Authors) and `animated.webp`
-//! (16 × 12: red, green and blue frames of 100 ms, made with ImageMagick).
+//! data, BSD-3-Clause, The JPEG XL Project Authors), `animated.webp`
+//! (16 × 12: red, green and blue frames of 100 ms, made with ImageMagick),
+//! and two HDR JPEG XLs made with ffmpeg's libjxl, lossless, 64 × 16 in four
+//! grey bands, BT.2020: `hdr_pq.jxl` (PQ: 0, 203, 1000 and 4000 cd/m²) and
+//! `hdr_hlg.jxl` (HLG signal 0, 0.75, 1 and 0.5).
 
 use image::{
     Delay, Frame, ImageEncoder, Rgba, RgbaImage,
     codecs::{gif::GifEncoder, jpeg::JpegEncoder, png::PngEncoder, webp::WebPEncoder},
 };
 use skaero_decode::{
-    DecodeTarget, DecodedImage, ImageColorSpace, decode_first_frame, decode_image, probe_image,
+    DecodeTarget, DecodedImage, ImageColorSpace, decode_first_frame, decode_image, hdr, probe_image,
 };
 use std::time::Duration;
 
@@ -391,4 +394,119 @@ fn the_first_frame_alone_is_an_animation_s_first_frame() {
         assert_eq!(first.info, all.info, "{name}");
         assert_eq!(first.frames[0].buffer(), all.frames[0].buffer(), "{name}");
     }
+}
+
+/// An HDR frame's pixel, as linear RGBA floats.
+fn hdr_rgba(decoded: &DecodedImage, x: u32, y: u32) -> [f32; 4] {
+    let frame = &decoded.hdr.as_ref().expect("HDR frames").frames[0];
+    let at = ((y * frame.width + x) * 4) as usize;
+    [0, 1, 2, 3].map(|i| frame.pixels[at + i].to_f32())
+}
+
+fn close(got: f32, want: f32, tolerance: f32) -> bool {
+    (got - want).abs() <= tolerance * want.abs().max(1.0)
+}
+
+#[test]
+fn pq_jxl_decodes_to_linear_light_at_reference_white() {
+    let decoded = decode_image(&fixture("hdr_pq.jxl"), DecodeTarget::ORIGINAL).unwrap();
+    assert_eq!(decoded.color_space, ImageColorSpace::Pq);
+    assert!(decoded.color_space.is_hdr());
+    assert_eq!(decoded.size(), (64, 16));
+    let hdr_frames = decoded.hdr.as_ref().unwrap();
+    assert_eq!(hdr_frames.frames.len(), 1);
+    // Bands: black, 203 cd/m² (1.0), 1000 (4.93) and 4000 (19.7).
+    for (x, want) in [
+        (8, 0.0),
+        (24, 1.0),
+        (40, 1000.0 / 203.0),
+        (56, 4000.0 / 203.0),
+    ] {
+        let [r, g, b, a] = hdr_rgba(&decoded, x, 8);
+        assert!(close(r, want, 0.01), "band at {x}: {r} for {want}");
+        assert!(close(g, r, 1e-3) && close(b, r, 1e-3), "grey stays grey");
+        assert_eq!(a, 1.0);
+    }
+    assert!(
+        close(hdr_frames.peak, 4000.0 / 203.0, 0.01),
+        "{}",
+        hdr_frames.peak
+    );
+    // The SDR frames are tone mapped: black, a light reference white below
+    // full white, and the highlights brighter still but never past white,
+    // in order.
+    let sdr: Vec<u8> = [8, 24, 40, 56].map(|x| rgba(&decoded, 0, x, 8)[0]).to_vec();
+    assert_eq!(sdr[0], 0);
+    assert!(
+        sdr[1] > 150 && sdr[1] < sdr[2] && sdr[2] < sdr[3],
+        "{sdr:?}"
+    );
+}
+
+#[test]
+fn hlg_jxl_puts_75_percent_at_reference_white() {
+    let decoded = decode_image(&fixture("hdr_hlg.jxl"), DecodeTarget::ORIGINAL).unwrap();
+    assert_eq!(decoded.color_space, ImageColorSpace::Hlg);
+    // HLG 0.75 is reference white on the nominal 1000 cd/m² display, and
+    // full signal its peak.
+    assert!(close(hdr_rgba(&decoded, 24, 8)[0], 1.0, 0.02));
+    assert!(close(hdr_rgba(&decoded, 40, 8)[0], 1000.0 / 203.0, 0.02));
+    assert!(hdr_rgba(&decoded, 56, 8)[0] < 1.0);
+    assert_eq!(hdr_rgba(&decoded, 8, 8)[0], 0.0);
+}
+
+#[test]
+fn hdr_pictures_scale_down_in_both_forms() {
+    let decoded = decode_image(&fixture("hdr_pq.jxl"), fit(16, 16)).unwrap();
+    assert_eq!(decoded.size(), (16, 4));
+    let frame = &decoded.hdr.as_ref().unwrap().frames[0];
+    assert_eq!((frame.width, frame.height), (16, 4));
+    assert_eq!(frame.pixels.len(), 16 * 4 * 4);
+    // The 1000 cd/m² band is still that bright in the middle.
+    assert!(close(hdr_rgba(&decoded, 10, 2)[0], 1000.0 / 203.0, 0.05));
+}
+
+/// A 16-bit RGB PNG with a `cICP` chunk.
+fn png_with_cicp(cicp: [u8; 4], samples: &[[u16; 3]]) -> Vec<u8> {
+    let mut out = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut out, samples.len() as u32, 1);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Sixteen);
+        let mut writer = encoder.write_header().unwrap();
+        writer
+            .write_chunk(png::chunk::ChunkType(*b"cICP"), &cicp)
+            .unwrap();
+        let data: Vec<u8> = samples
+            .iter()
+            .flat_map(|pixel| pixel.iter().flat_map(|v| v.to_be_bytes()))
+            .collect();
+        writer.write_image_data(&data).unwrap();
+    }
+    out
+}
+
+#[test]
+fn a_16_bit_png_with_cicp_pq_is_hdr() {
+    let code = |nits: f32| (hdr::pq_inverse_eotf(nits) * 65535.0).round() as u16;
+    let bytes = png_with_cicp(
+        [9, 16, 0, 1],
+        &[[code(203.0); 3], [code(1000.0); 3], [0, 0, 0]],
+    );
+    let decoded = decode_image(&bytes, DecodeTarget::ORIGINAL).unwrap();
+    assert_eq!(decoded.color_space, ImageColorSpace::Pq);
+    assert!(close(hdr_rgba(&decoded, 0, 0)[0], 1.0, 0.01));
+    assert!(close(hdr_rgba(&decoded, 1, 0)[0], 1000.0 / 203.0, 0.01));
+    assert_eq!(hdr_rgba(&decoded, 2, 0), [0.0, 0.0, 0.0, 1.0]);
+    // HLG too, at BT.709 primaries.
+    let bytes = png_with_cicp([1, 18, 0, 1], &[[49151; 3]]);
+    let decoded = decode_image(&bytes, DecodeTarget::ORIGINAL).unwrap();
+    assert_eq!(decoded.color_space, ImageColorSpace::Hlg);
+    assert!(close(hdr_rgba(&decoded, 0, 0)[0], 1.0, 0.02));
+    // A cICP saying sRGB leaves the PNG to the SDR decoder.
+    let bytes = png_with_cicp([1, 13, 0, 1], &[[65535, 0, 0]]);
+    let decoded = decode_image(&bytes, DecodeTarget::ORIGINAL).unwrap();
+    assert_eq!(decoded.color_space, ImageColorSpace::Srgb);
+    assert!(decoded.hdr.is_none());
+    assert_eq!(rgba(&decoded, 0, 0, 0), [255, 0, 0, 255]);
 }

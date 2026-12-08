@@ -20,6 +20,7 @@ use wayland_client::{
     Proxy,
     protocol::{wl_buffer, wl_shm, wl_surface},
 };
+use wayland_protocols::ext::background_effect::v1::client::ext_background_effect_surface_v1;
 use wayland_protocols::wp::linux_dmabuf::zv1::client::zwp_linux_buffer_params_v1;
 use wayland_protocols::wp::fractional_scale::v1::client::wp_fractional_scale_v1;
 use wayland_protocols::wp::viewporter::client::wp_viewport;
@@ -29,7 +30,7 @@ use wayland_protocols::xdg::shell::client::{xdg_popup, xdg_positioner, xdg_surfa
 use wayland_protocols_plasma::blur::client::org_kde_kwin_blur;
 
 use super::{display::WaylandDisplay, serial::SerialKind};
-use crate::render::blade::{BladeContext, BladeRenderer, BladeSurfaceConfig};
+use crate::render::blade::{ARGB8888, BladeContext, BladeRenderer, BladeSurfaceConfig, XRGB8888};
 use crate::{
     AnyWindowHandle, Bounds, Decorations, Globals, GpuSpecs, Modifiers, Output, Pixels,
     PlatformDisplay, PlatformInput, Point, PromptButton, PromptLevel, RequestFrameOptions,
@@ -50,6 +51,11 @@ pub(crate) struct Pacing {
     last_frame: Cell<Option<Instant>>,
     scheduled: Cell<bool>,
     loop_handle: LoopHandle<'static, WaylandClientStatePtr>,
+    /// A frame was drawn since the last frame callback.
+    presented: Cell<bool>,
+    /// An idle frame (nothing drawn) wasn't committed, so its request for
+    /// the next frame callback waits to be (see `completed_frame`).
+    held_commit: Cell<bool>,
 }
 /// How long without a frame before the compositor counts as holding them
 /// back; it asks every refresh while the window shows.
@@ -68,6 +74,7 @@ pub(crate) struct Callbacks {
     should_close: Option<Box<dyn FnMut() -> bool>>,
     close: Option<Box<dyn FnOnce()>>,
     appearance_changed: Option<Box<dyn FnMut()>>,
+    pub(super) display_colour_changed: Option<Box<dyn FnMut()>>,
 }
 
 
@@ -91,9 +98,7 @@ pub struct WaylandWindowState {
     /// The standard background blur; the corner radius the app gave
     /// a blurred background, else its background's own corners; and the
     /// elements painted with a backdrop blur.
-    background_effect: Option<
-        super::background_effect::ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1,
-    >,
+    background_effect: Option<ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1>,
     background_radius: Option<f32>,
     background_corners: Option<crate::Corners<Pixels>>,
     blur_panels: Vec<crate::BlurShape>,
@@ -105,8 +110,8 @@ pub struct WaylandWindowState {
     viewport: Option<wp_viewport::WpViewport>,
     outputs: HashMap<ObjectId, Output>,
     display: Option<(ObjectId, Output)>,
-    globals: Globals,
-    renderer: BladeRenderer,
+    pub(super) globals: Globals,
+    pub(super) renderer: BladeRenderer,
     /// The compositor's buffer for each of the renderer's frames,
     /// with the set of frames it was made for.
     frame_buffers: [Option<(u64, wl_buffer::WlBuffer)>; crate::render::blade::FRAMES],
@@ -131,12 +136,15 @@ pub struct WaylandWindowState {
     window_controls: WindowControls,
     client_inset: Option<Pixels>,
     accesskit_adapter: Option<accesskit_unix::Adapter>,
+    /// HDR: the display the window is on, and its frames' description
+    /// (`colour.rs`); None without a colour manager.
+    pub(super) colour: Option<super::colour::WindowColour>,
 }
 
 #[derive(Clone)]
 pub struct WaylandWindowStatePtr {
-    state: Rc<RefCell<WaylandWindowState>>,
-    callbacks: Rc<RefCell<Callbacks>>,
+    pub(super) state: Rc<RefCell<WaylandWindowState>>,
+    pub(super) callbacks: Rc<RefCell<Callbacks>>,
     pacing: Rc<Pacing>,
 }
 
@@ -147,10 +155,6 @@ pub(crate) struct FrameBuffer {
     pub drawn: crate::render::blade::Drawn,
 }
 
-/// DRM and wl_shm formats: ARGB8888 with alpha, XRGB8888 without.
-const ARGB8888: u32 = 0x3432_5241;
-const XRGB8888: u32 = 0x3432_5258;
-
 impl WaylandWindowState {
     /// Attaches the frame the renderer drew last, ready for the
     /// commit that completes the frame.
@@ -160,6 +164,15 @@ impl WaylandWindowState {
         };
         match self.frame_buffer(drawn) {
             Some(buffer) => {
+                // A change of description goes with the first frame in
+                // the new format, in the same commit.
+                if let Some(colour) = self.colour.as_mut() {
+                    colour.before_commit(
+                        self.globals.colour_manager.as_ref(),
+                        &self.surface,
+                        &self.globals.qh,
+                    );
+                }
                 self.surface.attach(Some(&buffer), 0, 0);
                 self.surface.damage_buffer(0, 0, i32::MAX, i32::MAX);
             }
@@ -175,8 +188,9 @@ impl WaylandWindowState {
         use crate::render::blade::{FRAMES, Sharing};
         let frames = self.renderer.frames();
         let (width, height) = frames.size();
-        let format = if frames.transparent() { ARGB8888 } else { XRGB8888 };
-        let bytes = width as usize * height as usize * 4;
+        let format = frames.format().drm_format(frames.transparent());
+        let bytes_per_pixel = frames.format().bytes_per_pixel() as usize;
+        let bytes = width as usize * height as usize * bytes_per_pixel;
         if frames.sharing() == Sharing::Shm {
             if self.shm_frames.as_ref().map(|(g, _)| *g) != Some(drawn.generation) {
                 let file = shm_file(bytes * FRAMES)?;
@@ -234,16 +248,19 @@ impl WaylandWindowState {
                     qh,
                     (),
                 );
+                // wl_shm's own codes for the two 8-bit formats; DRM's
+                // fourccs for the rest.
+                let shm_format = match format {
+                    ARGB8888 => wl_shm::Format::Argb8888,
+                    XRGB8888 => wl_shm::Format::Xrgb8888,
+                    fourcc => wl_shm::Format::try_from(fourcc).ok()?,
+                };
                 let buffer = pool.create_buffer(
                     (drawn.index * bytes) as i32,
                     width as i32,
                     height as i32,
-                    width as i32 * 4,
-                    if format == ARGB8888 {
-                        wl_shm::Format::Argb8888
-                    } else {
-                        wl_shm::Format::Xrgb8888
-                    },
+                    (width as usize * bytes_per_pixel) as i32,
+                    shm_format,
                     qh,
                     data,
                 );
@@ -297,8 +314,20 @@ impl WaylandWindowState {
                 },
                 transparent: true,
             };
-            BladeRenderer::new(gpu_context, sharing, globals.dmabuf_layouts.borrow().clone(), config)?
+            let mut layouts = globals.dmabuf_layouts.borrow().clone();
+            layouts.shm_half_float = globals.shm_half_float();
+            BladeRenderer::new(gpu_context, sharing, layouts, config)?
         };
+        let colour = globals.colour_manager.as_ref().map(|manager| {
+            super::colour::WindowColour::new(
+                manager,
+                *globals.colour_support.borrow(),
+                &surface,
+                &globals.qh,
+                renderer.hdr_frames_supported(),
+                &renderer.gpu_specs().driver_name,
+            )
+        });
 
         Ok(Self {
             popup_placement: None,
@@ -341,6 +370,7 @@ impl WaylandWindowState {
             window_controls: WindowControls::default(),
             client_inset: None,
             accesskit_adapter: None,
+            colour,
         })
     }
 
@@ -392,6 +422,9 @@ impl Drop for WaylandWindow {
             buffer.destroy();
         }
         state.renderer.destroy();
+        if let Some(colour) = state.colour.as_mut() {
+            colour.destroy();
+        }
         if let Some(decoration) = &state.decoration {
             decoration.destroy();
         }
@@ -550,6 +583,8 @@ impl WaylandWindow {
                 last_frame: Cell::new(None),
                 scheduled: Cell::new(false),
                 loop_handle,
+                presented: Cell::new(false),
+                held_commit: Cell::new(false),
             }),
         });
 
@@ -581,12 +616,11 @@ impl PopupPlacement {
         positioner.set_anchor(xdg_positioner::Anchor::BottomRight);
         positioner.set_gravity(self.gravity);
         positioner.set_constraint_adjustment(
-            (xdg_positioner::ConstraintAdjustment::FlipX
+            xdg_positioner::ConstraintAdjustment::FlipX
                 | xdg_positioner::ConstraintAdjustment::FlipY
                 | xdg_positioner::ConstraintAdjustment::SlideX
                 | xdg_positioner::ConstraintAdjustment::SlideY
-                | xdg_positioner::ConstraintAdjustment::ResizeY)
-                .into(),
+                | xdg_positioner::ConstraintAdjustment::ResizeY,
         );
         positioner
     }
@@ -652,6 +686,14 @@ impl WaylandWindowStatePtr {
             let Some(pacing) = pacing.upgrade() else {
                 return;
             };
+            // An idle frame held back from the compositor goes now, with
+            // its request for a frame callback.
+            if pacing.held_commit.take()
+                && let Some(state) = state.upgrade()
+                && let Ok(state) = state.try_borrow()
+            {
+                state.surface.commit();
+            }
             let withheld = pacing
                 .last_frame
                 .get()
@@ -1430,14 +1472,47 @@ impl PlatformWindow for WaylandWindow {
         self.0.callbacks.borrow_mut().appearance_changed = Some(callback);
     }
 
+    fn display_colour(&self) -> crate::DisplayColour {
+        self.borrow()
+            .colour
+            .as_ref()
+            .map_or(crate::DisplayColour::SDR, |colour| colour.applied())
+    }
+
+    fn on_display_colour_changed(&self, callback: Box<dyn FnMut()>) {
+        self.0.callbacks.borrow_mut().display_colour_changed = Some(callback);
+    }
+
     fn draw(&self, scene: &Scene) {
         let mut state = self.borrow_mut();
         state.renderer.draw(scene);
         state.attach_drawn();
+        self.0.pacing.presented.set(true);
     }
 
     fn completed_frame(&self) {
         let state = self.borrow();
+        let presented = self.0.pacing.presented.take();
+        // Workaround: Mutter 51 repaints a surface that has an image
+        // description on every commit, even one that changes nothing, and
+        // so sends its next frame callback at once. The empty commit an
+        // idle frame makes to ask for the next callback then kept an idle
+        // HDR window committing at the display's refresh rate (about 500 a
+        // second, seen on Mutter 51). While the surface is described, an
+        // idle frame isn't committed: the redraw waker commits it when the
+        // window next needs drawing. Can go when Mutter stops repainting
+        // for empty commits, or when idle frames stop asking for callbacks
+        // altogether (not done for SDR, whose pacing this would change).
+        if !presented
+            && state
+                .colour
+                .as_ref()
+                .is_some_and(|colour| colour.described())
+        {
+            self.0.pacing.held_commit.set(true);
+            return;
+        }
+        self.0.pacing.held_commit.set(false);
         state.surface.commit();
     }
 

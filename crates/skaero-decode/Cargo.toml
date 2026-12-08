@@ -13,13 +13,19 @@ doctest = false
 workspace = true
 
 [dependencies]
+bytemuck = "1"
 fast_image_resize = "6.2"
+# HDR frames' samples. Already in the graph (naga uses it).
+half = "2"
 image = { version = "0.25.1", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 jxl = "0.8"
 libc = "0.2"
 log = "0.4.16"
 moxcms = "0.7"
 parking_lot = "0.12.1"
+# HDR PNGs (a `cICP` chunk saying PQ or HLG), which the `image` crate reads
+# as SDR. The same `png` the `image` crate wraps.
+png = "0.18"
 resvg = { version = "0.45.0", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
 rustc-hash = "2.1.0"
 rustix = { version = "1", features = ["fs", "mm", "net", "event", "process"] }
@@ -27,9 +33,6 @@ seccompiler = "0.5"
 smallvec = { version = "1.6", features = ["union"] }
 thiserror = "2.0.12"
 usvg = { version = "0.45.0", default-features = false }
-
-[dev-dependencies]
-png = "0.18"
 
 # Runs its own `main`, which calls `sandbox::dispatch()` first as an app
 # does, so the test binary can be its own decode worker.

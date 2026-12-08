@@ -253,6 +253,17 @@ fn same(a: &DecodedImage, b: &DecodedImage) -> bool {
         && a.frames.iter().zip(&b.frames).all(|(a, b)| {
             a.buffer() == b.buffer() && a.delay() == b.delay() && a.left() == b.left()
         })
+        && match (&a.hdr, &b.hdr) {
+            (None, None) => true,
+            (Some(a), Some(b)) => {
+                a.peak == b.peak
+                    && a.frames.len() == b.frames.len()
+                    && a.frames.iter().zip(&b.frames).all(|(a, b)| {
+                        (a.width, a.height) == (b.width, b.height) && a.pixels == b.pixels
+                    })
+            }
+            _ => false,
+        }
 }
 
 fn pictures() -> Vec<(&'static str, Vec<u8>)> {
@@ -268,6 +279,8 @@ fn pictures() -> Vec<(&'static str, Vec<u8>)> {
         ("animated webp", fixture("animated.webp")),
         ("lossless jpeg xl", fixture("still.jxl")),
         ("animated jpeg xl", fixture("animated.jxl")),
+        ("hdr jpeg xl (pq)", fixture("hdr_pq.jxl")),
+        ("hdr jpeg xl (hlg)", fixture("hdr_hlg.jxl")),
         ("svg with text", SVG.to_vec()),
     ]
 }

@@ -7,13 +7,14 @@
 //!   is what `RenderImage` holds, so apps that build their own images keep
 //!   compiling.
 //! - JPEG XL through `jxl` (jxl-rs), including animation.
+//! - HDR JPEG XLs and PNGs (PQ, HLG) in float, in [`crate::decode_hdr`].
 //! - SVG through resvg, drawn at the size it's shown.
 //!
 //! Raster pictures are decoded at full size and then scaled down in linear
 //! light ([`crate::resize`]): neither JPEG decoder in pure Rust can scale
 //! while decoding yet (see [`decode_raster`]), nor can jxl-rs.
 
-use crate::{DecodeError, ImageColorSpace, color, resize, svg};
+use crate::{DecodeError, ImageColorSpace, color, decode_hdr, resize, svg};
 use image::{
     AnimationDecoder, Delay, DynamicImage, Frame, ImageDecoder, ImageFormat, RgbaImage,
     codecs::{gif::GifDecoder, jpeg::JpegDecoder, png::PngDecoder, webp::WebPDecoder},
@@ -88,15 +89,67 @@ pub struct ImageInfo {
     pub vector: bool,
 }
 
-/// A decoded picture: BGRA frames (straight alpha) at the size asked for.
+/// A decoded picture: BGRA frames (straight alpha) at the size asked for,
+/// and for an HDR picture, the same frames in 16-bit float.
 pub struct DecodedImage {
     /// The frames, in BGRA order: one for a still picture, more for an
-    /// animation, each with its delay.
+    /// animation, each with its delay. Always 8-bit sRGB: an HDR picture's
+    /// are tone mapped from its [`hdr`](Self::hdr) frames.
     pub frames: SmallVec<[Frame; 1]>,
     /// The picture's own size, before it was scaled.
     pub info: ImageInfo,
-    /// The colour space the frames are in.
+    /// The colour space the picture came in.
     pub color_space: ImageColorSpace,
+    /// An HDR picture's frames at their full brightness (when
+    /// `color_space.is_hdr()`), one for each of [`frames`](Self::frames).
+    pub hdr: Option<HdrFrames>,
+}
+
+/// An HDR picture's frames: linear light with BT.2020 primaries, where 1.0
+/// is SDR reference white ([`crate::hdr::REFERENCE_WHITE`]).
+#[derive(Clone, Debug)]
+pub struct HdrFrames {
+    /// One for each of the picture's 8-bit frames, the same size, with the
+    /// same delays.
+    pub frames: SmallVec<[HdrFrame; 1]>,
+    /// The brightest channel value in any frame (at least 1.0): where the
+    /// renderer's tone mapping puts the display's peak.
+    pub peak: f32,
+}
+
+/// One HDR frame: RGBA in 16-bit float, straight alpha, rows packed
+/// tightly.
+#[derive(Clone)]
+pub struct HdrFrame {
+    /// Its width in pixels.
+    pub width: u32,
+    /// Its height in pixels.
+    pub height: u32,
+    /// Four samples a pixel.
+    pub pixels: Vec<half::f16>,
+}
+
+impl HdrFrame {
+    /// The pixels as bytes, as the GPU takes them (native-endian halves).
+    pub fn as_bytes(&self) -> &[u8] {
+        bytemuck::cast_slice(half_bits(&self.pixels))
+    }
+}
+
+/// The halves' bits, which `bytemuck` can cast (`half` would need its
+/// `bytemuck` feature, which nothing else here wants).
+fn half_bits(pixels: &[half::f16]) -> &[u16] {
+    // SAFETY: `f16` is `#[repr(transparent)]` over `u16`.
+    unsafe { std::slice::from_raw_parts(pixels.as_ptr().cast(), pixels.len()) }
+}
+
+impl std::fmt::Debug for HdrFrame {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HdrFrame")
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .finish()
+    }
 }
 
 impl std::fmt::Debug for DecodedImage {
@@ -106,6 +159,7 @@ impl std::fmt::Debug for DecodedImage {
             .field("frames", &self.frames.len())
             .field("info", &self.info)
             .field("color_space", &self.color_space)
+            .field("hdr", &self.hdr)
             .finish()
     }
 }
@@ -235,6 +289,11 @@ fn decode_raster(
     let cursor = Cursor::new(bytes);
     match format {
         ImageFormat::Png => {
+            if let Some(cicp) = decode_hdr::png_cicp(bytes)
+                && let Some(source) = decode_hdr::png_hdr_source(cicp)
+            {
+                return decode_hdr::decode_png_hdr(bytes, source, cicp[3] != 0, target);
+            }
             let mut decoder = PngDecoder::new(cursor)?;
             let icc = decoder.icc_profile().ok().flatten();
             if every_frame && decoder.is_apng()? {
@@ -318,6 +377,7 @@ fn still(
         frames: SmallVec::from_elem(Frame::new(pixels), 1),
         info,
         color_space: ImageColorSpace::Srgb,
+        hdr: None,
     })
 }
 
@@ -356,6 +416,7 @@ fn animation(
         frames: decoded,
         info,
         color_space: ImageColorSpace::Srgb,
+        hdr: None,
     })
 }
 
@@ -408,10 +469,10 @@ fn jxl_basic_info(decoder: &mut JxlDecoder, input: &mut &[u8]) -> Result<(), Dec
 /// 1:8 pass (the LF image) once it can, which would save most of the work
 /// for small covers.
 ///
-/// HDR pictures (PQ or HLG) come out in their own transfer function and are
-/// converted to sRGB like any other profile, so their highlights clip; HDR
-/// output (phase 7) will decode them to linear light in 16-bit float
-/// (`JxlPixelFormat::rgba_f16`) instead.
+/// HDR pictures (PQ, HLG, or linear light above SDR white, by a simple
+/// colour encoding) go to [`decode_hdr::decode_jxl_hdr`], which decodes them
+/// in float. An HDR picture described by an ICC profile is converted to sRGB
+/// like any other profile, so its highlights clip.
 fn decode_jxl(
     bytes: &[u8],
     target: DecodeTarget,
@@ -425,6 +486,11 @@ fn decode_jxl(
     jxl_basic_info(&mut decoder, &mut input)?;
 
     let basic_info = decoder.basic_info().expect("after BasicInfo");
+    if let Some(source) = decoder.embedded_color_profile().and_then(|profile| {
+        decode_hdr::jxl_hdr_source(profile, basic_info.tone_mapping.intensity_target)
+    }) {
+        return decode_hdr::decode_jxl_hdr(bytes, source, target, every_frame);
+    }
     let (width, height) = basic_info.size;
     let extra_channels = basic_info.extra_channels.len();
     // Alpha comes interleaved in the RGBA buffer; any other extra channels
@@ -494,6 +560,7 @@ fn decode_jxl(
         frames,
         info,
         color_space: ImageColorSpace::Srgb,
+        hdr: None,
     })
 }
 
@@ -537,6 +604,7 @@ fn decode_svg(bytes: &[u8], target: DecodeTarget) -> Result<DecodedImage, Decode
         frames: SmallVec::from_elem(Frame::new(pixels), 1),
         info,
         color_space: ImageColorSpace::Srgb,
+        hdr: None,
     })
 }
 

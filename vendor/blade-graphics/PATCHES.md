@@ -56,3 +56,27 @@ a copy and drawing other processes' frames (commits `b7dd584`, `510b151`,
 **Packaging leftovers removed**: `Cargo.lock` (commit `0d1849d`),
 `Cargo.toml.orig` (commit `90939ee`), and `etc/`, about 2.5 MB of upstream's
 docs and images (when the crate moved to `vendor/`).
+
+**Surface formats follow the colour space, and can change** (phase 7, HDR).
+Skaero's windows don't use Vulkan surfaces (`render/blade/frames.rs`), but
+the swapchain path stays sound for anything that does:
+- `ColorSpace` (`src/lib.rs`) gains `ExtendedLinear` (scRGB: 16-bit float
+  with `EXTENDED_SRGB_LINEAR_EXT`) and `PassThroughFloat` (16-bit float with
+  `PASS_THROUGH_EXT`, for an application that describes its colours to the
+  compositor itself, as GTK does). `Linear` no longer asks for 8-bit UNORM
+  with the extended colour space, which no 8-bit format can carry and which
+  Mesa never offers on Mutter: it is plainly `B8G8R8A8_SRGB`.
+- `Context::configure_surface` (`src/vulkan/surface.rs`) queries the
+  surface's formats on every configuration and picks with
+  `pick_surface_format`, falling back down each colour space's list to
+  8-bit sRGB. Before, a reconfiguration kept the first format (so a change
+  of colour space never took) and panicked on any format but
+  `Bgra8Unorm`/`Bgra8UnormSrgb`; and an unsupported pair was only logged.
+  Tested in `surface.rs`.
+
+**`Context::dma_buf_linear_supported(format)`** (`src/vulkan/dma_buf.rs`,
+phase 7): whether a format can be drawn into and exported as a linear
+dma-buf, which `create_texture` with `ExternalMemorySource::Dma(None)`
+makes and otherwise fails outright on. Skaero checks it before making
+16-bit float frames for HDR where no tiled layout is shared with the
+compositor.

@@ -669,7 +669,10 @@ impl From<MonochromeSprite> for Primitive {
 #[repr(C)]
 pub(crate) struct PolychromeSprite {
     pub order: DrawOrder,
-    pub pad: u32, // align to 8 bytes
+    /// For an HDR picture's frame (linear light, 16-bit float), its peak
+    /// over reference white; 0 for an 8-bit sRGB one. Also aligns to 8
+    /// bytes.
+    pub hdr_peak: f32,
     pub grayscale: bool,
     pub opacity: f32,
     pub bounds: Bounds<ScaledPixels>,

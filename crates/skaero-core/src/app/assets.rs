@@ -36,9 +36,12 @@ pub struct ImageId(pub usize);
 pub(crate) struct RenderImageParams {
     pub(crate) image_id: ImageId,
     pub(crate) frame_index: usize,
+    /// The HDR frame rather than the 8-bit one.
+    pub(crate) hdr: bool,
 }
 
-/// A cached and processed image, in BGRA format
+/// A cached and processed image, in BGRA format, and for an HDR picture
+/// its frames in 16-bit float too.
 pub struct RenderImage {
     /// The ID associated with this image
     pub id: ImageId,
@@ -48,6 +51,9 @@ pub struct RenderImage {
     pub(crate) scale_factor: f32,
     data: SmallVec<[Frame; 1]>,
     color_space: crate::ImageColorSpace,
+    /// An HDR picture's frames at full brightness, drawn instead of
+    /// `data` in windows on an HDR display (`docs/hdr.md`).
+    hdr: Option<crate::HdrFrames>,
 }
 
 impl PartialEq for RenderImage {
@@ -68,24 +74,52 @@ impl RenderImage {
             scale_factor: 1.0,
             data: data.into(),
             color_space: crate::ImageColorSpace::Srgb,
+            hdr: None,
         }
     }
 
     /// An image decoded at `scale_factor` times the size it lays out at.
+    /// HDR frames must match `data` frame for frame, in size too.
     pub(crate) fn decoded(
         data: SmallVec<[Frame; 1]>,
         scale_factor: f32,
         color_space: crate::ImageColorSpace,
+        hdr: Option<crate::HdrFrames>,
     ) -> Self {
         let mut image = Self::new(data);
         image.scale_factor = scale_factor;
         image.color_space = color_space;
+        image.hdr = hdr.filter(|hdr| {
+            hdr.frames.len() == image.data.len()
+                && hdr.frames.iter().zip(&image.data).all(|(hdr, frame)| {
+                    (hdr.width, hdr.height) == frame.buffer().dimensions()
+                        && hdr.pixels.len() == hdr.width as usize * hdr.height as usize * 4
+                })
+        });
         image
     }
 
-    /// The colour space this image's pixels are in.
+    /// The colour space the picture came in. An HDR one has HDR frames
+    /// too ([`RenderImage::hdr_peak`]).
     pub fn color_space(&self) -> crate::ImageColorSpace {
         self.color_space
+    }
+
+    /// For an HDR picture, its brightest value over SDR reference white,
+    /// where the renderer's tone mapping puts a display's peak; `None` for
+    /// an SDR one.
+    pub fn hdr_peak(&self) -> Option<f32> {
+        self.hdr.as_ref().map(|hdr| hdr.peak)
+    }
+
+    /// A frame's HDR pixels (RGBA, 16-bit float, linear BT.2020, 1.0 at
+    /// SDR reference white) as bytes, for an HDR picture.
+    pub fn hdr_bytes(&self, frame_index: usize) -> Option<&[u8]> {
+        self.hdr
+            .as_ref()?
+            .frames
+            .get(frame_index)
+            .map(|frame| frame.as_bytes())
     }
 
     /// How many bytes its frames take.
@@ -93,7 +127,10 @@ impl RenderImage {
         self.data
             .iter()
             .map(|frame| frame.buffer().as_raw().len())
-            .sum()
+            .sum::<usize>()
+            + self.hdr.as_ref().map_or(0, |hdr| {
+                hdr.frames.iter().map(|frame| frame.as_bytes().len()).sum()
+            })
     }
 
     /// Convert this image into a byte slice.

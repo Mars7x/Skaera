@@ -46,6 +46,10 @@ name = "feedback"
 path = "feedback.rs"
 
 [[example]]
+name = "hdr"
+path = "hdr.rs"
+
+[[example]]
 name = "header_bar"
 path = "header_bar.rs"
 

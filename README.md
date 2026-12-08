@@ -29,7 +29,7 @@ crates/
 examples/         skaero-examples: cargo run -p skaero-examples --example <name>
 vendor/           blade-graphics (Vulkan only), blade-util, blade-macros, kbvm
 docs/             architecture.md: how the core is laid out and how a frame is made;
-                  images.md, sandboxing.md, widgets.md
+                  images.md, sandboxing.md, hdr.md, widgets.md
 ```
 
 [`docs/architecture.md`](docs/architecture.md) describes the core's folders
@@ -238,11 +238,18 @@ apps call `skaero::sandbox::dispatch()` first in `main`.
 `crates/skaero-decode/tests/fixtures/animated.jxl` is from jxl-rs's test data
 (BSD-3-Clause, the JPEG XL Project Authors).
 
+**HDR** (`docs/hdr.md`): on a display the desktop runs in HDR, windows are
+drawn in 16-bit float, linear light, and described to the compositor
+through `wp_color_manager_v1` (`wayland-protocols` 0.32); the interface
+stays at SDR reference white, and HDR JPEG XLs and PNGs (PQ, HLG) are drawn
+at their true brightness, tone mapped to the display's peak.
+`Window::display_colour` says what a window is drawn in.
+
 Environment variables and metadata names carry a `SKAERO_` or `skaero:`
 prefix: `SKAERO_SHM_FRAMES`, `SKAERO_LINEAR_FRAMES`, `SKAERO_HEADLESS`,
 `SKAERO_DEVICE_ID`, `SKAERO_PATH_SAMPLE_COUNT`, `SKAERO_FONTS_GAMMA`,
 `SKAERO_FONTS_GRAYSCALE_ENHANCED_CONTRAST`, `SKAERO_MEASUREMENTS`,
-`SKAERO_NO_SANDBOX`, and the
+`SKAERO_NO_SANDBOX`, `SKAERO_HDR` (`docs/hdr.md`), and the
 `skaero:files:*` and `skaero:clipboard:html` clipboard metadata.
 
 ## Crates and licenses
