@@ -59,10 +59,9 @@ derive_more = "0.99.17"
 etagere = "0.2"
 futures = "0.3"
 skaero-macros = { path = "../skaero-macros" }
+# The picture decoders, and the sandboxed workers they run in.
+skaero-decode = { path = "../skaero-decode" }
 image = { version = "0.25.1", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
-jxl = "0.8"
-moxcms = "0.7"
-fast_image_resize = "6.2"
 inventory = "0.3.19"
 itertools = "0.14.0"
 libc = "0.2"

@@ -11,6 +11,7 @@ The crates:
 | `skaero` | `crates/skaero/` | What apps depend on: the core at `skaero::...`, the widgets at `skaero::widgets::...` |
 | `skaero-core` | `crates/skaero-core/` | The toolkit: app, windows, elements, layout, text, rendering and the Wayland platform (was `gpui`), with Zed's helpers as modules (`collections`, `sum_tree`, `Refineable`, and `util`'s `ArcCow` and logging) |
 | `skaero-macros` | `crates/skaero-macros/` | The procedural macros (was `gpui_macros`), with `#[derive(Refineable)]` |
+| `skaero-decode` | `crates/skaero-decode/` | Picture decoding with no UI dependencies, and the sandboxed worker processes it runs in (`skaero::sandbox`; `docs/sandboxing.md`) |
 | `skaero-widgets` | `crates/skaero-widgets/` | The widget set (was `widgets`), with the text field |
 | `skaero-examples` | `examples/` | One window per example, built on `skaero` as an app is |
 | `blade-graphics`, `blade-util`, `blade-macros`, `kbvm` | `vendor/` | Third-party crates we carry, each with a `PATCHES.md` of our changes |
@@ -23,10 +24,12 @@ crates/
   skaero/         the facade apps depend on
   skaero-core/    the toolkit
   skaero-macros/  the procedural macros
+  skaero-decode/  picture decoders and their sandboxed workers
   skaero-widgets/ the widget set
 examples/         skaero-examples: cargo run -p skaero-examples --example <name>
 vendor/           blade-graphics (Vulkan only), blade-util, blade-macros, kbvm
-docs/             architecture.md: how the core is laid out and how a frame is made
+docs/             architecture.md: how the core is laid out and how a frame is made;
+                  images.md, sandboxing.md, widgets.md
 ```
 
 [`docs/architecture.md`](docs/architecture.md) describes the core's folders
@@ -229,13 +232,17 @@ leave the screen before decoding, and cached by source and size with a
 memory budget. JPEG XL (jxl-rs) and APNG join PNG, JPEG, WebP, GIF and SVG;
 WebP, GIF, APNG and JPEG XL animate; ICC profiles are converted to sRGB
 (moxcms) and JPEG's EXIF orientation applied. `decode_image` is public.
-`crates/skaero-core/tests/fixtures/animated.jxl` is from jxl-rs's test data
+The decoders live in `skaero-decode`, and everything but pictures compiled
+into the app decodes in sandboxed worker processes (`docs/sandboxing.md`):
+apps call `skaero::sandbox::dispatch()` first in `main`.
+`crates/skaero-decode/tests/fixtures/animated.jxl` is from jxl-rs's test data
 (BSD-3-Clause, the JPEG XL Project Authors).
 
 Environment variables and metadata names carry a `SKAERO_` or `skaero:`
 prefix: `SKAERO_SHM_FRAMES`, `SKAERO_LINEAR_FRAMES`, `SKAERO_HEADLESS`,
 `SKAERO_DEVICE_ID`, `SKAERO_PATH_SAMPLE_COUNT`, `SKAERO_FONTS_GAMMA`,
-`SKAERO_FONTS_GRAYSCALE_ENHANCED_CONTRAST`, `SKAERO_MEASUREMENTS`, and the
+`SKAERO_FONTS_GRAYSCALE_ENHANCED_CONTRAST`, `SKAERO_MEASUREMENTS`,
+`SKAERO_NO_SANDBOX`, and the
 `skaero:files:*` and `skaero:clipboard:html` clipboard metadata.
 
 ## Crates and licenses
@@ -248,6 +255,7 @@ prefix: `SKAERO_SHM_FRAMES`, `SKAERO_LINEAR_FRAMES`, `SKAERO_HEADLESS`,
 | `crates/skaero-macros/`, and in `crates/skaero-core/src/util/` `collections.rs`, `refineable.rs`, `sum_tree/`, `helpers.rs` and `arc_cow.rs` | crates.io `gpui-macros`, `gpui_collections`, `gpui_derive_refineable`, `gpui_refineable`, `gpui_sum_tree`, `gpui_util` 0.2.2 (zed-industries/zed) | Apache-2.0 (`crates/skaero-macros/LICENSE-APACHE`, `crates/skaero-core/LICENSE-APACHE`) |
 | `vendor/blade-util/`, `vendor/blade-macros/` | crates.io `blade-util` 0.3.0, `blade-macros` 0.3.0 (kvark/blade) | MIT (`LICENSE-MIT`) |
 | `crates/skaero/` | None: new | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) |
+| `crates/skaero-decode/` | None: new (the decoders moved out of `skaero-core`'s `images/`) | Apache-2.0 (`LICENSE-APACHE`), as `skaero-core` |
 | `crates/skaero-widgets/` | None: moved in from Skiff and Aera; `src/text_input.rs` started from gpui 0.2.2's `examples/input.rs` | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`), but `src/text_input.rs` Apache-2.0 as gpui's; its Inter fonts are OFL (`assets/fonts/LICENSE-OFL.txt`), and eight of its icons Lucide's, ISC (`assets/icons/LICENSE-Lucide.txt`) |
 | `examples/` | `window_shadow.rs` is gpui 0.2.2's; the rest are new | Apache-2.0 (`LICENSE-APACHE`) |
 

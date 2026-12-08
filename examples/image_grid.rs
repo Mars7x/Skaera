@@ -5,7 +5,10 @@
 //! to the bottom a screen a frame, waits for that screen, and prints the
 //! totals and the process's memory, and quits.
 //!
-//! `cargo run --release -p skaero-examples --example image_grid [-- --full] [--count N]`
+//! `cargo run --release -p skaero-examples --example image_grid [-- --full] [--count N] [--workers N]`
+//!
+//! Pictures are decoded in sandboxed workers (`--workers` of them;
+//! `SKAERO_NO_SANDBOX=1` decodes in-process instead).
 //!
 //! `--full` loads through an image cache (`retain_all`) instead, which is
 //! how every picture loaded before the shared loader: decoded at full size
@@ -121,7 +124,29 @@ fn pictures(count: usize) -> Vec<PathBuf> {
 }
 
 fn resident_megabytes() -> f64 {
-    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    process_resident_megabytes("self")
+}
+
+/// The sandboxed decode workers' resident memory, all together (pages they
+/// share, such as the program's, are counted in each).
+fn workers_resident_megabytes() -> f64 {
+    let Ok(threads) = std::fs::read_dir("/proc/self/task") else {
+        return 0.;
+    };
+    threads
+        .flatten()
+        .filter_map(|thread| std::fs::read_to_string(thread.path().join("children")).ok())
+        .flat_map(|children| {
+            children
+                .split_whitespace()
+                .map(process_resident_megabytes)
+                .collect::<Vec<_>>()
+        })
+        .fold(0., |total, megabytes| total + megabytes)
+}
+
+fn process_resident_megabytes(pid: &str) -> f64 {
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap_or_default();
     status
         .lines()
         .find_map(|line| line.strip_prefix("VmRSS:"))
@@ -176,10 +201,11 @@ impl Grid {
         let elapsed = self.started.elapsed();
         let stats = cx.image_loader_stats();
         println!(
-            "{what}: {:.0} ms, {} frames, resident {:.0} MB, loader: {} decoded, {} cancelled, {} cached ({:.1} MB)",
+            "{what}: {:.0} ms, {} frames, resident {:.0} MB (workers {:.0} MB), loader: {} decoded, {} cancelled, {} cached ({:.1} MB)",
             elapsed.as_secs_f64() * 1000.,
             self.frames,
             resident_megabytes(),
+            workers_resident_megabytes(),
             stats.decoded,
             stats.cancelled,
             stats.images,
@@ -244,6 +270,9 @@ impl Render for Grid {
 }
 
 fn main() {
+    // First: the pictures are decoded in sandboxed workers, which are this
+    // program started again. `SKAERO_NO_SANDBOX=1` decodes in-process.
+    skaero::sandbox::dispatch();
     env_logger::init();
     let args: Vec<String> = std::env::args().collect();
     let full = args.iter().any(|arg| arg == "--full");
@@ -253,6 +282,17 @@ fn main() {
         .and_then(|index| args.get(index + 1))
         .and_then(|count| count.parse().ok())
         .unwrap_or(400);
+    if let Some(workers) = args
+        .iter()
+        .position(|arg| arg == "--workers")
+        .and_then(|index| args.get(index + 1))
+        .and_then(|workers| workers.parse().ok())
+    {
+        skaero::sandbox::set_limits(skaero::sandbox::Limits {
+            workers,
+            ..Default::default()
+        });
+    }
 
     let made = Instant::now();
     let pictures = pictures(count);

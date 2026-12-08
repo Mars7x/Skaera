@@ -8,7 +8,9 @@
 //! starts decoders on the background executor and wakes views when their
 //! pictures arrive.
 
-use super::{DecodeTarget, ImageInfo, decode_image, probe_image};
+use super::{
+    DecodeTarget, ImageInfo, decode_image, decode_trusted_image, probe_image, probe_trusted_image,
+};
 use crate::collections::{HashMap, HashSet};
 use crate::{
     App, AssetSource, BackgroundExecutor, EntityId, Global, Image, ImageCacheError, RenderImage,
@@ -39,6 +41,13 @@ impl LoadSource {
             LoadSource::Resource(resource) => hash(&(0u8, resource)),
             LoadSource::Image(image) => hash(&(1u8, image.id())),
         }
+    }
+
+    /// Whether it's compiled into the app (an embedded asset), and so
+    /// decoded in-process; everything else is decoded in a sandboxed
+    /// worker.
+    fn trusted(&self) -> bool {
+        matches!(self, LoadSource::Resource(Resource::Embedded(_)))
     }
 
     fn read(&self, assets: &dyn AssetSource) -> Result<Cow<'_, [u8]>, ImageCacheError> {
@@ -188,12 +197,18 @@ impl Job {
     /// Reads and decodes (or probes) the picture.
     pub(crate) fn run(&self, assets: &dyn AssetSource) -> Outcome {
         let bytes = self.source.read(assets);
+        let (decode, probe): (fn(&[u8], DecodeTarget) -> _, fn(&[u8]) -> _) =
+            if self.source.trusted() {
+                (decode_trusted_image, probe_trusted_image)
+            } else {
+                (decode_image, probe_image)
+            };
         let outcome = match self.key.bucket {
-            Bucket::Probe => Outcome::Info(bytes.and_then(|bytes| probe_image(&bytes))),
+            Bucket::Probe => Outcome::Info(bytes.and_then(|bytes| probe(&bytes))),
             bucket => Outcome::Image(bytes.and_then(|bytes| {
-                let decoded = decode_image(&bytes, bucket.target())?;
+                let decoded = decode(&bytes, bucket.target())?;
                 let info = decoded.info;
-                Ok((Arc::new(decoded.into_render_image()), info))
+                Ok((Arc::new(RenderImage::from(decoded)), info))
             })),
         };
         match &outcome {
@@ -753,12 +768,14 @@ impl ImageLoader {
                     }
                 }
             });
-            // Leave a core for the rest of the app's background work.
-            let decoders = cx
-                .background_executor()
-                .num_cpus()
-                .saturating_sub(1)
-                .clamp(1, 8);
+            // As many as there are sandboxed workers to decode in; in-process,
+            // leave a core for the rest of the app's background work.
+            let decoders = super::sandbox::concurrency().unwrap_or_else(|| {
+                cx.background_executor()
+                    .num_cpus()
+                    .saturating_sub(1)
+                    .clamp(1, 8)
+            });
             let loader = ImageLoader {
                 state: Arc::new(Mutex::new(LoaderState::new(decoders))),
                 assets: cx.asset_source().clone(),

@@ -10,11 +10,10 @@
 //! - SVG through resvg, drawn at the size it's shown.
 //!
 //! Raster pictures are decoded at full size and then scaled down in linear
-//! light ([`super::resize`]): neither JPEG decoder in pure Rust can scale
+//! light ([`crate::resize`]): neither JPEG decoder in pure Rust can scale
 //! while decoding yet (see [`decode_raster`]), nor can jxl-rs.
 
-use super::{ImageColorSpace, color, resize};
-use crate::{ImageCacheError, RenderImage, SvgRenderer, swap_rgba_pa_to_bgra};
+use crate::{DecodeError, ImageColorSpace, color, resize, svg};
 use image::{
     AnimationDecoder, Delay, DynamicImage, Frame, ImageDecoder, ImageFormat, RgbaImage,
     codecs::{gif::GifDecoder, jpeg::JpegDecoder, png::PngDecoder, webp::WebPDecoder},
@@ -25,11 +24,7 @@ use jxl::api::{
     JxlOutputBuffer, JxlPixelFormat,
 };
 use smallvec::SmallVec;
-use std::{
-    io::Cursor,
-    sync::{Arc, LazyLock},
-    time::Duration,
-};
+use std::{io::Cursor, time::Duration};
 
 /// The size to decode a picture at.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -56,7 +51,7 @@ impl DecodeTarget {
     pub const ORIGINAL: Self = Self::Scale(1.0);
 
     /// How much to scale a picture of `info`'s size by.
-    pub(crate) fn scale_for(&self, info: &ImageInfo) -> f32 {
+    pub fn scale_for(&self, info: &ImageInfo) -> f32 {
         let scale = match *self {
             DecodeTarget::Scale(scale) => scale,
             DecodeTarget::Fit {
@@ -73,7 +68,7 @@ impl DecodeTarget {
     }
 
     /// The size, in pixels, a picture of `info`'s size decodes to.
-    pub(crate) fn size_for(&self, info: &ImageInfo) -> (u32, u32) {
+    pub fn size_for(&self, info: &ImageInfo) -> (u32, u32) {
         let scale = self.scale_for(info);
         let scaled = |v: u32| ((v as f32 * scale).round() as u32).max(1);
         (scaled(info.width), scaled(info.height))
@@ -121,12 +116,12 @@ impl DecodedImage {
         self.frames[0].buffer().dimensions()
     }
 
-    /// Turns this into an image the renderer can draw. It lays out at the
-    /// picture's own size, whatever size it was decoded at.
-    pub fn into_render_image(self) -> RenderImage {
+    /// How much smaller (or, for an SVG, bigger) than the picture's own
+    /// size it was decoded: its decoded width over its own width. Skaero's
+    /// `RenderImage` lays out at the picture's own size by this.
+    pub fn scale_factor(&self) -> f32 {
         let (width, _) = self.size();
-        let scale_factor = width as f32 / self.info.width.max(1) as f32;
-        RenderImage::decoded(self.frames, scale_factor, self.color_space)
+        width as f32 / self.info.width.max(1) as f32
     }
 }
 
@@ -149,8 +144,10 @@ fn sniff(bytes: &[u8]) -> Format {
     }
 }
 
-/// Reads a picture's size without decoding its pixels.
-pub fn probe_image(bytes: &[u8]) -> Result<ImageInfo, ImageCacheError> {
+/// Reads a picture's size without decoding its pixels, in this process
+/// (see [`decode_image`]; [`crate::sandbox::probe_image`] is the sandboxed
+/// one).
+pub fn probe_image(bytes: &[u8]) -> Result<ImageInfo, DecodeError> {
     match sniff(bytes) {
         Format::Raster(format) => {
             let mut decoder =
@@ -177,27 +174,37 @@ pub fn probe_image(bytes: &[u8]) -> Result<ImageInfo, ImageCacheError> {
             })
         }
         Format::Svg => {
-            let size = svg_renderer().parse(bytes)?.size();
+            let size = usvg::Tree::from_data(bytes, svg::options())?.size();
             Ok(svg_info(size))
         }
     }
 }
 
-/// Decodes a picture at `target`, converted to sRGB. Runs on the calling
-/// thread: call it from a background task.
-pub fn decode_image(bytes: &[u8], target: DecodeTarget) -> Result<DecodedImage, ImageCacheError> {
-    match sniff(bytes) {
-        Format::Raster(format) => decode_raster(bytes, format, target),
-        Format::Jxl => decode_jxl(bytes, target),
-        Format::Svg => decode_svg(bytes, target),
-    }
+/// Decodes a picture at `target`, converted to sRGB, in this process, on
+/// the calling thread: call it from a background task. Only for pictures you
+/// trust (ones compiled into the app); [`crate::sandbox::decode_image`]
+/// decodes anything else in a locked-down worker.
+pub fn decode_image(bytes: &[u8], target: DecodeTarget) -> Result<DecodedImage, DecodeError> {
+    decode(bytes, target, true)
 }
 
-/// An SVG renderer for pictures. Only `SvgRenderer`'s fonts matter here (its
-/// asset source is for icons), and they're shared by every renderer.
-fn svg_renderer() -> &'static SvgRenderer {
-    static RENDERER: LazyLock<SvgRenderer> = LazyLock::new(|| SvgRenderer::new(Arc::new(())));
-    &RENDERER
+/// Decodes only a picture's first frame (an animation's), as
+/// [`decode_image`] does otherwise: for a still preview of a file, where
+/// decoding every frame of a long animation would be wasted.
+pub fn decode_first_frame(bytes: &[u8], target: DecodeTarget) -> Result<DecodedImage, DecodeError> {
+    decode(bytes, target, false)
+}
+
+fn decode(
+    bytes: &[u8],
+    target: DecodeTarget,
+    every_frame: bool,
+) -> Result<DecodedImage, DecodeError> {
+    match sniff(bytes) {
+        Format::Raster(format) => decode_raster(bytes, format, target, every_frame),
+        Format::Jxl => decode_jxl(bytes, target, every_frame),
+        Format::Svg => decode_svg(bytes, target),
+    }
 }
 
 /// Width and height swapped, for orientations that turn the picture a
@@ -223,13 +230,14 @@ fn decode_raster(
     bytes: &[u8],
     format: ImageFormat,
     target: DecodeTarget,
-) -> Result<DecodedImage, ImageCacheError> {
+    every_frame: bool,
+) -> Result<DecodedImage, DecodeError> {
     let cursor = Cursor::new(bytes);
     match format {
         ImageFormat::Png => {
             let mut decoder = PngDecoder::new(cursor)?;
             let icc = decoder.icc_profile().ok().flatten();
-            if decoder.is_apng()? {
+            if every_frame && decoder.is_apng()? {
                 let (width, height) = decoder.dimensions();
                 let info = raster_info(width, height);
                 animation(decoder.apng()?.into_frames(), info, icc, target)
@@ -248,7 +256,7 @@ fn decode_raster(
         ImageFormat::WebP => {
             let mut decoder = WebPDecoder::new(cursor)?;
             let icc = decoder.icc_profile().ok().flatten();
-            if decoder.has_animation() {
+            if every_frame && decoder.has_animation() {
                 // Transparent where no frame has drawn yet, as browsers do.
                 decoder.set_background_color(image::Rgba([0, 0, 0, 0]))?;
                 let (width, height) = decoder.dimensions();
@@ -263,6 +271,9 @@ fn decode_raster(
         }
         ImageFormat::Gif => {
             let decoder = GifDecoder::new(cursor)?;
+            if !every_frame {
+                return still(decoder, None, ExifOrientation::NoTransforms, target);
+            }
             let (width, height) = decoder.dimensions();
             let info = raster_info(width, height);
             animation(decoder.into_frames(), info, None, target)
@@ -287,7 +298,7 @@ fn still(
     icc: Option<Vec<u8>>,
     orientation: ExifOrientation,
     target: DecodeTarget,
-) -> Result<DecodedImage, ImageCacheError> {
+) -> Result<DecodedImage, DecodeError> {
     let opaque = !decoder.color_type().has_alpha();
     let (width, height) = upright(decoder.dimensions(), orientation);
     let info = raster_info(width, height);
@@ -322,7 +333,7 @@ fn animation(
     info: ImageInfo,
     icc: Option<Vec<u8>>,
     target: DecodeTarget,
-) -> Result<DecodedImage, ImageCacheError> {
+) -> Result<DecodedImage, DecodeError> {
     let (width, height) = target.size_for(&info);
     let mut decoded = SmallVec::new();
     for frame in frames {
@@ -339,7 +350,7 @@ fn animation(
         ));
     }
     if decoded.is_empty() {
-        return Err(ImageCacheError::Asset("an animation without frames".into()));
+        return Err(DecodeError::Invalid("an animation without frames".into()));
     }
     Ok(DecodedImage {
         frames: decoded,
@@ -372,18 +383,18 @@ fn finish(mut pixels: RgbaImage, icc: Option<&[u8]>) -> RgbaImage {
     pixels
 }
 
-fn jxl_error(error: jxl::error::Error) -> ImageCacheError {
-    anyhow::anyhow!("JPEG XL: {error}").into()
+fn jxl_error(error: jxl::error::Error) -> DecodeError {
+    DecodeError::Invalid(format!("JPEG XL: {error}"))
 }
 
 /// Runs `decoder` until it has read the picture's header. The whole file is
 /// in `input`, so running out means it's cut short.
-fn jxl_basic_info(decoder: &mut JxlDecoder, input: &mut &[u8]) -> Result<(), ImageCacheError> {
+fn jxl_basic_info(decoder: &mut JxlDecoder, input: &mut &[u8]) -> Result<(), DecodeError> {
     loop {
         match decoder.process(input, None, None).map_err(jxl_error)? {
             Event::BasicInfo => return Ok(()),
             Event::NeedMoreInput { .. } => {
-                return Err(ImageCacheError::Asset("JPEG XL file cut short".into()));
+                return Err(DecodeError::Invalid("JPEG XL file cut short".into()));
             }
             _ => {}
         }
@@ -401,7 +412,11 @@ fn jxl_basic_info(decoder: &mut JxlDecoder, input: &mut &[u8]) -> Result<(), Ima
 /// converted to sRGB like any other profile, so their highlights clip; HDR
 /// output (phase 7) will decode them to linear light in 16-bit float
 /// (`JxlPixelFormat::rgba_f16`) instead.
-fn decode_jxl(bytes: &[u8], target: DecodeTarget) -> Result<DecodedImage, ImageCacheError> {
+fn decode_jxl(
+    bytes: &[u8],
+    target: DecodeTarget,
+    every_frame: bool,
+) -> Result<DecodedImage, DecodeError> {
     let mut options = JxlDecoderOptions::default();
     // The renderer takes straight alpha.
     options.alpha_mode = AlphaMode::Unpremultiplied;
@@ -437,13 +452,14 @@ fn decode_jxl(bytes: &[u8], target: DecodeTarget) -> Result<DecodedImage, ImageC
                     {
                         Event::FrameComplete { has_more_frames } => break has_more_frames,
                         Event::NeedMoreInput { .. } => {
-                            return Err(ImageCacheError::Asset("JPEG XL file cut short".into()));
+                            return Err(DecodeError::Invalid("JPEG XL file cut short".into()));
                         }
                         _ => {}
                     }
                 };
-                // The last frame's buffer isn't needed again.
-                let raw = if more {
+                // The last frame's buffer (or the only one wanted) isn't
+                // needed again.
+                let raw = if more && every_frame {
                     full.clone()
                 } else {
                     std::mem::take(&mut full)
@@ -460,21 +476,19 @@ fn decode_jxl(bytes: &[u8], target: DecodeTarget) -> Result<DecodedImage, ImageC
                     0,
                     delay,
                 ));
-                if !more {
+                if !more || !every_frame {
                     break;
                 }
             }
             Event::Complete => break,
             Event::NeedMoreInput { .. } => {
-                return Err(ImageCacheError::Asset("JPEG XL file cut short".into()));
+                return Err(DecodeError::Invalid("JPEG XL file cut short".into()));
             }
             Event::BasicInfo | Event::FrameComplete { .. } => {}
         }
     }
     if frames.is_empty() {
-        return Err(ImageCacheError::Asset(
-            "a JPEG XL file without frames".into(),
-        ));
+        return Err(DecodeError::Invalid("a JPEG XL file without frames".into()));
     }
     Ok(DecodedImage {
         frames,
@@ -502,8 +516,8 @@ fn svg_info(size: usvg::Size) -> ImageInfo {
 }
 
 /// An SVG, drawn at the size asked for.
-fn decode_svg(bytes: &[u8], target: DecodeTarget) -> Result<DecodedImage, ImageCacheError> {
-    let tree = svg_renderer().parse(bytes)?;
+fn decode_svg(bytes: &[u8], target: DecodeTarget) -> Result<DecodedImage, DecodeError> {
+    let tree = usvg::Tree::from_data(bytes, svg::options())?;
     let info = svg_info(tree.size());
     let (width, height) = target.size_for(&info);
     let mut pixmap =
@@ -517,13 +531,24 @@ fn decode_svg(bytes: &[u8], target: DecodeTarget) -> Result<DecodedImage, ImageC
     let mut pixels = RgbaImage::from_raw(width, height, pixmap.take()).expect("sized");
     // tiny-skia draws premultiplied RGBA; the renderer takes straight BGRA.
     for pixel in pixels.chunks_exact_mut(4) {
-        swap_rgba_pa_to_bgra(pixel);
+        premultiplied_rgba_to_straight_bgra(pixel);
     }
     Ok(DecodedImage {
         frames: SmallVec::from_elem(Frame::new(pixels), 1),
         info,
         color_space: ImageColorSpace::Srgb,
     })
+}
+
+/// One premultiplied RGBA pixel to straight BGRA.
+fn premultiplied_rgba_to_straight_bgra(pixel: &mut [u8]) {
+    pixel.swap(0, 2);
+    if pixel[3] > 0 {
+        let a = pixel[3] as f32 / 255.;
+        for channel in &mut pixel[..3] {
+            *channel = (*channel as f32 / a) as u8;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -552,12 +577,29 @@ mod tests {
     }
 
     #[test]
-    fn a_picture_decoded_smaller_lays_out_at_its_own_size() {
-        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"/>"#;
-        let small = decode_image(svg, DecodeTarget::Scale(0.25)).unwrap();
-        let image = small.into_render_image();
-        assert_eq!(image.size(0).width.0, 10);
-        assert_eq!(image.render_size(0).width.0, 40.);
-        assert_eq!(image.render_size(0).height.0, 20.);
+    fn an_svg_cannot_draw_a_local_file_into_itself() {
+        let folder =
+            std::env::temp_dir().join(format!("skaero-decode-href-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        // resvg here draws no raster images, but it does draw an SVG named
+        // by an `<image>`.
+        let secret = folder.join("secret.svg");
+        std::fs::write(
+            &secret,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4" fill="red"/></svg>"#,
+        )
+        .unwrap();
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="4" height="4"><image width="4" height="4" xlink:href="{}"/></svg>"#,
+            secret.display()
+        );
+        let decoded = decode_image(svg.as_bytes(), DecodeTarget::ORIGINAL).unwrap();
+        assert!(
+            decoded.frames[0]
+                .buffer()
+                .pixels()
+                .all(|pixel| pixel[3] == 0)
+        );
+        std::fs::remove_dir_all(folder).ok();
     }
 }

@@ -1691,11 +1691,12 @@ impl Image {
     }
 
     /// Convert the clipboard image to an `ImageData` object, at full size
-    /// (an SVG at its own size).
+    /// (an SVG at its own size), decoded in a sandboxed worker: an `Image`'s
+    /// bytes come from the clipboard, a file or the network.
     pub fn to_image_data(&self, _svg_renderer: SvgRenderer) -> Result<Arc<RenderImage>> {
         let decoded = crate::decode_image(&self.bytes, crate::DecodeTarget::ORIGINAL)
             .map_err(|error| anyhow::anyhow!("{error}"))?;
-        Ok(Arc::new(decoded.into_render_image()))
+        Ok(Arc::new(RenderImage::from(decoded)))
     }
 
     /// Get the format of the clipboard image

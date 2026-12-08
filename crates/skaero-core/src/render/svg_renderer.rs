@@ -1,9 +1,6 @@
 use crate::{AssetSource, DevicePixels, IsZero, Result, SharedString, Size};
 use resvg::tiny_skia::Pixmap;
-use std::{
-    hash::Hash,
-    sync::{Arc, LazyLock},
-};
+use std::{hash::Hash, sync::Arc};
 
 /// When rendering SVGs, we render them at twice the size to get a higher-quality result.
 pub const SMOOTH_SVG_SCALE_FACTOR: f32 = 2.;
@@ -32,16 +29,12 @@ pub enum SvgSize {
 impl SvgRenderer {
     /// Create a renderer with the supplied asset source.
     pub fn new(asset_source: Arc<dyn AssetSource>) -> Self {
-        static FONT_DB: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
-            let mut db = usvg::fontdb::Database::new();
-            db.load_system_fonts();
-            Arc::new(db)
-        });
         let default_font_resolver = usvg::FontResolver::default_font_selector();
         let font_resolver = Box::new(
             move |font: &usvg::Font, db: &mut Arc<usvg::fontdb::Database>| {
+                // The same copy of the system's fonts as SVG pictures use.
                 if db.is_empty() {
-                    *db = FONT_DB.clone();
+                    *db = skaero_decode::system_fonts();
                 }
                 default_font_resolver(font, db)
             },

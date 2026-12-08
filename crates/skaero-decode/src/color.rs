@@ -21,7 +21,7 @@ static TRANSFORMS: LazyLock<Mutex<VecDeque<(u64, Option<Transform>)>>> =
     LazyLock::new(|| Mutex::new(VecDeque::with_capacity(CACHED_TRANSFORMS)));
 
 fn profile_hash(icc: &[u8]) -> u64 {
-    let mut hasher = crate::collections::FxHasher::default();
+    let mut hasher = rustc_hash::FxHasher::default();
     icc.hash(&mut hasher);
     hasher.finish()
 }

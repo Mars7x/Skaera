@@ -3,7 +3,7 @@ use crate::{
     DevicePixels, Element, ElementId, Entity, GlobalElementId, Hitbox, Image, ImageCache,
     InspectorElementId, InteractiveElement, Interactivity, IntoElement, LayoutId, Length,
     ObjectFit, Pixels, RenderImage, Resource, SMOOTH_SVG_SCALE_FACTOR, SharedString, SharedUri,
-    Size, Style, StyleRefinement, Styled, Task, Window, decode_image,
+    Size, Style, StyleRefinement, Styled, Task, Window, decode_image, decode_trusted_image,
     images::loader::{Bucket, ImageLoader, LoadSource},
     px,
 };
@@ -748,8 +748,15 @@ impl Asset for ImageAssetLoader {
 
             // Full size, as image caches (`image_cache`) keep it; an SVG
             // at twice its size, to stay sharp on high-density screens.
+            // Embedded assets are the app's own; anything else is decoded
+            // in a sandboxed worker.
             let target = DecodeTarget::Scale(SMOOTH_SVG_SCALE_FACTOR);
-            Ok(Arc::new(decode_image(&bytes, target)?.into_render_image()))
+            let decoded = if matches!(source, Resource::Embedded(_)) {
+                decode_trusted_image(&bytes, target)?
+            } else {
+                decode_image(&bytes, target)?
+            };
+            Ok(Arc::new(RenderImage::from(decoded)))
         }
     }
 }

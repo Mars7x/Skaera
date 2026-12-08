@@ -2,6 +2,7 @@
 members = [
     "crates/skaero",
     "crates/skaero-core",
+    "crates/skaero-decode",
     "crates/skaero-macros",
     "crates/skaero-widgets",
     "examples",

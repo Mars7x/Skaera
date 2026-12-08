@@ -1,0 +1,38 @@
+[package]
+name = "skaero-decode"
+version = "0.1.0"
+edition = "2024"
+description = "Skaero's picture decoding, with no UI dependencies, and the sandboxed worker processes it runs in"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true
+
+[dependencies]
+fast_image_resize = "6.2"
+image = { version = "0.25.1", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+jxl = "0.8"
+libc = "0.2"
+log = "0.4.16"
+moxcms = "0.7"
+parking_lot = "0.12.1"
+resvg = { version = "0.45.0", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
+rustc-hash = "2.1.0"
+rustix = { version = "1", features = ["fs", "mm", "net", "event", "process"] }
+seccompiler = "0.5"
+smallvec = { version = "1.6", features = ["union"] }
+thiserror = "2.0.12"
+usvg = { version = "0.45.0", default-features = false }
+
+[dev-dependencies]
+png = "0.18"
+
+# Runs its own `main`, which calls `sandbox::dispatch()` first as an app
+# does, so the test binary can be its own decode worker.
+[[test]]
+name = "sandbox"
+harness = false

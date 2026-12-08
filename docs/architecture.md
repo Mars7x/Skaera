@@ -1,8 +1,10 @@
 # Architecture
 
-Skaero is three crates and a facade: `skaero-core` (the toolkit),
-`skaero-macros` (its procedural macros), `skaero-widgets` (the widget set)
-and `skaero`, which apps depend on. This page is about the core.
+Skaero is four crates and a facade: `skaero-core` (the toolkit),
+`skaero-macros` (its procedural macros), `skaero-decode` (picture decoding
+with no UI dependencies, and the sandboxed worker processes it runs in:
+`docs/sandboxing.md`), `skaero-widgets` (the widget set) and `skaero`, which
+apps depend on. This page is about the core.
 
 ## The core's folders
 
@@ -19,18 +21,22 @@ and `skaero`, which apps depend on. This page is about the core.
 | `render/` | The `Scene` a frame paints into, its bounds tree, path building, SVG rasterizing, and the Blade (Vulkan) renderer in `blade/` with its shaders |
 | `input/` | Actions, keymaps and key dispatch, keystrokes, input events, the text-input handler and tab stops |
 | `platform/` | The platform traits (`mod.rs`), app menus, keyboard layouts, and the backends: `linux/` (what Wayland and headless share: the `LinuxPlatform`, xkb, the desktop portal), `wayland/`, `headless/` and `test/` |
-| `images/` | Picture decoding at the size shown (PNG, JPEG, WebP, GIF, JPEG XL, SVG), colour profiles to sRGB, and the shared loader `img()` uses: decoders off the main thread and a cache with a memory budget (`docs/images.md`) |
+| `images/` | The shared loader `img()` uses: decoding at the size shown, off the main thread and in sandboxed workers (the decoders are `skaero-decode`'s, re-exported here with `skaero::sandbox`), and a cache with a memory budget (`docs/images.md`) |
 | `executor/` | The foreground and background executors, and the Linux dispatcher that runs their tasks |
 | `util/` | Helpers carried from Zed: `collections`, `sum_tree`, `Refineable`, `ArcCow` and logging |
 
 `lib.rs` declares these and re-exports their public items at the crate
 root, so everything is `skaero::Window`, `skaero::div`, `skaero::Bounds`
 and so on, whatever folder it lives in. The modules apps reach by path are
-`skaero::prelude`, `skaero::colors`, `skaero::collections`,
+`skaero::prelude`, `skaero::sandbox`, `skaero::colors`, `skaero::collections`,
 `skaero::sum_tree`, `skaero::inspector_reflection` and, with
 `test-support`, `skaero::test`. Inside the core, code names items the same
 way (`crate::Window`), so a file can move between folders without its users
 changing.
+
+Apps call `skaero::sandbox::dispatch()` first in `main`: the image
+decoders' workers are the app's own executable, started again, and that
+call is where they branch off (`docs/sandboxing.md`).
 
 ## A frame
 

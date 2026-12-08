@@ -3,7 +3,9 @@
 `img(...)` draws pictures from files, embedded assets and bytes in memory
 through one shared loader in `crates/skaero-core/src/images/`. It decodes
 each picture at the size it's shown, off the main thread, into one cache
-with a memory budget.
+with a memory budget. The decoders are in `crates/skaero-decode/`, which
+has no UI dependencies, and everything not compiled into the app is decoded
+in sandboxed worker processes (`docs/sandboxing.md`).
 
 ## Formats
 
@@ -27,8 +29,11 @@ the version both `image` 0.25.8 and `jxl` use, so there's one copy).
 
 ## Decoding
 
-`decode_image(bytes, target)` is public, for apps that decode on their
-own threads. It sniffs the format from the first bytes, then:
+`skaero::decode_image(bytes, target)` is public, for apps that decode on
+their own threads; it decodes in a sandboxed worker, and
+`decode_trusted_image` in-process, for bytes compiled into the app. Under
+them, `skaero_decode::decode_image` (and `decode_first_frame`, for a still
+of an animation) sniffs the format from the first bytes, then:
 
 1. decodes at full size;
 2. scales down to the target in linear light with `fast_image_resize`
@@ -48,6 +53,10 @@ exact, for Adobe RGB (gamma 2.2) close.
 `Fit { width, height, cover }` in device pixels. Raster pictures are never
 scaled up; an SVG is drawn at exactly the size asked. `probe_image` reads a
 picture's size (upright) without decoding it.
+
+An SVG's `<image>` may only name a `data:` URL: usvg would otherwise read
+any file it names, relative to the current folder, so a picture from the
+web could draw a local file into itself.
 
 Decoded pictures carry `ImageColorSpace` (only `Srgb` today) on
 `DecodedImage` and `RenderImage::color_space()`. That's the seam for HDR
@@ -105,10 +114,12 @@ Skiff's cover art (built as `RenderImage`s) is unchanged.
   with both sizes set decode in one step.
 - **While loading,** another decoded size is shown if there is one, else the
   loading element (`with_loading`) after `LOADING_DELAY`, as before.
-- **Off the main thread.** Up to `cores - 1` (at most 8) decoders run as tasks
-  on the background executor, each taking the newest request (the most
-  recently asked for) until none are left. A view is woken when its picture
-  arrives.
+- **Off the main thread.** As many decoders as there are sandboxed workers
+  (`min(cores - 1, 4)`) run as tasks on the background executor, each
+  taking the newest request (the most recently asked for) until none are
+  left, and handing it to a worker (embedded assets decode in the task
+  itself). Without workers, `cores - 1` (at most 8) decode in-process. A
+  view is woken when its picture arrives.
 - **Cancelling.** A request lives as long as it's asked for again in each
   frame of its window. When a window draws a frame without it (the picture
   scrolled away, or its view stopped showing it), the queued request is
@@ -132,18 +143,16 @@ app caches views; if one does, give its pictures a budget to match.
 
 ## Aera
 
-Aera's previews don't move onto the loader. It decodes every untrusted file
-in a sandboxed worker process (seccomp, re-executing itself), in
-`aera-core`, which has no Skaero dependency; the loader decodes in-process.
-Moving PNG, JPEG, WebP and GIF there would drop the sandbox for the formats
-with the most decoder bugs. Aera already shows its results as
-`RenderImage`s, which `img()` draws as before. The overlap worth taking
-later, in the worker:
-
-- `decode_image` split into a small crate without UI dependencies, so the
-  worker gets JPEG XL, ICC conversion and linear-light scaling (it uses the
-  `image` crate with no colour management today);
-- the worker's HEIC, AVIF, video, RAW, EXE-icon and SVG previews stay Aera's.
+Aera's previews don't move onto the loader: it decodes every file in its
+own sandboxed worker (one process per file, seccomp, re-executing itself),
+in `aera-core`, which has no UI dependency. Inside that worker, PNG, JPEG,
+WebP, GIF and now JPEG XL go through `skaero_decode::decode_first_frame`,
+so its previews get colour profiles converted to sRGB and scaling in
+linear light. Its HEIC, AVIF, video, camera-raw, executable-icon and SVG
+previews stay its own. Its worker's memory limit for thumbnails rose from
+256 to 512 MiB, as scaling in linear light takes a 16-bit copy of the
+whole photo. Aera also calls `skaero::sandbox::dispatch()` first, for the
+pictures it shows through `img()`.
 
 ## Benchmark
 
@@ -152,6 +161,9 @@ later, in the worker:
 photos, 1000 × 1500 WebP covers, SVGs and small JPEG XLs), times the first
 screen, scrolls to the end a screen a frame, and prints memory. `--full`
 loads through a `retain_all` image cache instead, as `img()` did before.
+`--workers N` sizes the sandbox's pool; `SKAERO_NO_SANDBOX=1` decodes
+in-process. The table below is in-process; `docs/sandboxing.md` compares
+the sandbox.
 
 On a Ryzen desktop (radv), December 2026:
 
@@ -166,13 +178,17 @@ which the allocator keeps.
 
 ## Tests
 
-- `crates/skaero-core/tests/image_decoding.rs`: each format's size, scaling,
-  alpha, animation frames and delays, EXIF orientation, ICC conversion, SVG
-  at any size, and errors. Fixtures are made in the test where an encoder
-  exists; `tests/fixtures/` holds a lossless JPEG XL, a five-frame JPEG XL
-  from jxl-rs's test data, and an animated WebP.
+- `crates/skaero-decode/tests/decoding.rs`: each format's size, scaling,
+  alpha, animation frames and delays, an animation's first frame alone,
+  EXIF orientation, ICC conversion, SVG at any size, and errors. Fixtures
+  are made in the test where an encoder exists; `tests/fixtures/` holds a
+  lossless JPEG XL, a five-frame JPEG XL from jxl-rs's test data, and an
+  animated WebP.
+- `crates/skaero-decode/tests/sandbox.rs`: the same decoders through
+  sandboxed workers (`docs/sandboxing.md`).
 - `images/loader.rs`: size buckets, reuse of close sizes, newest first,
   cancellation, eviction order, on-screen protection, failure retry, probes,
   and two tests drawing `img()` in a test window.
-- `images/resize.rs` and `images/color.rs`: linear-light averaging, alpha
-  without colour bleed, and profile conversion.
+- `skaero-decode`'s `resize.rs`, `color.rs` and `decode.rs`: linear-light
+  averaging, alpha without colour bleed, profile conversion, and an SVG
+  that can't draw a local file into itself.

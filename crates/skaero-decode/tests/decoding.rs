@@ -12,7 +12,9 @@ use image::{
     Delay, Frame, ImageEncoder, Rgba, RgbaImage,
     codecs::{gif::GifEncoder, jpeg::JpegEncoder, png::PngEncoder, webp::WebPEncoder},
 };
-use skaero_core::{DecodeTarget, DecodedImage, ImageColorSpace, decode_image, probe_image};
+use skaero_decode::{
+    DecodeTarget, DecodedImage, ImageColorSpace, decode_first_frame, decode_image, probe_image,
+};
 use std::time::Duration;
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
@@ -357,4 +359,36 @@ fn garbage_is_an_error() {
     assert!(decode_image(&bytes[..bytes.len() / 2], DecodeTarget::ORIGINAL).is_err());
     let png = png(&halves(40, 20, RED, BLUE), None);
     assert!(decode_image(&png[..png.len() / 2], DecodeTarget::ORIGINAL).is_err());
+}
+
+#[test]
+fn the_first_frame_alone_is_an_animation_s_first_frame() {
+    let gif = {
+        let mut out = Vec::new();
+        {
+            let mut encoder = GifEncoder::new(&mut out);
+            for colour in [RED, BLUE] {
+                let frame = Frame::from_parts(
+                    RgbaImage::from_pixel(8, 6, Rgba(colour)),
+                    0,
+                    0,
+                    Delay::from_numer_denom_ms(50, 1),
+                );
+                encoder.encode_frame(frame).unwrap();
+            }
+        }
+        out
+    };
+    for (name, bytes) in [
+        ("gif", gif),
+        ("webp", fixture("animated.webp")),
+        ("jxl", fixture("animated.jxl")),
+    ] {
+        let all = decode_image(&bytes, fit(8, 8)).unwrap();
+        let first = decode_first_frame(&bytes, fit(8, 8)).unwrap();
+        assert!(all.frames.len() > 1, "{name}");
+        assert_eq!(first.frames.len(), 1, "{name}");
+        assert_eq!(first.info, all.info, "{name}");
+        assert_eq!(first.frames[0].buffer(), all.frames[0].buffer(), "{name}");
+    }
 }
