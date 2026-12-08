@@ -1,23 +1,24 @@
 [workspace]
 members = [
-    "gpui",
     "blade-graphics",
     "crates/blade-macros",
     "crates/blade-util",
     "crates/collections",
-    "crates/gpui_macros",
     "crates/refineable",
     "crates/refineable/derive_refineable",
+    "crates/skaero",
+    "crates/skaero-core",
+    "crates/skaero-macros",
+    "crates/skaero-widgets",
     "crates/sum_tree",
     "crates/util",
-    "crates/widgets",
 ]
 # kbvm is not a member: its tests read data files the published crate
-# doesn't ship. It is still built as gpui's dependency.
+# doesn't ship. It is still built as skaero-core's dependency.
 exclude = ["kbvm"]
 resolver = "2"
 
-# Zed's lints, shared by gpui and the crates that came with it.
+# Zed's lints, shared by every crate here.
 [workspace.lints.clippy]
 dbg_macro = "deny"
 declare_interior_mutable_const = "deny"

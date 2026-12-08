@@ -1,0 +1,27 @@
+[package]
+name = "skaero-macros"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "Skaero's procedural macros"
+publish = false
+
+[lib]
+name = "skaero_macros"
+path = "src/lib.rs"
+proc-macro = true
+
+[lints]
+workspace = true
+
+[features]
+inspector = []
+
+[dependencies]
+heck = "0.5"
+proc-macro2 = "1.0.93"
+quote = "1.0.9"
+syn = { version = "2.0.101", features = ["full", "extra-traits", "visit-mut"] }
+
+[dev-dependencies]
+skaero = { path = "../skaero", features = ["inspector"] }

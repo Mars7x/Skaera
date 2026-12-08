@@ -1,0 +1,29 @@
+[package]
+name = "skaero"
+version = "0.1.0"
+edition = "2024"
+description = "Skaero, a Wayland UI toolkit: the core and the widget set behind one name"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+doctest = false
+
+[lints]
+workspace = true
+
+[features]
+default = ["wayland"]
+wayland = ["skaero-core/wayland"]
+inspector = ["skaero-core/inspector"]
+# Test contexts, the test platform and `#[skaero::test]`'s helpers, plus the
+# widgets' test helpers.
+test-support = ["skaero-core/test-support", "skaero-widgets/test-support"]
+# Motion's clock stands still until a test moves it on; for an app's tests
+# only, never for a build that runs.
+frozen-clock = ["skaero-widgets/frozen-clock"]
+
+[dependencies]
+skaero-core = { path = "../skaero-core" }
+skaero-widgets = { path = "../skaero-widgets" }

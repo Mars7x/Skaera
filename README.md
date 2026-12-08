@@ -1,8 +1,17 @@
-# gpui-fork
+# Skaero
 
-Started as a fork of Zed's GPUI 0.2.2, and now its own project: it no
-longer follows Zed, and is kept to what Skiff and Aera use, on Linux
-Wayland.
+A UI toolkit for Linux Wayland, with the widget set Skiff and Aera share.
+It started as a fork of Zed's GPUI 0.2.2 and is now its own project: it no
+longer follows Zed, and is kept to what Skiff and Aera use.
+
+The crates:
+
+| Crate | Directory | What it is |
+| --- | --- | --- |
+| `skaero` | `crates/skaero/` | What apps depend on: the core at `skaero::...`, the widgets at `skaero::widgets::...` |
+| `skaero-core` | `crates/skaero-core/` | The toolkit: app, windows, elements, layout, text, rendering and the Wayland platform (was `gpui`) |
+| `skaero-macros` | `crates/skaero-macros/` | The procedural macros (was `gpui_macros`) |
+| `skaero-widgets` | `crates/skaero-widgets/` | The widget set (was `widgets`) |
 
 ## Changes
 
@@ -128,7 +137,7 @@ the elements' area (tens of microseconds for a screen of badges; nothing on
 frames without backdrops). The blur works in half floats and its result is
 dithered by half a level as it's written to the 8-bit frame, so a blur of a
 smooth backdrop doesn't band. Metal and DirectX leave the backdrop unblurred.
-`cargo run -p gpui --example backdrop_blur` shows it.
+`cargo run -p skaero-core --example backdrop_blur` shows it.
 
 **Glass and the desktop's blur**: `.glass(tint)` is frosted glass with
 sensible defaults: a 48px backdrop blur, the tint covering half of it when
@@ -141,7 +150,7 @@ visible quad covering it, its background; `Window::set_background_corner_radius`
 overrides them. Bindings for the protocol are made in the fork, as its
 `wayland-protocols` predates it.
 
-**A text field** (`gpui::TextInput`, `text_input.rs`): one line, complete
+**A text field** (`skaero::TextInput`, `text_input.rs`): one line, complete
 enough to use as it is, behaving as GTK's entries do: moving and deleting by
 character and word, Shift to select, Home and End, undo and redo, the
 clipboard and (on Linux) the primary selection with middle-click paste,
@@ -189,58 +198,70 @@ plane layout and only the memory types the buffer allows
 **kbvm**: one `Ok(counter)` typed in `xkb/diagnostic.rs`, made ambiguous by
 `log`'s `From<fmt::Error>` impls.
 
-Some names carry an `AERA_` or `aera:` prefix (`AERA_SHM_FRAMES`,
-`AERA_LINEAR_FRAMES`, `AERA_NO_A11Y`, the `aera:files:*` clipboard metadata).
+Environment variables and metadata names carry a `SKAERO_` or `skaero:`
+prefix: `SKAERO_SHM_FRAMES`, `SKAERO_LINEAR_FRAMES`, `SKAERO_HEADLESS`,
+`SKAERO_DEVICE_ID`, `SKAERO_PATH_SAMPLE_COUNT`, `SKAERO_FONTS_GAMMA`,
+`SKAERO_FONTS_GRAYSCALE_ENHANCED_CONTRAST`, `SKAERO_MEASUREMENTS`, and the
+`skaero:files:*` and `skaero:clipboard:html` clipboard metadata.
 
 ## Crates and licenses
 
 | Directory | Upstream | License |
 | --- | --- | --- |
-| `gpui/` | crates.io `gpui` 0.2.2 (zed-industries/zed `69e2130`, `crates/gpui`) | Apache-2.0 (`gpui/LICENSE-APACHE`, `LICENSE-APACHE`) |
+| `crates/skaero-core/` | crates.io `gpui` 0.2.2 (zed-industries/zed `69e2130`, `crates/gpui`) | Apache-2.0 (`crates/skaero-core/LICENSE-APACHE`, `LICENSE-APACHE`) |
 | `blade-graphics/` | crates.io `blade-graphics` 0.7.0 (kvark/blade `896b1cc`) | MIT (`LICENSE-MIT`) |
 | `kbvm/` | crates.io `kbvm` 0.2.0 (mahkoh/kbvm `c590a12`) | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) |
-| `crates/` but blade's and `widgets` | crates.io `gpui-macros`, `gpui_collections`, `gpui_derive_refineable`, `gpui_refineable`, `gpui_sum_tree`, `gpui_util` 0.2.2 (zed-industries/zed) | Apache-2.0 (each crate's `LICENSE-APACHE`) |
+| `crates/skaero-macros/` and the other crates in `crates/` but blade's, `skaero` and `skaero-widgets` | crates.io `gpui-macros`, `gpui_collections`, `gpui_derive_refineable`, `gpui_refineable`, `gpui_sum_tree`, `gpui_util` 0.2.2 (zed-industries/zed) | Apache-2.0 (each crate's `LICENSE-APACHE`) |
 | `crates/blade-util/`, `crates/blade-macros/` | crates.io `blade-util` 0.3.0, `blade-macros` 0.3.0 (kvark/blade) | MIT (`LICENSE-MIT`) |
-| `crates/widgets/` | None: moved in from Skiff and Aera | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`); its Inter fonts are OFL (`assets/fonts/LICENSE-OFL.txt`), and eight of its icons Lucide's, ISC (`assets/icons/LICENSE-Lucide.txt`) |
+| `crates/skaero/` | None: new | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) |
+| `crates/skaero-widgets/` | None: moved in from Skiff and Aera | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`); its Inter fonts are OFL (`assets/fonts/LICENSE-OFL.txt`), and eight of its icons Lucide's, ISC (`assets/icons/LICENSE-Lucide.txt`) |
 
 Changes to each crate are offered under that crate's license.
 
 ## Widgets
 
-`crates/widgets` holds the ready-made pieces Skiff and Aera share, built on
-gpui: so far the foundations, `Style` (the design tokens as a global,
+`crates/skaero-widgets` holds the ready-made pieces Skiff and Aera share,
+built on `skaero-core`: so far the foundations, `Style` (the design tokens as a global,
 following the desktop's colour scheme and accent), motion, press and hover
 fills, the focus ring, shared icons and the Inter typeface; then the window's
-frame (`widgets::window`: the shadow's room, the outline, resize edges,
+frame (`skaero::widgets::window`: the shadow's room, the outline, resize edges,
 GNOME's window buttons and title bar double click) and `HeaderBar`. An app
-calls `widgets::init` before its first window. Its tests: `cargo test -p
-widgets`; to see the header bar, `cargo run -p widgets --example header_bar`,
-the preference groups, rows and dialog (`widgets::preferences`),
-`cargo run -p widgets --example preferences`, and an app's About dialog
-(`widgets::about`), `cargo run -p widgets --example about`.
+calls `skaero::widgets::init` before its first window. Its tests: `cargo
+test -p skaero-widgets`; to see the header bar, `cargo run -p
+skaero-widgets --example header_bar`, the preference groups, rows and
+dialog (`skaero::widgets::preferences`), `cargo run -p skaero-widgets
+--example preferences`, and an app's About dialog
+(`skaero::widgets::about`), `cargo run -p skaero-widgets --example about`.
 
-gpui gained `Hitbox::is_topmost` for it: a header's backdrop tells a press
+The core gained `Hitbox::is_topmost` for it: a header's backdrop tells a press
 on its own empty space from one on a control drawn over it, so a double
 click on a button never maximizes the window.
 
 ## Using it
 
-Depend on gpui by path or git; nothing needs patching:
+Depend on the `skaero` crate by path or git; nothing needs patching:
 
 ```toml
-gpui = { path = "../gpui-fork/gpui" }
+skaero = { path = "../skaero/crates/skaero" }
 # or
-gpui = { git = "https://github.com/Mars7x/gpui-fork", rev = "<commit>" }
+skaero = { git = "https://github.com/Mars7x/skaero", rev = "<commit>" }
 ```
+
+Its features: `wayland` (the default), `test-support` (test contexts,
+`#[skaero::test]` and the widgets' test helpers), `frozen-clock` (motion's
+clock stands still until a test moves it on; for tests only) and
+`inspector`.
 
 ## Building and testing
 
 ```sh
-cargo build -p gpui
-cargo test -p gpui --lib --features test-support
+cargo build -p skaero
+cargo test -p skaero-core --lib
+cargo test -p skaero-widgets
+cargo test -p skaero-macros
 ```
 
-`rust-toolchain.toml` pins Rust 1.100.0. The workspace members are `gpui`,
+`rust-toolchain.toml` pins Rust 1.100.0. The workspace members are
 `blade-graphics` and the crates in `crates/`; `kbvm` is built as a
 dependency but isn't a member, as its tests read files the published crate
 doesn't ship.

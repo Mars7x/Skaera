@@ -3,7 +3,7 @@ name = "collections"
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
-description = "Standard collection type re-exports used by GPUI"
+description = "Standard collection type re-exports used by Skaero"
 publish = false
 
 [lib]

@@ -1,0 +1,1280 @@
+//! An app's About dialog: its icon, name, version and what it is, over a
+//! group of rows opening a page each: what's new, the system it runs on (to
+//! copy into a bug report), and what it's built on. The pages slide in over
+//! the first, which drifts back and dims under them, and slide away again
+//! on Back. At phone width it's a sheet.
+//!
+//! ```ignore
+//! AboutDialog::new("about")
+//!     .icon("app.svg")
+//!     .name("Aera")
+//!     .version(env!("CARGO_PKG_VERSION"))
+//!     .tagline("A file browser for Linux")
+//!     .release_notes(about::recent_changes(include_str!("../CHANGELOG.md"), 8, 1))
+//!     .system_details(about::system_details("Aera 1.0", window, cx))
+//!     .credits(credits)
+//!     .on_close(|window, cx| ...)
+//! ```
+//!
+//! The dialog keeps its own state (the page shown, the slide, the two
+//! scroll positions) in an [`AboutState`], kept for it by the window under
+//! its id while it's drawn, and so fresh each time it opens. An app that
+//! moves between the pages itself (from its own keys) makes the state and
+//! hands it over ([`AboutDialog::state`]).
+//!
+//! An app with a dialog surface of its own puts [`AboutDialog::build_body`]
+//! in it instead of the whole dialog.
+//!
+//! Debug selectors, for an `id` of `about`: `about` (the card), `about-main`
+//! (the first page), `about-icon`, `about-version`, `about-rows`, the rows
+//! `about-new`, `about-details` and `about-credits`, a page's
+//! `about-page-{title}`, `about-back`, `about-system-details`,
+//! `about-copy`, `about-credits-content`, `about-header-shadow` and
+//! `about-close`.
+
+use crate::button::{Button, ButtonSize};
+use crate::dialog::{Dialog, title};
+use crate::icons::icon;
+use crate::motion::{self, Fade, Phase};
+use crate::preferences::{ActionRow, INSET_ROW_RADIUS, PreferencesGroup, sheet_height};
+use crate::style::{Style, radius, size, space, text};
+use crate::window::{DIALOG_CLOSE_INSET, Look, close_button};
+use skaero::prelude::*;
+use skaero::{
+    AnyElement, App, Bounds, ClickEvent, ClipboardItem, Div, Element, ElementId, Entity,
+    FontWeight, GlobalElementId, InspectorElementId, LayoutId, MouseButton, NavigationDirection,
+    Pixels, ScrollHandle, SharedString, Stateful, Window, div, img, point, px, relative,
+};
+use std::rc::Rc;
+
+/// The dialog's corners: rounder than other dialogs', as its rows are.
+pub const RADIUS: f32 = 24.;
+
+/// How far the first page drifts back under a page sliding in, as a part
+/// of its width, and how much it dims.
+pub const PAGE_PARALLAX: f32 = 0.3;
+pub const PAGE_FADE: f32 = 0.5;
+/// How long a page takes to slide in or away, in a dialog. A sheet's take
+/// [`motion::PAGE`], as pages do at phone width.
+pub const SLIDE: f32 = 0.2;
+/// How tall the dialog is, where the window has room.
+pub const HEIGHT: f32 = 400.;
+/// The icon's size, and at phone width.
+pub const ICON: f32 = 72.;
+pub const ICON_SHEET: f32 = 60.;
+
+/// One release's notes, as What's new lists them: its version (or the
+/// title of a part of the changes) and what changed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Release {
+    pub version: SharedString,
+    pub items: Vec<SharedString>,
+}
+
+/// A group of credits: what the people or projects named did, and them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CreditGroup {
+    pub heading: SharedString,
+    pub names: Vec<SharedString>,
+}
+
+impl CreditGroup {
+    pub fn new(
+        heading: impl Into<SharedString>,
+        names: impl IntoIterator<Item = impl Into<SharedString>>,
+    ) -> Self {
+        CreditGroup {
+            heading: heading.into(),
+            names: names.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+/// A page of the dialog, past its first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AboutPage {
+    /// What's new: the release notes.
+    ReleaseNotes,
+    /// System details, with Copy.
+    Details,
+    /// Credits.
+    Credits,
+}
+
+impl AboutPage {
+    /// What ends its row's id (and its debug selector) after the dialog's:
+    /// `about-new` for a dialog called `about`.
+    pub fn suffix(self) -> &'static str {
+        match self {
+            AboutPage::ReleaseNotes => "new",
+            AboutPage::Details => "details",
+            AboutPage::Credits => "credits",
+        }
+    }
+
+    /// Its title, on its row and over the page.
+    pub fn title(self) -> &'static str {
+        match self {
+            AboutPage::ReleaseNotes => "What's new",
+            AboutPage::Details => "System details",
+            AboutPage::Credits => "Credits",
+        }
+    }
+
+    fn icon(self) -> &'static str {
+        match self {
+            AboutPage::ReleaseNotes => "document-open-recent",
+            AboutPage::Details => "help-about",
+            AboutPage::Credits => "system-users",
+        }
+    }
+}
+
+/// The dialog's own state: the page shown, the one sliding away, the
+/// slide, and where each of its two scrolling areas is.
+pub struct AboutState {
+    page: Option<AboutPage>,
+    leaving: Option<AboutPage>,
+    /// The page Back left, for the mouse's forward button to return to.
+    forward: Option<AboutPage>,
+    slide: Fade,
+    /// The first page's scrolling.
+    pub home_scroll: ScrollHandle,
+    /// The shown page's scrolling, back at the top each time one opens.
+    pub page_scroll: ScrollHandle,
+}
+
+impl Default for AboutState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl AboutState {
+    /// On the first page, scrolled to its top.
+    pub fn new() -> Self {
+        Self::with_scrolls(ScrollHandle::new(), ScrollHandle::new())
+    }
+
+    /// On the first page, its areas scrolling through `home` and `page`:
+    /// for an app that drives the scrolling itself, through handles of its
+    /// own.
+    pub fn with_scrolls(home: ScrollHandle, page: ScrollHandle) -> Self {
+        AboutState {
+            page: None,
+            leaving: None,
+            forward: None,
+            slide: Fade::new(SLIDE, 0.),
+            home_scroll: home,
+            page_scroll: page,
+        }
+    }
+
+    /// The page shown; `None` for the first.
+    pub fn page(&self) -> Option<AboutPage> {
+        self.page
+    }
+
+    /// The page shown before this one, if any: on the first page again, the
+    /// one just left, for the keyboard focus to return to its row.
+    pub fn leaving(&self) -> Option<AboutPage> {
+        self.leaving
+    }
+
+    /// The page the mouse's forward button returns to: the one Back left.
+    pub fn forward(&self) -> Option<AboutPage> {
+        self.forward
+    }
+
+    /// Shows `page` (`None`: the first), sliding when `animate`. A page
+    /// opens at its top. Showing the page already shown does nothing.
+    pub fn show(&mut self, page: Option<AboutPage>, animate: bool) {
+        if page == self.page {
+            return;
+        }
+        self.leaving = self.page;
+        // Back keeps the page left for Forward; another page clears it.
+        self.forward = if page.is_none() { self.page } else { None };
+        self.page = page;
+        self.slide
+            .head_for(if page.is_some() { 1. } else { 0. }, animate);
+        if page.is_some() {
+            self.page_scroll.set_offset(point(px(0.), px(0.)));
+        }
+    }
+}
+
+/// One line per detail, `label: value`, as Copy puts them on the clipboard.
+pub fn details_text(details: &[(SharedString, SharedString)]) -> String {
+    details
+        .iter()
+        .map(|(label, value)| format!("{label}: {value}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// What a bug report wants to know: the app and its version (`app`, such
+/// as "Aera 1.0"), the desktop and session, the system and its kernel, the
+/// window's scale, and light or dark.
+pub fn system_details(
+    app: impl Into<SharedString>,
+    window: &Window,
+    cx: &App,
+) -> Vec<(SharedString, SharedString)> {
+    // A Flatpak sees the host's release at /run/host; outside one, /etc.
+    let os = ["/run/host/etc/os-release", "/etc/os-release"]
+        .iter()
+        .find_map(|path| std::fs::read_to_string(path).ok())
+        .and_then(|release| {
+            release.lines().find_map(|line| {
+                line.strip_prefix("PRETTY_NAME=")
+                    .map(|name| name.trim_matches('"').to_owned())
+            })
+        })
+        .unwrap_or_else(|| "Unknown system".into());
+    let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease")
+        .map(|kernel| kernel.trim().to_owned())
+        .unwrap_or_else(|_| "unknown".into());
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_else(|_| "Unknown".into());
+    let session = std::env::var("XDG_SESSION_TYPE").unwrap_or_else(|_| "unknown".into());
+    let scale = (window.scale_factor() * 100.).round();
+    let light = cx.try_global::<Style>().is_some_and(|style| style.light);
+    vec![
+        ("Version".into(), app.into()),
+        ("Desktop".into(), format!("{desktop} on {session}").into()),
+        ("System".into(), os.into()),
+        ("Kernel".into(), kernel.into()),
+        ("Display scale".into(), format!("{scale}%").into()),
+        (
+            "Appearance".into(),
+            if light { "light" } else { "dark" }.into(),
+        ),
+    ]
+}
+
+/// Keep a Changelog's kinds of change: a release's parts under these
+/// headings are one release, under its own heading.
+const CHANGE_KINDS: [&str; 6] = ["Added", "Changed", "Deprecated", "Removed", "Fixed", "Security"];
+
+/// The releases in a changelog in Markdown, newest first, as it lists them.
+///
+/// Each heading with a list under it is one, the heading its title, and
+/// each top-level item in the list one of its items, without its Markdown
+/// (emphasis, code, links) and with its wrapped lines joined. A heading
+/// with no list of its own (the document's title, or a release whose
+/// changes come in parts under headings of their own) isn't one; Keep a
+/// Changelog's kinds of change ("### Added", "### Fixed") are their
+/// release's, under its heading. Items nested in another are left out.
+pub fn parse_changelog(changelog: &str) -> Vec<Release> {
+    let mut releases: Vec<Release> = Vec::new();
+    // The last heading that isn't a kind of change, and the one whose list
+    // is being read (with whether it's a kind of change).
+    let mut release: Option<String> = None;
+    let mut open: Option<(String, bool)> = None;
+    let mut items: Vec<String> = Vec::new();
+    // Whether the line before was part of an item: a top-level one (whose
+    // wrapped lines join it), or one nested in it (left out).
+    let mut in_item = false;
+    let mut nested = false;
+    let mut close = |open: &mut Option<(String, bool)>, items: &mut Vec<String>| {
+        let Some((heading, kind)) = open.take() else {
+            items.clear();
+            return;
+        };
+        if items.is_empty() {
+            return;
+        }
+        let found: Vec<SharedString> = items.drain(..).map(|item| plain(&item).into()).collect();
+        match releases.last_mut() {
+            Some(last) if kind && last.version.as_ref() == plain(&heading) => {
+                last.items.extend(found)
+            }
+            _ => releases.push(Release {
+                version: plain(&heading).into(),
+                items: found,
+            }),
+        }
+    };
+    for line in changelog.lines() {
+        let indent = line.len() - line.trim_start().len();
+        let trimmed = line.trim();
+        if let Some(heading) = trimmed
+            .strip_prefix('#')
+            .map(|rest| rest.trim_start_matches('#'))
+            .filter(|rest| rest.starts_with(' '))
+            .map(str::trim)
+        {
+            close(&mut open, &mut items);
+            let heading = heading.trim_start_matches('[').replacen(']', "", 1);
+            let kind = CHANGE_KINDS
+                .iter()
+                .any(|kind| kind.eq_ignore_ascii_case(&heading));
+            open = match (&release, kind) {
+                (Some(release), true) => Some((release.clone(), true)),
+                _ => {
+                    release = Some(heading.clone());
+                    Some((heading, false))
+                }
+            };
+            in_item = false;
+            nested = false;
+            continue;
+        }
+        let bullet = trimmed
+            .strip_prefix("- ")
+            .or_else(|| trimmed.strip_prefix("* "));
+        match bullet {
+            Some(item) if indent < 2 => {
+                items.push(item.to_owned());
+                in_item = true;
+                nested = false;
+            }
+            Some(_) => nested = in_item,
+            None if trimmed.is_empty() => {
+                in_item = false;
+                nested = false;
+            }
+            None if in_item && !nested => {
+                if let Some(item) = items.last_mut() {
+                    item.push(' ');
+                    item.push_str(trimmed);
+                }
+            }
+            None => {}
+        }
+    }
+    close(&mut open, &mut items);
+    releases
+}
+
+/// The newest `releases` in a changelog ([`parse_changelog`]), each with
+/// its first `items`: for What's new.
+pub fn recent_changes(changelog: &str, releases: usize, items: usize) -> Vec<Release> {
+    parse_changelog(changelog)
+        .into_iter()
+        .take(releases)
+        .map(|mut release| {
+            release.items.truncate(items);
+            release
+        })
+        .collect()
+}
+
+/// `markdown` as plain text: emphasis and code marks gone, links their
+/// text alone.
+fn plain(markdown: &str) -> String {
+    let mut out = String::with_capacity(markdown.len());
+    let mut rest = markdown;
+    while let Some(c) = rest.chars().next() {
+        // A link, `[text](target)`: its text.
+        if c == '['
+            && let Some(close) = rest.find("](")
+            && let Some(end) = rest[close..].find(')')
+        {
+            out.push_str(&plain(&rest[1..close]));
+            rest = &rest[close + end + 1..];
+            continue;
+        }
+        if rest.starts_with("__") {
+            rest = &rest[2..];
+            continue;
+        }
+        if !matches!(c, '*' | '`') {
+            out.push(c);
+        }
+        rest = &rest[c.len_utf8()..];
+    }
+    out
+}
+
+type Handler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
+type PageHandler = Rc<dyn Fn(&Option<AboutPage>, &mut Window, &mut App) + 'static>;
+type CopyHandler = Rc<dyn Fn(&SharedString, &mut Window, &mut App) + 'static>;
+type ScrollArea =
+    Rc<dyn Fn(Option<AboutPage>, Stateful<Div>, &ScrollHandle, &mut Window, &mut App) -> AnyElement>;
+
+/// An app's About dialog ([the module](self)). As an element it's a
+/// [`Dialog`] over the dimmed window, with a close button in its corner.
+#[derive(IntoElement)]
+pub struct AboutDialog {
+    id: SharedString,
+    icon: Option<AnyElement>,
+    name: SharedString,
+    title: Option<SharedString>,
+    version: SharedString,
+    tagline: Option<SharedString>,
+    developer: Option<SharedString>,
+    releases: Vec<Release>,
+    details: Vec<(SharedString, SharedString)>,
+    credits: Vec<CreditGroup>,
+    legal: Option<SharedString>,
+    sheet: bool,
+    frosted: bool,
+    touch: bool,
+    keyboard: bool,
+    animate: Option<bool>,
+    height: Option<f32>,
+    phase: Phase,
+    palette: Option<Style>,
+    state: Option<Entity<AboutState>>,
+    scroll_area: Option<ScrollArea>,
+    on_page: Option<PageHandler>,
+    on_copy: Option<CopyHandler>,
+    on_close: Option<Handler>,
+}
+
+impl AboutDialog {
+    /// The dialog called `id`, which must be unique in the window.
+    pub fn new(id: impl Into<SharedString>) -> Self {
+        AboutDialog {
+            id: id.into(),
+            icon: None,
+            name: SharedString::default(),
+            title: None,
+            version: SharedString::default(),
+            tagline: None,
+            developer: None,
+            releases: Vec::new(),
+            details: Vec::new(),
+            credits: Vec::new(),
+            legal: None,
+            sheet: false,
+            frosted: false,
+            touch: false,
+            keyboard: true,
+            animate: None,
+            height: None,
+            phase: Phase::SHOWN,
+            palette: None,
+            state: None,
+            scroll_area: None,
+            on_page: None,
+            on_copy: None,
+            on_close: None,
+        }
+    }
+
+    /// The app's icon, from its asset source (`"app.svg"`) or a file.
+    pub fn icon(mut self, path: impl Into<SharedString>) -> Self {
+        self.icon = Some(img(path.into()).size_full().into_any_element());
+        self
+    }
+
+    /// The app's icon, drawn by the app: it fills the icon's square.
+    pub fn icon_element(mut self, icon: impl IntoElement) -> Self {
+        self.icon = Some(icon.into_any_element());
+        self
+    }
+
+    /// The app's name, under its icon.
+    pub fn name(mut self, name: impl Into<SharedString>) -> Self {
+        self.name = name.into();
+        self
+    }
+
+    /// The dialog's title, at its head: "About {name}" unless given.
+    pub fn title(mut self, title: impl Into<SharedString>) -> Self {
+        self.title = Some(title.into());
+        self
+    }
+
+    /// The app's version, in a pill under its name.
+    pub fn version(mut self, version: impl Into<SharedString>) -> Self {
+        self.version = version.into();
+        self
+    }
+
+    /// What the app is, in a line under its version.
+    pub fn tagline(mut self, tagline: impl Into<SharedString>) -> Self {
+        self.tagline = Some(tagline.into());
+        self
+    }
+
+    /// Who made it, first on Credits.
+    pub fn developer(mut self, developer: impl Into<SharedString>) -> Self {
+        self.developer = Some(developer.into());
+        self
+    }
+
+    /// What's new, newest first ([`recent_changes`] reads them from a
+    /// changelog). Without any, there's no What's new.
+    pub fn release_notes(mut self, releases: impl IntoIterator<Item = Release>) -> Self {
+        self.releases.extend(releases);
+        self
+    }
+
+    /// The system details, as labels and values ([`system_details`]).
+    /// Without any, there's no System details.
+    pub fn system_details(
+        mut self,
+        details: impl IntoIterator<Item = (impl Into<SharedString>, impl Into<SharedString>)>,
+    ) -> Self {
+        self.details
+            .extend(details.into_iter().map(|(label, value)| (label.into(), value.into())));
+        self
+    }
+
+    /// What the app is built on, by what each part does.
+    pub fn credits(mut self, credits: impl IntoIterator<Item = CreditGroup>) -> Self {
+        self.credits.extend(credits);
+        self
+    }
+
+    /// A line of small print at the foot of Credits: the licence.
+    pub fn legal(mut self, legal: impl Into<SharedString>) -> Self {
+        self.legal = Some(legal.into());
+        self
+    }
+
+    /// Frosted glass, for a dialog over art: see [`Dialog::frosted`].
+    pub fn frosted(mut self, frosted: bool) -> Self {
+        self.frosted = frosted;
+        self
+    }
+
+    /// A sheet, at phone width.
+    pub fn sheet(mut self, sheet: bool) -> Self {
+        self.sheet = sheet;
+        self
+    }
+
+    /// Sized for a touchscreen.
+    pub fn touch(mut self, touch: bool) -> Self {
+        self.touch = touch;
+        self
+    }
+
+    /// Whether Enter and Space on a focused row or button press it, as
+    /// they do unless an app's own keys already handle its focused
+    /// controls.
+    pub fn keyboard(mut self, keyboard: bool) -> Self {
+        self.keyboard = keyboard;
+        self
+    }
+
+    /// Whether the pages slide, for an app with its own motion setting; the
+    /// desktop's ([`motion::animate`]) otherwise.
+    pub fn animate(mut self, animate: bool) -> Self {
+        self.animate = Some(animate);
+        self
+    }
+
+    /// How tall it is, past its header and pages; worked out from the
+    /// window otherwise ([`HEIGHT`], or a sheet's height).
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = Some(height);
+        self
+    }
+
+    /// How far through opening or closing it is ([`Dialog::phase`]).
+    pub fn phase(mut self, phase: Phase) -> Self {
+        self.phase = phase;
+        self
+    }
+
+    /// The colours to draw it in; otherwise the [`Style`] global's.
+    pub fn palette(mut self, style: &Style) -> Self {
+        self.palette = Some(style.clone());
+        self
+    }
+
+    /// The state to show and keep its pages in, for an app that moves
+    /// between them itself; otherwise the window keeps one for it.
+    pub fn state(mut self, state: Entity<AboutState>) -> Self {
+        self.state = Some(state);
+        self
+    }
+
+    /// Makes each page's area (`None` for the first page) scroll, through
+    /// the handle given: for an app with scrolling of its own, and a
+    /// scrollbar to lay beside it. The area scrolls plainly otherwise.
+    pub fn scroll_area(
+        mut self,
+        area: impl Fn(Option<AboutPage>, Stateful<Div>, &ScrollHandle, &mut Window, &mut App) -> AnyElement
+        + 'static,
+    ) -> Self {
+        self.scroll_area = Some(Rc::new(area));
+        self
+    }
+
+    /// What happens after a row or Back shows a page (`None`: the first).
+    pub fn on_page(
+        mut self,
+        handler: impl Fn(&Option<AboutPage>, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_page = Some(Rc::new(handler));
+        self
+    }
+
+    /// What happens after Copy has put the details on the clipboard (given
+    /// what it put there): a notice, say.
+    pub fn on_copy(mut self, handler: impl Fn(&SharedString, &mut Window, &mut App) + 'static) -> Self {
+        self.on_copy = Some(Rc::new(handler));
+        self
+    }
+
+    /// What the close button, Escape and a press on the scrim do.
+    pub fn on_close(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_close = Some(Rc::new(handler));
+        self
+    }
+
+    /// The pages it has, in order.
+    fn pages(&self) -> Vec<AboutPage> {
+        [
+            (!self.releases.is_empty()).then_some(AboutPage::ReleaseNotes),
+            (!self.details.is_empty()).then_some(AboutPage::Details),
+            (!self.credits.is_empty() || self.developer.is_some() || self.legal.is_some())
+                .then_some(AboutPage::Credits),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
+    /// The first page: icon, name, version and tagline, over the rows.
+    fn main(
+        &mut self,
+        style: &Style,
+        go: &impl Fn(Option<AboutPage>) -> Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>,
+        wrap: &mut impl FnMut(&str, Stateful<Div>, f32, &App) -> Stateful<Div>,
+        cx: &App,
+    ) -> Div {
+        let id = self.id.clone();
+        let selector = |part: &str| {
+            let selector = format!("{id}-{part}");
+            move || selector
+        };
+        let rows: Vec<_> = self
+            .pages()
+            .into_iter()
+            .map(|page| {
+                let row_id = format!("{id}-{}", page.suffix());
+                let click = go(Some(page));
+                let row = ActionRow::new(page.title())
+                    .inset(true)
+                    .id(row_id.clone())
+                    .prefix(icon(page.icon(), 16.).text_color(style.text))
+                    .on_click(move |event, window, cx| click(event, window, cx))
+                    .build(style);
+                wrap(&row_id, row, INSET_ROW_RADIUS, cx)
+            })
+            .collect();
+        div()
+            .debug_selector(selector("main"))
+            .min_h_full()
+            .py(px(space::S))
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            // The icon on a round backdrop, with room round it.
+            .children(self.icon.take().map(|icon| {
+                let edge = if self.sheet { ICON_SHEET } else { ICON };
+                div()
+                    .debug_selector(selector("icon"))
+                    .flex_none()
+                    .size(px(edge))
+                    .mb(px(space::S))
+                    .rounded_full()
+                    .bg(style.fill)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(div().size(px(edge - 20.)).child(icon))
+            }))
+            .child(
+                div()
+                    .text_size(px(text::TITLE.size))
+                    .line_height(px(text::TITLE.line))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(self.name.clone()),
+            )
+            .when(!self.version.is_empty(), |main| {
+                main.child(
+                    div()
+                        .debug_selector(selector("version"))
+                        .mt(px(space::XS))
+                        .px(px(space::M))
+                        .py(px(2.))
+                        .rounded(px(radius::PILL))
+                        .bg(style.fill)
+                        .text_size(px(text::SECONDARY.size))
+                        .child(format!("Version {}", self.version)),
+                )
+            })
+            .children(self.tagline.clone().map(|tagline| {
+                div()
+                    .mt(px(space::S))
+                    .text_size(px(text::SECONDARY.size))
+                    .text_color(style.muted)
+                    .font_weight(FontWeight::NORMAL)
+                    .text_center()
+                    .child(tagline)
+            }))
+            .when(!rows.is_empty(), |main| {
+                main.child(
+                    div()
+                        .debug_selector(selector("rows"))
+                        .w_full()
+                        .mt(px(space::L))
+                        .child(PreferencesGroup::new().inset(true).rows(rows).build(style)),
+                )
+            })
+    }
+
+    /// A page past the first: what it shows. Back and its title are in the
+    /// dialog's head.
+    fn page(
+        &self,
+        page: AboutPage,
+        style: &Style,
+        wrap: &mut impl FnMut(&str, Stateful<Div>, f32, &App) -> Stateful<Div>,
+        cx: &App,
+    ) -> Div {
+        let id = &self.id;
+        let body = match page {
+            AboutPage::ReleaseNotes => div().flex().flex_col().gap(px(space::L)).children(
+                self.releases.iter().map(|release| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(space::XS))
+                        .child(
+                            div()
+                                .text_size(px(text::BODY.size))
+                                .line_height(px(text::BODY.line))
+                                .child(release.version.clone()),
+                        )
+                        .children(release.items.iter().map(|item| {
+                            div()
+                                .text_size(px(text::SECONDARY.size))
+                                .line_height(px(text::SECONDARY.line))
+                                .font_weight(FontWeight::NORMAL)
+                                .text_color(style.muted)
+                                .child(item.clone())
+                        }))
+                }),
+            ),
+            AboutPage::Details => self.details_page(style, wrap, cx),
+            AboutPage::Credits => self.credits_page(style),
+        };
+        let selector = format!("{id}-page-{}", page.title());
+        div()
+            .debug_selector(move || selector)
+            .flex()
+            .flex_col()
+            .gap(px(space::M))
+            .child(body)
+    }
+
+    /// The system details on a card, and Copy under them.
+    fn details_page(
+        &self,
+        style: &Style,
+        wrap: &mut impl FnMut(&str, Stateful<Div>, f32, &App) -> Stateful<Div>,
+        cx: &App,
+    ) -> Div {
+        let id = &self.id;
+        let copied: SharedString = details_text(&self.details).into();
+        let on_copy = self.on_copy.clone();
+        let keyboard = self.keyboard;
+        let copy_id = format!("{id}-copy");
+        let copy_selector = copy_id.clone();
+        let copy = Button::new(copy_id.clone())
+            .size(ButtonSize::Small)
+            .icon("edit-copy")
+            .label("Copy")
+            .touch(self.touch)
+            .on_click(move |event, window, cx| {
+                if !keyboard && event.is_keyboard() {
+                    return;
+                }
+                cx.stop_propagation();
+                cx.write_to_clipboard(ClipboardItem::new_string(copied.to_string()));
+                if let Some(on_copy) = &on_copy {
+                    on_copy(&copied, window, cx);
+                }
+            })
+            .build(style)
+            .debug_selector(move || copy_selector);
+        let selector = format!("{id}-system-details");
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(space::M))
+            .child(
+                div()
+                    .debug_selector(move || selector)
+                    .p(px(space::M))
+                    .rounded(px(radius::SURFACE))
+                    .bg(style.inset)
+                    .text_size(px(text::SECONDARY.size))
+                    .line_height(px(text::BODY.line))
+                    .font_weight(FontWeight::NORMAL)
+                    .flex()
+                    .flex_col()
+                    .gap(px(space::M))
+                    .children(self.details.iter().map(|(label, value)| {
+                        div()
+                            .flex()
+                            .gap(px(space::S))
+                            .child(div().flex_none().text_color(style.muted).child(label.clone()))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_right()
+                                    .text_color(style.text)
+                                    .child(value.clone()),
+                            )
+                    })),
+            )
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .child(wrap(&copy_id, copy, radius::PILL, cx)),
+            )
+    }
+
+    /// Who made it on a card, then what it's built on, then its licence.
+    fn credits_page(&self, style: &Style) -> Div {
+        let credit = |heading: SharedString, names: Vec<SharedString>| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(space::XS))
+                .child(
+                    div()
+                        .text_size(px(text::SECONDARY.size))
+                        .line_height(px(text::SECONDARY.line))
+                        .font_weight(FontWeight::NORMAL)
+                        .text_color(style.muted)
+                        .child(heading),
+                )
+                .children(names.into_iter().map(|name| {
+                    div()
+                        .text_size(px(text::BODY.size))
+                        .line_height(px(text::BODY.line))
+                        .child(name)
+                }))
+        };
+        let selector = format!("{}-credits-content", self.id);
+        div()
+            .debug_selector(move || selector)
+            .flex()
+            .flex_col()
+            .gap(px(space::XL))
+            .children(self.developer.clone().map(|developer| {
+                div()
+                    .rounded(px(radius::SURFACE))
+                    .bg(style.inset)
+                    .p(px(space::L))
+                    .child(credit("Created by".into(), vec![developer]))
+            }))
+            .when(!self.credits.is_empty(), |page| {
+                page.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(space::L))
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_size(px(text::BODY.size))
+                                .child("Open-source projects"),
+                        )
+                        .children(
+                            self.credits
+                                .iter()
+                                .map(|group| credit(group.heading.clone(), group.names.clone())),
+                        ),
+                )
+            })
+            .children(self.legal.clone().map(|legal| {
+                div()
+                    .text_size(px(text::CAPTION.size))
+                    .line_height(px(text::CAPTION.line))
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(style.muted)
+                    .child(legal)
+            }))
+    }
+
+    /// What goes inside the dialog's card: its title at the head, with room
+    /// on the right for a close button, and the pages under it. Each row and
+    /// button is passed through `wrap` (for an app's focus ring) with its id
+    /// and the corner radius a ring round it takes.
+    pub fn build_body_with(
+        mut self,
+        style: &Style,
+        window: &mut Window,
+        cx: &mut App,
+        mut wrap: impl FnMut(&str, Stateful<Div>, f32, &App) -> Stateful<Div>,
+    ) -> Div {
+        let id = self.id.clone();
+        let animate = self.animate.unwrap_or_else(|| motion::animate(cx));
+        let state = match self.state.clone() {
+            Some(state) => state,
+            None => window.use_keyed_state(
+                SharedString::from(format!("{id}-about-state")),
+                cx,
+                |_, _| AboutState::new(),
+            ),
+        };
+        let sheet = self.sheet;
+        let (depth, moving, shown, leaving, home_scroll, page_scroll) =
+            state.update(cx, |state, _| {
+                state.slide.seconds = if sheet { motion::PAGE } else { SLIDE };
+                let rest = if state.page.is_some() { 1. } else { 0. };
+                if !animate {
+                    state.slide.head_for(rest, false);
+                }
+                let (depth, moving) = state.slide.sample();
+                (
+                    depth,
+                    moving,
+                    state.page,
+                    state.leaving,
+                    state.home_scroll.clone(),
+                    state.page_scroll.clone(),
+                )
+            });
+        if moving {
+            motion::next_frame(window);
+        }
+
+        // A row or Back shows its page, then tells the app.
+        let (keyboard, on_page) = (self.keyboard, self.on_page.clone());
+        let go = |page: Option<AboutPage>| -> Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)> {
+            let (state, on_page) = (state.clone(), on_page.clone());
+            Rc::new(move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
+                if !keyboard && event.is_keyboard() {
+                    return;
+                }
+                cx.stop_propagation();
+                state.update(cx, |state, _| state.show(page, animate));
+                window.refresh();
+                if let Some(on_page) = &on_page {
+                    on_page(&page, window, cx);
+                }
+            })
+        };
+
+        let scroll_area = self.scroll_area.clone();
+        let scrolling = |page: Option<AboutPage>,
+                         area: Stateful<Div>,
+                         handle: &ScrollHandle,
+                         window: &mut Window,
+                         cx: &mut App| match &scroll_area {
+            Some(scroll_area) => scroll_area(page, area, handle, window, cx),
+            None => area
+                .overflow_y_scroll()
+                .track_scroll(handle)
+                .into_any_element(),
+        };
+        // Each page on a layer of its own, `x` of the width along, in the
+        // dialog's colour so the one under doesn't show through.
+        // Frosted, the pages are clear, so the glass shows through them.
+        let backing = if self.frosted {
+            skaero::transparent_black()
+        } else {
+            style.main
+        };
+        let layer = |x: f32, opacity: f32| {
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left(relative(x))
+                .w_full()
+                .opacity(opacity)
+                .bg(backing)
+        };
+        // Over the page going under, so it takes no presses.
+        let shield = || div().absolute().inset_0().occlude();
+        let mut stack = div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .mx(px(space::L))
+            .overflow_hidden();
+        if shown.is_none() || moving {
+            let main = self.main(style, &go, &mut wrap, cx);
+            let area = div()
+                .id(SharedString::from(format!("{id}-home-scroll")))
+                .size_full()
+                .pb(px(space::L))
+                // The slide and the scroll together put the page between
+                // pixels: it's snapped once, as a whole.
+                .child(snapped(main));
+            stack = stack.child(
+                layer(-PAGE_PARALLAX * depth, 1. - PAGE_FADE * depth)
+                    .child(scrolling(None, area, &home_scroll, window, cx))
+                    .when(shown.is_some(), |layer| layer.child(shield())),
+            );
+        }
+        if let Some(page) = shown.or(leaving.filter(|_| moving)) {
+            let content = self.page(page, style, &mut wrap, cx);
+            let area = div()
+                .id(SharedString::from(format!("{id}-page-scroll")))
+                .size_full()
+                .pb(px(space::L))
+                .child(snapped(content));
+            stack = stack.child(
+                layer(1. - depth, 1.)
+                    .child(scrolling(Some(page), area, &page_scroll, window, cx))
+                    .when(shown.is_none(), |layer| layer.child(shield())),
+            );
+        }
+        let scrolled = if shown.is_some() {
+            page_scroll
+        } else {
+            home_scroll
+        };
+        let height = self.height.unwrap_or_else(|| {
+            let viewport = window.viewport_size();
+            let inset = window.client_inset().map_or(0., f32::from);
+            let tall = f32::from(viewport.height) - 2. * inset;
+            if sheet {
+                sheet_height(tall)
+            } else {
+                HEIGHT.min(tall - 24.)
+            }
+        });
+        // The head: the dialog's title on the first page; on another, Back
+        // and that page's title, as GNOME's dialogs head a page.
+        let heading: AnyElement = match shown {
+            None => title(
+                self.title
+                    .clone()
+                    .unwrap_or_else(|| format!("About {}", self.name).into()),
+            )
+            .into_any_element(),
+            Some(page) => {
+                let back_id = format!("{id}-back");
+                let back_selector = back_id.clone();
+                let back_click = go(None);
+                let back = Button::new(back_id.clone())
+                    .flat()
+                    .size(ButtonSize::Icon)
+                    .icon("go-previous")
+                    .label("Back")
+                    .touch(self.touch)
+                    .on_click(move |event, window, cx| back_click(event, window, cx))
+                    .build(style)
+                    .debug_selector(move || back_selector);
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(space::XS))
+                    // Back sits where the title starts, its glyph lined up
+                    // with the text below.
+                    .ml(px(-8.))
+                    .child(wrap(&back_id, back, radius::PILL, cx))
+                    .child(title(page.title()))
+                    .into_any_element()
+            }
+        };
+        // The mouse's back and forward buttons move between the pages.
+        let (back_page, forward_page) = (go(None), state.read(cx).forward().map(|page| go(Some(page))));
+        let shadow_selector = format!("{id}-header-shadow");
+        div()
+            .flex()
+            .flex_col()
+            .h(px(height))
+            .text_color(style.text)
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Back),
+                move |_, window, cx| {
+                    if shown.is_some() {
+                        back_page(&ClickEvent::default(), window, cx);
+                    }
+                },
+            )
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Forward),
+                move |_, window, cx| {
+                    if shown.is_none()
+                        && let Some(forward) = &forward_page
+                    {
+                        forward(&ClickEvent::default(), window, cx);
+                    }
+                },
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .h(px(size::control_height(self.touch) + 2. * DIALOG_CLOSE_INSET))
+                    .px(px(space::L))
+                    .pr(px(size::control_height(self.touch) + 2. * DIALOG_CLOSE_INSET))
+                    .flex()
+                    .items_center()
+                    .child(heading),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .child(stack)
+                    // The shadow content casts scrolled under the head.
+                    .child(
+                        div()
+                            .debug_selector(move || shadow_selector)
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .right_0()
+                            .h(px(14.))
+                            .child(
+                                skaero::scroll_shadow(
+                                    SharedString::from(format!("{id}-header-shadow")),
+                                    scrolled,
+                                    skaero::ShadowEdge::Top,
+                                    crate::window::shadow_colour(style),
+                                )
+                                .size_full(),
+                            ),
+                    ),
+            )
+    }
+
+    /// [`AboutDialog::build_body_with`], its rows and buttons as they are.
+    pub fn build_body(self, style: &Style, window: &mut Window, cx: &mut App) -> Div {
+        self.build_body_with(style, window, cx, |_, element, _, _| element)
+    }
+}
+
+impl RenderOnce for AboutDialog {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let style = match self.palette.take() {
+            Some(style) => style,
+            None => cx.global::<Style>().clone(),
+        };
+        // Frosted, over art: the glass palette, its fills washes.
+        let style = if self.frosted {
+            style.over_art().on_glass()
+        } else {
+            style
+        };
+        let (id, sheet, phase, touch) = (self.id.clone(), self.sheet, self.phase, self.touch);
+        let frosted = self.frosted;
+        let on_close = self.on_close.clone();
+        let close = on_close.clone();
+        let close_id = format!("{id}-close");
+        let close_selector = close_id.clone();
+        let close_button = close_button(
+            SharedString::from(close_id),
+            Look {
+                touch,
+                lit: true,
+                still: false,
+            },
+            &style,
+        )
+        .debug_selector(move || close_selector)
+        .on_click(move |_, window, cx| {
+            if let Some(close) = &close {
+                close(window, cx)
+            }
+        });
+        let body = self.build_body(&style, window, cx).relative().child(
+            div()
+                .absolute()
+                .top(px(DIALOG_CLOSE_INSET))
+                .right(px(DIALOG_CLOSE_INSET))
+                .child(close_button),
+        );
+        let mut dialog = Dialog::new(id)
+            .palette(&style)
+            .frosted(frosted)
+            .sheet(sheet)
+            .phase(phase)
+            .p_0()
+            .gap_0()
+            .when(!sheet, |dialog| dialog.rounded(px(RADIUS)))
+            .child(body);
+        if let Some(close) = on_close {
+            dialog = dialog.on_close(move |window, cx| close(window, cx));
+        }
+        dialog
+    }
+}
+
+/// `child`, drawn on whole device pixels wherever its layout puts it: text
+/// sliding and scrolling at once would otherwise fall between pixels and
+/// soften.
+fn snapped(child: impl IntoElement) -> Snapped {
+    Snapped(child.into_any_element())
+}
+
+struct Snapped(AnyElement);
+
+impl IntoElement for Snapped {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl Element for Snapped {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.0.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let scale = window.scale_factor();
+        let snap = |v: Pixels| {
+            let v = f32::from(v);
+            px((v * scale).round() / scale - v)
+        };
+        let offset = point(snap(bounds.origin.x), snap(bounds.origin.y));
+        window.with_element_offset(offset, |window| self.0.prepaint(window, cx));
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.0.paint(window, cx)
+    }
+}
+
+#[cfg(test)]
+mod tests;
