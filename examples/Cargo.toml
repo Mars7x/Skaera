@@ -46,6 +46,10 @@ name = "image_grid"
 path = "image_grid.rs"
 
 [[example]]
+name = "menus"
+path = "menus.rs"
+
+[[example]]
 name = "navigation"
 path = "navigation.rs"
 

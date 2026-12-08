@@ -93,8 +93,8 @@ the click action itself. `Application::inaccessible` turns the tree off.
 A node's name and states are set on the element: `aria_label`,
 `aria_description`, `aria_value`, `aria_placeholder`, `aria_toggled`,
 `aria_selected`, `aria_expanded`, `aria_disabled`, `aria_busy`,
-`aria_modal`, `aria_live`, `aria_has_popup`, numeric values and a place in
-a set. In tests, `VisualTestContext::a11y_tree` gives the whole tree as a
+`aria_modal`, `aria_live`, `aria_has_popup`, `aria_keyboard_shortcut`,
+numeric values and a place in a set. In tests, `VisualTestContext::a11y_tree` gives the whole tree as a
 screen reader has it, and `a11y_focused` the focused node.
 `docs/widgets.md` says what each widget gives screen readers.
 

@@ -425,7 +425,7 @@ impl Dialog {
 /// Workaround: Skaero's tab order is the window's alone, so a dialog walks
 /// it to keep the focus inside. It can go once the core can confine the
 /// tab order to an element (a modal tab group).
-fn cycle_focus(own: &FocusHandle, back: bool, window: &mut Window, cx: &mut App) {
+pub(crate) fn cycle_focus(own: &FocusHandle, back: bool, window: &mut Window, cx: &mut App) {
     // More steps than a window has tab stops, so the search always ends.
     const MOST_STEPS: usize = 512;
     for _ in 0..MOST_STEPS {

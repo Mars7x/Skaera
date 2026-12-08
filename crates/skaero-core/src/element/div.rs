@@ -1218,6 +1218,13 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         self
     }
 
+    /// Set the keyboard shortcut that does what this element does, as a
+    /// screen reader reads it ("Ctrl+N"): a menu item's.
+    fn aria_keyboard_shortcut(mut self, shortcut: impl Into<SharedString>) -> Self {
+        self.interactivity().aria_keyboard_shortcut = Some(shortcut.into());
+        self
+    }
+
     /// Register a handler for an accessibility action on this element.
     /// The handler is called when a screen reader requests the given action.
     ///
@@ -1755,6 +1762,7 @@ pub struct Interactivity {
     pub(crate) aria_placeholder: Option<SharedString>,
     pub(crate) aria_live: Option<accesskit::Live>,
     pub(crate) aria_has_popup: Option<accesskit::HasPopup>,
+    pub(crate) aria_keyboard_shortcut: Option<SharedString>,
 
     #[cfg(any(feature = "inspector", debug_assertions))]
     pub(crate) source_location: Option<&'static core::panic::Location<'static>>,
@@ -2969,6 +2977,9 @@ impl Interactivity {
         }
         if let Some(popup) = self.aria_has_popup {
             node.set_has_popup(popup);
+        }
+        if let Some(shortcut) = &self.aria_keyboard_shortcut {
+            node.set_keyboard_shortcut(shortcut.to_string());
         }
         if !self.click_listeners.is_empty() {
             node.add_action(accesskit::Action::Click);

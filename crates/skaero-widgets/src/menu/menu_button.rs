@@ -1,0 +1,388 @@
+//! A button that opens a menu or a popover, as GTK's `GtkMenuButton`: an
+//! icon alone (a header's main menu), or a label with a chevron (a sort
+//! menu). It keeps its fill while what it opens is open.
+//!
+//! It keeps whether it's open itself, unless the app says
+//! ([`MenuButton::open`]), when the app keeps it and is told of each
+//! change ([`MenuButton::on_toggle`]). Opened from the keyboard, the menu's
+//! chosen or first item has the focus as it opens.
+//!
+//! Screen readers hear a button named by its label, that opens a menu (or
+//! a dialog, for a popover) and whether it's open. It's a Tab stop; Enter
+//! and Space open it, Escape closes it and gives it the focus back.
+
+use super::placement::Align;
+use super::{Menu, Popover, PopoverMenu};
+use crate::button::{Button, ButtonRole, ButtonSize};
+use crate::style::Style;
+use skaero::prelude::*;
+use skaero::{
+    AnyElement, App, Bounds, Div, ElementId, FocusHandle, HasPopup, MouseButton, Pixels,
+    SharedString, Stateful, Window, canvas, div,
+};
+use std::cell::Cell;
+use std::rc::Rc;
+
+type ToggleHandler = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
+type Wrap = Box<dyn FnOnce(Stateful<Div>) -> Stateful<Div>>;
+
+/// What the button opens.
+enum Content {
+    None,
+    Menu(Menu),
+    Popover(Popover),
+}
+
+/// What it keeps between frames.
+struct MenuButtonState {
+    open: bool,
+    /// Whether the keyboard opened it.
+    keyboard: bool,
+    /// Where it was last drawn, for what it opens to open from.
+    anchor: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// The button's focus, which a press on it takes.
+    focus: FocusHandle,
+}
+
+/// A button opening a menu or popover:
+/// `MenuButton::new(id).icon("open-menu").label("Main menu").menu(menu)`.
+///
+/// Its element id and debug selector are `id`; its menu's are `{id}-menu`
+/// and its popover's are the popover's own. It keeps its state under `id`,
+/// which must be unique in the window.
+#[derive(IntoElement)]
+pub struct MenuButton {
+    id: SharedString,
+    icon: Option<SharedString>,
+    label: Option<SharedString>,
+    menu_label: Option<SharedString>,
+    content: Content,
+    open: Option<bool>,
+    on_toggle: Option<ToggleHandler>,
+    role: Option<ButtonRole>,
+    align: Align,
+    disabled: bool,
+    touch: bool,
+    frosted: bool,
+    min_width: Option<f32>,
+    palette: Option<Style>,
+    custom: Option<AnyElement>,
+    wrap: Option<Wrap>,
+    ring: Option<crate::focus::Ring>,
+}
+
+impl MenuButton {
+    /// A menu button called `id`.
+    pub fn new(id: impl Into<SharedString>) -> Self {
+        MenuButton {
+            id: id.into(),
+            icon: None,
+            label: None,
+            menu_label: None,
+            content: Content::None,
+            open: None,
+            on_toggle: None,
+            role: None,
+            align: Align::End,
+            disabled: false,
+            touch: false,
+            frosted: false,
+            min_width: None,
+            palette: None,
+            custom: None,
+            wrap: None,
+            ring: None,
+        }
+    }
+
+    /// An icon alone on a round button, its label for screen readers only:
+    /// libadwaita's `open-menu-symbolic` for a main menu.
+    pub fn icon(mut self, name: impl Into<SharedString>) -> Self {
+        self.icon = Some(name.into());
+        self
+    }
+
+    /// Something of the app's in the round button in place of an icon, as
+    /// `GtkMenuButton`'s child: a portrait. Give it a `label` too, for
+    /// screen readers.
+    pub fn child(mut self, child: impl IntoElement) -> Self {
+        self.custom = Some(child.into_any_element());
+        self
+    }
+
+    /// What it says, with a chevron after it; on an icon button, what
+    /// screen readers say for it.
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// The menu it opens.
+    pub fn menu(mut self, menu: Menu) -> Self {
+        self.content = Content::Menu(menu);
+        self
+    }
+
+    /// What screen readers call its menu; its own label by default.
+    pub fn menu_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.menu_label = Some(label.into());
+        self
+    }
+
+    /// The popover it opens: its anchor, whether it's open and its
+    /// `on_close` are the button's.
+    pub fn popover(mut self, popover: Popover) -> Self {
+        self.content = Content::Popover(popover);
+        self
+    }
+
+    /// Whether what it opens is open, kept by the app. Without it, the
+    /// button keeps it.
+    pub fn open(mut self, open: bool) -> Self {
+        self.open = Some(open);
+        self
+    }
+
+    /// Told when it opens (`true`) or closes.
+    pub fn on_toggle(mut self, toggle: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Self {
+        self.on_toggle = Some(Rc::new(toggle));
+        self
+    }
+
+    /// Its role: flat for an icon (the default), neutral for a label.
+    pub fn role(mut self, role: ButtonRole) -> Self {
+        self.role = Some(role);
+        self
+    }
+
+    /// Which edges its menu lines up with along it: the end (the default),
+    /// for a header's end.
+    pub fn align(mut self, align: Align) -> Self {
+        self.align = align;
+        self
+    }
+
+    /// Drawn faded, taking no clicks or focus.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Sized for a touchscreen, its menu's rows too.
+    pub fn touch(mut self, touch: bool) -> Self {
+        self.touch = touch;
+        self
+    }
+
+    /// Its menu on frosted glass ([`PopoverMenu::frosted`]).
+    pub fn frosted(mut self, frosted: bool) -> Self {
+        self.frosted = frosted;
+        self
+    }
+
+    /// Its menu at least this wide ([`PopoverMenu::min_width`]).
+    pub fn min_width(mut self, width: f32) -> Self {
+        self.min_width = Some(width);
+        self
+    }
+
+    /// Drawn in `style` rather than the window's [`Style`], as an element.
+    pub fn palette(mut self, style: &Style) -> Self {
+        self.palette = Some(style.clone());
+        self
+    }
+
+    /// The window's focus ring, round the button while it has the focus.
+    pub fn focus_ring(mut self, ring: &crate::focus::Ring) -> Self {
+        self.ring = Some(ring.clone());
+        self
+    }
+
+    /// The button passed through `wrap` before what it opens is added: for
+    /// an app's debug selector or handlers. Its focus ring is
+    /// [`MenuButton::focus_ring`]'s (`wrap` mustn't track another focus).
+    pub fn wrap(mut self, wrap: impl FnOnce(Stateful<Div>) -> Stateful<Div> + 'static) -> Self {
+        self.wrap = Some(Box::new(wrap));
+        self
+    }
+
+    /// The button drawn in `style`, with what it opens.
+    pub fn build(self, style: &Style, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+        let state = window.use_keyed_state(self.id.clone(), cx, |_, cx| MenuButtonState {
+            open: false,
+            keyboard: false,
+            anchor: Rc::default(),
+            focus: cx.focus_handle().tab_stop(true),
+        });
+        let (kept, keyboard, anchor, focus) = {
+            let state = state.read(cx);
+            (
+                state.open,
+                state.keyboard,
+                state.anchor.clone(),
+                state.focus.clone(),
+            )
+        };
+        // With the window's ring, the button's focus is the ring's, so the
+        // ring knows it.
+        let focus = match &self.ring {
+            Some(ring) => ring.handle(ElementId::Name(self.id.clone()), cx),
+            None => focus,
+        };
+        let controlled = self.open.is_some();
+        let open = self.open.unwrap_or(kept) && !self.disabled;
+        let popup = match self.content {
+            Content::Popover(_) => HasPopup::Dialog,
+            _ => HasPopup::Menu,
+        };
+        let icon_only = self.icon.is_some() || self.custom.is_some();
+        let role = self.role.unwrap_or(if icon_only {
+            ButtonRole::Flat
+        } else {
+            ButtonRole::Neutral
+        });
+        let mut button = Button::new(self.id.clone())
+            .role(role)
+            .size(if icon_only {
+                ButtonSize::Icon
+            } else {
+                ButtonSize::Small
+            })
+            .touch(self.touch)
+            .disabled(self.disabled)
+            .popup(popup, open);
+        if let Some(icon) = self.icon.clone() {
+            button = button.icon(icon);
+        }
+        if let Some(label) = self.label.clone() {
+            button = button.label(label);
+        }
+        if !icon_only {
+            button = button.chevron(true);
+        }
+        let set = {
+            let toggle = self.on_toggle.clone();
+            Rc::new(
+                move |to: bool, keyboard: bool, window: &mut Window, cx: &mut App| {
+                    state.update(cx, |state, cx| {
+                        if !controlled {
+                            state.open = to;
+                        }
+                        state.keyboard = keyboard;
+                        cx.notify();
+                    });
+                    if let Some(toggle) = &toggle {
+                        toggle(&to, window, cx);
+                    }
+                },
+            )
+        };
+        let selector = self.id.clone();
+        let mut button = button
+            .build(style)
+            .debug_selector(move || selector.to_string())
+            .children(self.custom.map(|custom| div().relative().child(custom)));
+        if let Some(ring) = &self.ring {
+            button = button.child(ring.marker(
+                ElementId::Name(self.id.clone()),
+                crate::press::ROUND,
+                Some(focus.clone()),
+            ));
+        }
+        if !self.disabled {
+            button = opens_on_press(button, focus, open, set.clone());
+        }
+        if let Some(wrap) = self.wrap {
+            button = wrap(button);
+        }
+        let noted = anchor.clone();
+        let close = move |window: &mut Window, cx: &mut App| set(false, false, window, cx);
+        let at = anchor.get();
+        let content = match (self.content, at) {
+            (Content::Menu(menu), Some(at)) => {
+                let mut popover = PopoverMenu::new(format!("{}-menu", self.id), menu)
+                    .anchor(at)
+                    .align(self.align)
+                    .open(open)
+                    .keyboard(keyboard)
+                    .touch(self.touch)
+                    .frosted(self.frosted)
+                    .palette(style)
+                    .on_close(close);
+                if let Some(label) = self.menu_label.or(self.label) {
+                    popover = popover.label(label);
+                }
+                if let Some(width) = self.min_width {
+                    popover = popover.min_width(width);
+                }
+                Some(popover.into_any_element())
+            }
+            (Content::Popover(popover), Some(at)) => Some(
+                popover
+                    .anchor(at)
+                    .align(self.align)
+                    .open(open)
+                    .on_close(close)
+                    .into_any_element(),
+            ),
+            _ => None,
+        };
+        button
+            .child(
+                canvas(
+                    move |bounds, window, _| {
+                        if noted.get() != Some(bounds) {
+                            // Moved while open: what it opens follows.
+                            if noted.get().is_some() && open {
+                                window.request_animation_frame();
+                            }
+                            noted.set(Some(bounds));
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0(),
+            )
+            .children(content.map(|content| div().absolute().child(content)))
+    }
+}
+
+impl RenderOnce for MenuButton {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let style = self
+            .palette
+            .clone()
+            .unwrap_or_else(|| cx.global::<Style>().clone());
+        self.build(&style, window, cx)
+    }
+}
+
+/// What opens a popover: the press, as GNOME's menus open (and a native
+/// popup's grab needs a button still down); from the keyboard, Enter or
+/// Space as they're let go. The press that closes an open one never gets
+/// here: the popover takes it.
+///
+/// The press takes the focus to the button (`focus`), as a press on any
+/// button does, so Escape gives it back there; and goes no further, so
+/// nothing under the button (a header that moves the window) takes it.
+pub(crate) fn opens_on_press(
+    button: Stateful<Div>,
+    focus: FocusHandle,
+    open: bool,
+    set: Rc<dyn Fn(bool, bool, &mut Window, &mut App)>,
+) -> Stateful<Div> {
+    let press = set.clone();
+    button
+        .track_focus(&focus)
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            cx.stop_propagation();
+            window.focus(&focus);
+            press(!open, false, window, cx);
+        })
+        .on_click(move |event, window, cx| {
+            if event.is_keyboard() {
+                set(!open, true, window, cx);
+            }
+        })
+}

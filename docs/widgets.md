@@ -10,7 +10,7 @@ keyboard.
 
 | Widget | libadwaita / GTK | Screen readers hear | Keys |
 | --- | --- | --- | --- |
-| `Button` | `GtkButton`, `GtkToggleButton`, `GtkMenuButton` | A button named by its label (an icon button by its `label`). Told `chosen`, a toggle button, pressed or not. Busy while its spinner turns, disabled when it is, opening a menu when it has a chevron. | A Tab stop unless disabled or `spoken_for`. Enter and Space press it. |
+| `Button` | `GtkButton`, `GtkToggleButton` | A button named by its label (an icon button by its `label`). Told `chosen`, a toggle button, pressed or not. Told `popup`, that it opens a menu or dialog and whether that's open. Busy while its spinner turns, disabled when it is, opening a menu when it has a chevron. | A Tab stop unless disabled or `spoken_for`. Enter and Space press it. |
 | `Switch` | `GtkSwitch` | A switch named by its `label`, on or off. Without `on_toggle` it's drawn for a row that speaks for it. | A Tab stop with `on_toggle`. Enter and Space turn it over. |
 | `ToggleGroup`, `Toggle` | `AdwToggleGroup`, `AdwToggle` | A radio group named by its `label`, of radio buttons, each saying whether it's the active one and its place in the group. | Each toggle is a Tab stop. With `on_activate`, Left and Up, Right and Down move to the toggle before or after (going round) and make it active. Home and End go to the first and last. Enter and Space activate the focused one. |
 | `Spinner` | `AdwSpinner` | A busy progress indicator, "Loading" unless given a `label`. A `decorative` one (inside a busy button) isn't heard. | None. |
@@ -38,6 +38,12 @@ keyboard.
 | `Sidebar`, `SidebarSection`, `SidebarItem` | `AdwSidebar`, `AdwSidebarSection`, `AdwSidebarItem` | A navigation landmark named by its `label`; a list per section named by its heading, which is a level 2 heading too; each row a list item named by its title, saying whether it's selected, its place in its section, its suffix as its description, and disabled when it is. | Each row is a Tab stop that Enter and Space choose. Up and Down move between rows, Home and End to the first and last, passing disabled ones. |
 | `Clamp` | `AdwClamp` | Nothing: only its content. | None. |
 | `PathBar`, `PathSegment` | None (Files' path bar) | A navigation landmark named by its `label` ("Location"), of buttons, one per folder; the folder shown says it's the current one and that it opens the location to type in. Editing, the app's `TextInput`. | Each folder is a Tab stop that Enter and Space press. Ctrl+L (`path_bar::bind_keys`) asks for the location field. |
+| `MenuButton` | `GtkMenuButton` | A button named by its label, that opens a menu (or a dialog, for a popover), and whether it's open (expanded), not a toggle button. | A Tab stop. Enter and Space open it, the menu's first item (in a menu of radio items, the chosen one) taking the focus. Escape closes what it opened and gives it the focus back. |
+| `PopoverMenu`, `Menu`, `MenuItem` | `GtkPopoverMenu`, `GMenu` | A menu named by its `label` (a submenu by the item that opened it), of menu items: check and radio items as such, ticked or not; each with its place in the menu, its shortcut ("Ctrl+N"), its detail as its description, disabled when it is, and a submenu's opener saying it opens a menu. A section's heading is a label. A submenu's Back row is a menu item named "Back", the submenu's name its description. | Up and Down (going round, passing disabled items), Home and End, typing an item's first letters (one letter again steps on), Enter and Space choose, Right opens a submenu and Left goes back, Escape and Tab close it. The row the keyboard's on has the focus ring. |
+| `SplitButton` | `AdwSplitButton` | Two buttons: the action, named by its label, and the arrow, named by its `menu_label`, that opens a menu and whether it's open. | Each half is a Tab stop that Enter and Space press. The arrow's menu as `PopoverMenu`'s. |
+| `Popover` | `GtkPopover` | A dialog named by its `label`, holding what the app puts in it. | It takes the focus as it opens. Tab and Shift+Tab go round its controls. Escape closes it and gives the focus back. |
+| `ContextMenuArea` | `GtkGestureClick` (secondary) and `GtkGestureLongPress` | Nothing of its own. | The Menu key or Shift+F10, with the focus inside it, asks for its menu, which opens with its first item focused. |
+| `ShortcutLabel` | `GtkShortcutLabel` | With an id, a label named by its keys ("Ctrl+Shift+N"); without, drawn only (a menu item carries its shortcut itself). | None. |
 | `Scrim` | None (part of `AdwDialog`) | Nothing: it only dims. | None. |
 | `window::round_button`, `window_button`, `close_button` | `GtkWindowControls`' buttons | A button named for what it does. | A Tab stop. Enter and Space press it. |
 
@@ -122,6 +128,67 @@ ring through `ring.control`, can have the ring follow whatever has the
 focus: `ring.follow_focus(true)`. The core records where the focused tab
 stop was painted (`Window::focused_tab_stop`), and the ring draws round it
 at its corners.
+
+## Menus and popovers
+
+`skaero::widgets::menu` holds group b: what opens from a widget, or at
+the pointer. `examples/menus.rs` has every one of them.
+
+- **The model** (`Menu`, `MenuItem`), as GTK's `GMenu`: items, each with
+  an icon, a shortcut (`"ctrl-n"` or `"Ctrl+N"`, drawn as key caps; the
+  app's keys bind it, not the menu), a quieter detail, a kind (plain,
+  `check` or `radio`), and disabled, destructive (red) or default (bold);
+  `section(label, menu)` sets items apart between separators, under a
+  heading if it has one; `submenu(item, menu)` opens `menu` in the menu's
+  place. Each item's `on_activate` runs once the menu has closed, in the
+  window the menu was opened from.
+- **`PopoverMenu`**: the menu in a popover, drawn in the window. The app
+  says whether it's open, where it opens from (`anchor(bounds)` a widget,
+  or `at(point)`), and what closing does (`on_close`); it draws it every
+  frame, open or not, so it fades out and gives the focus back. Rows are
+  34-point pills (44 to touch), lit grey in place under the pointer or the
+  keyboard, never sliding; a menu opened under a still pointer lights
+  nothing until the pointer moves. A submenu slides in in the menu's
+  place, with a Back row at its top, as libadwaita's do; the menu keeps
+  its width (its widest row at any level, 200 to 420 points).
+  `frosted(true)` draws it on frosted glass where an app's menus are
+  (Skiff's); otherwise it's on the solid surface, a step above the page.
+- **Native popups**: `PopoverMenu::open_popup` opens the same menu in an
+  `xdg_popup` the compositor places and which can pass the window's edge:
+  for context menus. It needs the press or key that asked for it, so it's
+  opened from that handler; where it can't open (a test, no such input),
+  it fails and the app draws the menu in the window. A popup can't blur,
+  and appears and goes at once, as GNOME's menus do. `MenuPopup::find`
+  gives the open one, for an app or test to close (`dismiss`) or choose
+  in (`choose`).
+- **`MenuButton`**: an icon alone (libadwaita's `open-menu`) or a label
+  with a chevron, opening a `Menu` or a `Popover`. It keeps whether it's
+  open itself, or the app does (`open`, `on_toggle`). Open, it keeps its
+  fill.
+- **`SplitButton`**: one pill, a hairline between the action and the
+  arrow that opens its menu; `primary(true)` puts it in the accent.
+- **`Popover`**: a card opened from a widget (Skiff's account card): solid,
+  rounder than a menu, holding what the app puts in it. It's placed by
+  its height as last drawn (a guess the first frame, put right the next).
+- **`ContextMenuArea`**: wraps what a context menu is for, and asks the
+  app to open one at the pointer on a right click, near its start on the
+  Menu key or Shift+F10 (`keyboard` set, so the menu's first item has the
+  focus), or on a long press where the app turns that on (`long_press`,
+  for touch: holding the mouse still is how a drag begins).
+- **Placement** (`menu::placement`): a popover drops just below what it
+  opens from, `GAP` (4 points) away, with no arrow; above when there's no
+  room below; on the side with more room, scrolling, when it fits
+  neither. Along it as `Align` says (a header's end by default, the
+  pointer's start for a context menu), flipped to the other edge where it
+  would leave the window, then shifted in, at least `MARGIN` (8) from the
+  window's edge (a floating window's shadow left out). At a phone's
+  width it narrows to fit; it never becomes a bottom sheet, as
+  libadwaita's popovers don't.
+
+Open, a popover takes the keyboard focus. Escape, a press or the wheel
+anywhere outside it closes it, and the press does nothing else; the focus
+goes back to what had it (the button). Every unmodified key is the menu's
+while it's open. With animations off it comes and goes at once.
 
 ## Renamed for libadwaita
 

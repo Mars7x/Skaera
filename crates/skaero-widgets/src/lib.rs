@@ -38,6 +38,12 @@
 //!   [`NavigationView`], the view switchers ([`ViewSwitcher`],
 //!   [`ViewSwitcherBar`], [`InlineViewSwitcher`]), [`Sidebar`], [`Clamp`],
 //!   [`PathBar`], and the breakpoints a window adapts at.
+//! - [`menu`]: menus and popovers: [`MenuButton`], [`PopoverMenu`] (in the
+//!   window, or a native popup for a context menu) built from a [`Menu`]
+//!   of [`MenuItem`]s, [`SplitButton`], [`Popover`] (a card opened from a
+//!   widget), [`ContextMenuArea`], and the [`placement`](menu::placement)
+//!   they share.
+//! - [`ShortcutLabel`]: a keyboard shortcut as key caps.
 //!
 //! Widgets keep no app state: they take plain data and callbacks, and keep
 //! their own state (hover, press, springs, fades) in Skaero's element state.
@@ -61,12 +67,14 @@ pub mod dialog;
 pub mod focus;
 pub mod header_bar;
 pub mod icons;
+pub mod menu;
 pub mod motion;
 pub mod navigation;
 pub mod preferences;
 pub mod press;
 pub mod progress;
 pub mod scrim;
+pub mod shortcut_label;
 pub mod style;
 pub mod switch;
 pub mod text_input;
@@ -80,6 +88,10 @@ pub use desktop::Desktop;
 pub use dialog::{AlertDialog, Dialog};
 pub use header_bar::HeaderBar;
 pub use icons::icon;
+pub use menu::{
+    ContextMenuArea, ItemKind, Menu, MenuButton, MenuItem, MenuPopup, Popover, PopoverMenu,
+    SplitButton,
+};
 pub use navigation::{
     Clamp, InlineViewSwitcher, NavigationPage, NavigationSplitView, NavigationView,
     OverlaySplitView, PathBar, PathSegment, Sidebar, SidebarItem, SidebarSection, ToolbarView,
@@ -91,6 +103,7 @@ pub use preferences::{
 };
 pub use progress::{ProgressBar, Spinner};
 pub use scrim::Scrim;
+pub use shortcut_label::ShortcutLabel;
 pub use style::Style;
 pub use switch::Switch;
 pub use text_input::{TEXT_INPUT_CONTEXT, TextInput, TextInputEvent, TextInputStyle};

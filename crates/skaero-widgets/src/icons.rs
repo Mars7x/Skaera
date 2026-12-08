@@ -63,9 +63,11 @@ impl Assets {
             "help-about",
             "input-gaming",
             "object-select",
+            "open-menu",
             "pan-down",
             "process-working",
             "system-users",
+            "view-more",
             "view-refresh",
             "window-close",
             "window-maximize",
@@ -122,7 +124,7 @@ mod tests {
                 checked += 1;
             }
         }
-        assert_eq!(checked, 16);
+        assert_eq!(checked, 18);
         assert!(Assets.load("no-such-icon").unwrap().is_none());
     }
 }

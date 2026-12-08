@@ -120,6 +120,8 @@ pub struct Button {
     chosen: bool,
     /// Whether it's been told [`Button::chosen`]: a toggle button.
     toggle: bool,
+    /// Whether it opens a popover, and whether that's open.
+    popup: Option<(skaero::HasPopup, bool)>,
     disabled: bool,
     touch: bool,
     spoken_for: bool,
@@ -139,6 +141,7 @@ impl Button {
             chevron: false,
             chosen: false,
             toggle: false,
+            popup: None,
             disabled: false,
             touch: false,
             spoken_for: false,
@@ -208,6 +211,19 @@ impl Button {
         self
     }
 
+    /// It opens a popover (`kind`: a menu, a dialog), open or not, as a
+    /// `GtkMenuButton`: screen readers hear that it opens one and whether
+    /// it's open (not a toggle button), and it keeps its fill while it is.
+    pub fn popup(mut self, kind: skaero::HasPopup, open: bool) -> Self {
+        self.popup = Some((kind, open));
+        self
+    }
+
+    /// Whether it's filled as chosen: told so, or its popover is open.
+    fn lit(&self) -> bool {
+        self.chosen || self.popup.is_some_and(|(_, open)| open)
+    }
+
     /// Drawn faded, taking no clicks or focus.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
@@ -245,6 +261,12 @@ impl Button {
                 style.accent_hover,
                 style.on_accent,
             ),
+            ButtonRole::Neutral if self.lit() => (
+                style.window_button_pressed,
+                style.window_button_pressed,
+                style.window_button_pressed,
+                style.text,
+            ),
             ButtonRole::Neutral => (
                 style.fill,
                 style.window_button_hover,
@@ -258,15 +280,16 @@ impl Button {
                 style.on_accent,
             ),
             ButtonRole::Flat => {
-                let rest = if self.chosen {
+                let lit = self.lit();
+                let rest = if lit {
                     style.selected
                 } else {
                     transparent_black()
                 };
-                let hover = if self.chosen { style.selected } else { style.fill };
+                let hover = if lit { style.selected } else { style.fill };
                 // A chip or tab that isn't chosen reads quieter than the one
                 // that is; an icon stays in the text colour.
-                let ink = if self.chosen || self.size != ButtonSize::Medium {
+                let ink = if lit || self.size != ButtonSize::Medium {
                     style.text
                 } else {
                     style.muted
@@ -324,7 +347,7 @@ impl Button {
         // fill, so a press shrinks both together.
         let rim = style.rim.and_then(|rim| match self.role {
             ButtonRole::Neutral => Some(rim),
-            ButtonRole::Flat if !icon_only && self.chosen => Some(rim),
+            ButtonRole::Flat if !icon_only && self.lit() => Some(rim),
             _ => None,
         });
         if !self.spoken_for {
@@ -344,6 +367,9 @@ impl Button {
                 .when(self.disabled, |button| button.aria_disabled(true))
                 .when(self.chevron, |button| {
                     button.aria_has_popup(skaero::HasPopup::Menu)
+                })
+                .when_some(self.popup, |button, (kind, open)| {
+                    button.aria_has_popup(kind).aria_expanded(open)
                 });
         }
         if self.disabled {

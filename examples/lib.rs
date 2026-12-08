@@ -8,6 +8,10 @@
 //! - `dialogs`: toasts and alert dialogs.
 //! - `header_bar`: a window with the widgets' frame and header bar.
 //! - `image_grid`: a benchmark of hundreds of pictures through `img()`.
+//! - `menus`: widget group b, menus and popovers: a menu button and its
+//!   menu (shortcuts as key caps, checks, radios, a submenu), a sort menu,
+//!   a split button, an account card, and a context menu, native or in
+//!   the window.
 //! - `navigation`: widget group a, structure and navigation: a split view
 //!   with its sidebar, view switchers, a navigation view, a clamp and a
 //!   path bar, collapsing as the window narrows to a phone's width.
