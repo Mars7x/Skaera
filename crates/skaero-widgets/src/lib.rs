@@ -17,6 +17,7 @@
 //! - [`HeaderBar`]: the bar across the top of a window or pane.
 //! - [`Button`]: buttons, by role and size.
 //! - [`Switch`]: on/off switches.
+//! - [`TextInput`]: a one-line text field, drawing only its line.
 //! - [`progress`]: the [`progress::spinner`] and [`ProgressBar`].
 //! - [`SegmentedControl`]: a few choices side by side.
 //! - [`toast`]: [`Toast`]s at the window's foot ([`Toasts`],
@@ -52,6 +53,7 @@ pub mod scrim;
 pub mod segmented;
 pub mod style;
 pub mod switch;
+pub mod text_input;
 pub mod toast;
 pub mod window;
 
@@ -70,6 +72,7 @@ pub use scrim::Scrim;
 pub use segmented::SegmentedControl;
 pub use style::Style;
 pub use switch::Switch;
+pub use text_input::{TEXT_INPUT_CONTEXT, TextInput, TextInputEvent, TextInputStyle};
 pub use toast::{Toast, ToastOverlay, Toasts};
 
 /// Sets the widgets up in an app, before its first window: registers the

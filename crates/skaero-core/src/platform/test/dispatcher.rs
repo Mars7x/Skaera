@@ -1,7 +1,8 @@
+use crate::collections::{HashMap, HashSet, VecDeque};
+use crate::util::post_inc;
 use crate::{PlatformDispatcher, TaskLabel};
 use async_task::Runnable;
 use backtrace::Backtrace;
-use collections::{HashMap, HashSet, VecDeque};
 use parking::Unparker;
 use parking_lot::Mutex;
 use rand::prelude::*;
@@ -13,7 +14,6 @@ use std::{
     task::{Context, Poll},
     time::{Duration, Instant},
 };
-use util::post_inc;
 
 #[derive(Copy, Clone, PartialEq, Eq, Hash)]
 struct TestDispatcherId(usize);

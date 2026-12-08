@@ -4,8 +4,8 @@ mod context;
 pub use binding::*;
 pub use context::*;
 
+use crate::collections::{HashMap, HashSet};
 use crate::{Action, AsKeystroke, Keystroke, is_no_action};
-use collections::{HashMap, HashSet};
 use smallvec::SmallVec;
 use std::any::TypeId;
 

@@ -3,8 +3,6 @@
 //TODO: consider generating shader code for WGSL
 
 fn main() {
-    println!("cargo::rustc-check-cfg=cfg(gles)");
-
     check_wgsl_shaders();
 }
 

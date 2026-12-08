@@ -1,3 +1,4 @@
+use crate::collections::FxHashMap;
 use crate::{
     AtlasKey, AtlasTextureId, AtlasTextureKind, AtlasTile, Bounds, DevicePixels, PlatformAtlas,
     Point, Size, platform::AtlasTextureList,
@@ -5,7 +6,6 @@ use crate::{
 use anyhow::Result;
 use blade_graphics as gpu;
 use blade_util::{BufferBelt, BufferBeltDescriptor};
-use collections::FxHashMap;
 use etagere::BucketedAtlasAllocator;
 use parking_lot::Mutex;
 use std::{borrow::Cow, ops, sync::Arc};
@@ -26,9 +26,6 @@ struct BladeAtlasState {
     initializations: Vec<AtlasTextureId>,
     uploads: Vec<PendingUpload>,
 }
-
-#[cfg(gles)]
-unsafe impl Send for BladeAtlasState {}
 
 impl BladeAtlasState {
     fn destroy(&mut self) {

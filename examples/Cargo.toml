@@ -1,0 +1,54 @@
+[package]
+name = "skaero-examples"
+version = "0.1.0"
+edition = "2024"
+description = "Skaero's examples, one window each: `cargo run -p skaero-examples --example <name>`"
+license = "Apache-2.0"
+publish = false
+autoexamples = false
+
+[lib]
+path = "lib.rs"
+doctest = false
+
+[lints]
+workspace = true
+
+[dependencies]
+skaero = { path = "../crates/skaero" }
+
+[dev-dependencies]
+env_logger = "0.11"
+image = { version = "0.25.1", default-features = false }
+
+[[example]]
+name = "about"
+path = "about.rs"
+
+[[example]]
+name = "backdrop_blur"
+path = "backdrop_blur.rs"
+
+[[example]]
+name = "controls"
+path = "controls.rs"
+
+[[example]]
+name = "dialogs"
+path = "dialogs.rs"
+
+[[example]]
+name = "header_bar"
+path = "header_bar.rs"
+
+[[example]]
+name = "preferences"
+path = "preferences.rs"
+
+[[example]]
+name = "text_input"
+path = "text_input.rs"
+
+[[example]]
+name = "window_shadow"
+path = "window_shadow.rs"

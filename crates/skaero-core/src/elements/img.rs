@@ -7,6 +7,7 @@ use crate::{
 };
 use anyhow::Result;
 
+use crate::util::ResultExt;
 use futures::Future;
 use image::{
     AnimationDecoder, DynamicImage, Frame, ImageBuffer, ImageError, ImageFormat, Rgba,
@@ -22,7 +23,6 @@ use std::{
     time::{Duration, Instant},
 };
 use thiserror::Error;
-use util::ResultExt;
 
 use super::{Stateful, StatefulInteractiveElement};
 

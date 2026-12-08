@@ -86,9 +86,9 @@
 //! [`NodeId`]: accesskit::NodeId
 //! [`Drawable::prepaint`]: crate::Drawable::prepaint
 
+use crate::collections::{FxHashMap, FxHashSet};
 use crate::{App, Bounds, FocusId, Pixels, Window};
 use accesskit::{Action, NodeId, TreeUpdate};
-use collections::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 use std::sync::{
     Arc,

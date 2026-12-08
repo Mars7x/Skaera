@@ -1,5 +1,5 @@
+use crate::collections::HashMap;
 use crate::{FontId, FontRun, Pixels, PlatformTextSystem, SharedString, TextRun, px};
-use collections::HashMap;
 use std::{iter, sync::Arc};
 
 /// The Skaero line wrapper, used to wrap lines of text to a given width.

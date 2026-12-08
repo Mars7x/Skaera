@@ -13,13 +13,13 @@ use std::{
     time::Duration,
 };
 
+#[cfg(feature = "wayland")]
+use super::xkb::{self, Keycode, Keysym, State, syms};
+use crate::util::ResultExt as _;
 use anyhow::{Context as _, anyhow};
 use async_task::Runnable;
 use calloop::{LoopSignal, channel::Channel};
 use futures::channel::oneshot;
-use util::ResultExt as _;
-#[cfg(feature = "wayland")]
-use super::xkb::{self, Keycode, Keysym, State, syms};
 
 use crate::{
     Action, AnyWindowHandle, BackgroundExecutor, ClipboardItem, CursorStyle, DisplayId,

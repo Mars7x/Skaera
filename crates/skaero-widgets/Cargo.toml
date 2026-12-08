@@ -28,6 +28,7 @@ skaero-core = { path = "../skaero-core" }
 ashpd = { version = "0.11", default-features = false, features = ["async-std"] }
 futures-lite = "2"
 async-io = "2"
+unicode-segmentation = "1.10"
 
 [dev-dependencies]
 skaero-core = { path = "../skaero-core", features = ["test-support"] }

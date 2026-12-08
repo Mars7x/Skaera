@@ -1,0 +1,58 @@
+# blade-graphics: our changes
+
+## Upstream
+
+- Crate: `blade-graphics` 0.7.0 from crates.io.
+- Repository: <https://github.com/kvark/blade>, commit
+  `896b1cc145b9ecb8e25032160356cb1e50e84296`, folder `blade-graphics`.
+- License: MIT (`LICENSE-MIT` at the repository root).
+- The pristine crate is in this repository's first commit, tagged
+  `upstream/gpui-0.2.2`, at `blade-graphics/`:
+  `git diff upstream/gpui-0.2.2 -M -- blade-graphics vendor/blade-graphics`
+  shows everything below.
+
+`README.md` is upstream's, unchanged; its links into `etc/` and its Metal
+and GLES sections no longer apply here.
+
+## Changes
+
+**Vulkan on Linux only** (commit `fb610ee`, "Linux Wayland only"). Skaero
+runs only on Wayland, so only the Vulkan backend is built.
+- The Metal backend (`src/metal/`) and WebGL (`src/gles/web.rs`,
+  `CANVAS_ID`) are gone.
+- Every Windows, macOS, wasm and FreeBSD `cfg` is gone, the Linux side kept:
+  `ExternalMemorySource::Win32` and `Win32KMT`, the Win32 external memory
+  extension, and the Windows-only Intel descriptor pool workaround
+  (`SystemBugs`).
+- `Cargo.toml` loses those platforms' dependencies.
+
+**No GLES backend** (when the crate moved to `vendor/`). `src/gles/` built
+only with `--cfg gles`, which nothing sets, so it was never compiled. It is
+gone, with its `cfg(gles)` dependencies (`khronos-egl`, `glow`,
+`libloading`, naga's `glsl-out`) and the `check-cfg` that declared it;
+`src/lib.rs` always uses `vulkan/mod.rs`, and `skaero-core` loses its
+`cfg(gles)` declaration and the `Send` impl only GLES needed.
+
+**dma-buf export and import**, for handing frames to the compositor without
+a copy and drawing other processes' frames (commits `b7dd584`, `510b151`,
+`1081b0e` and `ff6fc1a`):
+- `VK_EXT_external_memory_dma_buf` where the device has it
+  (`Context::supports_dma_buf`). A texture created with
+  `ExternalMemorySource::Dma(None)` is laid out linearly, gets dedicated,
+  device-local memory where the image allows it, as drivers require to
+  share it; `Context::dma_buf_layout` gives its fd, offset and row pitch.
+- `Context::submit_with_sync_file`: submits, and where
+  `VK_KHR_external_semaphore_fd` exports `SYNC_FD` handles, also returns a
+  sync file that signals when the work completes, so no CPU wait is needed.
+- `src/vulkan/dma_buf.rs` (was `aera_dma_buf.rs`), with
+  `VK_EXT_image_drm_format_modifier` on Vulkan 1.2:
+  `Context::dma_buf_modifiers` lists the single-plane tiled layouts a format
+  can be drawn into and exported with, `create_dma_buf_texture` creates an
+  exported image in one of them, `dma_buf_modifier` reports a texture's
+  modifier (0 for linear), and `import_dma_buf_texture` binds a dma-buf made
+  elsewhere, with its explicit plane layout, to a memory type the buffer
+  allows.
+
+**Packaging leftovers removed**: `Cargo.lock` (commit `0d1849d`),
+`Cargo.toml.orig` (commit `90939ee`), and `etc/`, about 2.5 MB of upstream's
+docs and images (when the crate moved to `vendor/`).

@@ -9,9 +9,24 @@ The crates:
 | Crate | Directory | What it is |
 | --- | --- | --- |
 | `skaero` | `crates/skaero/` | What apps depend on: the core at `skaero::...`, the widgets at `skaero::widgets::...` |
-| `skaero-core` | `crates/skaero-core/` | The toolkit: app, windows, elements, layout, text, rendering and the Wayland platform (was `gpui`) |
-| `skaero-macros` | `crates/skaero-macros/` | The procedural macros (was `gpui_macros`) |
-| `skaero-widgets` | `crates/skaero-widgets/` | The widget set (was `widgets`) |
+| `skaero-core` | `crates/skaero-core/` | The toolkit: app, windows, elements, layout, text, rendering and the Wayland platform (was `gpui`), with Zed's helpers as modules (`collections`, `sum_tree`, `Refineable`, and `util`'s `ArcCow` and logging) |
+| `skaero-macros` | `crates/skaero-macros/` | The procedural macros (was `gpui_macros`), with `#[derive(Refineable)]` |
+| `skaero-widgets` | `crates/skaero-widgets/` | The widget set (was `widgets`), with the text field |
+| `skaero-examples` | `examples/` | One window per example, built on `skaero` as an app is |
+| `blade-graphics`, `blade-util`, `blade-macros`, `kbvm` | `vendor/` | Third-party crates we carry, each with a `PATCHES.md` of our changes |
+
+The layout:
+
+```
+Cargo.toml        the workspace, its shared lints
+crates/
+  skaero/         the facade apps depend on
+  skaero-core/    the toolkit
+  skaero-macros/  the procedural macros
+  skaero-widgets/ the widget set
+examples/         skaero-examples: cargo run -p skaero-examples --example <name>
+vendor/           blade-graphics (Vulkan only), blade-util, blade-macros, kbvm
+```
 
 ## Changes
 
@@ -21,12 +36,12 @@ pristine upstream crates, tagged `upstream/gpui-0.2.2`, so
 `git format-patch upstream/gpui-0.2.2..main` exports the series.
 
 **Linux Wayland only**: the macOS, Windows and X11 platforms, screen capture
-(`scap`), the Metal renderer and blade-graphics' Metal and WebGL backends are
-gone, with the `x11`, `macos-blade`, `screen-capture`, `windows-manifest` and
-`runtime_shaders` features. The headless Linux client stays, for
-`Application::headless` and for running without a Wayland display. The
-examples left are `backdrop_blur`, `text_input` and
-`window_shadow`.
+(`scap`), the Metal renderer and blade-graphics' Metal, WebGL and GLES
+backends are gone, with the `x11`, `macos-blade`, `screen-capture`,
+`windows-manifest` and `runtime_shaders` features. The headless Linux client
+stays, for `Application::headless` and for running without a Wayland display.
+The core's examples left are `backdrop_blur`, `text_input` and
+`window_shadow`, now in `examples/` with the widgets'.
 
 **Wayland**
 - Native file drag and drop, both ways: `wl_data_device.start_drag` with the
@@ -57,11 +72,11 @@ of font-kit, `kbvm` instead of `libxkbcommon`, Wayland-only default features,
 libgit2's C, for a Zed-only `TempTree`).
 
 **Everything in one place**: the crates gpui pulled from crates.io that
-came with it, Zed's helpers and blade's, live in `crates/` as path
-dependencies, so nothing comes from Zed or blade on crates.io:
-`gpui_macros`, `collections`, `refineable` (with
-`refineable/derive_refineable`), `sum_tree`, `util`, `blade-util` and
-`blade-macros`. Each is cut to what gpui uses. `util` keeps `ArcCow`,
+came with it, Zed's helpers and blade's, are here, so nothing comes from
+Zed or blade on crates.io. Zed's are part of our crates: `gpui_macros` is
+`skaero-macros`, with `derive_refineable`; `collections`, `refineable`,
+`sum_tree` and `util` are modules of `skaero-core`. Blade's `blade-util` and
+`blade-macros` are in `vendor/`. Each is cut to what gpui uses. `util` keeps `ArcCow`,
 `ResultExt`, `TryFutureExt::log_tracked_err`, `defer`, `post_inc`, `measure`
 and `debug_panic!`; Zed's paths, shell, archive, markdown, JSON-merging and
 test helpers are gone. `sum_tree` loses `TreeMap`, `TreeSet`, the
@@ -137,7 +152,7 @@ the elements' area (tens of microseconds for a screen of badges; nothing on
 frames without backdrops). The blur works in half floats and its result is
 dithered by half a level as it's written to the 8-bit frame, so a blur of a
 smooth backdrop doesn't band. Metal and DirectX leave the backdrop unblurred.
-`cargo run -p skaero-core --example backdrop_blur` shows it.
+`cargo run -p skaero-examples --example backdrop_blur` shows it.
 
 **Glass and the desktop's blur**: `.glass(tint)` is frosted glass with
 sensible defaults: a 48px backdrop blur, the tint covering half of it when
@@ -150,7 +165,8 @@ visible quad covering it, its background; `Window::set_background_corner_radius`
 overrides them. Bindings for the protocol are made in the fork, as its
 `wayland-protocols` predates it.
 
-**A text field** (`skaero::TextInput`, `text_input.rs`): one line, complete
+**A text field** (`skaero::widgets::TextInput`, in `skaero-widgets`'
+`text_input.rs`, on the core's public input API): one line, complete
 enough to use as it is, behaving as GTK's entries do: moving and deleting by
 character and word, Shift to select, Home and End, undo and redo, the
 clipboard and (on Linux) the primary selection with middle-click paste,
@@ -159,8 +175,10 @@ dragging, input-method composition, a password mode, and a caret that blinks
 as the desktop sets it (`App::cursor_blink`, GNOME's `cursor-blink`
 settings). Its keys bind themselves the first time one is made (context
 `TextInput`); colours come from the text style, or `TextInputStyle` as a
-global; it reports `TextInputEvent`s. It draws only its line, for the app to
-frame.
+global; it reports `TextInputEvent`s, and can let Enter and Escape go on to
+the keys around it (`pass_enter_and_escape`). It can start with part of its
+text selected (`with_selection`), and `TextInput::passive` draws it without
+taking input, as it fades out. It draws only its line, for the app to frame.
 
 **The desktop's settings from the first frame**: on Linux the portal is
 asked before the first window opens (waiting at most 250 ms), so
@@ -193,7 +211,8 @@ import that goes 120 frames undrawn.
 row pitch), `submit_with_sync_file`, DRM format modifier images, and
 `import_dma_buf_texture` for a dma-buf made elsewhere, with its explicit
 plane layout and only the memory types the buffer allows
-(`vulkan/aera_dma_buf.rs`).
+(`vendor/blade-graphics/src/vulkan/dma_buf.rs`). Its `PATCHES.md` lists every
+change.
 
 **kbvm**: one `Ok(counter)` typed in `xkb/diagnostic.rs`, made ambiguous by
 `log`'s `From<fmt::Error>` impls.
@@ -209,12 +228,13 @@ prefix: `SKAERO_SHM_FRAMES`, `SKAERO_LINEAR_FRAMES`, `SKAERO_HEADLESS`,
 | Directory | Upstream | License |
 | --- | --- | --- |
 | `crates/skaero-core/` | crates.io `gpui` 0.2.2 (zed-industries/zed `69e2130`, `crates/gpui`) | Apache-2.0 (`crates/skaero-core/LICENSE-APACHE`, `LICENSE-APACHE`) |
-| `blade-graphics/` | crates.io `blade-graphics` 0.7.0 (kvark/blade `896b1cc`) | MIT (`LICENSE-MIT`) |
-| `kbvm/` | crates.io `kbvm` 0.2.0 (mahkoh/kbvm `c590a12`) | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) |
-| `crates/skaero-macros/` and the other crates in `crates/` but blade's, `skaero` and `skaero-widgets` | crates.io `gpui-macros`, `gpui_collections`, `gpui_derive_refineable`, `gpui_refineable`, `gpui_sum_tree`, `gpui_util` 0.2.2 (zed-industries/zed) | Apache-2.0 (each crate's `LICENSE-APACHE`) |
-| `crates/blade-util/`, `crates/blade-macros/` | crates.io `blade-util` 0.3.0, `blade-macros` 0.3.0 (kvark/blade) | MIT (`LICENSE-MIT`) |
+| `vendor/blade-graphics/` | crates.io `blade-graphics` 0.7.0 (kvark/blade `896b1cc`) | MIT (`LICENSE-MIT`) |
+| `vendor/kbvm/` | crates.io `kbvm` 0.2.0 (mahkoh/kbvm `c590a12`) | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) |
+| `crates/skaero-macros/`, and in `crates/skaero-core/src/` `collections.rs`, `refineable.rs`, `sum_tree.rs` and `sum_tree/`, `util/helpers.rs` and `util/arc_cow.rs` | crates.io `gpui-macros`, `gpui_collections`, `gpui_derive_refineable`, `gpui_refineable`, `gpui_sum_tree`, `gpui_util` 0.2.2 (zed-industries/zed) | Apache-2.0 (`crates/skaero-macros/LICENSE-APACHE`, `crates/skaero-core/LICENSE-APACHE`) |
+| `vendor/blade-util/`, `vendor/blade-macros/` | crates.io `blade-util` 0.3.0, `blade-macros` 0.3.0 (kvark/blade) | MIT (`LICENSE-MIT`) |
 | `crates/skaero/` | None: new | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) |
-| `crates/skaero-widgets/` | None: moved in from Skiff and Aera | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`); its Inter fonts are OFL (`assets/fonts/LICENSE-OFL.txt`), and eight of its icons Lucide's, ISC (`assets/icons/LICENSE-Lucide.txt`) |
+| `crates/skaero-widgets/` | None: moved in from Skiff and Aera; `src/text_input.rs` started from gpui 0.2.2's `examples/input.rs` | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`), but `src/text_input.rs` Apache-2.0 as gpui's; its Inter fonts are OFL (`assets/fonts/LICENSE-OFL.txt`), and eight of its icons Lucide's, ISC (`assets/icons/LICENSE-Lucide.txt`) |
+| `examples/` | `window_shadow.rs` is gpui 0.2.2's; the rest are new | Apache-2.0 (`LICENSE-APACHE`) |
 
 Changes to each crate are offered under that crate's license.
 
@@ -228,10 +248,11 @@ frame (`skaero::widgets::window`: the shadow's room, the outline, resize edges,
 GNOME's window buttons and title bar double click) and `HeaderBar`. An app
 calls `skaero::widgets::init` before its first window. Its tests: `cargo
 test -p skaero-widgets`; to see the header bar, `cargo run -p
-skaero-widgets --example header_bar`, the preference groups, rows and
-dialog (`skaero::widgets::preferences`), `cargo run -p skaero-widgets
+skaero-examples --example header_bar`, the preference groups, rows and
+dialog (`skaero::widgets::preferences`), `cargo run -p skaero-examples
 --example preferences`, and an app's About dialog
-(`skaero::widgets::about`), `cargo run -p skaero-widgets --example about`.
+(`skaero::widgets::about`), `cargo run -p skaero-examples --example about`.
+`controls`, `dialogs` and `text_input` show the rest.
 
 The core gained `Hitbox::is_topmost` for it: a header's backdrop tells a press
 on its own empty space from one on a control drawn over it, so a double
@@ -256,12 +277,14 @@ clock stands still until a test moves it on; for tests only) and
 
 ```sh
 cargo build -p skaero
-cargo test -p skaero-core --lib
-cargo test -p skaero-widgets
-cargo test -p skaero-macros
+cargo test --workspace
+cargo check --workspace --examples
+cargo run -p skaero-examples --example controls
 ```
 
-`rust-toolchain.toml` pins Rust 1.100.0. The workspace members are
-`blade-graphics` and the crates in `crates/`; `kbvm` is built as a
-dependency but isn't a member, as its tests read files the published crate
-doesn't ship.
+`rust-toolchain.toml` pins Rust 1.100.0. The workspace members are the
+crates in `crates/`, `examples/`, and `vendor/`'s blade crates; `kbvm` is
+built as a dependency but isn't a member, as its tests read files the
+published crate doesn't ship. Never run `cargo fmt --all` or rustfmt over
+the whole tree: the code from gpui and the vendored crates isn't
+rustfmt-clean, so a blanket format would bury real changes.

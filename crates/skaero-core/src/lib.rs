@@ -16,6 +16,10 @@ mod arena;
 mod asset_cache;
 mod assets;
 mod bounds_tree;
+/// Hash maps and sets with a fast hasher, and the standard collections.
+// From Zed's `collections` crate, which documents none of it.
+#[allow(missing_docs)]
+pub mod collections;
 mod color;
 /// The default colors used by Skaero.
 pub mod colors;
@@ -32,18 +36,22 @@ mod keymap;
 mod path_builder;
 mod platform;
 pub mod prelude;
+mod refineable;
 mod scene;
 mod shared_string;
 mod shared_uri;
 mod style;
 mod styled;
 mod subscription;
+/// A sum tree: a B-tree that keeps a summary of each subtree, for seeking by any of them.
+// From Zed's `sum_tree` crate, which documents only some of it.
+#[allow(missing_docs)]
+pub mod sum_tree;
 mod svg_renderer;
 mod tab_stop;
 mod taffy;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test;
-pub mod text_input;
 mod text_system;
 mod util;
 mod view;
@@ -101,7 +109,6 @@ pub use shared_uri::*;
 pub use smol::Timer;
 pub use style::*;
 pub use styled::*;
-pub use text_input::{TEXT_INPUT_CONTEXT, TextInput, TextInputEvent, TextInputStyle};
 pub use subscription::*;
 pub use svg_renderer::*;
 pub(crate) use tab_stop::*;

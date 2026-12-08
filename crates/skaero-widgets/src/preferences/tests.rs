@@ -1,7 +1,8 @@
 use super::*;
+use crate::text_input::TextInput;
 use skaero::{
     Bounds, Context, Entity, Focusable, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent,
-    Pixels, Point, Render, TestAppContext, TextInput, VisualTestContext, point,
+    Pixels, Point, Render, TestAppContext, VisualTestContext, point,
 };
 use std::cell::RefCell;
 use std::rc::Rc;

@@ -1,8 +1,8 @@
+use crate::collections::{FxHashMap, FxHashSet};
 use crate::{
     AbsoluteLength, App, Bounds, DefiniteLength, Edges, Length, Pixels, Point, Size, Style, Window,
     point, size,
 };
-use collections::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 use std::{any::Any, fmt::Debug, ops::Range, rc::Rc};
 use taffy::{

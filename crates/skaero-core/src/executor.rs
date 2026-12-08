@@ -1,3 +1,4 @@
+use crate::util::TryFutureExt;
 use crate::{App, PlatformDispatcher};
 use async_task::Runnable;
 use futures::channel::mpsc;
@@ -19,7 +20,6 @@ use std::{
     task::{Context, Poll},
     time::{Duration, Instant},
 };
-use util::TryFutureExt;
 use waker_fn::waker_fn;
 
 #[cfg(any(test, feature = "test-support"))]

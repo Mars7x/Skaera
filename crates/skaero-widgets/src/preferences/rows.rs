@@ -15,10 +15,11 @@ use crate::icons::icon;
 use crate::press::hover_fill;
 use crate::style::{Style, text};
 use crate::switch::{Switch, SwitchHover, hover_probe};
+use crate::text_input::TextInput;
 use skaero::prelude::*;
 use skaero::{
     AnyElement, App, Bounds, ClickEvent, Div, Entity, FocusHandle, Focusable, FontWeight, Hsla,
-    MouseButton, Pixels, SharedString, Stateful, TextInput, Window, canvas, div, px,
+    MouseButton, Pixels, SharedString, Stateful, Window, canvas, div, px,
 };
 use std::cell::Cell;
 use std::rc::Rc;

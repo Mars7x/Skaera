@@ -13,11 +13,11 @@ use calloop::{
     timer::{TimeoutAction, Timer},
 };
 use calloop_wayland_source::WaylandSource;
-use collections::HashMap;
+use crate::collections::HashMap;
 use filedescriptor::Pipe;
 use url::Url;
 use smallvec::SmallVec;
-use util::ResultExt;
+use crate::util::ResultExt;
 use wayland_backend::client::ObjectId;
 use wayland_backend::protocol::WEnum;
 use wayland_client::event_created_child;

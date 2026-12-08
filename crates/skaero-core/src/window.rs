@@ -1,5 +1,9 @@
 #[cfg(any(feature = "inspector", debug_assertions))]
 use crate::Inspector;
+use crate::collections::{FxHashMap, FxHashSet};
+use crate::refineable::Refineable;
+use crate::util::post_inc;
+use crate::util::{ResultExt, measure};
 use crate::{
     Action, AnyDrag, AnyElement, AnyImageCache, AnyTooltip, AnyView, App, AppContext, Arena, Asset,
     AsyncWindowContext, AvailableSpace, Backdrop, Background, BorderStyle, Bounds, BoxShadow,
@@ -20,7 +24,6 @@ use crate::{
     point, prelude::*, px, rems, size, transparent_black,
 };
 use anyhow::{Context as _, Result, anyhow};
-use collections::{FxHashMap, FxHashSet};
 use derive_more::{Deref, DerefMut};
 use futures::FutureExt;
 use futures::channel::oneshot;
@@ -28,7 +31,6 @@ use itertools::FoldWhile::{Continue, Done};
 use itertools::Itertools;
 use parking_lot::RwLock;
 use raw_window_handle::{HandleError, HasDisplayHandle, HasWindowHandle};
-use refineable::Refineable;
 use slotmap::SlotMap;
 use smallvec::SmallVec;
 use std::{
@@ -48,8 +50,6 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use util::post_inc;
-use util::{ResultExt, measure};
 use uuid::Uuid;
 
 pub(crate) mod a11y;

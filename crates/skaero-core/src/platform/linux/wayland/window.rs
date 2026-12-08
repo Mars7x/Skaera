@@ -10,8 +10,8 @@ use calloop::{
     timer::{TimeoutAction, Timer},
 };
 
+use crate::collections::HashMap;
 use blade_graphics as gpu;
-use collections::HashMap;
 use futures::channel::oneshot::Receiver;
 
 use wayland_backend::client::ObjectId;

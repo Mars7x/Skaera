@@ -1,5 +1,5 @@
+use crate::collections::HashMap;
 use anyhow::{Context as _, Result};
-use collections::HashMap;
 pub use skaero_macros::Action;
 pub use no_action::{NoAction, is_no_action};
 use serde_json::json;

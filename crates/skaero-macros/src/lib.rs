@@ -1,6 +1,7 @@
 mod derive_action;
 mod derive_app_context;
 mod derive_into_element;
+mod derive_refineable;
 mod derive_render;
 mod derive_visual_context;
 mod register_action;
@@ -32,6 +33,13 @@ pub fn register_action(ident: TokenStream) -> TokenStream {
 #[proc_macro_derive(IntoElement)]
 pub fn derive_into_element(input: TokenStream) -> TokenStream {
     derive_into_element::derive_into_element(input)
+}
+
+/// `#[derive(Refineable)]` makes a refinement type for a struct, `StyleRefinement` for `Style`,
+/// and implements `skaero::Refineable` for both; see that trait for its attributes.
+#[proc_macro_derive(Refineable, attributes(refineable))]
+pub fn derive_refineable(input: TokenStream) -> TokenStream {
+    derive_refineable::derive_refineable(input)
 }
 
 #[proc_macro_derive(Render)]

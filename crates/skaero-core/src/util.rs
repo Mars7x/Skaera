@@ -7,7 +7,10 @@ use std::{
     time::Duration,
 };
 
-pub use util::*;
+pub mod arc_cow;
+mod helpers;
+
+pub use helpers::*;
 
 /// A helper trait for building complex objects with imperative conditionals in a fluent style.
 pub trait FluentBuilder {
