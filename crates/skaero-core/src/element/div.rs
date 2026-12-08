@@ -2107,6 +2107,20 @@ impl Interactivity {
                     && !window.is_inert()
                 {
                     window.next_frame.tab_stops.insert(focus_handle);
+                    // A tab stop with the focus says where it is, for a
+                    // focus ring drawn over everything.
+                    if self.tab_index.is_some() && focus_handle.is_focused(window) {
+                        let radius = style
+                            .corner_radii
+                            .top_left
+                            .to_pixels(window.rem_size());
+                        window.next_frame.focused_tab_stop = Some(crate::FocusedTabStop {
+                            focus: focus_handle.id,
+                            bounds,
+                            radius,
+                            clip: window.content_mask().bounds,
+                        });
+                    }
                 }
 
                 window.with_element_opacity(style.opacity, |window| {

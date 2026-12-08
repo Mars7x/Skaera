@@ -92,6 +92,9 @@ struct State {
     layer: u32,
     /// A ring fading away because the keyboard went idle.
     fading: Option<(Shape, Instant)>,
+    /// Whether a focused tab stop no control marked takes the ring too
+    /// ([`Ring::follow_focus`]).
+    follow_focus: bool,
 }
 
 /// A window's focus ring. Cloning it shares it.
@@ -106,6 +109,14 @@ impl Ring {
         state.target = None;
         state.layer = 0;
         state.handles.retain(|_, (_, used)| std::mem::take(used));
+    }
+
+    /// Draws the ring round any focused tab stop (an element with a
+    /// `tab_index`) that no control has marked, at its own corners: for a
+    /// window whose controls are plain tab stops rather than each taking
+    /// the ring ([`Ring::control`]).
+    pub fn follow_focus(&self, follow: bool) {
+        self.0.borrow_mut().follow_focus = follow;
     }
 
     /// `el`, focusable as `id`, with the ring round it when it has focus, its
@@ -227,9 +238,32 @@ impl Ring {
                 let mut s = ring.0.borrow_mut();
                 let now = motion::now();
                 let top = s.layer;
+                // Unmarked, the focused tab stop takes it, where the window
+                // asks for that.
+                let unmarked = s
+                    .follow_focus
+                    .then(|| w.focused_tab_stop())
+                    .flatten()
+                    .map(|stop| {
+                        let radius = stop
+                            .radius
+                            .min(stop.bounds.size.height / 2.)
+                            .min(stop.bounds.size.width / 2.);
+                        (
+                            ElementId::FocusHandle(stop.focus),
+                            Shape {
+                                bounds: stop.bounds.dilate(px(OFFSET)),
+                                clip: stop.clip.dilate(px(OFFSET + 2.)),
+                                radius: radius + px(OFFSET),
+                                alpha: 1.,
+                                layer: top,
+                            },
+                        )
+                    });
                 let Some((id, to)) = s
                     .target
                     .clone()
+                    .or(unmarked)
                     .filter(|(_, shape)| keyboard && shape.layer == top)
                 else {
                     // Hiding loosens and fades the ring, as a focus change does.

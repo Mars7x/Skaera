@@ -33,6 +33,11 @@
 //!   and a dialog of pages ([`PreferencesDialog`]).
 //! - [`about`]: an app's [`AboutDialog`], with what's new, the system's
 //!   details to copy, and credits.
+//! - [`navigation`]: structure and navigation: [`ToolbarView`], the split
+//!   views ([`NavigationSplitView`], [`OverlaySplitView`]),
+//!   [`NavigationView`], the view switchers ([`ViewSwitcher`],
+//!   [`ViewSwitcherBar`], [`InlineViewSwitcher`]), [`Sidebar`], [`Clamp`],
+//!   [`PathBar`], and the breakpoints a window adapts at.
 //!
 //! Widgets keep no app state: they take plain data and callbacks, and keep
 //! their own state (hover, press, springs, fades) in Skaero's element state.
@@ -57,6 +62,7 @@ pub mod focus;
 pub mod header_bar;
 pub mod icons;
 pub mod motion;
+pub mod navigation;
 pub mod preferences;
 pub mod press;
 pub mod progress;
@@ -74,6 +80,11 @@ pub use desktop::Desktop;
 pub use dialog::{AlertDialog, Dialog};
 pub use header_bar::HeaderBar;
 pub use icons::icon;
+pub use navigation::{
+    Clamp, InlineViewSwitcher, NavigationPage, NavigationSplitView, NavigationView,
+    OverlaySplitView, PathBar, PathSegment, Sidebar, SidebarItem, SidebarSection, ToolbarView,
+    ViewSwitcher, ViewSwitcherBar, ViewSwitcherItem,
+};
 pub use preferences::{
     ActionRow, ButtonRow, ComboRow, EntryRow, Footnote, PreferencesDialog, PreferencesGroup,
     PreferencesPage, SwitchRow,

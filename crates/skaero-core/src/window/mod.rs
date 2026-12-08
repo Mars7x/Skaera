@@ -720,6 +720,22 @@ pub(crate) struct Frame {
     #[cfg(any(feature = "inspector", debug_assertions))]
     pub(crate) inspector_hitboxes: FxHashMap<HitboxId, crate::InspectorElementId>,
     pub(crate) tab_stops: TabStopMap,
+    /// Where the focused tab stop was painted this frame, if one was.
+    pub(crate) focused_tab_stop: Option<FocusedTabStop>,
+}
+
+/// Where the focused tab stop (an element with a `tab_index`) was painted:
+/// for a focus ring drawn over everything, round whatever has the focus.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FocusedTabStop {
+    /// The focus handle's id.
+    pub focus: FocusId,
+    /// The element's bounds.
+    pub bounds: Bounds<Pixels>,
+    /// Its top-left corner's radius.
+    pub radius: Pixels,
+    /// What it was clipped to, from its ancestors.
+    pub clip: Bounds<Pixels>,
 }
 
 #[derive(Clone, Default)]
@@ -769,6 +785,7 @@ impl Frame {
             #[cfg(any(feature = "inspector", debug_assertions))]
             inspector_hitboxes: FxHashMap::default(),
             tab_stops: TabStopMap::default(),
+            focused_tab_stop: None,
         }
     }
 
@@ -787,6 +804,7 @@ impl Frame {
         self.window_control_hitboxes.clear();
         self.deferred_draws.clear();
         self.tab_stops.clear();
+        self.focused_tab_stop = None;
         self.focus = None;
 
         #[cfg(any(feature = "inspector", debug_assertions))]
@@ -1595,6 +1613,14 @@ impl Window {
     /// Close this window.
     pub fn remove_window(&mut self) {
         self.removed = true;
+    }
+
+    /// Where the focused tab stop was painted so far this frame, if it
+    /// has been: read after it paints, as a focus ring drawn last does.
+    pub fn focused_tab_stop(&self) -> Option<FocusedTabStop> {
+        self.next_frame
+            .focused_tab_stop
+            .filter(|stop| Some(stop.focus) == self.focus)
     }
 
     /// Obtain the currently focused [`FocusHandle`]. If no elements are focused, returns `None`.
