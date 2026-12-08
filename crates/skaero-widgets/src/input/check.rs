@@ -1,0 +1,604 @@
+//! Check boxes and radio buttons, GTK's `GtkCheckButton`, and the rows
+//! that hold them: [`CheckRow`] and [`RadioRow`], libadwaita's action rows
+//! with a check or radio before the title.
+//!
+//! A check is a 20-point rounded square (6-point corners); a radio is a
+//! circle. Unchecked, each is the plain fill with an edge; checked, the
+//! accent holds a white tick (a dash, mixed) or a white dot. The fill
+//! lightens under the pointer and shrinks a little on a press, and a
+//! change fades in place: nothing slides.
+//!
+//! As GTK's: screen readers hear a check box (or radio button) named by
+//! its label, checked, unchecked or mixed, a radio with its place in its
+//! group, disabled when it is. Each is a Tab stop; Space and Enter toggle
+//! a check and choose a radio. In a row, the whole row is the control.
+//! The arrows, on a radio, move the keyboard on to the next control or
+//! back, as GTK's do.
+
+use crate::focus::Ring;
+use crate::icons::icon;
+use crate::preferences::rows::{end, frame, title_block};
+use crate::preferences::{CARD_PADDING, INSET_ROW_HEIGHT, INSET_ROW_PADDING, INSET_ROW_RADIUS};
+use crate::press::{Fill, ROUND, hover_fill, press_fill};
+use crate::style::{Style, text};
+use skaero::prelude::*;
+use skaero::{AnyElement, App, Div, FontWeight, SharedString, Stateful, Window, div, px};
+use std::rc::Rc;
+
+/// How large a check or radio is drawn.
+pub const SIZE: f32 = 20.;
+/// A check's corners.
+pub const CHECK_RADIUS: f32 = 6.;
+
+/// Whether a check is ticked.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CheckState {
+    #[default]
+    Unchecked,
+    Checked,
+    /// Some of what it stands for is ticked, some not: a "select all" over
+    /// a partly chosen list. Toggling it ticks it.
+    Mixed,
+}
+
+impl From<bool> for CheckState {
+    fn from(checked: bool) -> Self {
+        if checked {
+            CheckState::Checked
+        } else {
+            CheckState::Unchecked
+        }
+    }
+}
+
+impl CheckState {
+    /// What toggling it makes it: a mixed or unchecked one is checked.
+    pub fn toggled(self) -> bool {
+        self != CheckState::Checked
+    }
+
+    fn spoken(self) -> skaero::Toggled {
+        match self {
+            CheckState::Unchecked => skaero::Toggled::False,
+            CheckState::Checked => skaero::Toggled::True,
+            CheckState::Mixed => skaero::Toggled::Mixed,
+        }
+    }
+}
+
+type ToggleHandler = Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
+type ActivateHandler = Rc<dyn Fn(&skaero::ClickEvent, &mut Window, &mut App) + 'static>;
+
+/// The box (or circle) alone, `id` its fill's: drawn by a check button and
+/// the rows.
+fn indicator(
+    id: &SharedString,
+    state: CheckState,
+    radio: bool,
+    disabled: bool,
+    style: &Style,
+) -> Div {
+    let on = state != CheckState::Unchecked;
+    let radius = if radio { ROUND } else { CHECK_RADIUS };
+    let fill = if on {
+        Fill {
+            rest: style.accent,
+            hover: style.accent_hover,
+            pressed: style.accent_hover,
+            radius,
+            spring: !disabled,
+        }
+    } else {
+        Fill {
+            rest: style.fill,
+            hover: style.window_button_hover,
+            pressed: style.window_button_pressed,
+            radius,
+            spring: !disabled,
+        }
+    };
+    let fill = if disabled {
+        Fill {
+            hover: fill.rest,
+            pressed: fill.rest,
+            ..fill
+        }
+    } else {
+        fill
+    };
+    let mark = match (radio, state) {
+        (_, CheckState::Unchecked) => None,
+        (true, _) => Some(
+            div()
+                .relative()
+                .size(px(8.))
+                .rounded_full()
+                .bg(style.on_accent)
+                .into_any_element(),
+        ),
+        (false, CheckState::Checked) => Some(
+            icon("object-select", 16.)
+                .relative()
+                .text_color(style.on_accent)
+                .into_any_element(),
+        ),
+        (false, CheckState::Mixed) => Some(
+            icon("list-remove", 16.)
+                .relative()
+                .text_color(style.on_accent)
+                .into_any_element(),
+        ),
+    };
+    div()
+        .relative()
+        .size(px(SIZE))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .map(|indicator| {
+            if radio {
+                indicator.rounded_full()
+            } else {
+                indicator.rounded(px(CHECK_RADIUS))
+            }
+        })
+        // An edge while unchecked, so the empty box shows on any surface.
+        .when(!on, |indicator| {
+            indicator.border_1().border_color(style.control_edge)
+        })
+        .child(press_fill(format!("{id}-fill"), fill))
+        .children(mark)
+        .when(disabled, |indicator| indicator.opacity(0.5))
+}
+
+/// Moves the keyboard on (or back) from a radio on an arrow key, as GTK's
+/// radio buttons do.
+fn radio_arrows(element: Stateful<Div>) -> Stateful<Div> {
+    element.on_key_down(|event, window, cx| {
+        let keys = &event.keystroke;
+        if keys.modifiers.modified() {
+            return;
+        }
+        match keys.key.as_str() {
+            "down" | "right" => window.focus_next(),
+            "up" | "left" => window.focus_prev(),
+            _ => return,
+        }
+        cx.stop_propagation();
+    })
+}
+
+/// A check box or radio button, with its label after it (a press on the
+/// label toggles it too).
+#[derive(IntoElement)]
+pub struct CheckButton {
+    id: SharedString,
+    state: CheckState,
+    radio: bool,
+    label: Option<SharedString>,
+    place: Option<(usize, usize)>,
+    disabled: bool,
+    spoken_for: bool,
+    ring: Option<Ring>,
+    on_toggle: Option<ToggleHandler>,
+}
+
+impl CheckButton {
+    /// A check box called `id`, ticked or not (or [`CheckState::Mixed`]).
+    pub fn new(id: impl Into<SharedString>, state: impl Into<CheckState>) -> Self {
+        CheckButton {
+            id: id.into(),
+            state: state.into(),
+            radio: false,
+            label: None,
+            place: None,
+            disabled: false,
+            spoken_for: false,
+            ring: None,
+            on_toggle: None,
+        }
+    }
+
+    /// A radio button called `id`, the chosen one in its group or not.
+    /// GTK makes one by putting a check in a group; here the app keeps
+    /// which is chosen, and says where each is in its group
+    /// ([`CheckButton::group`]).
+    pub fn radio(id: impl Into<SharedString>, active: bool) -> Self {
+        CheckButton {
+            radio: true,
+            ..CheckButton::new(id, active)
+        }
+    }
+
+    /// What it says, after it, and what screen readers call it.
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// A radio's place in its group: `position` (from 1) of `size`.
+    pub fn group(mut self, position: usize, size: usize) -> Self {
+        self.place = Some((position, size));
+        self
+    }
+
+    /// Drawn faded, taking no clicks or focus.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Drawn for a row that speaks for it, takes the focus and toggles it.
+    pub fn spoken_for(mut self, spoken_for: bool) -> Self {
+        self.spoken_for = spoken_for;
+        self
+    }
+
+    /// The window's focus ring, round it while it has the keyboard.
+    pub fn focus_ring(mut self, ring: &Ring) -> Self {
+        self.ring = Some(ring.clone());
+        self
+    }
+
+    /// What toggling it does: called with whether it's now checked (a
+    /// radio, always `true`: choosing it). Taken by reference, so
+    /// `cx.listener` makes one.
+    pub fn on_toggle(mut self, handler: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Self {
+        self.on_toggle = Some(Rc::new(handler));
+        self
+    }
+
+    /// The check drawn in `style`.
+    pub fn build(self, style: &Style, cx: &App) -> Stateful<Div> {
+        let CheckButton {
+            id,
+            state,
+            radio,
+            label,
+            place,
+            disabled,
+            spoken_for,
+            ring,
+            on_toggle,
+        } = self;
+        let selector = id.clone();
+        let mut check = div()
+            .id(id.clone())
+            .debug_selector(move || selector.to_string())
+            .relative()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(10.))
+            .child(indicator(&id, state, radio, disabled, style))
+            .children(label.clone().map(|label| {
+                div()
+                    .text_size(text::BODY.px())
+                    .line_height(text::BODY.line_px())
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(style.text)
+                    .child(label)
+            }));
+        if spoken_for {
+            return check;
+        }
+        check = check
+            .role(if radio {
+                skaero::Role::RadioButton
+            } else {
+                skaero::Role::CheckBox
+            })
+            .aria_toggled(state.spoken())
+            .when_some(label, |check, label| check.aria_label(label))
+            .when_some(place, |check, (position, size)| {
+                check.aria_position_in_set(position).aria_size_of_set(size)
+            })
+            .when(disabled, |check| check.aria_disabled(true));
+        if disabled {
+            return check;
+        }
+        check = check.tab_index(0).cursor_pointer();
+        if radio {
+            check = radio_arrows(check);
+        }
+        if let Some(toggle) = on_toggle {
+            check = check
+                .on_click(move |_, window, cx| toggle(&(radio || state.toggled()), window, cx));
+        }
+        match ring {
+            Some(ring) => ring.control(check, id.into(), CHECK_RADIUS, cx),
+            None => check,
+        }
+    }
+}
+
+impl RenderOnce for CheckButton {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        self.build(&style, cx)
+    }
+}
+
+/// A row in a [`crate::PreferencesGroup`] with a check before its title:
+/// the whole row toggles it, lit under the pointer edge to edge.
+///
+/// Screen readers hear a check box named by its title, its subtitle as its
+/// description. The row is a Tab stop; Space and Enter toggle it.
+#[derive(IntoElement)]
+pub struct CheckRow {
+    id: SharedString,
+    title: SharedString,
+    subtitle: Option<SharedString>,
+    state: CheckState,
+    radio: Option<(usize, usize)>,
+    prefix: Vec<AnyElement>,
+    detail: Vec<AnyElement>,
+    suffix: Vec<AnyElement>,
+    inset: bool,
+    disabled: bool,
+    ring: Option<Ring>,
+    on_toggle: Option<ToggleHandler>,
+    on_activate: Option<ActivateHandler>,
+}
+
+impl CheckRow {
+    /// The row called `id` (its debug selector too), titled `title`, its
+    /// check ticked or not (or [`CheckState::Mixed`]).
+    pub fn new(
+        id: impl Into<SharedString>,
+        title: impl Into<SharedString>,
+        state: impl Into<CheckState>,
+    ) -> Self {
+        CheckRow {
+            id: id.into(),
+            title: title.into(),
+            subtitle: None,
+            state: state.into(),
+            radio: None,
+            prefix: Vec::new(),
+            detail: Vec::new(),
+            suffix: Vec::new(),
+            inset: false,
+            disabled: false,
+            ring: None,
+            on_toggle: None,
+            on_activate: None,
+        }
+    }
+
+    /// Something between the check and the title: an icon.
+    pub fn prefix(mut self, prefix: impl IntoElement) -> Self {
+        self.prefix.push(prefix.into_any_element());
+        self
+    }
+
+    /// Something under the title and subtitle: a bar of a drive's room.
+    pub fn detail(mut self, detail: impl IntoElement) -> Self {
+        self.detail.push(detail.into_any_element());
+        self
+    }
+
+    /// Something at the row's end: a size. Each one adds another, in order.
+    pub fn suffix(mut self, suffix: impl IntoElement) -> Self {
+        self.suffix.push(suffix.into_any_element());
+        self
+    }
+
+    /// A row for a list of its own rather than a group's card (a dialog's
+    /// choices): its own room at either side, lit as a rounded pill.
+    pub fn inset(mut self, inset: bool) -> Self {
+        self.inset = inset;
+        self
+    }
+
+    /// The line under the title. An empty one shows nothing.
+    pub fn subtitle(mut self, subtitle: impl Into<SharedString>) -> Self {
+        self.subtitle = Some(subtitle.into());
+        self
+    }
+
+    /// Drawn faded, taking no clicks or focus. Its subtitle says why.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// The window's focus ring, round the row while it has the keyboard.
+    pub fn focus_ring(mut self, ring: &Ring) -> Self {
+        self.ring = Some(ring.clone());
+        self
+    }
+
+    /// What toggling it does: called with whether it's now checked.
+    pub fn on_toggle(mut self, handler: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Self {
+        self.on_toggle = Some(Rc::new(handler));
+        self
+    }
+
+    /// The row drawn in `style`.
+    pub fn build(self, style: &Style, cx: &App) -> Stateful<Div> {
+        let CheckRow {
+            id,
+            title,
+            subtitle,
+            state,
+            radio,
+            prefix,
+            detail,
+            suffix,
+            inset,
+            disabled,
+            ring,
+            on_toggle,
+            on_activate,
+        } = self;
+        let selector = id.clone();
+        let description = subtitle.clone().filter(|subtitle| !subtitle.is_empty());
+        // The whole row lights under the pointer, edge to edge across the
+        // card as an action row's does (an inset one as a rounded pill);
+        // first, so it's under the text.
+        let (reach, radius) = if inset {
+            (0., INSET_ROW_RADIUS)
+        } else {
+            (CARD_PADDING, 0.)
+        };
+        let lit = (!disabled).then(|| {
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left(px(-reach))
+                .right(px(-reach))
+                .child(hover_fill(format!("{id}-hover"), style.fill, radius))
+        });
+        let text = if detail.is_empty() {
+            title_block(title.clone(), subtitle, style.muted)
+        } else {
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(7.))
+                .child(title_block(title.clone(), subtitle, style.muted).flex_none())
+                .children(detail)
+        };
+        let mut row = frame()
+            .when(inset, |row| {
+                row.min_h(px(INSET_ROW_HEIGHT))
+                    .px(px(INSET_ROW_PADDING))
+                    .rounded(px(INSET_ROW_RADIUS))
+            })
+            .id(id.clone())
+            .debug_selector(move || selector.to_string())
+            .relative()
+            .children(lit)
+            .child(indicator(&id, state, radio.is_some(), false, style))
+            .children(
+                prefix
+                    .into_iter()
+                    .map(|prefix| div().relative().flex_none().child(prefix)),
+            )
+            .child(text.relative())
+            .when(!suffix.is_empty(), |row| {
+                row.child(end().relative().children(suffix))
+            })
+            .role(if radio.is_some() {
+                skaero::Role::RadioButton
+            } else {
+                skaero::Role::CheckBox
+            })
+            .aria_label(title)
+            .aria_toggled(state.spoken())
+            .when_some(description, |row, description| {
+                row.aria_description(description)
+            })
+            .when_some(radio, |row, (position, size)| {
+                row.aria_position_in_set(position).aria_size_of_set(size)
+            });
+        if disabled {
+            return row.aria_disabled(true).opacity(0.5);
+        }
+        row = row.tab_index(0).cursor_pointer();
+        if radio.is_some() {
+            row = radio_arrows(row);
+        }
+        if let Some(toggle) = on_toggle {
+            let chooses = radio.is_some();
+            row = row
+                .on_click(move |_, window, cx| toggle(&(chooses || state.toggled()), window, cx));
+        }
+        if let Some(activate) = on_activate {
+            row = row.on_click(move |event, window, cx| activate(event, window, cx));
+        }
+        match ring {
+            Some(ring) => ring.control(
+                row,
+                id.into(),
+                if inset { INSET_ROW_RADIUS } else { 0. },
+                cx,
+            ),
+            None => row,
+        }
+    }
+}
+
+impl RenderOnce for CheckRow {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        self.build(&style, cx)
+    }
+}
+
+/// A row in a [`crate::PreferencesGroup`] with a radio before its title,
+/// one of a group of choices: the whole row chooses it. As [`CheckRow`],
+/// heard as a radio button with its place in its group.
+#[derive(IntoElement)]
+pub struct RadioRow(CheckRow);
+
+impl RadioRow {
+    /// The row called `id`, titled `title`, the chosen one or not, at
+    /// `position` (from 1) of `size` in its group.
+    pub fn new(
+        id: impl Into<SharedString>,
+        title: impl Into<SharedString>,
+        active: bool,
+        position: usize,
+        size: usize,
+    ) -> Self {
+        let mut row = CheckRow::new(id, title, active);
+        row.radio = Some((position, size));
+        RadioRow(row)
+    }
+
+    pub fn subtitle(self, subtitle: impl Into<SharedString>) -> Self {
+        RadioRow(self.0.subtitle(subtitle))
+    }
+
+    pub fn disabled(self, disabled: bool) -> Self {
+        RadioRow(self.0.disabled(disabled))
+    }
+
+    pub fn prefix(self, prefix: impl IntoElement) -> Self {
+        RadioRow(self.0.prefix(prefix))
+    }
+
+    pub fn detail(self, detail: impl IntoElement) -> Self {
+        RadioRow(self.0.detail(detail))
+    }
+
+    pub fn suffix(self, suffix: impl IntoElement) -> Self {
+        RadioRow(self.0.suffix(suffix))
+    }
+
+    pub fn inset(self, inset: bool) -> Self {
+        RadioRow(self.0.inset(inset))
+    }
+
+    pub fn focus_ring(self, ring: &Ring) -> Self {
+        RadioRow(self.0.focus_ring(ring))
+    }
+
+    /// What choosing it does. Given the click (or key) that chose it, so
+    /// `cx.listener` makes one.
+    pub fn on_activate(
+        mut self,
+        handler: impl Fn(&skaero::ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.0.on_activate = Some(Rc::new(handler));
+        self
+    }
+
+    /// The row drawn in `style`.
+    pub fn build(self, style: &Style, cx: &App) -> Stateful<Div> {
+        self.0.build(style, cx)
+    }
+}
+
+impl RenderOnce for RadioRow {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        self.build(&style, cx)
+    }
+}

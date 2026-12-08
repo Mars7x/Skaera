@@ -1117,6 +1117,27 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         self
     }
 
+    /// Set how far one step moves this element's numeric value: a spin
+    /// button's or a slider's arrow key.
+    fn aria_numeric_value_step(mut self, step: f64) -> Self {
+        self.interactivity().aria_numeric_value_step = Some(step);
+        self
+    }
+
+    /// Set how far a page step moves this element's numeric value: Page Up
+    /// and Page Down.
+    fn aria_numeric_value_jump(mut self, jump: f64) -> Self {
+        self.interactivity().aria_numeric_value_jump = Some(jump);
+        self
+    }
+
+    /// Set whether what's entered in this element is invalid: a field
+    /// showing an error.
+    fn aria_invalid(mut self, invalid: bool) -> Self {
+        self.interactivity().aria_invalid = Some(invalid);
+        self
+    }
+
     /// Set the orientation of this element.
     fn aria_orientation(mut self, orientation: accesskit::Orientation) -> Self {
         self.interactivity().aria_orientation = Some(orientation);
@@ -1766,6 +1787,9 @@ pub struct Interactivity {
     pub(crate) aria_numeric_value: Option<f64>,
     pub(crate) aria_min_numeric_value: Option<f64>,
     pub(crate) aria_max_numeric_value: Option<f64>,
+    pub(crate) aria_numeric_value_step: Option<f64>,
+    pub(crate) aria_numeric_value_jump: Option<f64>,
+    pub(crate) aria_invalid: Option<bool>,
     pub(crate) aria_orientation: Option<accesskit::Orientation>,
     pub(crate) aria_level: Option<usize>,
     pub(crate) aria_position_in_set: Option<usize>,
@@ -2951,6 +2975,15 @@ impl Interactivity {
         }
         if let Some(value) = self.aria_max_numeric_value {
             node.set_max_numeric_value(value);
+        }
+        if let Some(step) = self.aria_numeric_value_step {
+            node.set_numeric_value_step(step);
+        }
+        if let Some(jump) = self.aria_numeric_value_jump {
+            node.set_numeric_value_jump(jump);
+        }
+        if self.aria_invalid == Some(true) {
+            node.set_invalid(accesskit::Invalid::True);
         }
         if let Some(orientation) = self.aria_orientation {
             node.set_orientation(orientation);

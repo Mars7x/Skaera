@@ -192,6 +192,17 @@ pub struct TextInput {
     scroll_x: Pixels,
     /// A password: shown as dots, and never copied.
     secret: bool,
+    /// A password shown as it is, as a password entry's eye shows it: still
+    /// never copied, and keeping no history.
+    revealed: bool,
+    /// What's wrong with what's typed, from the entry drawing it: read as
+    /// the field's description, and the field said to be invalid.
+    pub(crate) error: Option<SharedString>,
+    /// A warning from the entry drawing it (Caps Lock is on): read as its
+    /// description while there's no error.
+    pub(crate) warning: Option<SharedString>,
+    /// A search field, from the search entry drawing it.
+    pub(crate) search: bool,
     /// What screen readers call it.
     label: Option<SharedString>,
     /// Enter and Escape go on to the keys bound around the field too.
@@ -304,6 +315,10 @@ impl TextInput {
             drag_frame: None,
             scroll_x: px(0.),
             secret: false,
+            revealed: false,
+            error: None,
+            warning: None,
+            search: false,
             label: None,
             pass_enter_and_escape: false,
             undo: Vec::new(),
@@ -363,6 +378,46 @@ impl TextInput {
         self
     }
 
+    /// Shows a password as it is, or as dots again: what a password
+    /// entry's eye does. It still can't be copied and keeps no history.
+    pub fn set_revealed(&mut self, revealed: bool, cx: &mut Context<'_, Self>) {
+        if self.revealed != revealed {
+            self.revealed = revealed;
+            cx.notify();
+        }
+    }
+
+    /// Whether a password is shown as it is ([`TextInput::set_revealed`]).
+    pub fn is_revealed(&self) -> bool {
+        self.revealed
+    }
+
+    /// Names it for screen readers from the entry or row drawing it, as
+    /// it's drawn: no redraw, as the field draws after its frame.
+    pub(crate) fn name_from_frame(
+        &mut self,
+        label: Option<SharedString>,
+        error: Option<SharedString>,
+        warning: Option<SharedString>,
+    ) {
+        if label.is_some() {
+            self.label = label;
+        }
+        self.error = error;
+        self.warning = warning;
+    }
+
+    /// Makes it a Tab stop or not, from the entry drawing it: an entry's
+    /// field is one unless it's disabled.
+    pub(crate) fn set_tab_stop(&mut self, tab_stop: bool) {
+        self.focus_handle = self.focus_handle.clone().tab_stop(tab_stop);
+    }
+
+    /// Whether it shows dots: a password not [`TextInput::set_revealed`].
+    fn masked(&self) -> bool {
+        self.secret && !self.revealed
+    }
+
     /// Whether it's a password field ([`TextInput::secret`]).
     pub fn is_secret(&self) -> bool {
         self.secret
@@ -417,17 +472,17 @@ impl TextInput {
 
     /// Where `offset` in the text falls in what the field shows.
     fn shown(&self, offset: usize) -> usize {
-        shown_offset(&self.content, offset, self.secret)
+        shown_offset(&self.content, offset, self.masked())
     }
 
     /// The text's offset for an offset in what the field shows.
     fn text_at(&self, shown: usize) -> usize {
-        text_offset(&self.content, shown, self.secret)
+        text_offset(&self.content, shown, self.masked())
     }
 
     /// What the field shows of its text.
     fn display(&self) -> SharedString {
-        if self.secret {
+        if self.masked() {
             DOT.to_string().repeat(self.content.chars().count()).into()
         } else {
             self.content.clone()
@@ -1148,7 +1203,7 @@ impl Render for TextInput {
             .clone()
             .or_else(|| (!self.placeholder.is_empty()).then(|| self.placeholder.clone()));
         // A password's value is read as the dots it shows.
-        let value: SharedString = if self.secret {
+        let value: SharedString = if self.masked() {
             DOT.to_string().repeat(self.content.chars().count()).into()
         } else {
             self.content.clone()
@@ -1158,6 +1213,8 @@ impl Render for TextInput {
             .id(ElementId::View(cx.entity_id()))
             .role(if self.secret {
                 skaero::Role::PasswordInput
+            } else if self.search {
+                skaero::Role::SearchInput
             } else {
                 skaero::Role::TextInput
             })
@@ -1165,6 +1222,13 @@ impl Render for TextInput {
             .when(!self.placeholder.is_empty(), |input| {
                 input.aria_placeholder(self.placeholder.clone())
             })
+            .when_some(self.error.clone(), |input, error| {
+                input.aria_description(error).aria_invalid(true)
+            })
+            .when_some(
+                self.warning.clone().filter(|_| self.error.is_none()),
+                |input, warning| input.aria_description(warning),
+            )
             .aria_value(value)
             // A screen reader setting its text, as typing all of it would.
             .on_a11y_action(skaero::AccessibleAction::SetValue, move |data, _, cx| {

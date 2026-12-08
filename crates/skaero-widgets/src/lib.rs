@@ -44,6 +44,10 @@
 //!   widget), [`ContextMenuArea`], and the [`placement`](menu::placement)
 //!   they share.
 //! - [`ShortcutLabel`]: a keyboard shortcut as key caps.
+//! - [`input`]: inputs: [`Entry`], [`PasswordEntry`], [`SearchEntry`] and
+//!   [`SearchBar`], [`CheckButton`], [`CheckRow`] and [`RadioRow`],
+//!   [`LinkButton`], [`SpinButton`] and [`SpinRow`] on an [`Adjustment`],
+//!   [`Scale`] and [`ExpanderRow`].
 //! - [`feedback`]: feedback and identity: [`StatusPage`], [`Banner`],
 //!   [`Tooltip`], [`Avatar`] (with its [`Presence`] dot), [`Badge`] and
 //!   [`Tag`], and [`ProgressRow`].
@@ -71,6 +75,7 @@ pub mod feedback;
 pub mod focus;
 pub mod header_bar;
 pub mod icons;
+pub mod input;
 pub mod menu;
 pub mod motion;
 pub mod navigation;
@@ -96,6 +101,10 @@ pub use feedback::{
 };
 pub use header_bar::HeaderBar;
 pub use icons::icon;
+pub use input::{
+    Adjustment, CheckButton, CheckRow, CheckState, Entry, ExpanderRow, LinkButton, PasswordEntry,
+    RadioRow, Scale, SearchBar, SearchEntry, SpinButton, SpinRow,
+};
 pub use menu::{
     ContextMenuArea, ItemKind, Menu, MenuButton, MenuItem, MenuPopup, Popover, PopoverMenu,
     SplitButton,
@@ -106,8 +115,8 @@ pub use navigation::{
     ViewSwitcher, ViewSwitcherBar, ViewSwitcherItem,
 };
 pub use preferences::{
-    ActionRow, ButtonRow, ComboRow, EntryRow, Footnote, PreferencesDialog, PreferencesGroup,
-    PreferencesPage, SwitchRow,
+    ActionRow, ButtonRow, ComboRow, EntryRow, Footnote, PasswordEntryRow, PreferencesDialog,
+    PreferencesGroup, PreferencesPage, SwitchRow,
 };
 pub use progress::{ProgressBar, Spinner};
 pub use scrim::Scrim;

@@ -11,15 +11,20 @@ use super::{
     ROW_PADDING, caption,
 };
 use crate::button::{Button, ButtonRole, ButtonSize};
+use crate::focus::Ring;
 use crate::icons::icon;
+use crate::input::entry::{
+    CAPS_LOCK, Field, caps_lock_icon, caps_lock_warns, follow_caps_lock, name_field, note_under,
+    reveal_button,
+};
 use crate::press::hover_fill;
 use crate::style::{Style, text};
 use crate::switch::{Switch, SwitchHover, hover_probe};
 use crate::text_input::TextInput;
 use skaero::prelude::*;
 use skaero::{
-    AnyElement, App, Bounds, ClickEvent, Div, Entity, FocusHandle, Focusable, FontWeight, Hsla,
-    MouseButton, Pixels, SharedString, Stateful, Window, canvas, div, px,
+    AnyElement, App, Bounds, ClickEvent, Div, Entity, FontWeight, Hsla, MouseButton, Pixels,
+    SharedString, Stateful, Window, canvas, div, px,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -36,7 +41,7 @@ pub type Anchor = Rc<Cell<Option<Bounds<Pixels>>>>;
 /// in one line. It never wraps what it holds under its title: a wrapped
 /// line was placed under the title without the row growing for it, over
 /// the hairline below. The title's own text wraps instead.
-fn frame() -> Div {
+pub(crate) fn frame() -> Div {
     div()
         .w_full()
         .min_h(px(ROW_HEIGHT))
@@ -48,7 +53,11 @@ fn frame() -> Div {
 
 /// A row's title, in medium weight, over its subtitle in `colour`. It takes
 /// the room what the row holds at its end leaves, its text wrapping in it.
-fn title_block(title: SharedString, subtitle: Option<SharedString>, colour: Hsla) -> Div {
+pub(crate) fn title_block(
+    title: SharedString,
+    subtitle: Option<SharedString>,
+    colour: Hsla,
+) -> Div {
     div()
         .flex_1()
         .min_w_0()
@@ -70,7 +79,7 @@ fn title_block(title: SharedString, subtitle: Option<SharedString>, colour: Hsla
 }
 
 /// What a row holds at its end, in a line.
-fn end() -> Div {
+pub(crate) fn end() -> Div {
     div()
         .ml_auto()
         .flex_none()
@@ -538,8 +547,13 @@ impl RenderOnce for ComboRow {
 }
 
 /// A row with a text field across it, under its title: the field is the
-/// app's [`TextInput`], and a press anywhere on the field puts the caret
-/// in it. Without a title, the subtitle alone says what the field is for.
+/// app's [`TextInput`], in the same filled pill as an [`crate::Entry`], and
+/// a press anywhere on the pill puts the caret in it. Without a title, the
+/// subtitle alone says what the field is for. An error rings the pill in
+/// red, its message under it.
+///
+/// Screen readers hear a group named by the title round the field, which
+/// is named by the title too, its error as its description.
 ///
 /// The field's debug selector is `{id}-field`.
 #[derive(IntoElement)]
@@ -548,6 +562,10 @@ pub struct EntryRow {
     title: Option<SharedString>,
     subtitle: Option<SharedString>,
     input: Entity<TextInput>,
+    error: Option<SharedString>,
+    disabled: bool,
+    password: bool,
+    ring: Option<Ring>,
 }
 
 impl EntryRow {
@@ -558,6 +576,10 @@ impl EntryRow {
             title: None,
             subtitle: None,
             input,
+            error: None,
+            disabled: false,
+            password: false,
+            ring: None,
         }
     }
 
@@ -571,28 +593,71 @@ impl EntryRow {
         self
     }
 
-    /// The row drawn in `style`, its field focused by `focus` (the input's
-    /// own handle, as `Focusable` gives it).
-    fn build_with(self, focus: FocusHandle, style: &Style) -> Stateful<Div> {
+    /// What's wrong with what's typed, or `None`.
+    pub fn error(mut self, error: Option<impl Into<SharedString>>) -> Self {
+        self.error = error.map(Into::into);
+        self
+    }
+
+    /// Drawn faded, its text as it stands, taking no input or focus.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// The window's focus ring, round the field while it has the keyboard.
+    pub fn focus_ring(mut self, ring: &Ring) -> Self {
+        self.ring = Some(ring.clone());
+        self
+    }
+
+    /// The row drawn in `style`, with `warning` (Caps Lock) under the field
+    /// when there's no error, and `ends` at the field's end.
+    fn build_with(
+        self,
+        style: &Style,
+        ends: Vec<AnyElement>,
+        warning: Option<SharedString>,
+        cx: &mut App,
+    ) -> Stateful<Div> {
         let EntryRow {
             id,
             title,
             subtitle,
             input,
+            error,
+            disabled,
+            password: _,
+            ring,
         } = self;
         let selector = id.clone();
-        let field_id = SharedString::from(format!("{id}-field"));
-        let field_selector = field_id.clone();
         // Screen readers hear a group round the field, named by the title
         // (or the subtitle alone), so the field's purpose is said as the
-        // focus comes into it.
+        // focus comes into it; the field is named so too.
         let (name, description) = match (&title, &subtitle) {
             (Some(title), subtitle) => (Some(title.clone()), subtitle.clone()),
             (None, subtitle) => (subtitle.clone(), None),
         };
+        name_field(
+            &input,
+            name.clone(),
+            error.clone(),
+            warning.clone(),
+            disabled,
+            cx,
+        );
         let text = match title {
             Some(title) => Some(title_block(title, subtitle, style.muted)),
             None => subtitle.map(|subtitle| div().child(caption(subtitle, style.muted))),
+        };
+        let mut field = Field::new(id.clone(), input);
+        field.suffix = ends;
+        field.error = error.is_some();
+        field.disabled = disabled;
+        field.ring = ring;
+        let under = match error {
+            Some(error) => Some(note_under(error, style.error)),
+            None => warning.map(|warning| note_under(warning, crate::feedback::warning(style))),
         };
         div()
             .id(id)
@@ -608,31 +673,13 @@ impl EntryRow {
             .flex_col()
             .gap(px(10.))
             .children(text)
-            .child(
-                div()
-                    .id(field_id)
-                    .debug_selector(move || field_selector.to_string())
-                    .h(px(36.))
-                    .px(px(14.))
-                    .flex()
-                    .items_center()
-                    .rounded_full()
-                    .bg(style.fill)
-                    .cursor_text()
-                    // A press anywhere on it puts the caret in it.
-                    .on_mouse_down(MouseButton::Left, move |_, window, _| {
-                        if !focus.is_focused(window) {
-                            window.focus(&focus);
-                        }
-                    })
-                    .child(div().flex_1().min_w_0().child(input)),
-            )
+            .child(field.build(style, cx))
+            .children(under)
     }
 
     /// The row drawn in `style`.
-    pub fn build(self, style: &Style, cx: &App) -> Stateful<Div> {
-        let focus = self.input.read(cx).focus_handle(cx);
-        self.build_with(focus, style)
+    pub fn build(self, style: &Style, cx: &mut App) -> Stateful<Div> {
+        self.build_with(style, Vec::new(), None, cx)
     }
 }
 
@@ -640,6 +687,64 @@ impl RenderOnce for EntryRow {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let style = cx.global::<Style>().clone();
         self.build(&style, cx)
+    }
+}
+
+/// An [`EntryRow`] for a password ([`TextInput::secret`]): libadwaita's
+/// `AdwPasswordEntryRow`, with an eye at the field's end to show and hide
+/// it, and a warning while Caps Lock is on and the field has the keyboard,
+/// as a [`crate::PasswordEntry`] has.
+#[derive(IntoElement)]
+pub struct PasswordEntryRow(EntryRow);
+
+impl PasswordEntryRow {
+    /// The row called `id`, showing `input`.
+    pub fn new(id: impl Into<SharedString>, input: Entity<TextInput>) -> Self {
+        let mut row = EntryRow::new(id, input);
+        row.password = true;
+        PasswordEntryRow(row)
+    }
+
+    pub fn title(self, title: impl Into<SharedString>) -> Self {
+        PasswordEntryRow(self.0.title(title))
+    }
+
+    pub fn subtitle(self, subtitle: impl Into<SharedString>) -> Self {
+        PasswordEntryRow(self.0.subtitle(subtitle))
+    }
+
+    pub fn error(self, error: Option<impl Into<SharedString>>) -> Self {
+        PasswordEntryRow(self.0.error(error))
+    }
+
+    pub fn disabled(self, disabled: bool) -> Self {
+        PasswordEntryRow(self.0.disabled(disabled))
+    }
+
+    pub fn focus_ring(self, ring: &Ring) -> Self {
+        PasswordEntryRow(self.0.focus_ring(ring))
+    }
+
+    /// The row drawn in `style`.
+    pub fn build(self, style: &Style, window: &Window, cx: &mut App) -> Stateful<Div> {
+        let row = self.0;
+        let warns = !row.disabled && caps_lock_warns(&row.input, window, cx);
+        let mut ends = Vec::new();
+        if warns {
+            ends.push(caps_lock_icon(style));
+        }
+        if !row.disabled {
+            ends.push(reveal_button(&row.id, &row.input, style, cx).into_any_element());
+        }
+        let warning = warns.then(|| SharedString::from(CAPS_LOCK));
+        follow_caps_lock(row.build_with(style, ends, warning, cx), warns)
+    }
+}
+
+impl RenderOnce for PasswordEntryRow {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        self.build(&style, window, cx)
     }
 }
 

@@ -57,18 +57,27 @@ impl Assets {
         icons!(
             "dialog-warning",
             "document-open-recent",
+            "edit-clear",
             "edit-copy",
+            "external-link",
             "go-next",
             "go-previous",
             "help-about",
             "input-gaming",
+            "list-add",
+            "list-remove",
             "object-select",
             "open-menu",
             "pan-down",
+            "pan-end",
+            "pan-up",
             "process-working",
+            "system-search",
             "system-users",
+            "view-conceal",
             "view-more",
             "view-refresh",
+            "view-reveal",
             "window-close",
             "window-maximize",
             "window-minimize",
@@ -124,7 +133,7 @@ mod tests {
                 checked += 1;
             }
         }
-        assert_eq!(checked, 18);
+        assert_eq!(checked, 27);
         assert!(Assets.load("no-such-icon").unwrap().is_none());
     }
 }

@@ -10,7 +10,7 @@ keyboard.
 
 | Widget | libadwaita / GTK | Screen readers hear | Keys |
 | --- | --- | --- | --- |
-| `Button` | `GtkButton`, `GtkToggleButton` | A button named by its label (an icon button by its `label`). Told `chosen`, a toggle button, pressed or not. Told `popup`, that it opens a menu or dialog and whether that's open. Busy while its spinner turns, disabled when it is, opening a menu when it has a chevron. | A Tab stop unless disabled or `spoken_for`. Enter and Space press it. |
+| `Button` | `GtkButton`, `GtkToggleButton`; `circular`, libadwaita's `.circular` | A button named by its label (an icon button by its `label`). Told `chosen`, a toggle button, pressed or not. Told `popup`, that it opens a menu or dialog and whether that's open. Busy while its spinner turns, disabled when it is, opening a menu when it has a chevron. A circular one's label is its tooltip too. | A Tab stop unless disabled, `spoken_for` or `tab_stop(false)` (a button inside a field). Enter and Space press it. |
 | `Switch` | `GtkSwitch` | A switch named by its `label`, on or off. Without `on_toggle` it's drawn for a row that speaks for it. | A Tab stop with `on_toggle`. Enter and Space turn it over. |
 | `ToggleGroup`, `Toggle` | `AdwToggleGroup`, `AdwToggle` | A radio group named by its `label`, of radio buttons, each saying whether it's the active one and its place in the group. | Each toggle is a Tab stop. With `on_activate`, Left and Up, Right and Down move to the toggle before or after (going round) and make it active. Home and End go to the first and last. Enter and Space activate the focused one. |
 | `Spinner` | `AdwSpinner` | A busy progress indicator, "Loading" unless given a `label`. A `decorative` one (inside a busy button) isn't heard. | None. |
@@ -24,7 +24,7 @@ keyboard.
 | `ActionRow` | `AdwActionRow` | Named by its title, its subtitle as its description. With `on_click` a button. Otherwise a list item, with its value. | With `on_click`, a Tab stop that Enter and Space press. |
 | `SwitchRow` | `AdwSwitchRow` | A switch named by its title, on or off, its subtitle as its description. | A Tab stop with `on_toggle`. Enter and Space turn it over (unless `keyboard(false)`). |
 | `ComboRow` | `AdwComboRow` | A combo box named by its title, its value what's chosen, saying whether its menu is open (`open`) and that it opens a list. | A Tab stop with `on_open`. Enter and Space open the menu (unless `keyboard(false)`). |
-| `EntryRow` | `AdwEntryRow` | A group named by its title (or subtitle) round the `TextInput` it holds. | Those of the `TextInput`. A press anywhere on the field focuses it. |
+| `EntryRow`, `PasswordEntryRow` | `AdwEntryRow`, `AdwPasswordEntryRow` | A group named by its title (or subtitle) round the `TextInput` it holds, which is named so too, its error (or the Caps Lock warning) as its description, invalid while it has an error. A password row's eye is a toggle button, "Show password". | The field is a Tab stop (unless disabled), with the `TextInput`'s keys. A press anywhere on the field focuses it. The eye isn't a Tab stop. |
 | `ButtonRow` | None: an `AdwActionRow` with a button at its end (libadwaita's `AdwButtonRow` is a row that's all button) | A list item named by its title. Its button says which row it's on, in its description. | The button's. |
 | `Footnote` | None | Its link is the app's element. | The link's. |
 | `PreferencesPage` | `AdwPreferencesPage` | Its groups. | Its groups'. |
@@ -50,6 +50,15 @@ keyboard.
 | `Avatar` | `AdwAvatar` | An image named by the person and how they are ("juno, in game"); a `decorative` one isn't heard. | None. |
 | `Badge`, `Tag` | libadwaita's `.pill` and `.tag` style classes | With an id, a label named by its count or words (`label` to say it otherwise; a sale is "40% off"); without, drawn only, for a row that carries it. | None. |
 | `ProgressRow` | None: an `AdwActionRow` with a `GtkProgressBar` | A list item (a button with `on_activate`) named by its title, its detail as its description, holding a progress indicator named by the title: how far (0 to 100), "Paused" or "Failed" as its description, busy while indeterminate. | With `on_activate`, a Tab stop that Enter and Space press. Its icon actions are Tab stops, with tooltips. |
+| `Entry` | `GtkEntry` | A text field named by its `label` (or placeholder), its error as its description and invalid while it has one. Disabled, it isn't heard. | A Tab stop unless disabled, with the `TextInput`'s keys. A press anywhere on the pill focuses it. |
+| `PasswordEntry` | `GtkPasswordEntry` | A password field (dots as its value, even while shown) named by its label; "Caps Lock is on" as its description while it warns. The eye is a toggle button, "Show password", pressed while the password shows. | As `Entry`. The eye isn't a Tab stop (as GTK's isn't). |
+| `SearchEntry`, `SearchBar` | `GtkSearchEntry`, `GtkSearchBar` | A search field named by its placeholder, its status ("2 games") as its description; a "Clear search" button while it holds text. The bar is only its entry and what's beside it. | The field is a Tab stop. Ctrl+F opens the bar, and from inside the field closes it (`search::find_closes`); typing over the view opens it (`search::typed`); Escape empties the field, then closes the bar (`search::escape`). |
+| `CheckButton` | `GtkCheckButton` | A check box (a radio button, made with `radio`) named by its label, checked, unchecked or mixed, a radio with its place in its group, disabled when it is. | A Tab stop unless disabled. Space and Enter toggle a check and choose a radio. On a radio, the arrows move the keyboard on or back. |
+| `CheckRow`, `RadioRow` | `AdwActionRow` with a `GtkCheckButton` prefix | A check box (or radio button) named by its title, its subtitle as its description, a radio with its place in its group, disabled when it is. | The row is a Tab stop; Space and Enter toggle or choose it. On a radio row, the arrows move the keyboard on or back. |
+| `LinkButton` | `GtkLinkButton` | A link named by its words, its URI as its value; disabled when it is. | A Tab stop. Enter and Space open it, through the OpenURI portal (or `on_click`). |
+| `SpinButton`, `SpinRow` | `GtkSpinButton`, `AdwSpinRow` | A spin button named by its label (a row's title), with its number, least, most, step and page, the number in words ("20 MB/s") as its value, a row's subtitle as its description. Screen readers can step and set it. Its minus and plus are buttons, "Decrease" and "Increase", disabled at the limits. | The pill is a Tab stop. Up and Down a step, Page Up and Page Down a page, Home and End the limits; digits (and `.` and `-`) type a number, Enter or Tab set it, Escape leaves it. The wheel steps it once it has the keyboard. The minus and plus aren't Tab stops. |
+| `Scale` | `GtkScale` | A slider named by its label, horizontal, with its number, least, most, step and page, the number in words ("62%") as its value. Screen readers can step and set it. | A Tab stop. Left and Down a step less, Right and Up a step more, Page Up and Page Down a page, Home and End the limits. |
+| `ExpanderRow` | `AdwExpanderRow` | Its header a button named by its title, its subtitle as its description, saying whether it's expanded (disabled while its switch is off); its switch a switch named by the title. Its rows while open. | The header and the switch are Tab stops. Enter and Space open and close it, or turn the switch over. |
 | `Scrim` | None (part of `AdwDialog`) | Nothing: it only dims. | None. |
 | `window::round_button`, `window_button`, `close_button` | `GtkWindowControls`' buttons | A button named for what it does. | A Tab stop. Enter and Space press it. |
 
@@ -265,6 +274,61 @@ The core gives screen readers the tooltip relation: an element's
 without ids) that describes it, dropped while that isn't drawn, and
 `aria_hidden` keeps something fading out from being read.
 
+## Inputs
+
+`skaero::widgets::input` holds group d: what's typed, chosen and set.
+`examples/inputs.rs` has every one of them, and narrows to a phone's width.
+
+- **Fields** (`Entry`, `PasswordEntry`, `SearchEntry`, and the rows
+  `EntryRow` and `PasswordEntryRow`): the app's `TextInput`, which it keeps
+  and hears as before, in a filled pill (36 points, 40 to touch;
+  `entry::FIELD_PADDING` at its ends), lit under the pointer, with its
+  label above it in small semibold type. An error rings the pill in red
+  with its message under it; a warning (Caps Lock) is a line in yellow.
+  The entry names the field for screen readers and makes it a Tab stop,
+  as it's drawn. `disabled` fades it and takes it out of the Tab order;
+  `passive` draws it at full strength taking nothing, for a field fading
+  out after closing. A password entry's eye shows the password as it is
+  (`TextInput::set_revealed`); it still can't be copied.
+- **Search**: a `SearchBar` slides down under the header (56 points; at
+  once with animations off) holding a `SearchEntry`, a search icon before
+  the text and a Clear button after it while it holds text. The app keeps
+  whether it's open, and wires three helpers to its keys: `search::typed`
+  (the text a key press starts a search with: a plain printable key while
+  the keyboard isn't in a field, checked by the `TextInput` key context),
+  `search::find_closes` (Ctrl+F closes search only from inside its field)
+  and `search::escape` (Escape empties the field, then says to close). An
+  app timing the slide itself drives the bar with `progress`.
+- **Checks and radios**: `CheckButton` is a 20-point rounded square
+  (6-point corners), or a circle for a radio (`CheckButton::radio`, its
+  place in its group from `group`); unchecked, the plain fill with an edge;
+  checked, the accent with a white tick (a dash, mixed) or dot. A change
+  fades in place, and a press shrinks it a little. `CheckRow` and
+  `RadioRow` are rows whose whole width toggles, lit under the pointer;
+  `prefix`, `detail` (under the title: a drive's room) and `suffix` add to
+  them, and `inset` draws one as a rounded pill outside a group's card.
+- **`LinkButton`**: words in the accent, underlined under the pointer, with
+  an arrow when it leaves the app. It opens through `App::open_url`, which
+  goes to the desktop's OpenURI portal: the toolkit starts no `xdg-open`
+  or browser itself (`open_with_system` and `reveal_path` use the portal
+  too). `on_click` makes an in-app link.
+- **Numbers**: an `Adjustment` (value, limits, step, page, decimal places)
+  drives `SpinButton`, `SpinRow` and `Scale`. A spin button is a pill:
+  minus and plus either side of the number, flat circles faded at the
+  limits. A `Scale` is a fat pill with no knob, the accent filling it as
+  far as its value; a press sets it there and a drag carries on, a bubble
+  over the fill's end saying the value while it lasts; `mark` puts ticks
+  and words under it.
+- **`ExpanderRow`**: a row whose header opens it to more rows, which slide
+  open as their height grows (at once with animations off), on the pane
+  colour. With `switch`, the rows take part only while it's on.
+- **Circular buttons** (`Button::circular`): a flat circle as high as its
+  size (34, 36 or 40 points) holding an icon, filled under the pointer; its
+  label is its tooltip.
+
+Choices fill in place: nothing slides between them. Fields, scales and
+rows take the width they're given, so they work at a phone's width.
+
 ## Renamed for libadwaita
 
 | Was | Now |
@@ -276,8 +340,8 @@ without ids) that describes it, dropped while that isn't drawn, and
 | `progress::spinner(id, size, colour)` | `Spinner::new(id, size, colour)` |
 
 The rest already had libadwaita's or GTK's names. `TextInput` keeps its
-name, as `Text` is the core's text element; libadwaita's `AdwEntryRow` is
-`EntryRow`, and a framed `Entry` comes with the input widgets.
+name, as `Text` is the core's text element (GTK's `GtkText`); the framed
+`Entry` holds one.
 
 ## The focus ring
 

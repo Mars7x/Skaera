@@ -30,10 +30,12 @@
 //! Enter and Space do it.
 
 pub mod dialog;
-mod rows;
+pub(crate) mod rows;
 
 pub use dialog::{PageTab, PreferencesDialog, compact, header_height, page_height, sheet_height};
-pub use rows::{ActionRow, Anchor, ButtonRow, ComboRow, EntryRow, SwitchRow, row_value};
+pub use rows::{
+    ActionRow, Anchor, ButtonRow, ComboRow, EntryRow, PasswordEntryRow, SwitchRow, row_value,
+};
 
 use crate::style::{Style, radius, text};
 use skaero::prelude::*;

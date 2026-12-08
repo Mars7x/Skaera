@@ -10,6 +10,9 @@
 //!   tooltips on icon buttons, avatars with status dots, badges and tags,
 //!   progress rows in each state, and a status page.
 //! - `header_bar`: a window with the widgets' frame and header bar.
+//! - `inputs`: widget group d, inputs: entries, a password entry, a search
+//!   bar opened by Ctrl+F or typing, checks and radios, a link, spin
+//!   buttons, a scale, an expander row and circular buttons.
 //! - `image_grid`: a benchmark of hundreds of pictures through `img()`.
 //! - `menus`: widget group b, menus and popovers: a menu button and its
 //!   menu (shortcuts as key caps, checks, radios, a submenu), a sort menu,

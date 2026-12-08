@@ -125,6 +125,8 @@ pub struct Button {
     disabled: bool,
     touch: bool,
     spoken_for: bool,
+    tab_stop: bool,
+    circular: bool,
     tooltip: Option<crate::feedback::Tooltip>,
     on_click: Option<ClickHandler>,
 }
@@ -146,6 +148,8 @@ impl Button {
             disabled: false,
             touch: false,
             spoken_for: false,
+            tab_stop: true,
+            circular: false,
             tooltip: None,
             on_click: None,
         }
@@ -246,6 +250,26 @@ impl Button {
         self
     }
 
+    /// Whether Tab stops on it, as it does unless it's disabled. A button
+    /// inside another control (a password entry's eye) isn't one, as
+    /// GTK's aren't: screen readers still find and press it.
+    pub fn tab_stop(mut self, tab_stop: bool) -> Self {
+        self.tab_stop = tab_stop;
+        self
+    }
+
+    /// libadwaita's `.circular` style: a circle as high as its size
+    /// (34, 36 or 40 points), holding its icon alone, flat until the
+    /// pointer is over it (give it another role after, such as
+    /// [`Button::primary`], for one main action beside a game's art). Its
+    /// label is what screen readers say and its tooltip, unless it's given
+    /// a tooltip of its own.
+    pub fn circular(mut self) -> Self {
+        self.circular = true;
+        self.role = ButtonRole::Flat;
+        self
+    }
+
     /// A tooltip saying what it does, for an icon button: shown on hover
     /// and keyboard focus ([`crate::feedback::Tooltip`]). Not for a button
     /// whose label shows: a tooltip never repeats what's on screen.
@@ -331,8 +355,12 @@ impl Button {
     pub fn build(self, style: &Style) -> Stateful<Div> {
         let (fill, ink) = self.colours(style);
         let (height, padding) = self.size.metrics(self.touch);
-        let icon_only = self.size == ButtonSize::Icon;
-        let icon_size = self.size.icon_size();
+        let icon_only = self.size == ButtonSize::Icon || self.circular;
+        let icon_size = if self.circular && self.size == ButtonSize::Large {
+            18.
+        } else {
+            self.size.icon_size()
+        };
         let id = self.id.clone();
         let mut button = div()
             .id(id.clone())
@@ -384,7 +412,7 @@ impl Button {
         }
         if self.disabled {
             button = button.opacity(0.5);
-        } else if !self.spoken_for {
+        } else if !self.spoken_for && self.tab_stop {
             button = button.tab_index(0);
         }
         let leading = if self.busy {
@@ -403,6 +431,7 @@ impl Button {
             .when(!icon_only, |button| {
                 button.children(
                     self.label
+                        .clone()
                         .map(|label| div().relative().whitespace_nowrap().child(label)),
                 )
             })
@@ -413,7 +442,14 @@ impl Button {
             Some(handler) if !self.disabled => button.on_click(handler),
             _ => button,
         };
-        match self.tooltip {
+        // A circular button is an icon alone: its label is its tooltip,
+        // unless it has one of its own.
+        let tooltip = match (self.tooltip, self.circular, self.label) {
+            (Some(tooltip), _, _) => Some(tooltip),
+            (None, true, Some(label)) => Some(crate::feedback::Tooltip::new(label)),
+            (None, _, _) => None,
+        };
+        match tooltip {
             Some(tooltip) if !self.disabled && !self.spoken_for => tooltip.attach(button),
             _ => button,
         }

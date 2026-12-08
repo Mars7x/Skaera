@@ -265,6 +265,11 @@ fn the_keyboard_works_each_row(cx: &mut TestAppContext) {
     assert_eq!(next(window), Some((Role::Button, "Store page".into())));
     press(window, "enter");
     assert_eq!(heard.borrow().clicks, 1);
+    // The entry row's field is a Tab stop, named by the row.
+    assert_eq!(
+        next(window),
+        Some((Role::TextInput, "Added to the command line".into()))
+    );
     // The value row has nothing to do, so isn't a stop.
     assert_eq!(next(window), Some((Role::Button, "Clear".into())));
     press(window, "space");

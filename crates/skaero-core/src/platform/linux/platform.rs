@@ -416,16 +416,17 @@ impl<P: LinuxClient + 'static> Platform for P {
     }
 
     fn open_with_system(&self, path: &Path) {
+        // Through the OpenURI portal, as a file the app hands over: inside
+        // Flatpak's sandbox there's no `xdg-open` to start, and the portal
+        // asks the desktop which app opens it.
         let path = path.to_owned();
         self.background_executor()
             .spawn(async move {
-                let _ = smol::process::Command::new("xdg-open")
-                    .arg(path)
-                    .spawn()
-                    .context("invoking xdg-open")
-                    .log_err()?
-                    .status()
+                let file = File::open(&path).log_err()?;
+                ashpd::desktop::open_uri::OpenFileRequest::default()
+                    .send_file(&file.as_fd())
                     .await
+                    .context("opening a file through the OpenURI portal")
                     .log_err()?;
                 Some(())
             })
@@ -602,29 +603,14 @@ pub(crate) fn open_uri_internal(
     if let Some(uri) = ashpd::url::Url::parse(uri).log_err() {
         executor
             .spawn(async move {
-                match ashpd::desktop::open_uri::OpenFileRequest::default()
-                    .activation_token(activation_token.clone().map(ashpd::ActivationToken::from))
+                // Only the OpenURI portal: inside Flatpak's sandbox there's
+                // no `xdg-open` or browser to start ourselves.
+                if let Err(e) = ashpd::desktop::open_uri::OpenFileRequest::default()
+                    .activation_token(activation_token.map(ashpd::ActivationToken::from))
                     .send_uri(&uri)
                     .await
                 {
-                    Ok(_) => return,
-                    Err(e) => log::error!("Failed to open with dbus: {}", e),
-                }
-
-                for mut command in open::commands(uri.to_string()) {
-                    if let Some(token) = activation_token.as_ref() {
-                        command.env("XDG_ACTIVATION_TOKEN", token);
-                    }
-                    let program = format!("{:?}", command.get_program());
-                    match smol::process::Command::from(command).spawn() {
-                        Ok(mut cmd) => {
-                            cmd.status().await.log_err();
-                            return;
-                        }
-                        Err(e) => {
-                            log::error!("Failed to open with {}: {}", program, e)
-                        }
-                    }
+                    log::error!("Failed to open {uri} through the OpenURI portal: {e}");
                 }
             })
             .detach();
@@ -639,20 +625,18 @@ pub(crate) fn reveal_path_internal(
 ) {
     executor
         .spawn(async move {
-            if let Some(dir) = File::open(path.clone()).log_err() {
-                match ashpd::desktop::open_uri::OpenDirectoryRequest::default()
+            // Only the OpenURI portal: inside Flatpak's sandbox there's no
+            // file manager to start ourselves.
+            if let Some(dir) = File::open(&path).log_err()
+                && let Err(e) = ashpd::desktop::open_uri::OpenDirectoryRequest::default()
                     .activation_token(activation_token.map(ashpd::ActivationToken::from))
                     .send(&dir.as_fd())
                     .await
-                {
-                    Ok(_) => return,
-                    Err(e) => log::error!("Failed to open with dbus: {}", e),
-                }
-                if path.is_dir() {
-                    open::that_detached(path).log_err();
-                } else {
-                    open::that_detached(path.parent().unwrap_or(Path::new(""))).log_err();
-                }
+            {
+                log::error!(
+                    "Failed to show {} through the OpenURI portal: {e}",
+                    path.display()
+                );
             }
         })
         .detach();
