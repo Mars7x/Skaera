@@ -102,7 +102,13 @@ a table's rows and columns, `aria_multiselectable`, `aria_sort` (a column
 header's direction) and `aria_active_descendant` (a list's or grid's
 current item, by the ids on the way to it, while the list keeps the
 focus; dropped while that item isn't drawn). A `uniform_list` takes a
-role and these states as a `div` does. In tests, `VisualTestContext::a11y_tree` gives the whole tree as a
+role and these states as a `div` does. An element of an app's own
+(implementing `Element`, as the collection views' items do) gives its
+role through `a11y_role` and its states through `write_a11y_info`, and
+answers a screen reader's action with `Window::on_a11y_action` on its
+`GlobalElementId::accesskit_node_id`, while `Window::accessibility_active`
+says one is listening. `Window::insert_debug_bounds` records what such an
+element paints for tests, as a div's `debug_selector` does. In tests, `VisualTestContext::a11y_tree` gives the whole tree as a
 screen reader has it (`a11y_tree_with_ids` with each node's id, to
 follow relations), and `a11y_focused` the focused node.
 `docs/widgets.md` says what each widget gives screen readers.

@@ -203,6 +203,10 @@ struct Bar {
     hovered: bool,
     /// A thumb drag: where the pointer and the offset started.
     drag: Option<(f32, f32)>,
+    /// While dragged, Escape lets go of the thumb, where it is: the
+    /// keystroke's taken before the focused element's keys (the bar isn't
+    /// on the focus's way), and given up once the drag ends.
+    escape: Option<skaero::Subscription>,
     /// A press on the track, gliding there: from, to, and when.
     glide: Option<(f32, f32, Instant)>,
     /// How far the area scrolls, as the thumb shows it: when the content
@@ -224,6 +228,7 @@ impl Default for Bar {
             active_until: None,
             hovered: false,
             drag: None,
+            escape: None,
             glide: None,
             range: None,
             shown_offset: None,
@@ -351,7 +356,19 @@ impl ScrollBar {
                         let top = pager.top() + TRACK_INSET;
                         let y = f32::from(event.position.y) - top;
                         let offset = pager.offset();
+                        let let_go = press.clone();
+                        let escape = cx.intercept_keystrokes(move |event, window, cx| {
+                            let key = &event.keystroke;
+                            if key.key == "escape"
+                                && !key.modifiers.modified()
+                                && let_go.borrow_mut().drag.take().is_some()
+                            {
+                                cx.stop_propagation();
+                                window.refresh();
+                            }
+                        });
                         let mut bar = press.borrow_mut();
+                        bar.escape = Some(escape);
                         if y >= geometry.top && y <= geometry.top + geometry.thumb {
                             bar.drag = Some((f32::from(event.position.y), offset));
                         } else {
@@ -397,6 +414,9 @@ fn paint_bar<S: Scrolled>(
     let animate = motion::animate(cx);
     let now = motion::now();
     let mut bar = state.borrow_mut();
+    if bar.drag.is_none() {
+        bar.escape = None;
+    }
     // A track press gliding the area there.
     if let Some((from, to, start)) = bar.glide {
         let (eased, moving) = if animate {
@@ -483,9 +503,13 @@ fn paint_bar<S: Scrolled>(
         }
     });
     window.on_mouse_event(move |_: &MouseUpEvent, _, window, _| {
-        if released.borrow_mut().drag.take().is_some() {
+        let mut bar = released.borrow_mut();
+        if bar.drag.take().is_some() {
             window.refresh();
         }
+        let escape = bar.escape.take();
+        drop(bar);
+        drop(escape);
     });
 }
 

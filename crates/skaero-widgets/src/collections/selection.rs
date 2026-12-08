@@ -54,7 +54,9 @@ pub enum SelectionChange {
     Clear,
     /// What a rubber band covers: in place of what was selected when it
     /// began, or added to that (`add`). `first` on the first of a band's
-    /// changes, as it begins.
+    /// changes, as it's pressed (over nothing yet: a click on empty space
+    /// selects nothing, or with Ctrl or Shift keeps what's there). Escape
+    /// lets go of a band as one over nothing, added to what was there.
     Band {
         items: Vec<usize>,
         add: bool,

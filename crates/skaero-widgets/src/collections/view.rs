@@ -11,21 +11,23 @@
 //! the image loader never decodes them, and those scrolled away are
 //! cancelled before they're decoded (`docs/images.md`).
 
+use super::cell::{Cell, CellFill, Spoken, cell};
 use super::dnd::drop_highlight;
 use super::lazy::{LazyLayout, LazyRows};
 use super::scrollbar::{Scrolled, autoscroll_speed};
 use super::scrolled_window::reveal;
 use super::selection::{KeyAction, SelectionChange, SelectionMode, Shape, TypeAhead, key_action};
 use crate::focus::Ring;
-use crate::motion;
-use crate::press::{Fill, press_fill};
+use crate::motion::{self, ColourFade};
+use crate::press::Fill;
 use crate::style::Style;
+use skaero::collections::FxHashMap;
 use skaero::prelude::*;
 use skaero::{
-    AnyElement, App, BorderStyle, Bounds, ClickEvent, Div, ElementId, FocusHandle, Hsla,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollHandle,
-    SharedString, Stateful, UniformListScrollHandle, Window, canvas, div, point, px, quad,
-    uniform_list,
+    AnyElement, App, BorderStyle, Bounds, DispatchPhase, ElementId, FocusHandle, Hitbox,
+    HitboxBehavior, Hsla, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, Point, ScrollHandle, SharedString, UniformListScrollHandle, Window,
+    canvas, div, point, px, quad, transparent_black, uniform_list,
 };
 use std::cell::RefCell;
 use std::ops::Range;
@@ -289,7 +291,7 @@ impl From<&UniformListScrollHandle> for Windowing {
 type ItemBuilder = Rc<dyn Fn(usize, &mut Window, &mut App) -> Item>;
 type Names = Rc<dyn Fn(usize) -> SharedString>;
 type OnSelect = Rc<dyn Fn(&SelectionChange, &mut Window, &mut App)>;
-type OnIndex = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+pub(crate) type OnIndex = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 type OnRange = Rc<dyn Fn(Range<usize>, &mut Window, &mut App)>;
 
 /// A view's settings, shared by the three builders.
@@ -313,6 +315,14 @@ pub(crate) struct Config {
     pub single_click: bool,
     pub fill_radius: Option<f32>,
     pub rubber_band: bool,
+    /// Whether a press on an item selects and opens it (the view's), or
+    /// is left to the app's items.
+    pub item_presses: bool,
+    /// Whether the view answers the keyboard, or leaves it to the app.
+    pub keys: bool,
+    /// Room either side of the view, outside it, where a band can start
+    /// and reach.
+    pub band_margin: f32,
     /// Room round the items: top, sides, bottom.
     pub padding: (f32, f32, f32),
     /// A column view's columns, its rows' cells laid out by them.
@@ -347,9 +357,22 @@ impl Config {
             single_click: false,
             fill_radius: Some(12.),
             rubber_band: true,
+            item_presses: true,
+            keys: true,
+            band_margin: 0.,
             padding: (0., 0., 0.),
             columns: None,
         }
+    }
+
+    /// Whether a drag on empty space draws a rubber band.
+    fn band(&self) -> bool {
+        self.rubber_band && self.mode == SelectionMode::Multiple && self.on_select.is_some()
+    }
+
+    /// Whether presses on items are the view's to answer.
+    fn presses(&self) -> bool {
+        self.item_presses && (self.on_select.is_some() || self.on_activate.is_some())
     }
 }
 
@@ -364,28 +387,82 @@ struct Band {
     last_frame: Instant,
 }
 
+/// An item's fill on its way to another colour, its resting colour last
+/// frame (a change of that is a choice made or unmade, which fades), and
+/// the frame it was last drawn in.
+struct FillFade {
+    colour: ColourFade,
+    rest: Hsla,
+    frame: u64,
+}
+
 /// What a view keeps between frames.
 #[derive(Default)]
-struct ViewState {
+pub(crate) struct ViewState {
     typing: TypeAhead,
     band: Option<Band>,
     /// The grid's top left in the window, last frame.
     origin: Point<Pixels>,
+    /// Where a band can reach (the view and its band margin), last frame.
+    reach: Bounds<Pixels>,
     /// A press on a selected item, which selects only it when it's let go
     /// without a drag (a drag carries the whole selection).
     deferred: Option<usize>,
+    /// The items drawn this frame: what's under the pointer.
+    pub(crate) items: Vec<DrawnItem>,
+    /// The item drawn lit under the pointer this frame.
+    lit: Option<usize>,
+    /// The item held pressed, drawn pressed.
+    pressed: Option<usize>,
+    /// A press on an item the view answers, waiting for its release: the
+    /// item, and which click of several it is.
+    press: Option<(usize, usize)>,
+    /// Whether the pointer has left the window. A workaround, as
+    /// `crate::press`'s: Skaero keeps the pointer's last place when it
+    /// leaves, so the item it left from would stay lit. It can go once the
+    /// core forgets that place (and unhovers every hitbox) on leaving.
+    outside: bool,
+    /// Items' fills, by index, fading or at rest.
+    fades: FxHashMap<usize, FillFade>,
+    /// Counts frames, so fills not drawn for one are forgotten.
+    frame: u64,
+    /// Whether the desktop's animations are on, this frame.
+    animate: bool,
+}
+
+/// An item drawn this frame: its index, whether it's selected, and where
+/// it takes the pointer.
+pub(crate) struct DrawnItem {
+    pub index: usize,
+    pub selected: bool,
+    pub hitbox: Hitbox,
+}
+
+impl ViewState {
+    /// The item under the pointer, if it's over one.
+    fn item_under_pointer(&self, window: &Window) -> Option<usize> {
+        self.items
+            .iter()
+            .rev()
+            .find(|item| item.hitbox.is_hovered(window))
+            .map(|item| item.index)
+    }
 }
 
 type Shared = Rc<RefCell<ViewState>>;
+/// What an item's fill is drawn from: the view's pointer and fades.
+pub(crate) type FillState = Shared;
 
-/// The id of item `index`.
+/// The id of item `index`. A bare number, as its siblings are only the
+/// other items (or a grid's rows' items): every id inside an item hashes
+/// its whole path each frame, so a short one is cheaper to carry.
 pub(crate) fn item_id(index: usize) -> ElementId {
-    ElementId::named_usize("item", index)
+    ElementId::Integer(index as u64)
 }
 
 /// The id of row `row` in a grid.
 fn row_id(row: usize) -> ElementId {
-    ElementId::named_usize("row", row)
+    ElementId::Integer(row as u64)
 }
 
 /// Builds the view.
@@ -404,6 +481,17 @@ pub(crate) fn build(
         )
         .read(cx)
         .clone();
+    {
+        // A new frame: its items will say where they are, and fills not
+        // drawn last frame (scrolled away) are forgotten.
+        let mut state = state.borrow_mut();
+        state.frame += 1;
+        let frame = state.frame;
+        state.items.clear();
+        state.lit = None;
+        state.fades.retain(|_, fade| fade.frame + 1 >= frame);
+        state.animate = motion::animate(cx);
+    }
     let config = Rc::new(config);
     let style = style.clone();
     let rows = config.layout.rows(config.count);
@@ -451,7 +539,7 @@ pub(crate) fn build(
             .pb(px(bottom))
             .px(px(side));
             let list = decorate(list, &config, role, active, rows);
-            container_events(list, &config, &state).into_any_element()
+            keyboard(list, &config, &state).into_any_element()
         }
         Windowing::InPage(lazy, scroll) => {
             let mut built: Vec<AnyElement> = lazy.rows(
@@ -487,9 +575,10 @@ pub(crate) fn build(
                 .gap(px(config.layout.row_gap))
                 .children(built);
             let grid = decorate(grid, &config, role, active, rows);
-            container_events(grid, &config, &state).into_any_element()
+            keyboard(grid, &config, &state).into_any_element()
         }
     };
+    let pointer = pointer_events(&config, &state);
     let band = band_overlay(&config, &state, &style);
     let selector = config.id.clone();
     div()
@@ -511,6 +600,7 @@ pub(crate) fn build(
                 .flex_1()
                 .min_h_0()
                 .w_full()
+                .children(pointer)
                 .child(body)
                 .children(band),
         )
@@ -576,120 +666,124 @@ fn scroll_of(config: &Config) -> ScrollHandle {
     }
 }
 
-/// Scrolls item `index` into view, eased.
+/// Scrolls item `index` into view, eased, with the room below the items
+/// (left for something over the view's foot, as Aera's selection bar)
+/// showing under it.
 fn reveal_item(config: &Config, state: &Shared, index: usize) {
     let scroll = scroll_of(config);
     let top = config.layout.cell_y(index);
     // The grid's top within the scrolled content.
     let start = f32::from(origin(config, state).y - scroll.bounds().top() - scroll.offset().y);
+    let (_, _, room) = config.padding;
     reveal(
         &scroll,
         start + top,
-        start + top + config.layout.cell_height,
+        start + top + config.layout.cell_height + room,
     );
 }
 
-/// The rubber band, the keyboard and type-ahead on the view's container.
-fn container_events<E: InteractiveElement + 'static>(
-    element: E,
-    config: &Rc<Config>,
-    state: &Shared,
-) -> E {
-    let mut element = element;
-    if config.rubber_band
-        && config.mode == SelectionMode::Multiple
-        && let Some(on_select) = config.on_select.clone()
-    {
-        let (config, state) = (config.clone(), state.clone());
-        drop(on_select);
-        element = element.on_mouse_down(
-            MouseButton::Left,
-            move |event: &MouseDownEvent, window, _| {
-                if let Some(focus) = config.focus.as_ref() {
-                    focus.focus(window);
-                }
-                let at = event.position - origin(&config, &state);
-                let at = point(f32::from(at.x), f32::from(at.y));
-                state.borrow_mut().band = Some(Band {
-                    start: at,
-                    end: at,
-                    pointer: event.position,
-                    active: false,
-                    add: event.modifiers.control || event.modifiers.shift,
-                    last_frame: motion::now(),
-                });
-                window.refresh();
-            },
-        );
+/// The keyboard and type-ahead on the view's container, and Escape
+/// letting go of a rubber band (the band's, even where the keys are the
+/// app's).
+fn keyboard<E: InteractiveElement + 'static>(element: E, config: &Rc<Config>, state: &Shared) -> E {
+    if config.focus.is_none() || !(config.keys || config.band()) {
+        return element;
     }
-    if config.focus.is_some() {
-        let (config, state) = (config.clone(), state.clone());
-        element = element.on_key_down(move |event, window, cx| {
-            let shape = Shape {
-                count: config.count,
-                columns: config.layout.columns.max(1),
-                page_rows: page_rows(&config),
-            };
-            let keystroke = &event.keystroke;
-            match key_action(keystroke, config.cursor, shape, config.mode) {
-                Some(KeyAction::Select(change)) => {
+    let (config, state) = (config.clone(), state.clone());
+    element.on_key_down(move |event, window, cx| {
+        let keystroke = &event.keystroke;
+        if keystroke.key == "escape" && !keystroke.modifiers.modified() {
+            // Escape lets go of a rubber band, back to what was selected
+            // when it began: a band over nothing, added to that.
+            let band = state.borrow_mut().band.take();
+            if let Some(band) = band {
+                cx.stop_propagation();
+                if band.active
+                    && let Some(on_select) = config.on_select.as_ref()
+                {
+                    let back = SelectionChange::Band {
+                        items: Vec::new(),
+                        add: true,
+                        first: false,
+                    };
+                    on_select(&back, window, cx);
+                }
+                window.refresh();
+                return;
+            }
+            // During a drag it's the drag's, to cancel.
+            if cx.has_active_drag() {
+                return;
+            }
+        }
+        if !config.keys {
+            return;
+        }
+        let shape = Shape {
+            count: config.count,
+            columns: config.layout.columns.max(1),
+            page_rows: page_rows(&config),
+        };
+        match key_action(keystroke, config.cursor, shape, config.mode) {
+            Some(KeyAction::Select(change)) => {
+                cx.stop_propagation();
+                state.borrow_mut().typing.clear();
+                if let Some(at) = change.cursor() {
+                    reveal_item(&config, &state, at);
+                }
+                if let Some(on_select) = config.on_select.as_ref() {
+                    on_select(&change, window, cx);
+                }
+                window.refresh();
+            }
+            Some(KeyAction::Activate(at)) => {
+                if let Some(on_activate) = config.on_activate.as_ref() {
                     cx.stop_propagation();
-                    state.borrow_mut().typing.clear();
-                    if let Some(at) = change.cursor() {
-                        reveal_item(&config, &state, at);
+                    // Opened once, not again as a held Enter repeats.
+                    if !event.is_held {
+                        on_activate(at, window, cx);
                     }
+                }
+            }
+            None => {
+                let Some(names) = config.names.as_ref() else {
+                    return;
+                };
+                let modifiers = &keystroke.modifiers;
+                if modifiers.control || modifiers.alt || modifiers.platform {
+                    return;
+                }
+                let Some(text) = keystroke
+                    .key_char
+                    .as_deref()
+                    .filter(|text| text.chars().all(|c| !c.is_control()) && !text.is_empty())
+                    .filter(|text| *text != " " || !state.borrow().typing.typed().is_empty())
+                else {
+                    return;
+                };
+                cx.stop_propagation();
+                let found = {
+                    let mut state = state.borrow_mut();
+                    state.typing.push(text, Instant::now());
+                    state
+                        .typing
+                        .find(config.cursor, config.count, |at| names(at))
+                };
+                if let Some(at) = found {
+                    reveal_item(&config, &state, at);
+                    let change = if config.mode == SelectionMode::None {
+                        SelectionChange::Cursor(at)
+                    } else {
+                        SelectionChange::Only(at)
+                    };
                     if let Some(on_select) = config.on_select.as_ref() {
                         on_select(&change, window, cx);
                     }
                     window.refresh();
                 }
-                Some(KeyAction::Activate(at)) => {
-                    if let Some(on_activate) = config.on_activate.as_ref() {
-                        cx.stop_propagation();
-                        on_activate(at, window, cx);
-                    }
-                }
-                None => {
-                    let Some(names) = config.names.as_ref() else {
-                        return;
-                    };
-                    let modifiers = &keystroke.modifiers;
-                    if modifiers.control || modifiers.alt || modifiers.platform {
-                        return;
-                    }
-                    let Some(text) = keystroke
-                        .key_char
-                        .as_deref()
-                        .filter(|text| text.chars().all(|c| !c.is_control()) && !text.is_empty())
-                        .filter(|text| *text != " " || !state.borrow().typing.typed().is_empty())
-                    else {
-                        return;
-                    };
-                    cx.stop_propagation();
-                    let found = {
-                        let mut state = state.borrow_mut();
-                        state.typing.push(text, Instant::now());
-                        state
-                            .typing
-                            .find(config.cursor, config.count, |at| names(at))
-                    };
-                    if let Some(at) = found {
-                        reveal_item(&config, &state, at);
-                        let change = if config.mode == SelectionMode::None {
-                            SelectionChange::Cursor(at)
-                        } else {
-                            SelectionChange::Only(at)
-                        };
-                        if let Some(on_select) = config.on_select.as_ref() {
-                            on_select(&change, window, cx);
-                        }
-                        window.refresh();
-                    }
-                }
             }
-        });
-    }
-    element
+        }
+    })
 }
 
 /// How many rows a page key moves: as many as fit in view.
@@ -714,26 +808,29 @@ fn row_element(
     let first = row * columns;
     let end = (first + columns).min(config.count);
     match config.kind {
-        Kind::Grid => div()
-            .id(row_id(row))
-            .role(skaero::Role::Row)
-            .aria_row_index(row)
-            .flex()
-            .flex_none()
-            .w_full()
-            .h(px(layout.pitch()))
-            .pb(px(layout.row_gap))
-            .gap(px(layout.column_gap))
-            .children((first..end).map(|index| {
-                div()
-                    .w(px(layout.lane))
-                    .h(px(layout.cell_height))
-                    .flex_none()
-                    .flex()
-                    .justify_center()
-                    .child(item_element(config, state, style, index, row, window, cx))
-            }))
-            .into_any_element(),
+        Kind::Grid => {
+            // Each item in the middle of its lane, by its margins.
+            let inset = px((layout.lane - layout.cell_width.unwrap_or(layout.lane)).max(0.) / 2.);
+            cell(row_id(row), skaero::Role::Row)
+                .spoken(Spoken {
+                    row: Some(row),
+                    ..Spoken::default()
+                })
+                .flex()
+                .flex_none()
+                .w_full()
+                .h(px(layout.pitch()))
+                .pb(px(layout.row_gap))
+                .gap(px(layout.column_gap))
+                .children((first..end).map(|index| {
+                    item_element(config, state, style, index, row, window, cx).mx(inset)
+                }))
+                .into_any_element()
+        }
+        // Rows without room between them are the items themselves.
+        Kind::List | Kind::Table { .. } if layout.row_gap <= 0. => {
+            item_element(config, state, style, first, row, window, cx).into_any_element()
+        }
         Kind::List | Kind::Table { .. } => div()
             .w_full()
             .h(px(layout.pitch()))
@@ -743,7 +840,7 @@ fn row_element(
     }
 }
 
-/// Item `index`, as the app draws it, with its fill, states and presses.
+/// Item `index`, as the app draws it, with its fill and states.
 fn item_element(
     config: &Rc<Config>,
     state: &Shared,
@@ -752,7 +849,7 @@ fn item_element(
     row: usize,
     window: &mut Window,
     cx: &mut App,
-) -> Stateful<Div> {
+) -> Cell {
     let Item {
         content,
         label,
@@ -768,8 +865,66 @@ fn item_element(
     };
     let layout = config.layout;
     let selectable = config.mode != SelectionMode::None;
-    let mut item = div()
-        .id(item_id(index))
+    let (role, spoken) = match config.kind {
+        Kind::List => (
+            skaero::Role::ListItem,
+            Spoken {
+                position: Some((index + 1, config.count)),
+                ..Spoken::default()
+            },
+        ),
+        Kind::Grid => (
+            skaero::Role::GridCell,
+            Spoken {
+                row: Some(row),
+                column: Some(index % layout.columns.max(1)),
+                ..Spoken::default()
+            },
+        ),
+        // Below the header, the first row.
+        Kind::Table { .. } => (
+            skaero::Role::Row,
+            Spoken {
+                row: Some(index + 1),
+                ..Spoken::default()
+            },
+        ),
+    };
+    let fill = config.fill_radius.map(|radius| CellFill {
+        state: state.clone(),
+        index,
+        fill: Fill {
+            rest: if selected {
+                style.selected
+            } else {
+                style.fill.opacity(0.)
+            },
+            hover: if selected { style.selected } else { style.fill },
+            pressed: style.window_button_hover,
+            radius,
+            spring: false,
+        },
+    });
+    let presses = config.presses();
+    let item = cell(item_id(index), role)
+        .spoken(Spoken {
+            label: Some(label),
+            description,
+            selected: selectable.then_some(selected),
+            ..spoken
+        })
+        .when(fill.is_some() || presses || config.band(), |item| {
+            item.hit(state, index, selected)
+        })
+        .fill(fill)
+        .dimmed(dimmed)
+        .on_click(
+            config
+                .on_activate
+                .clone()
+                .filter(|_| presses)
+                .map(|on_activate| (on_activate, index)),
+        )
         .relative()
         .flex_none()
         .h(px(layout.cell_height))
@@ -777,131 +932,332 @@ fn item_element(
             Some(width) => item.w(px(width)),
             None => item.w_full(),
         })
-        .aria_label(label)
-        .when_some(description, |item, description| {
-            item.aria_description(description)
-        })
-        .when(selectable, |item| item.aria_selected(selected));
-    item = match config.kind {
-        Kind::List => item
-            .role(skaero::Role::ListItem)
-            .aria_position_in_set(index + 1)
-            .aria_size_of_set(config.count),
-        Kind::Grid => item
-            .role(skaero::Role::GridCell)
-            .aria_row_index(row)
-            .aria_column_index(index % layout.columns.max(1)),
-        // Below the header, the first row.
-        Kind::Table { .. } => item.role(skaero::Role::Row).aria_row_index(index + 1),
-    };
-    if let Some(radius) = config.fill_radius {
-        item = item.child(press_fill(
-            "fill",
-            Fill {
-                rest: if selected {
-                    style.selected
-                } else {
-                    style.fill.opacity(0.)
-                },
-                hover: if selected { style.selected } else { style.fill },
-                pressed: style.window_button_hover,
-                radius,
-                spring: false,
-            },
-        ));
-    }
-    if drop_target {
-        item = item.child(drop_highlight(config.fill_radius.unwrap_or(12.), style));
-    }
-    item = item.child(
-        div()
-            .relative()
-            .size_full()
-            .when(dimmed, |content| content.opacity(0.5))
-            .child(content),
-    );
-    if config.cursor == Some(index)
-        && let (Some(ring), Some(focus)) = (config.ring.as_ref(), config.focus.as_ref())
-    {
-        item = item.child(ring.marker(
+        .child(content)
+        .when(drop_target, |item| {
+            item.child(drop_highlight(config.fill_radius.unwrap_or(12.), style))
+        });
+    match (config.ring.as_ref(), config.focus.as_ref()) {
+        (Some(ring), Some(focus)) if config.cursor == Some(index) => item.child(ring.marker(
             ElementId::Name(format!("{}-cursor", config.id).into()),
             config.fill_radius.unwrap_or(12.),
             Some(focus.clone()),
-        ));
+        )),
+        _ => item,
     }
-    item_presses(item, config, state, index, selected)
 }
 
-/// A press selects (on the way down, so a drag carries the selection; a
-/// plain press on a selected item waits for the release, so dragging
-/// several keeps them); a double click, or a single one where the view
-/// says so, activates.
-fn item_presses(
-    item: Stateful<Div>,
-    config: &Rc<Config>,
-    state: &Shared,
-    index: usize,
-    selected: bool,
-) -> Stateful<Div> {
-    let mut item = item;
-    if let Some(on_select) = config.on_select.clone() {
-        let (config_down, state_down) = (config.clone(), state.clone());
-        let select = on_select.clone();
-        item = item.on_mouse_down(
-            MouseButton::Left,
-            move |event: &MouseDownEvent, window, cx| {
-                // Not the start of a rubber band.
-                cx.stop_propagation();
-                if let Some(focus) = config_down.focus.as_ref() {
-                    focus.focus(window);
-                }
-                let plain = !event.modifiers.modified();
-                state_down.borrow_mut().deferred = None;
-                if selected && plain {
-                    state_down.borrow_mut().deferred = Some(index);
-                    if config_down.cursor != Some(index) {
-                        select(&SelectionChange::Cursor(index), window, cx);
-                    }
-                    return;
-                }
-                let change = SelectionChange::press(index, &event.modifiers, config_down.mode)
-                    .unwrap_or(SelectionChange::Cursor(index));
-                select(&change, window, cx);
-            },
-        );
-        let state_click = state.clone();
-        item = item.on_click(move |_: &ClickEvent, window, cx| {
-            if state_click.borrow_mut().deferred.take() == Some(index) {
-                on_select(&SelectionChange::Only(index), window, cx);
-            }
-        });
+/// Paints an item's fill, under its content: lit under the pointer, darker
+/// while pressed, grey while selected, easing between them as a button's
+/// fill does (`crate::press`).
+pub(crate) fn paint_fill(
+    cell: &CellFill,
+    bounds: Bounds<Pixels>,
+    hitbox: Option<&Hitbox>,
+    window: &mut Window,
+) {
+    let CellFill { state, index, fill } = cell;
+    let mut state = state.borrow_mut();
+    let animate = state.animate;
+    let hovered = !state.outside && hitbox.is_some_and(|hitbox| hitbox.is_hovered(window));
+    if hovered {
+        state.lit = Some(*index);
     }
-    if let Some(on_activate) = config.on_activate.clone() {
-        let single = config.single_click;
-        item = item.on_click(move |event: &ClickEvent, window, cx| {
-            let count = match event {
-                ClickEvent::Mouse(mouse) => mouse.down.click_count,
-                // Enter or Space on it, or a screen reader's click.
-                _ => 2,
-            };
-            if single || count >= 2 {
-                on_activate(index, window, cx);
-            }
-        });
+    let target = if state.pressed == Some(*index) {
+        fill.pressed
+    } else if hovered {
+        fill.hover
+    } else {
+        fill.rest
+    };
+    let frame = state.frame;
+    let fade = state.fades.entry(*index).or_insert_with(|| FillFade {
+        colour: ColourFade::new(target),
+        rest: fill.rest,
+        frame,
+    });
+    // A press and its release fade, as does a choice made or unmade;
+    // hover eases on quickly and off a little slower.
+    let pressing = fill.pressed != fill.hover
+        && (target == fill.pressed || fade.colour.target() == fill.pressed);
+    let choosing = fade.rest != fill.rest;
+    let seconds = if !animate {
+        0.
+    } else if pressing || choosing {
+        motion::QUICK
+    } else if target == fill.hover {
+        motion::HOVER_IN
+    } else {
+        motion::HOVER_OUT
+    };
+    fade.colour.retarget_over(target, seconds);
+    fade.rest = fill.rest;
+    fade.frame = frame;
+    let (colour, fading) = fade.colour.sample();
+    drop(state);
+    if fading {
+        motion::next_frame(window);
     }
-    item
+    if colour.a <= 0. {
+        return;
+    }
+    let radius = px(fill.radius)
+        .min(bounds.size.width / 2.)
+        .min(bounds.size.height / 2.);
+    window.paint_quad(quad(
+        bounds,
+        radius,
+        colour,
+        px(0.),
+        transparent_black(),
+        BorderStyle::default(),
+    ));
 }
 
-/// The rubber band, drawn over the items, following the pointer anywhere
-/// in the window and scrolling the view while it's held near or past an
-/// edge.
-fn band_overlay(config: &Rc<Config>, state: &Shared, style: &Style) -> Option<AnyElement> {
-    let on_select = config.on_select.clone()?;
-    if !config.rubber_band || config.mode != SelectionMode::Multiple {
+/// The view's pointer, under its items: which item it's over (to light
+/// it, and to press it), a press on an item (selecting, and opening on a
+/// double click), and a press on empty space (a rubber band's start). One
+/// for the whole view, where each item had its own; it reaches into the
+/// band margin either side.
+fn pointer_events(config: &Rc<Config>, state: &Shared) -> Option<AnyElement> {
+    let fill = config.fill_radius.is_some();
+    let presses = config.presses();
+    let band = config.band();
+    if !fill && !presses && !band {
         return None;
     }
     let (config, state) = (config.clone(), state.clone());
+    let margin = px(config.band_margin);
+    Some(
+        canvas(
+            {
+                let state = state.clone();
+                move |bounds, window, _| {
+                    state.borrow_mut().reach = bounds;
+                    window.insert_hitbox(bounds, HitboxBehavior::Normal)
+                }
+            },
+            move |_, area, window, _| {
+                let moved = state.clone();
+                window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, _| {
+                    if phase != DispatchPhase::Capture {
+                        return;
+                    }
+                    let mut state = moved.borrow_mut();
+                    let came_back = std::mem::take(&mut state.outside);
+                    if fill && (came_back || state.item_under_pointer(window) != state.lit) {
+                        window.refresh();
+                    }
+                });
+                let left = state.clone();
+                window.on_mouse_event(move |_: &MouseExitEvent, _, window, _| {
+                    let mut state = left.borrow_mut();
+                    state.outside = true;
+                    state.pressed = None;
+                    if fill && state.lit.is_some() {
+                        window.refresh();
+                    }
+                });
+                let held = state.clone();
+                window.on_mouse_event(move |event: &MouseDownEvent, phase, window, _| {
+                    if fill && phase == DispatchPhase::Capture && event.button == MouseButton::Left
+                    {
+                        let mut state = held.borrow_mut();
+                        state.pressed = state.item_under_pointer(window);
+                        if state.pressed.is_some() {
+                            window.refresh();
+                        }
+                    }
+                });
+                if presses || band {
+                    let (config, state, area) = (config.clone(), state.clone(), area);
+                    window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+                        if phase != DispatchPhase::Bubble
+                            || event.button != MouseButton::Left
+                            || !area.is_hovered(window)
+                        {
+                            return;
+                        }
+                        let on_item = state.borrow().item_under_pointer(window);
+                        match on_item {
+                            Some(index) if presses => {
+                                press_item(&config, &state, index, event, window, cx)
+                            }
+                            // An item's press is its own.
+                            Some(_) => {}
+                            None if band => start_band(&config, &state, event, window, cx),
+                            None => {}
+                        }
+                    });
+                }
+                let released = state.clone();
+                let config = config.clone();
+                window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+                    match phase {
+                        // Let go of anywhere, even where something else
+                        // takes the release.
+                        DispatchPhase::Capture => {
+                            let mut state = released.borrow_mut();
+                            if state.pressed.take().is_some() {
+                                window.refresh();
+                            }
+                        }
+                        DispatchPhase::Bubble => {
+                            let Some((index, clicks)) = released.borrow_mut().press.take() else {
+                                return;
+                            };
+                            // A click, on the item pressed, not a drag.
+                            let on = released.borrow().item_under_pointer(window);
+                            if on != Some(index)
+                                || cx.has_active_drag()
+                                || event.button != MouseButton::Left
+                            {
+                                released.borrow_mut().deferred = None;
+                                return;
+                            }
+                            click_item(&config, &released, index, clicks, window, cx);
+                        }
+                    }
+                });
+            },
+        )
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .left(-margin)
+        .right(-margin)
+        .into_any_element(),
+    )
+}
+
+/// A press on item `index`: it selects on the way down, so a drag carries
+/// the selection; a plain press on a selected item waits for the release,
+/// so dragging several keeps them.
+fn press_item(
+    config: &Rc<Config>,
+    state: &Shared,
+    index: usize,
+    event: &MouseDownEvent,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    state.borrow_mut().press = Some((index, event.click_count));
+    let Some(select) = config.on_select.as_ref() else {
+        return;
+    };
+    // Not the start of a rubber band, nor anything's round the view.
+    cx.stop_propagation();
+    if let Some(focus) = config.focus.as_ref() {
+        focus.focus(window);
+    }
+    let plain = !event.modifiers.modified();
+    let selected = state
+        .borrow()
+        .items
+        .iter()
+        .any(|item| item.index == index && item.selected);
+    state.borrow_mut().deferred = None;
+    if selected && plain {
+        state.borrow_mut().deferred = Some(index);
+        if config.cursor != Some(index) {
+            select(&SelectionChange::Cursor(index), window, cx);
+        }
+        return;
+    }
+    let change = SelectionChange::press(index, &event.modifiers, config.mode)
+        .unwrap_or(SelectionChange::Cursor(index));
+    select(&change, window, cx);
+}
+
+/// A click on item `index` (`clicks` of them in a row): a press that waited
+/// selects only it, and a double click (or a single one where the view says
+/// so) opens it.
+fn click_item(
+    config: &Rc<Config>,
+    state: &Shared,
+    index: usize,
+    clicks: usize,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if state.borrow_mut().deferred.take() == Some(index)
+        && let Some(select) = config.on_select.as_ref()
+    {
+        select(&SelectionChange::Only(index), window, cx);
+    }
+    if let Some(on_activate) = config.on_activate.as_ref()
+        && (config.single_click || clicks >= 2)
+    {
+        on_activate(index, window, cx);
+    }
+}
+
+/// A press on empty space: a rubber band over nothing (selecting nothing,
+/// or with Ctrl or Shift keeping what's there), drawn once it's dragged a
+/// little.
+fn start_band(
+    config: &Rc<Config>,
+    state: &Shared,
+    event: &MouseDownEvent,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if let Some(focus) = config.focus.as_ref() {
+        focus.focus(window);
+    }
+    let add = event.modifiers.control || event.modifiers.shift;
+    if let Some(on_select) = config.on_select.as_ref() {
+        let nothing = SelectionChange::Band {
+            items: Vec::new(),
+            add,
+            first: true,
+        };
+        on_select(&nothing, window, cx);
+    }
+    let at = event.position - origin(config, state);
+    let at = point(f32::from(at.x), f32::from(at.y));
+    state.borrow_mut().band = Some(Band {
+        start: at,
+        end: at,
+        pointer: event.position,
+        active: false,
+        add,
+        last_frame: motion::now(),
+    });
+    window.refresh();
+}
+
+/// Where a band held at `pointer` ends, in the grid's coordinates: no
+/// further than the view's visible part, and its band margin either side.
+fn band_end(config: &Config, state: &Shared, pointer: Point<Pixels>) -> Point<f32> {
+    let reach = state.borrow().reach;
+    let viewport = scroll_of(config).bounds();
+    let (top, bottom) = (
+        viewport.top().max(reach.top()),
+        viewport.bottom().min(reach.bottom()),
+    );
+    let pointer = if reach.size.width > px(0.) && bottom > top {
+        point(
+            pointer.x.clamp(reach.left(), reach.right()),
+            pointer.y.clamp(top, bottom),
+        )
+    } else {
+        pointer
+    };
+    let at = pointer - origin(config, state);
+    point(f32::from(at.x), f32::from(at.y))
+}
+
+/// The rubber band, drawn over the items and their band margin, following
+/// the pointer anywhere in the window and scrolling the view while it's
+/// held near or past an edge.
+fn band_overlay(config: &Rc<Config>, state: &Shared, style: &Style) -> Option<AnyElement> {
+    if !config.band() {
+        return None;
+    }
+    let on_select = config.on_select.clone()?;
+    let (config, state) = (config.clone(), state.clone());
     let (fill, edge) = (style.accent.opacity(0.18), style.accent);
+    let margin = px(config.band_margin);
     Some(
         canvas(
             |_, _, _| {},
@@ -910,7 +1266,10 @@ fn band_overlay(config: &Rc<Config>, state: &Shared, style: &Style) -> Option<An
             },
         )
         .absolute()
-        .inset_0()
+        .top_0()
+        .bottom_0()
+        .left(-margin)
+        .right(-margin)
         .into_any_element(),
     )
 }
@@ -949,8 +1308,7 @@ fn paint_band(
             let range = Scrolled::range(&scroll);
             let to = (Scrolled::offset(&scroll) + speed * dt).clamp(-range, 0.);
             Scrolled::set_offset(&scroll, to);
-            let at = band.pointer - origin(config, state);
-            band.end = point(f32::from(at.x), f32::from(at.y));
+            band.end = band_end(config, state, band.pointer);
             state.borrow_mut().band = Some(band);
             let items = config.layout.items_in(band_rect(&band), config.count);
             on_select(
@@ -972,7 +1330,15 @@ fn paint_band(
             grid + point(px(rect.origin.x), px(rect.origin.y)),
             skaero::size(px(rect.size.width), px(rect.size.height)),
         );
+        // On whole device pixels: between them, its thin rounded edge
+        // shimmered as it moved (Aera's).
+        let scale = window.scale_factor();
+        let snap = |v: Pixels| px((f32::from(v) * scale).round() / scale);
         let clipped = shown.intersect(&bounds);
+        let clipped = Bounds::from_corners(
+            point(snap(clipped.left()), snap(clipped.top())),
+            point(snap(clipped.right()), snap(clipped.bottom())),
+        );
         if !clipped.is_empty() {
             let radius = px(BAND_RADIUS)
                 .min(clipped.size.width / 2.)
@@ -985,20 +1351,18 @@ fn paint_band(
                 edge,
                 BorderStyle::default(),
             ));
+            window.insert_debug_bounds(&format!("{}-band", config.id), clipped);
         }
     }
     let (moved, released) = (state.clone(), state.clone());
     let (config_move, select_move) = (config.clone(), on_select.clone());
-    let select_up = on_select.clone();
     window.on_mouse_event(move |event: &MouseMoveEvent, _, window, cx| {
         let Some(mut band) = moved.borrow().band else {
             return;
         };
         band.pointer = event.position;
-        let at = event.position - origin(&config_move, &moved);
-        band.end = point(f32::from(at.x), f32::from(at.y));
+        band.end = band_end(&config_move, &moved, event.position);
         let far = (band.end.x - band.start.x).hypot(band.end.y - band.start.y) > BAND_SLOP;
-        let first = far && !band.active;
         band.active |= far;
         band.last_frame = motion::now();
         moved.borrow_mut().band = Some(band);
@@ -1010,7 +1374,7 @@ fn paint_band(
                 &SelectionChange::Band {
                     items,
                     add: band.add,
-                    first,
+                    first: false,
                 },
                 window,
                 cx,
@@ -1018,16 +1382,10 @@ fn paint_band(
             window.refresh();
         }
     });
-    window.on_mouse_event(move |_: &MouseUpEvent, _, window, cx| {
-        let Some(band) = released.borrow_mut().band.take() else {
-            return;
-        };
-        // A press on empty space that didn't become a band selects
-        // nothing (with Ctrl or Shift, it keeps what's there).
-        if !band.active && !band.add {
-            select_up(&SelectionChange::Clear, window, cx);
+    window.on_mouse_event(move |_: &MouseUpEvent, _, window, _| {
+        if released.borrow_mut().band.take().is_some() {
+            window.refresh();
         }
-        window.refresh();
     });
 }
 

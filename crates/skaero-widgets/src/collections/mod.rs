@@ -10,6 +10,7 @@
 //! [`GridLayout::spread_lanes`]), down to one, and a column view's app
 //! hides the columns a narrow window has no room for.
 
+mod cell;
 pub mod column_view;
 pub mod dnd;
 pub mod grid_view;

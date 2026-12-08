@@ -348,7 +348,10 @@ impl Display for GlobalElementId {
 }
 
 impl GlobalElementId {
-    pub(crate) fn accesskit_node_id(&self) -> accesskit::NodeId {
+    /// The id of this element's accessibility node: for an element of an
+    /// app's own that answers a screen reader's actions
+    /// ([`crate::Window::on_a11y_action`]).
+    pub fn accesskit_node_id(&self) -> accesskit::NodeId {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::hash::DefaultHasher::default();
         self.hash(&mut hasher);

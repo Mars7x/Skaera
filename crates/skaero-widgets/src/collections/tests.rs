@@ -34,6 +34,8 @@ struct Files {
     built: Rc<RefCell<Vec<usize>>>,
     activated: Vec<usize>,
     sorted: Option<(usize, SortOrder)>,
+    /// Whether presses on items are the view's.
+    presses: bool,
 }
 
 const ROW: f32 = 40.;
@@ -58,6 +60,7 @@ impl Files {
             built: Rc::default(),
             activated: Vec::new(),
             sorted: Some((0, SortOrder::Ascending)),
+            presses: true,
         }
     }
 
@@ -137,6 +140,7 @@ impl Render for Files {
             .names(move |at| names[at].clone())
             .on_select(on_select)
             .on_activate(on_activate)
+            .item_presses(self.presses)
             .build(&style, window, cx),
             Shown::Table => ColumnView::new(
                 "files",
@@ -387,6 +391,44 @@ fn a_rubber_band_selects_what_it_touches(cx: &mut TestAppContext) {
     assert_eq!(chosen(window, &files), Vec::<usize>::new());
 }
 
+#[skaero::test]
+fn an_app_can_keep_item_presses_and_escape_lets_go_of_a_band(cx: &mut TestAppContext) {
+    let (files, window) = open(cx, Shown::Grid, 6, false);
+    files.update_in(window, |files, window, cx| {
+        files.presses = false;
+        files.focus.focus(window);
+        cx.notify();
+    });
+    redraw(window);
+    // A press on an item is the app's: the view doesn't select it, nor
+    // start a band from it.
+    click_item(window, &files, 1, Modifiers::default());
+    assert_eq!(chosen(window, &files), Vec::<usize>::new());
+    // The keys are still the view's.
+    window.simulate_keystrokes("right right");
+    assert_eq!(chosen(window, &files), [1]);
+    // A band from empty space still selects, and Escape lets go of it,
+    // back to what was selected before.
+    let view = window.debug_bounds("files").unwrap();
+    let start = view.origin + point(px(390.), px(300.));
+    window.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
+    redraw(window);
+    let end = view.origin + point(px(150.), px(50.));
+    window.simulate_mouse_move(end, Some(MouseButton::Left), Modifiers::default());
+    window.run_until_parked();
+    assert_eq!(chosen(window, &files), [1, 2, 3, 5]);
+    assert!(
+        window.debug_bounds("files-band").is_some(),
+        "the band shows"
+    );
+    window.simulate_keystrokes("escape");
+    assert_eq!(chosen(window, &files), [1]);
+    window.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
+    redraw(window);
+    assert_eq!(chosen(window, &files), [1]);
+    assert!(window.debug_bounds("files-band").is_none(), "and it's gone");
+}
+
 // The keyboard.
 
 #[skaero::test]
@@ -485,6 +527,17 @@ fn a_grid_says_its_rows_and_cells(cx: &mut TestAppContext) {
     assert_eq!(cell.row_index(), Some(1));
     assert_eq!(cell.column_index(), Some(1));
     assert_eq!(cell.is_selected(), Some(true));
+    // Its current cell is the one the keyboard is on, in its row.
+    let nodes = window.a11y_tree_with_ids();
+    let (_, grid) = nodes
+        .iter()
+        .find(|(_, node)| node.role() == Role::Grid)
+        .unwrap();
+    let (fifth, _) = nodes
+        .iter()
+        .find(|(_, node)| node.role() == Role::GridCell && node.label() == Some(&*name(5)))
+        .unwrap();
+    assert_eq!(grid.active_descendant(), Some(*fifth));
 }
 
 #[skaero::test]
@@ -546,6 +599,11 @@ fn the_scrollbar_shows_while_scrolling_and_its_track_takes_the_area_there(cx: &m
     window.simulate_mouse_down(low, MouseButton::Left, Modifiers::default());
     redraw(window);
     assert!(bar.is_wide(), "under the pointer and dragged, it widens");
+    // Escape lets go of the thumb, before the list hears it.
+    let before = chosen(window, &files);
+    window.simulate_keystrokes("escape");
+    assert!(!bar.is_dragging(), "Escape lets go of the thumb");
+    assert_eq!(chosen(window, &files), before);
     window.simulate_mouse_up(low, MouseButton::Left, Modifiers::default());
     redraw(window);
     let offset = files.read_with(window, |files, _| {

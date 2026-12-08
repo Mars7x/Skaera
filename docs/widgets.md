@@ -355,7 +355,8 @@ view, 300 covers in a page that scrolls as a whole, and drag and drop.
 - **`ScrollBar`**: thin (4 points) while its area scrolls, fading a moment
   after; under the pointer or dragged it widens (8 points) over a faint
   track, and lingers when the pointer leaves, as GNOME's does. Dragging the
-  thumb scrolls; a press on the track takes the area there, gliding. It
+  thumb scrolls (Escape lets go of it, where it is); a press on the track
+  takes the area there, gliding. It
   takes no room, and nothing shows when everything fits. What it scrolls
   is anything `Scrolled`: a `ScrollHandle`, a uniform list's handle, or
   something scrolled elsewhere that reports where it is (Skiff's store,
@@ -373,7 +374,13 @@ view, 300 covers in a page that scrolls as a whole, and drag and drop.
   long lists in a page: Skiff's achievements, friends and chat). Each item
   is an `Item` the app draws, with its name for screen readers, and
   whether it's `selected` (filled grey, in place: nothing slides between
-  items), `dimmed` (cut) or a `drop_target`. `fill(None)` is for items that
+  items), `dimmed` (cut) or a `drop_target`. Each item is one element of
+  the view's own (and a grid's row another), painting its fill under the
+  app's content, with no state of its own between frames: the pointer, a
+  press and the fills' fades are kept once for the whole view. An item
+  drawn as divs (a lane, the item, a canvas for its fill, a box round its
+  content) made each key 15% slower in Aera's folder of 50,000 files,
+  where the window is drawn again each key. `fill(None)` is for items that
   draw their own look: a library cover lifts under the pointer
   (`collections::lift`) and carries no buttons or marks. A `GridLayout`
   says where a grid's items go: `fixed`, `spread_gaps` (the room to spare
@@ -391,11 +398,28 @@ view, 300 covers in a page that scrolls as a whole, and drag and drop.
   (Aera keeps names with inodes). `SelectionMode` is none (the cursor
   moves, items only activate: Skiff's library), single, or multiple, where
   a drag on empty space draws a rubber band (an accent tint and edge) that
-  selects what it touches, scrolling the view while held near an edge.
-  A plain press on an item already selected waits for the release, so a
-  drag carries the whole selection. A double click activates, or a single
-  one with `single_click_activate`. `TypeAhead` and `find_typed` go to an
-  item by its first letters, one letter again stepping on.
+  selects what it touches (no further than what's in view), scrolling the
+  view while held near an edge; Escape lets go of it, back to what was
+  selected before. A press on empty space starts a band over nothing, so
+  selects nothing (with Ctrl or Shift, keeps what's there). `band_margin`
+  lets a band start and reach into a pane's padding round the view
+  (Aera's, to the pane's edges, as Files'). A plain press on an item
+  already selected waits for the release, so a drag carries the whole
+  selection. A double click activates, or a single one with
+  `single_click_activate`; Enter activates, once however long it's held.
+  `TypeAhead` and `find_typed` go to an item by its first letters, one
+  letter again stepping on. During a drag, Escape is the drag's.
+- **Who answers what**: a view answers presses on its items, the
+  keyboard (with `focus`), type-ahead (with `names`) and the rubber band.
+  `item_presses(false)` leaves presses to the app's items (Aera's tiles,
+  which tap, hold and drag) while the view keeps the keys, type-ahead and
+  the band (which starts only on empty space), and the fill still lights
+  and presses; `keys(false)` leaves the keys to the app (Aera's search
+  results, whose keys work from the search field too) while the view
+  keeps the focus. Either way the view holds the focus, so screen readers
+  hear the item the keyboard is on (`cursor`) as its active descendant.
+  An app that gives a key its own meaning takes it first, in the capture
+  phase: Aera's Space previews, where the view would select.
 - **Drag and drop** (`collections::dnd`), on the core's `on_drag`,
   `drag_over`, `on_drop` and `ExternalPaths`: `DragIcon` follows the
   pointer, the item as a card with up to two more peeking out behind it,

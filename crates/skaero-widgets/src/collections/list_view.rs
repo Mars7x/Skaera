@@ -125,6 +125,35 @@ macro_rules! collection_methods {
             self
         }
 
+        /// Whether a press on an item is the view's (on unless said): it
+        /// selects (through `on_select`), and a double click opens it
+        /// (`on_activate`). Off, the app's items answer presses themselves
+        /// (Aera's tiles, which tap, hold and drag), while the view still
+        /// answers the keyboard, type-ahead and the rubber band (which
+        /// starts only on empty space), keeps screen readers on the item the
+        /// keyboard is on, and lights and presses each item's fill.
+        pub fn item_presses(mut self, presses: bool) -> Self {
+            self.config.item_presses = presses;
+            self
+        }
+
+        /// Whether the view answers the keyboard (on unless said), with
+        /// its [`Self::focus`]. Off, the app keeps its own keys (moving
+        /// [`Self::cursor`] itself), while the view still holds the focus,
+        /// so screen readers hear the item the keyboard is on.
+        pub fn keys(mut self, keys: bool) -> Self {
+            self.config.keys = keys;
+            self
+        }
+
+        /// Room either side of the view, outside it, where a rubber band
+        /// can start and reach too: the padding of a pane the view sits in
+        /// (Aera's, whose band reaches the pane's edges, as Files' does).
+        pub fn band_margin(mut self, margin: f32) -> Self {
+            self.config.band_margin = margin;
+            self
+        }
+
         /// Room round the items, inside the scrolling: above, either side
         /// and below.
         pub fn padding(mut self, top: f32, sides: f32, bottom: f32) -> Self {

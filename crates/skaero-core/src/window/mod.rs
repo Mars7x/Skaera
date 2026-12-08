@@ -2220,6 +2220,27 @@ impl Window {
         self.mouse_position
     }
 
+    /// Whether a screen reader (or another assistive technology) is
+    /// listening this frame, so the accessibility tree is being built: for
+    /// an element of an app's own that only registers what a screen reader
+    /// can do ([`Window::on_a11y_action`]) while one can.
+    pub fn accessibility_active(&self) -> bool {
+        self.a11y.is_active()
+    }
+
+    /// Records `bounds` under `selector` for tests
+    /// ([`crate::VisualTestContext::debug_bounds`]), as a div's
+    /// `debug_selector` does: for what an element paints itself (a canvas's
+    /// rubber band). Nothing outside tests.
+    pub fn insert_debug_bounds(&mut self, selector: &str, bounds: Bounds<Pixels>) {
+        #[cfg(any(test, feature = "test-support"))]
+        self.next_frame
+            .debug_bounds
+            .insert(selector.to_string(), bounds);
+        #[cfg(not(any(test, feature = "test-support")))]
+        let _ = (selector, bounds);
+    }
+
     /// The current state of the keyboard's modifiers
     pub fn modifiers(&self) -> Modifiers {
         self.modifiers
