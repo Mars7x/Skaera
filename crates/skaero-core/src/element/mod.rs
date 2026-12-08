@@ -156,6 +156,13 @@ pub trait Element: 'static + IntoElement {
         None
     }
 
+    /// The path, through descendants with ids, to the item the keyboard
+    /// is on while this element has the focus
+    /// (`StatefulInteractiveElement::aria_active_descendant`).
+    fn a11y_active_descendant(&self) -> Option<Vec<ElementId>> {
+        None
+    }
+
     /// Convert this element into a dynamically-typed [`AnyElement`].
     fn into_any(self) -> AnyElement {
         AnyElement::new(self)
@@ -498,6 +505,11 @@ impl<E: Element> Drawable<E> {
                                 let mut path = GlobalElementId(global_id.0.clone());
                                 path.0.push(child);
                                 node.set_described_by(vec![path.accesskit_node_id()]);
+                            }
+                            if let Some(item) = self.element.a11y_active_descendant() {
+                                let mut path = GlobalElementId(global_id.0.clone());
+                                path.0.extend(item);
+                                node.set_active_descendant(path.accesskit_node_id());
                             }
                             window.a11y.node_bounds.insert(node_id, bounds);
                             pushed_a11y_node = window.a11y.nodes.push(node_id, node);

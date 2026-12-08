@@ -342,6 +342,14 @@ impl A11yNodeBuilder {
                     .collect();
                 node.set_children(valid);
             }
+            // The item the keyboard is on in a windowed list may have
+            // scrolled out of the frame, and so out of the tree.
+            if node
+                .active_descendant()
+                .is_some_and(|item| !node_ids.contains(&item))
+            {
+                node.clear_active_descendant();
+            }
             // A node is described by another only while that one is drawn
             // (a tooltip shows only for a while): a reference to one that
             // isn't is dropped, as expected rather than a bug.

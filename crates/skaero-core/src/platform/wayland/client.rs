@@ -304,6 +304,9 @@ pub(crate) struct WaylandClientState {
     vertical_modifier: f32,
     horizontal_modifier: f32,
     scroll_event_received: bool,
+    /// A touchpad's fingers lifted in this pointer frame: the frame ends
+    /// with a scroll event in [`TouchPhase::Ended`], for kinetic scrolling.
+    axis_stopped: bool,
     enter_token: Option<()>,
     button_pressed: Option<MouseButton>,
     mouse_focused_window: Option<WaylandWindowStatePtr>,
@@ -922,6 +925,7 @@ impl WaylandClient {
             },
             capslock: Capslock { on: false },
             scroll_event_received: false,
+            axis_stopped: false,
             axis_source: AxisSource::Wheel,
             mouse_location: None,
             continuous_scroll_delta: None,
@@ -2383,12 +2387,33 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                     _ => unreachable!(),
                 }
             }
+            // The fingers lifting off a touchpad: the content flings on
+            // (the core's `wheel_motion`). Only a finger's scrolling is
+            // kinetic, as in GTK.
+            wl_pointer::Event::AxisStop { .. } => {
+                if state.axis_source == AxisSource::Finger {
+                    state.axis_stopped = true;
+                    state.scroll_event_received = true;
+                }
+            }
             wl_pointer::Event::Frame => {
                 if state.scroll_event_received {
                     state.scroll_event_received = false;
                     let continuous = state.continuous_scroll_delta.take();
                     let discrete = state.discrete_scroll_delta.take();
-                    if let Some(continuous) = continuous {
+                    let stopped = std::mem::take(&mut state.axis_stopped);
+                    if stopped && continuous.is_none() {
+                        if let Some(window) = state.mouse_focused_window.clone() {
+                            let input = PlatformInput::ScrollWheel(ScrollWheelEvent {
+                                position: state.mouse_location.unwrap_or_default(),
+                                delta: ScrollDelta::Pixels(point(px(0.), px(0.))),
+                                modifiers: state.modifiers,
+                                touch_phase: TouchPhase::Ended,
+                            });
+                            drop(state);
+                            window.handle_input(input);
+                        }
+                    } else if let Some(continuous) = continuous {
                         if let Some(window) = state.mouse_focused_window.clone() {
                             let input = PlatformInput::ScrollWheel(ScrollWheelEvent {
                                 position: state.mouse_location.unwrap(),

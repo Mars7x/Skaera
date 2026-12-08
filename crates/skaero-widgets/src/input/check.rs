@@ -12,8 +12,16 @@
 //! its label, checked, unchecked or mixed, a radio with its place in its
 //! group, disabled when it is. Each is a Tab stop; Space and Enter toggle
 //! a check and choose a radio. In a row, the whole row is the control.
-//! The arrows, on a radio, move the keyboard on to the next control or
-//! back, as GTK's do.
+//! The arrows, on a radio, move the keyboard to the next radio in its
+//! group or back, going round, as GTK's do, and never out of the group.
+//! A group's radios are Tab stops one after another; a disabled one in a
+//! group stays one (heard as disabled, choosing nothing), as ARIA allows
+//! in a group, so the arrows can count their way along it.
+//!
+//! Over a picture (selection mode on a photo, [`CheckButton::over_picture`])
+//! a check is a circle with a white ring and a soft shadow, barely
+//! filled, so it reads on a light photo and a dark one; checked, the
+//! accent with a white tick. This replaces Aera's own select-mode circles.
 
 use crate::focus::Ring;
 use crate::icons::icon;
@@ -78,7 +86,24 @@ fn indicator(
     disabled: bool,
     style: &Style,
 ) -> Div {
+    indicator_sized(id, state, radio, disabled, false, SIZE, style)
+}
+
+/// [`indicator`] `edge` points across, and `over_picture` drawn to read on
+/// a photo.
+fn indicator_sized(
+    id: &SharedString,
+    state: CheckState,
+    radio: bool,
+    disabled: bool,
+    over_picture: bool,
+    edge: f32,
+    style: &Style,
+) -> Div {
     let on = state != CheckState::Unchecked;
+    if over_picture {
+        return picture_indicator(id, on, edge, style);
+    }
     let radius = if radio { ROUND } else { CHECK_RADIUS };
     let fill = if on {
         Fill {
@@ -152,20 +177,80 @@ fn indicator(
         .when(disabled, |indicator| indicator.opacity(0.5))
 }
 
-/// Moves the keyboard on (or back) from a radio on an arrow key, as GTK's
-/// radio buttons do.
-fn radio_arrows(element: Stateful<Div>) -> Stateful<Div> {
-    element.on_key_down(|event, window, cx| {
+/// A check over a picture: a circle with a white ring, barely filled, and
+/// a soft shadow, so it shows on a light photo and a dark one (filled
+/// dark, Aera found it read as a hole punched in a folder); checked, the
+/// accent with a white tick, fading in place.
+fn picture_indicator(id: &SharedString, on: bool, edge: f32, style: &Style) -> Div {
+    let white = skaero::white();
+    let fill = Fill {
+        rest: if on {
+            style.accent
+        } else {
+            white.opacity(0.12)
+        },
+        hover: if on {
+            style.accent_hover
+        } else {
+            white.opacity(0.24)
+        },
+        pressed: if on {
+            style.accent_hover
+        } else {
+            white.opacity(0.3)
+        },
+        radius: ROUND,
+        spring: true,
+    };
+    div()
+        .relative()
+        .size(px(edge))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .shadow(vec![skaero::BoxShadow {
+            color: skaero::black().opacity(0.35),
+            offset: skaero::point(px(0.), px(0.5)),
+            blur_radius: px(2.),
+            spread_radius: px(0.),
+        }])
+        .when(!on, |circle| {
+            circle.border(px(1.5)).border_color(white.opacity(0.9))
+        })
+        .child(press_fill(format!("{id}-fill"), fill))
+        .when(on, |circle| {
+            circle.child(
+                icon("object-select", (edge * 0.64).round())
+                    .relative()
+                    .text_color(style.on_accent),
+            )
+        })
+}
+
+/// Moves the keyboard to the next radio in its group (or back) on an arrow
+/// key, going round, as GTK's radio buttons do: only within the group
+/// (`place`, its position from 1 of its size), whose radios are Tab stops
+/// one after another. A radio without a place in a group stays put.
+fn radio_arrows(element: Stateful<Div>, place: Option<(usize, usize)>) -> Stateful<Div> {
+    let Some((position, size)) = place.filter(|(position, size)| *size > 1 && *position >= 1)
+    else {
+        return element;
+    };
+    let from = (position - 1).min(size - 1);
+    element.on_key_down(move |event, window, cx| {
         let keys = &event.keystroke;
         if keys.modifiers.modified() {
             return;
         }
-        match keys.key.as_str() {
-            "down" | "right" => window.focus_next(),
-            "up" | "left" => window.focus_prev(),
+        let to = match keys.key.as_str() {
+            "down" | "right" => (from + 1) % size,
+            "up" | "left" => (from + size - 1) % size,
             _ => return,
-        }
+        };
         cx.stop_propagation();
+        crate::navigation::move_focus(from, to, window);
     })
 }
 
@@ -180,6 +265,8 @@ pub struct CheckButton {
     place: Option<(usize, usize)>,
     disabled: bool,
     spoken_for: bool,
+    over_picture: bool,
+    size: f32,
     ring: Option<Ring>,
     on_toggle: Option<ToggleHandler>,
 }
@@ -195,9 +282,26 @@ impl CheckButton {
             place: None,
             disabled: false,
             spoken_for: false,
+            over_picture: false,
+            size: SIZE,
             ring: None,
             on_toggle: None,
         }
+    }
+
+    /// Drawn to read over a picture: a circle with a white ring and a soft
+    /// shadow, the accent once checked (selection mode on a photo or a
+    /// file's tile).
+    pub fn over_picture(mut self, over: bool) -> Self {
+        self.over_picture = over;
+        self
+    }
+
+    /// How large it's drawn ([`SIZE`] unless said): 22 on a grid's tile,
+    /// 18 on a list row's picture.
+    pub fn size(mut self, edge: f32) -> Self {
+        self.size = edge;
+        self
     }
 
     /// A radio button called `id`, the chosen one in its group or not.
@@ -259,6 +363,8 @@ impl CheckButton {
             place,
             disabled,
             spoken_for,
+            over_picture,
+            size,
             ring,
             on_toggle,
         } = self;
@@ -271,7 +377,15 @@ impl CheckButton {
             .flex_none()
             .items_center()
             .gap(px(10.))
-            .child(indicator(&id, state, radio, disabled, style))
+            .child(indicator_sized(
+                &id,
+                state,
+                radio,
+                disabled,
+                over_picture,
+                size,
+                style,
+            ))
             .children(label.clone().map(|label| {
                 div()
                     .text_size(text::BODY.px())
@@ -295,19 +409,29 @@ impl CheckButton {
                 check.aria_position_in_set(position).aria_size_of_set(size)
             })
             .when(disabled, |check| check.aria_disabled(true));
+        // A disabled radio in a group stays a Tab stop, for the arrows.
+        if disabled && !(radio && place.is_some()) {
+            return check;
+        }
+        check = check.tab_index(0);
+        if radio {
+            check = radio_arrows(check, place);
+        }
         if disabled {
             return check;
         }
-        check = check.tab_index(0).cursor_pointer();
-        if radio {
-            check = radio_arrows(check);
-        }
+        check = check.cursor_pointer();
         if let Some(toggle) = on_toggle {
             check = check
                 .on_click(move |_, window, cx| toggle(&(radio || state.toggled()), window, cx));
         }
         match ring {
-            Some(ring) => ring.control(check, id.into(), CHECK_RADIUS, cx),
+            Some(ring) => ring.control(
+                check,
+                id.into(),
+                if over_picture { ROUND } else { CHECK_RADIUS },
+                cx,
+            ),
             None => check,
         }
     }
@@ -498,11 +622,16 @@ impl CheckRow {
                 row.aria_position_in_set(position).aria_size_of_set(size)
             });
         if disabled {
-            return row.aria_disabled(true).opacity(0.5);
+            row = row.aria_disabled(true).opacity(0.5);
+            // A disabled radio in a group stays a Tab stop, for the arrows.
+            return match radio {
+                Some(place) => radio_arrows(row.tab_index(0), Some(place)),
+                None => row,
+            };
         }
         row = row.tab_index(0).cursor_pointer();
         if radio.is_some() {
-            row = radio_arrows(row);
+            row = radio_arrows(row, radio);
         }
         if let Some(toggle) = on_toggle {
             let chooses = radio.is_some();

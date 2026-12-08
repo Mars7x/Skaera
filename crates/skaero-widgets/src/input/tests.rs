@@ -638,6 +638,20 @@ fn the_keyboard_toggles_checks_and_moves_between_radios(cx: &mut TestAppContext)
         focused(window),
         Some((Role::RadioButton, "The same window".into()))
     );
+    // Only within the group, going round: up from the first is the last
+    // (disabled, but in the group), and down from there the first again.
+    window.simulate_keystrokes("up");
+    assert_eq!(
+        focused(window),
+        Some((Role::RadioButton, "A new window".into()))
+    );
+    press(window, "space");
+    view.read_with(window, |form, _| assert_eq!(form.window_choice, 1));
+    window.simulate_keystrokes("down");
+    assert_eq!(
+        focused(window),
+        Some((Role::RadioButton, "The same window".into()))
+    );
 }
 
 #[skaero::test]

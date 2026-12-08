@@ -53,12 +53,17 @@ keyboard.
 | `Entry` | `GtkEntry` | A text field named by its `label` (or placeholder), its error as its description and invalid while it has one. Disabled, it isn't heard. | A Tab stop unless disabled, with the `TextInput`'s keys. A press anywhere on the pill focuses it. |
 | `PasswordEntry` | `GtkPasswordEntry` | A password field (dots as its value, even while shown) named by its label; "Caps Lock is on" as its description while it warns. The eye is a toggle button, "Show password", pressed while the password shows. | As `Entry`. The eye isn't a Tab stop (as GTK's isn't). |
 | `SearchEntry`, `SearchBar` | `GtkSearchEntry`, `GtkSearchBar` | A search field named by its placeholder, its status ("2 games") as its description; a "Clear search" button while it holds text. The bar is only its entry and what's beside it. | The field is a Tab stop. Ctrl+F opens the bar, and from inside the field closes it (`search::find_closes`); typing over the view opens it (`search::typed`); Escape empties the field, then closes the bar (`search::escape`). |
-| `CheckButton` | `GtkCheckButton` | A check box (a radio button, made with `radio`) named by its label, checked, unchecked or mixed, a radio with its place in its group, disabled when it is. | A Tab stop unless disabled. Space and Enter toggle a check and choose a radio. On a radio, the arrows move the keyboard on or back. |
-| `CheckRow`, `RadioRow` | `AdwActionRow` with a `GtkCheckButton` prefix | A check box (or radio button) named by its title, its subtitle as its description, a radio with its place in its group, disabled when it is. | The row is a Tab stop; Space and Enter toggle or choose it. On a radio row, the arrows move the keyboard on or back. |
+| `CheckButton` | `GtkCheckButton` | A check box (a radio button, made with `radio`) named by its label, checked, unchecked or mixed, a radio with its place in its group, disabled when it is. `over_picture` draws it to read on a photo; it's heard the same. | A Tab stop unless disabled (a disabled radio in a group stays one). Space and Enter toggle a check and choose a radio. On a radio, the arrows move to the next or previous radio of its group, going round, never out of it. |
+| `CheckRow`, `RadioRow` | `AdwActionRow` with a `GtkCheckButton` prefix | A check box (or radio button) named by its title, its subtitle as its description, a radio with its place in its group, disabled when it is. | The row is a Tab stop; Space and Enter toggle or choose it. On a radio row, the arrows move within its group, going round. |
 | `LinkButton` | `GtkLinkButton` | A link named by its words, its URI as its value; disabled when it is. | A Tab stop. Enter and Space open it, through the OpenURI portal (or `on_click`). |
 | `SpinButton`, `SpinRow` | `GtkSpinButton`, `AdwSpinRow` | A spin button named by its label (a row's title), with its number, least, most, step and page, the number in words ("20 MB/s") as its value, a row's subtitle as its description. Screen readers can step and set it. Its minus and plus are buttons, "Decrease" and "Increase", disabled at the limits. | The pill is a Tab stop. Up and Down a step, Page Up and Page Down a page, Home and End the limits; digits (and `.` and `-`) type a number, Enter or Tab set it, Escape leaves it. The wheel steps it once it has the keyboard. The minus and plus aren't Tab stops. |
 | `Scale` | `GtkScale` | A slider named by its label, horizontal, with its number, least, most, step and page, the number in words ("62%") as its value. Screen readers can step and set it. | A Tab stop. Left and Down a step less, Right and Up a step more, Page Up and Page Down a page, Home and End the limits. |
 | `ExpanderRow` | `AdwExpanderRow` | Its header a button named by its title, its subtitle as its description, saying whether it's expanded (disabled while its switch is off); its switch a switch named by the title. Its rows while open. | The header and the switch are Tab stops. Enter and Space open and close it, or turn the switch over. |
+| `ScrolledWindow`, `ScrollBar` | `GtkScrolledWindow` and its overlay scrollbar | Only its content: the bar is drawn, not spoken. | None of its own: the keyboard scrolls it by moving through its content (a list's cursor, a field's Tab). |
+| `ListView` | `GtkListView` | A list named by its `label` (multiselectable in a multiple selection), its current item the one the keyboard is on (the active descendant); each row a list item named by the app, saying whether it's selected (`selected`) and its place in the list. | The view is a Tab stop with `focus`. Up and Down, Home and End, Page Up and Page Down move and select; Shift extends from the anchor, Ctrl moves alone, Ctrl+Space toggles, Ctrl+A selects all, Escape none, Enter activates; typing a name's first letters goes to it. |
+| `GridView` | `GtkGridView` | A grid named by its `label`, with its row and column counts, of rows of grid cells, each named by the app with its row and column, saying whether it's selected; its current cell the one the keyboard is on. | As `ListView`, Left and Right moving by item and Up and Down by row. |
+| `ColumnView`, `ColumnViewHeader` | `GtkColumnView` | A table named by its `label`, its header a row of column headers (the sorted one saying which way), each row a row named by the app, saying whether it's selected, holding a cell per column. | The rows as `ListView`'s. Each sortable title is a Tab stop that Enter and Space sort by. |
+| `DragIcon`, `DropZone`, `drop_highlight` | GTK's drag icon and drop target highlight | Nothing: dragging is the pointer's. | None: the keyboard moves things with cut and paste. |
 | `Scrim` | None (part of `AdwDialog`) | Nothing: it only dims. | None. |
 | `window::round_button`, `window_button`, `close_button` | `GtkWindowControls`' buttons | A button named for what it does. | A Tab stop. Enter and Space press it. |
 
@@ -328,6 +333,91 @@ without ids) that describes it, dropped while that isn't drawn, and
 
 Choices fill in place: nothing slides between them. Fields, scales and
 rows take the width they're given, so they work at a phone's width.
+
+## Collections
+
+`skaero::widgets::collections` holds group e: what shows many things.
+`examples/collections.rs` has 800 files as a grid, a list and a column
+view, 300 covers in a page that scrolls as a whole, and drag and drop.
+
+- **`ScrolledWindow`**: content scrolling under an overlay `ScrollBar`,
+  with a soft shadow along an edge content has scrolled past (the top once
+  it's scrolled down, the foot while there's more below; `shadows` turns
+  them off under a `ToolbarView` that casts its own). It holds children,
+  or a `ListView` or `GridView` that scrolls itself through the same handle
+  (`list`). The scrolling is the core's: a mouse wheel's notch glides in
+  over a few frames, a touchpad moves at once, and a touchpad's fingers
+  lifting mid-swipe fling it on, slowing to a stop (kinetic scrolling,
+  from the Wayland `axis_stop` event); a press stops a fling.
+  `ScrollHandle::glide_by` and `glide_to` ease it from code
+  (`collections::reveal` brings a stretch into view that way, as the
+  keyboard does). With animations off every move is at once.
+- **`ScrollBar`**: thin (4 points) while its area scrolls, fading a moment
+  after; under the pointer or dragged it widens (8 points) over a faint
+  track, and lingers when the pointer leaves, as GNOME's does. Dragging the
+  thumb scrolls; a press on the track takes the area there, gliding. It
+  takes no room, and nothing shows when everything fits. What it scrolls
+  is anything `Scrolled`: a `ScrollHandle`, a uniform list's handle, or
+  something scrolled elsewhere that reports where it is (Skiff's store,
+  scrolled in Chromium), whose thumb glides to each report.
+  `autoscroll_speed` is how fast a rubber band or a drag held at an edge
+  scrolls. Merged from Skiff's `scrollbar.rs` and Aera's `scrollbar.rs`
+  and `scrolling.rs`.
+- **`ListView`, `GridView`, `ColumnView`**: windowed, so only the rows in
+  view are built, and the pictures of the rest aren't asked of the image
+  loader (those scrolled away are cancelled before they're decoded:
+  `docs/images.md`). A view scrolls itself (`Windowing::Own`, a
+  `UniformListScrollHandle` the app keeps, every row the same height), or
+  sits in a page that scrolls as a whole (`Windowing::in_page`, its rows
+  built in chunks near the screen by `LazyRows`, which also windows plain
+  long lists in a page: Skiff's achievements, friends and chat). Each item
+  is an `Item` the app draws, with its name for screen readers, and
+  whether it's `selected` (filled grey, in place: nothing slides between
+  items), `dimmed` (cut) or a `drop_target`. `fill(None)` is for items that
+  draw their own look: a library cover lifts under the pointer
+  (`collections::lift`) and carries no buttons or marks. A `GridLayout`
+  says where a grid's items go: `fixed`, `spread_gaps` (the room to spare
+  shared between the gaps, so the grid meets its padding: Skiff's
+  library) or `spread_lanes` (shared between the lanes, each item in its
+  lane's middle: Aera's files), down to one across at a phone's width.
+  `ColumnView` adds a header (`ColumnViewHeader`, usable alone): plain
+  labels, the sorted one with an arrow; a press sorts by a column and on
+  the sorted one reverses it (`on_sort`; the app sorts). Columns are a set
+  width or fill what's left, and don't resize: an app hides the ones a
+  narrow window has no room for.
+- **Selection** (`collections::selection`): a view turns presses, keys and
+  rubber bands into a `SelectionChange` the app applies, to a `Selection`
+  (keyed by the app's own keys, so it survives sorting) or to its own set
+  (Aera keeps names with inodes). `SelectionMode` is none (the cursor
+  moves, items only activate: Skiff's library), single, or multiple, where
+  a drag on empty space draws a rubber band (an accent tint and edge) that
+  selects what it touches, scrolling the view while held near an edge.
+  A plain press on an item already selected waits for the release, so a
+  drag carries the whole selection. A double click activates, or a single
+  one with `single_click_activate`. `TypeAhead` and `find_typed` go to an
+  item by its first letters, one letter again stepping on.
+- **Drag and drop** (`collections::dnd`), on the core's `on_drag`,
+  `drag_over`, `on_drop` and `ExternalPaths`: `DragIcon` follows the
+  pointer, the item as a card with up to two more peeking out behind it,
+  their count in an accent pill on its corner, a green "+" while a drop
+  would copy, and what a drop will do in a pill under it ("Move to
+  Trips"). `drop_highlight` rings what a drop would land in (a folder, a
+  sidebar place, a queue row) in the accent with an accent tint, and
+  `DropTarget` times it fading in and out and bounces a target as it takes
+  a drop. `DropZone` is a whole view as a target: a dashed accent edge and
+  what a drop does in the middle. `landing` and `gather` place a stack
+  flying into its target, and the other chosen items flying into the
+  stack.
+- **Checks over pictures**: `CheckButton::over_picture` is a circle with a
+  white ring, barely filled, and a soft shadow, so it reads on a light
+  photo and a dark one; checked, the accent with a white tick. It's for
+  selection mode on a file's tile (`size`: 22 on a tile, 18 on a list
+  row), replacing Aera's own circles.
+
+The core gives screen readers a list's current item without moving the
+focus off the list: `aria_active_descendant(path)` names the item (by the
+ids on the way to it), dropped while it isn't drawn. `aria_multiselectable`
+and `aria_sort` say the rest.
 
 ## Renamed for libadwaita
 

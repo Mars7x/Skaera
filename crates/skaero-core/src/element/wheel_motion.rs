@@ -13,6 +13,14 @@
 //!
 //! Ported from Aera's `scrolling.rs`.
 //!
+//! **Kinetic scrolling.** A touchpad's fingers lifting mid-swipe (the
+//! platform's scroll event with [`crate::TouchPhase::Ended`]) carry the
+//! content on at the speed it was moving, slowing with friction until it
+//! stops, as GTK's kinetic scrolling does. The speed is taken from the
+//! precise input of the last [`VELOCITY_WINDOW`]; a slow lift (under
+//! [`MIN_FLING`]) stops where it is. Any scrolling input, or a press in the
+//! container, stops a fling.
+//!
 //! The container's content shrinking under the scroll position (a tab
 //! switched to a shorter one, rows removed) would clamp the offset to the new
 //! end at once, jumping the view; instead it settles there over
@@ -40,6 +48,17 @@ const RATE: f32 = 26.;
 const STALE_SECONDS: f32 = 0.2;
 /// How long the offset takes to settle onto content that shrank under it.
 const SETTLE_SECONDS: f32 = 0.24;
+/// The stretch of touchpad input a fling's speed is measured over.
+const VELOCITY_WINDOW: f32 = 0.1;
+/// The slowest lift that flings, in pixels a second.
+const MIN_FLING: f32 = 120.;
+/// The fastest fling, in pixels a second.
+const MAX_FLING: f32 = 8000.;
+/// How fast a fling slows, per second (exponential): GTK's kinetic
+/// scrolling, which takes a fast swipe about a second to settle.
+const FRICTION: f32 = 3.;
+/// A fling slower than this, in pixels a second, has stopped.
+const STOPPED: f32 = 20.;
 
 /// One scroll container's glide in progress.
 #[derive(Debug, Default)]
@@ -53,6 +72,11 @@ pub(crate) struct WheelMotion {
     /// Whether scrolling input came since the last frame: an offset past the
     /// end is then the input's doing, and clamps at once.
     scrolled: bool,
+    /// The touchpad's recent input, when and how far: what a fling's speed
+    /// is measured from.
+    samples: Vec<(Instant, Point<f32>)>,
+    /// A fling under way: its speed, in pixels a second.
+    fling: Option<Point<f32>>,
 }
 
 impl WheelMotion {
@@ -90,6 +114,19 @@ impl WheelMotion {
             return None;
         }
         self.frame = Some(now);
+        if let Some(speed) = self.fling.as_mut() {
+            // The distance travelled over `dt` at a speed decaying by
+            // FRICTION: the integral of `v e^(-kt)`.
+            let decay = (-FRICTION * dt).exp();
+            let travelled = (1. - decay) / FRICTION;
+            let step = point(px(speed.x * travelled), px(speed.y * travelled));
+            speed.x *= decay;
+            speed.y *= decay;
+            if speed.x.hypot(speed.y) < STOPPED {
+                self.reset();
+            }
+            return Some(step);
+        }
         let decay = 1. - (-RATE * dt).exp();
         let mut advance = |rest: &mut f32| {
             let step = if rest.abs() <= 0.25 {
@@ -112,20 +149,73 @@ impl WheelMotion {
         self.frame.is_some()
     }
 
-    /// Drops any glide in progress.
+    /// Drops any glide or fling in progress.
     pub(crate) fn reset(&mut self) {
         *self = Self {
             viewport: self.viewport,
             scrolled: self.scrolled,
+            samples: std::mem::take(&mut self.samples),
             ..Self::default()
         };
     }
 
-    /// Precise scrolling input (a touchpad), which moves at once: drops any
-    /// glide in progress.
-    pub(crate) fn precise_input(&mut self) {
+    /// Precise scrolling input (a touchpad) of `delta`, which moves at once:
+    /// drops any glide or fling in progress, and is kept to measure a fling
+    /// by.
+    pub(crate) fn precise_input(&mut self, delta: Point<Pixels>, now: Instant) {
         self.reset();
         self.scrolled = true;
+        self.samples
+            .retain(|(at, _)| now.saturating_duration_since(*at).as_secs_f32() <= VELOCITY_WINDOW);
+        self.samples
+            .push((now, point(f32::from(delta.x), f32::from(delta.y))));
+    }
+
+    /// The fingers lifted at `now`: flings on at the speed of the last
+    /// [`VELOCITY_WINDOW`] of input, if that's fast enough. Whether it
+    /// flings.
+    pub(crate) fn fling(&mut self, now: Instant) -> bool {
+        let samples = std::mem::take(&mut self.samples);
+        let recent: Vec<_> = samples
+            .iter()
+            .filter(|(at, _)| now.saturating_duration_since(*at).as_secs_f32() <= VELOCITY_WINDOW)
+            .collect();
+        let (Some(first), true) = (recent.first(), recent.len() >= 2) else {
+            return false;
+        };
+        // Over the time the input took, from the first event's (whose
+        // distance was gathered before it) to the lift.
+        let span = now
+            .saturating_duration_since(first.0)
+            .as_secs_f32()
+            .max(1. / 120.);
+        let moved = recent
+            .iter()
+            .skip(1)
+            .fold(point(0., 0.), |sum, (_, d)| point(sum.x + d.x, sum.y + d.y));
+        let mut speed = point(moved.x / span, moved.y / span);
+        let fast = speed.x.hypot(speed.y);
+        if fast < MIN_FLING {
+            return false;
+        }
+        if fast > MAX_FLING {
+            speed = point(speed.x * MAX_FLING / fast, speed.y * MAX_FLING / fast);
+        }
+        self.rest = Point::default();
+        self.settle = None;
+        self.fling = Some(speed);
+        self.frame = Some(now);
+        self.scrolled = true;
+        true
+    }
+
+    /// A press in the container: a fling stops where it is, as a finger
+    /// on a moving page stops it.
+    pub(crate) fn press(&mut self) {
+        if self.fling.is_some() {
+            self.reset();
+        }
+        self.samples.clear();
     }
 
     /// The offset to show on the frame painted at `now`, given the offset
@@ -206,7 +296,7 @@ mod tests {
         let bigger = size(px(400.), px(600.));
         assert_eq!(motion.settle(at, end, bigger, done), None);
         // ...as does a touchpad scrolling past the end.
-        motion.precise_input();
+        motion.precise_input(point(px(0.), px(-4.)), done);
         assert_eq!(motion.settle(at, end, bigger, done), None);
     }
 
@@ -269,6 +359,51 @@ mod tests {
         let now = f32::from(motion.input(point(px(0.), px(60.)), start).y);
         let later = run(&mut motion, start);
         assert!((now + later - 60.).abs() < 0.01);
+    }
+
+    /// A swipe at `speed` pixels a second, an event every 8 ms for 80 ms,
+    /// the fingers lifting just after.
+    fn swipe(motion: &mut WheelMotion, start: Instant, speed: f32) -> Instant {
+        let mut at = start;
+        for _ in 0..10 {
+            at += Duration::from_millis(8);
+            motion.precise_input(point(px(0.), px(speed * 0.008)), at);
+        }
+        at + Duration::from_millis(4)
+    }
+
+    #[test]
+    fn a_fast_swipe_flings_on_and_slows_to_a_stop() {
+        let start = Instant::now();
+        let mut motion = WheelMotion::default();
+        let lift = swipe(&mut motion, start, -2000.);
+        assert!(motion.fling(lift));
+        let first = f32::from(motion.step(lift + Duration::from_millis(16)).unwrap().y);
+        assert!(
+            first < -20. && first > -40.,
+            "about 32 px a frame at first: {first}"
+        );
+        let later = run(&mut motion, lift + Duration::from_millis(16));
+        // Speed over friction: 2000 / 3 px in all, give or take the stop.
+        let total = first + later;
+        assert!(total < -600. && total > -700., "{total}");
+        assert!(!motion.is_moving());
+    }
+
+    #[test]
+    fn a_slow_lift_or_a_press_stops_where_it_is() {
+        let start = Instant::now();
+        let mut motion = WheelMotion::default();
+        let lift = swipe(&mut motion, start, -60.);
+        assert!(!motion.fling(lift));
+        assert!(!motion.is_moving());
+        let lift = swipe(&mut motion, lift, -3000.);
+        assert!(motion.fling(lift));
+        motion.press();
+        assert!(!motion.is_moving());
+        // Input long before the lift doesn't count.
+        let lift = swipe(&mut motion, lift, -3000.);
+        assert!(!motion.fling(lift + Duration::from_millis(500)));
     }
 
     #[test]

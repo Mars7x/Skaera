@@ -1,0 +1,712 @@
+//! The collections' tests: windowing, selection by press, key and rubber
+//! band, the keyboard and type-ahead, what screen readers hear, scrolling,
+//! the column header, and what a drag looks like.
+
+use super::*;
+use crate::a11y_tests::{all, find, press};
+use crate::input::CheckButton;
+use crate::style::Style;
+use skaero::prelude::*;
+use skaero::{
+    Context, Entity, FocusHandle, Modifiers, MouseButton, Render, Role, ScrollHandle, SharedString,
+    TestAppContext, UniformListScrollHandle, VisualTestContext, Window, div, point, px, size,
+};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+/// How the test view shows its items.
+#[derive(Clone, Copy, PartialEq)]
+enum Shown {
+    List,
+    Grid,
+    Table,
+}
+
+/// A view of `count` named items, keeping a selection as an app would.
+struct Files {
+    shown: Shown,
+    names: Rc<Vec<SharedString>>,
+    keys: Vec<usize>,
+    selection: Selection<usize>,
+    scroll: UniformListScrollHandle,
+    bar: ScrollBar,
+    focus: FocusHandle,
+    built: Rc<RefCell<Vec<usize>>>,
+    activated: Vec<usize>,
+    sorted: Option<(usize, SortOrder)>,
+}
+
+const ROW: f32 = 40.;
+const CELL: f32 = 100.;
+const GAP: f32 = 10.;
+
+fn name(index: usize) -> SharedString {
+    let fruit = ["apple", "banana", "cherry", "damson", "elder"];
+    format!("{}-{index:03}", fruit[index % fruit.len()]).into()
+}
+
+impl Files {
+    fn new(shown: Shown, count: usize, cx: &mut Context<Self>) -> Self {
+        Files {
+            shown,
+            names: Rc::new((0..count).map(name).collect()),
+            keys: (0..count).collect(),
+            selection: Selection::new(SelectionMode::Multiple),
+            scroll: UniformListScrollHandle::default(),
+            bar: ScrollBar::default(),
+            focus: cx.focus_handle(),
+            built: Rc::default(),
+            activated: Vec::new(),
+            sorted: Some((0, SortOrder::Ascending)),
+        }
+    }
+
+    fn chosen(&self) -> Vec<usize> {
+        let mut chosen: Vec<usize> = self.selection.selected().copied().collect();
+        chosen.sort();
+        chosen
+    }
+}
+
+impl Render for Files {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        self.built.borrow_mut().clear();
+        let count = self.keys.len();
+        let built = self.built.clone();
+        let item = cx.processor(move |files: &mut Files, index: usize, _, _| {
+            built.borrow_mut().push(index);
+            let label = files.names[index].clone();
+            let selected = files.selection.is_selected(&files.keys[index]);
+            match files.shown {
+                Shown::Table => Item::row(
+                    label.clone(),
+                    [
+                        div().child(label).into_any_element(),
+                        div().child("2 kB").into_any_element(),
+                    ],
+                )
+                .selected(selected),
+                _ => Item::new(label.clone(), div().child(label)).selected(selected),
+            }
+        });
+        let names = self.names.clone();
+        let on_select = cx.listener(|files, change: &SelectionChange, _, cx| {
+            files.selection.apply(change, &files.keys);
+            cx.notify();
+        });
+        let me = cx.entity().downgrade();
+        let on_activate = move |index: usize, _: &mut Window, cx: &mut skaero::App| {
+            me.update(cx, |files, cx| {
+                files.activated.push(index);
+                cx.notify();
+            })
+            .ok();
+        };
+        let on_sort = cx.listener(|files, column: &usize, _, cx| {
+            files.sorted = match files.sorted {
+                Some((at, SortOrder::Ascending)) if at == *column => {
+                    Some((at, SortOrder::Descending))
+                }
+                _ => Some((*column, SortOrder::Ascending)),
+            };
+            cx.notify();
+        });
+        let cursor = self.selection.cursor_index(&self.keys);
+        let view = match self.shown {
+            Shown::List => ListView::new("files", &self.scroll, count, ROW, item)
+                .label("Files")
+                .mode(SelectionMode::Multiple)
+                .cursor(cursor)
+                .focus(&self.focus)
+                .names(move |at| names[at].clone())
+                .on_select(on_select)
+                .on_activate(on_activate)
+                .build(&style, window, cx),
+            Shown::Grid => GridView::new(
+                "files",
+                &self.scroll,
+                count,
+                GridLayout::fixed(4, CELL, CELL, GAP),
+                item,
+            )
+            .label("Files")
+            .mode(SelectionMode::Multiple)
+            .cursor(cursor)
+            .focus(&self.focus)
+            .names(move |at| names[at].clone())
+            .on_select(on_select)
+            .on_activate(on_activate)
+            .build(&style, window, cx),
+            Shown::Table => ColumnView::new(
+                "files",
+                &self.scroll,
+                count,
+                ROW,
+                [
+                    Column::new("name", "Name"),
+                    Column::new("size", "Size").width(90.).end(),
+                ],
+                item,
+            )
+            .label("Files")
+            .mode(SelectionMode::Multiple)
+            .cursor(cursor)
+            .focus(&self.focus)
+            .sorted(self.sorted)
+            .on_sort(move |column, window, cx| on_sort(&column, window, cx))
+            .on_select(on_select)
+            .on_activate(on_activate)
+            .build(&style, window, cx),
+        };
+        let base = self.scroll.0.borrow().base_handle.clone();
+        div().size_full().child(
+            ScrolledWindow::new("area", &base, &self.bar)
+                .list(view)
+                .build(&style),
+        )
+    }
+}
+
+fn set_style(cx: &mut TestAppContext, light: bool, animations: bool) {
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme(
+            "Inter".into(),
+            light,
+            crate::style::DEFAULT_ACCENT,
+        ));
+        cx.set_animations_enabled(animations);
+    });
+}
+
+/// Draws again, as the next frame would.
+fn redraw(window: &mut VisualTestContext) {
+    window.update(|window, _| window.refresh());
+    window.run_until_parked();
+}
+
+fn open(
+    cx: &mut TestAppContext,
+    shown: Shown,
+    count: usize,
+    animations: bool,
+) -> (Entity<Files>, &mut VisualTestContext) {
+    set_style(cx, false, animations);
+    let (view, window) = cx.add_window_view(|_, cx| Files::new(shown, count, cx));
+    window.simulate_resize(size(px(460.), px(400.)));
+    window.run_until_parked();
+    // Uniform lists measure their rows as they're first drawn.
+    redraw(window);
+    (view, window)
+}
+
+/// The middle of item `index`'s place, in the window.
+fn item_at(
+    window: &mut VisualTestContext,
+    files: &Entity<Files>,
+    index: usize,
+) -> skaero::Point<skaero::Pixels> {
+    let view = window.debug_bounds("files").expect("the view");
+    let (shown, offset) = files.read_with(window, |files, _| {
+        (files.shown, files.scroll.0.borrow().base_handle.offset())
+    });
+    let at = match shown {
+        Shown::Grid => point(
+            px((index % 4) as f32 * (CELL + GAP) + CELL / 2.),
+            px((index / 4) as f32 * (CELL + GAP) + CELL / 2.),
+        ),
+        // A table's rows are under its header, and its padding.
+        Shown::Table => point(
+            px(100.),
+            px(column_view::HEADER_HEIGHT + 4. + index as f32 * ROW + ROW / 2.),
+        ),
+        Shown::List => point(px(100.), px(index as f32 * ROW + ROW / 2.)),
+    };
+    view.origin + at + offset
+}
+
+fn click_item(
+    window: &mut VisualTestContext,
+    files: &Entity<Files>,
+    index: usize,
+    modifiers: Modifiers,
+) {
+    let at = item_at(window, files, index);
+    window.simulate_click(at, modifiers);
+    window.run_until_parked();
+}
+
+fn chosen(window: &mut VisualTestContext, files: &Entity<Files>) -> Vec<usize> {
+    files.read_with(window, |files, _| files.chosen())
+}
+
+// Windowing.
+
+#[skaero::test]
+fn a_long_list_builds_only_the_rows_in_view(cx: &mut TestAppContext) {
+    let (files, window) = open(cx, Shown::List, 5000, false);
+    let built = files.read_with(window, |files, _| files.built.borrow().clone());
+    assert!(!built.is_empty() && built.len() < 20, "{}", built.len());
+    assert_eq!(built[0], 0);
+    // Scrolled far down, the rows there are built, and none from the top.
+    files.update(window, |files, _| {
+        files
+            .scroll
+            .0
+            .borrow()
+            .base_handle
+            .set_offset(point(px(0.), px(-100_000.)))
+    });
+    redraw(window);
+    let built = files.read_with(window, |files, _| files.built.borrow().clone());
+    assert!(built.len() < 20, "{}", built.len());
+    // (The first row is built each frame too, alone, for the uniform list
+    // to measure a row by.)
+    assert!(
+        built.iter().all(|at| *at == 0 || (2490..2520).contains(at)),
+        "{built:?}"
+    );
+    assert!(built.iter().any(|at| (2490..2520).contains(at)));
+}
+
+#[skaero::test]
+fn a_grid_builds_only_the_rows_in_view(cx: &mut TestAppContext) {
+    let (files, window) = open(cx, Shown::Grid, 4000, false);
+    let built = files.read_with(window, |files, _| files.built.borrow().clone());
+    // Four rows of four in 400 points, and a little over.
+    assert!(built.len() <= 24 && built.len() >= 12, "{}", built.len());
+}
+
+struct Page {
+    lazy: LazyRows,
+    scroll: ScrollHandle,
+    built: Rc<RefCell<Vec<usize>>>,
+}
+
+impl Render for Page {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        let built = self.built.clone();
+        built.borrow_mut().clear();
+        let grid = GridView::new(
+            "covers",
+            Windowing::in_page(&self.lazy, &self.scroll),
+            3000,
+            GridLayout::fixed(3, 100., 150., 20.),
+            move |index, _, _| {
+                built.borrow_mut().push(index);
+                Item::new(format!("Game {index}"), div())
+            },
+        )
+        .mode(SelectionMode::None)
+        .fill(None)
+        .build(&style, window, cx);
+        div()
+            .id("page")
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .child(div().h(px(300.)).child("Header"))
+            .child(grid)
+    }
+}
+
+#[skaero::test]
+fn rows_in_a_page_are_built_near_the_screen(cx: &mut TestAppContext) {
+    set_style(cx, false, false);
+    let (page, window) = cx.add_window_view(|_, _| Page {
+        lazy: LazyRows::default(),
+        scroll: ScrollHandle::new(),
+        built: Rc::default(),
+    });
+    window.simulate_resize(size(px(400.), px(600.)));
+    window.run_until_parked();
+    redraw(window);
+    let built = page.read_with(window, |page, _| page.built.borrow().len());
+    // A couple of chunks of eight rows of three, not a thousand rows.
+    assert!(built > 0 && built <= 3 * 8 * 3, "{built}");
+}
+
+// Selection.
+
+#[skaero::test]
+fn presses_select_toggle_and_extend(cx: &mut TestAppContext) {
+    let (files, window) = open(cx, Shown::List, 50, false);
+    click_item(window, &files, 2, Modifiers::default());
+    assert_eq!(chosen(window, &files), [2]);
+    click_item(window, &files, 4, Modifiers::control());
+    assert_eq!(chosen(window, &files), [2, 4]);
+    click_item(window, &files, 6, Modifiers::shift());
+    assert_eq!(chosen(window, &files), [4, 5, 6]);
+    // A plain press on one of several selected keeps them all until it's
+    // let go, then selects only it.
+    click_item(window, &files, 5, Modifiers::default());
+    assert_eq!(chosen(window, &files), [5]);
+}
+
+#[skaero::test]
+fn a_double_click_activates(cx: &mut TestAppContext) {
+    let (files, window) = open(cx, Shown::List, 50, false);
+    let at = item_at(window, &files, 3);
+    window.simulate_click(at, Modifiers::default());
+    window.simulate_event(skaero::MouseDownEvent {
+        button: MouseButton::Left,
+        position: at,
+        modifiers: Modifiers::default(),
+        click_count: 2,
+        first_mouse: false,
+    });
+    window.simulate_event(skaero::MouseUpEvent {
+        button: MouseButton::Left,
+        position: at,
+        modifiers: Modifiers::default(),
+        click_count: 2,
+    });
+    window.run_until_parked();
+    files.read_with(window, |files, _| assert_eq!(files.activated, [3]));
+}
+
+#[skaero::test]
+fn a_rubber_band_selects_what_it_touches(cx: &mut TestAppContext) {
+    // Six items in a grid of four: the room under the second row is empty.
+    let (files, window) = open(cx, Shown::Grid, 6, false);
+    let view = window.debug_bounds("files").unwrap();
+    let start = view.origin + point(px(390.), px(300.));
+    window.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
+    redraw(window);
+    // Up and left over items 1, 2 and 3, and 5 (the second row's second).
+    let end = view.origin + point(px(150.), px(50.));
+    window.simulate_mouse_move(end, Some(MouseButton::Left), Modifiers::default());
+    window.run_until_parked();
+    assert_eq!(chosen(window, &files), [1, 2, 3, 5]);
+    window.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
+    window.run_until_parked();
+    // A press on empty space selects nothing.
+    window.simulate_click(start, Modifiers::default());
+    window.run_until_parked();
+    assert_eq!(chosen(window, &files), Vec::<usize>::new());
+}
+
+// The keyboard.
+
+#[skaero::test]
+fn the_keyboard_moves_selects_and_activates(cx: &mut TestAppContext) {
+    let (files, window) = open(cx, Shown::Grid, 40, false);
+    files.update_in(window, |files, window, _| files.focus.focus(window));
+    window.simulate_keystrokes("right");
+    assert_eq!(chosen(window, &files), [0]);
+    window.simulate_keystrokes("down");
+    assert_eq!(chosen(window, &files), [4]);
+    window.simulate_keystrokes("shift-right shift-right");
+    assert_eq!(chosen(window, &files), [4, 5, 6]);
+    window.simulate_keystrokes("ctrl-down ctrl-space");
+    assert_eq!(chosen(window, &files), [4, 5, 6, 10]);
+    window.simulate_keystrokes("end");
+    assert_eq!(chosen(window, &files), [39]);
+    redraw(window);
+    // Far down, it scrolled to show it.
+    let offset = files.read_with(window, |files, _| {
+        files.scroll.0.borrow().base_handle.offset().y
+    });
+    assert!(offset < px(-500.), "{offset:?}");
+    press(window, "enter");
+    files.read_with(window, |files, _| assert_eq!(files.activated, [39]));
+    window.simulate_keystrokes("ctrl-a");
+    assert_eq!(chosen(window, &files).len(), 40);
+    window.simulate_keystrokes("escape");
+    assert!(chosen(window, &files).is_empty());
+}
+
+#[skaero::test]
+fn typing_a_name_goes_to_it(cx: &mut TestAppContext) {
+    let (files, window) = open(cx, Shown::List, 40, false);
+    files.update_in(window, |files, window, _| files.focus.focus(window));
+    window.simulate_keystrokes("c");
+    assert_eq!(chosen(window, &files), [2]);
+    // Again: the next that starts so.
+    window.simulate_keystrokes("c");
+    assert_eq!(chosen(window, &files), [7]);
+}
+
+// What screen readers hear.
+
+#[skaero::test]
+fn a_list_says_its_items_their_places_and_whats_selected(cx: &mut TestAppContext) {
+    let (files, window) = open(cx, Shown::List, 300, false);
+    click_item(window, &files, 1, Modifiers::default());
+    files.update_in(window, |files, window, _| files.focus.focus(window));
+    window.simulate_keystrokes("shift-down");
+    redraw(window);
+    let nodes = window.a11y_tree_with_ids();
+    let list = nodes
+        .iter()
+        .find(|(_, node)| node.role() == Role::List)
+        .map(|(_, node)| node.clone())
+        .expect("a list");
+    assert_eq!(list.label(), Some("Files"));
+    assert!(list.is_multiselectable());
+    let items: Vec<_> = nodes
+        .iter()
+        .filter(|(_, node)| node.role() == Role::ListItem)
+        .collect();
+    assert!(items.len() < 20, "only what's drawn: {}", items.len());
+    let label = |index: usize| name(index).to_string();
+    let (second, node) = items
+        .iter()
+        .find(|(_, node)| node.label() == Some(label(2).as_str()))
+        .unwrap();
+    assert_eq!(node.is_selected(), Some(true));
+    assert_eq!(node.position_in_set(), Some(3));
+    assert_eq!(node.size_of_set(), Some(300));
+    let unselected = items
+        .iter()
+        .find(|(_, node)| node.label() == Some(label(5).as_str()))
+        .unwrap();
+    assert_eq!(unselected.1.is_selected(), Some(false));
+    // The keyboard's place is the list's current item.
+    assert_eq!(list.active_descendant(), Some(*second));
+    assert_eq!(
+        window.a11y_focused().map(|node| node.role()),
+        Some(Role::List)
+    );
+}
+
+#[skaero::test]
+fn a_grid_says_its_rows_and_cells(cx: &mut TestAppContext) {
+    let (files, window) = open(cx, Shown::Grid, 10, false);
+    click_item(window, &files, 5, Modifiers::default());
+    let nodes = window.a11y_tree();
+    let grid = all(&nodes, Role::Grid);
+    assert_eq!(grid.len(), 1);
+    assert_eq!(grid[0].row_count(), Some(3));
+    assert_eq!(grid[0].column_count(), Some(4));
+    assert_eq!(all(&nodes, Role::Row).len(), 3);
+    let cell = find(&nodes, Role::GridCell, &name(5));
+    assert_eq!(cell.row_index(), Some(1));
+    assert_eq!(cell.column_index(), Some(1));
+    assert_eq!(cell.is_selected(), Some(true));
+}
+
+#[skaero::test]
+fn a_table_says_its_header_rows_and_cells(cx: &mut TestAppContext) {
+    let (files, window) = open(cx, Shown::Table, 20, false);
+    let nodes = window.a11y_tree();
+    let table = all(&nodes, Role::Table);
+    assert_eq!(table[0].row_count(), Some(21));
+    assert_eq!(table[0].column_count(), Some(2));
+    let name_column = find(&nodes, Role::ColumnHeader, "Name");
+    assert_eq!(
+        name_column.sort_direction(),
+        Some(skaero::accesskit::SortDirection::Ascending)
+    );
+    assert!(
+        find(&nodes, Role::ColumnHeader, "Size")
+            .sort_direction()
+            .is_none()
+    );
+    find(&nodes, Role::Row, &name(3));
+    assert!(all(&nodes, Role::Cell).len() >= 2 * 8);
+    // A press on the sorted column reverses it; on another, sorts by it.
+    let name_at = window.debug_bounds("name").unwrap().center();
+    window.simulate_click(name_at, Modifiers::default());
+    window.run_until_parked();
+    files.read_with(window, |files, _| {
+        assert_eq!(files.sorted, Some((0, SortOrder::Descending)))
+    });
+    let size_at = window.debug_bounds("size").unwrap().center();
+    window.simulate_click(size_at, Modifiers::default());
+    window.run_until_parked();
+    files.read_with(window, |files, _| {
+        assert_eq!(files.sorted, Some((1, SortOrder::Ascending)))
+    });
+    // A row is selected by a press below the header.
+    click_item(window, &files, 2, Modifiers::default());
+    assert_eq!(chosen(window, &files), [2]);
+}
+
+// Scrolling.
+
+#[skaero::test]
+fn the_scrollbar_shows_while_scrolling_and_its_track_takes_the_area_there(cx: &mut TestAppContext) {
+    let (files, window) = open(cx, Shown::List, 500, false);
+    let bar = files.read_with(window, |files, _| files.bar.clone());
+    let strip = window.debug_bounds("area-scrollbar").expect("a scrollbar");
+    assert_eq!(strip.size.width, px(scrollbar::HIT_WIDTH));
+    assert_eq!(bar.opacity(), 0., "still: hidden");
+    window.simulate_event(skaero::ScrollWheelEvent {
+        position: strip.center() - point(px(100.), px(0.)),
+        delta: skaero::ScrollDelta::Pixels(point(px(0.), px(-120.))),
+        ..Default::default()
+    });
+    redraw(window);
+    assert!(bar.opacity() > 0., "scrolling shows it");
+    // A press low on the track takes the area most of the way down.
+    let low = point(strip.center().x, strip.bottom() - px(4.));
+    window.simulate_mouse_move(low, None, Modifiers::default());
+    window.simulate_mouse_down(low, MouseButton::Left, Modifiers::default());
+    redraw(window);
+    assert!(bar.is_wide(), "under the pointer and dragged, it widens");
+    window.simulate_mouse_up(low, MouseButton::Left, Modifiers::default());
+    redraw(window);
+    let offset = files.read_with(window, |files, _| {
+        files.scroll.0.borrow().base_handle.offset().y
+    });
+    assert!(offset < px(-15_000.), "{offset:?}");
+}
+
+#[skaero::test]
+fn a_glide_eases_with_animations_and_jumps_without(cx: &mut TestAppContext) {
+    for animations in [false, true] {
+        let (files, window) = open(cx, Shown::List, 500, animations);
+        let handle = files.read_with(window, |files, _| {
+            files.scroll.0.borrow().base_handle.clone()
+        });
+        handle.glide_by(point(px(0.), px(-400.)));
+        window.update(|window, _| window.refresh());
+        window.run_until_parked();
+        let first = handle.offset().y;
+        if animations {
+            assert!(first > px(-400.) && first < px(0.), "{first:?}");
+        } else {
+            assert_eq!(first, px(-400.));
+        }
+    }
+}
+
+// Checks over pictures, and drags.
+
+struct Picked(bool);
+
+impl Render for Picked {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        let toggle = cx.listener(|picked, on: &bool, _, cx| {
+            picked.0 = *on;
+            cx.notify();
+        });
+        div().size_full().child(
+            CheckButton::new("pick", self.0)
+                .over_picture(true)
+                .size(22.)
+                .label("Select harbour-dawn.jpg")
+                .on_toggle(toggle)
+                .build(&style, cx),
+        )
+    }
+}
+
+#[skaero::test]
+fn a_check_over_a_picture_is_still_a_check_box(cx: &mut TestAppContext) {
+    set_style(cx, true, false);
+    let (picked, window) = cx.add_window_view(|_, _| Picked(false));
+    window.run_until_parked();
+    let at = window.debug_bounds("pick").unwrap();
+    assert_eq!(at.size.height, px(22.));
+    window.simulate_click(at.origin + point(px(11.), px(11.)), Modifiers::default());
+    window.run_until_parked();
+    picked.read_with(window, |picked, _| assert!(picked.0));
+    let nodes = window.a11y_tree();
+    let check = find(&nodes, Role::CheckBox, "Select harbour-dawn.jpg");
+    assert_eq!(check.toggled(), Some(skaero::Toggled::True));
+}
+
+struct Dragging;
+
+impl Render for Dragging {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        div()
+            .size_full()
+            .p(px(40.))
+            .child(
+                DragIcon::new(div().size_full().bg(style.accent), (52., 64.))
+                    .behind([div(), div(), div()])
+                    .count(3)
+                    .copying(true)
+                    .label("Copy to Trips")
+                    .build(&style),
+            )
+            .child(
+                div()
+                    .relative()
+                    .w(px(300.))
+                    .h(px(100.))
+                    .child(DropZone::new("Drop to copy into Empty folder").build(&style)),
+            )
+    }
+}
+
+#[skaero::test]
+fn a_drag_icon_shows_its_count_copy_mark_and_label(cx: &mut TestAppContext) {
+    set_style(cx, false, false);
+    let (_, window) = cx.add_window_view(|_, _| Dragging);
+    window.run_until_parked();
+    for part in [
+        "drag-icon",
+        "drag-count",
+        "drag-copy",
+        "drag-label",
+        "drop-zone",
+    ] {
+        assert!(window.debug_bounds(part).is_some(), "no {part}");
+    }
+    let icon = window.debug_bounds("drag-icon").unwrap();
+    assert_eq!(icon.size, size(px(52.), px(64.)));
+}
+
+#[skaero::test]
+fn a_touchpad_swipe_flings_on_after_the_fingers_lift(cx: &mut TestAppContext) {
+    let (files, window) = open(cx, Shown::List, 500, true);
+    let view = window.debug_bounds("files").unwrap().center();
+    let swipe = |phase: skaero::TouchPhase, dy: f32| skaero::ScrollWheelEvent {
+        position: view,
+        delta: skaero::ScrollDelta::Pixels(point(px(0.), px(dy))),
+        modifiers: Modifiers::default(),
+        touch_phase: phase,
+    };
+    for _ in 0..5 {
+        window.simulate_event(swipe(skaero::TouchPhase::Moved, -20.));
+    }
+    window.run_until_parked();
+    let offset = |window: &mut VisualTestContext| {
+        files.read_with(window, |files, _| {
+            files.scroll.0.borrow().base_handle.offset().y
+        })
+    };
+    let lifted = offset(window);
+    assert_eq!(lifted, px(-100.));
+    window.simulate_event(swipe(skaero::TouchPhase::Ended, 0.));
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    redraw(window);
+    assert!(
+        offset(window) < lifted,
+        "it carried on: {:?}",
+        offset(window)
+    );
+}
+
+#[skaero::test]
+fn the_keyboards_place_is_dropped_while_scrolled_out_of_view(cx: &mut TestAppContext) {
+    let (files, window) = open(cx, Shown::List, 500, false);
+    click_item(window, &files, 1, Modifiers::default());
+    files.update_in(window, |files, window, _| files.focus.focus(window));
+    redraw(window);
+    let list = |window: &mut VisualTestContext| {
+        window
+            .a11y_tree()
+            .into_iter()
+            .find(|node| node.role() == Role::List)
+            .unwrap()
+    };
+    assert!(list(window).active_descendant().is_some());
+    files.update(window, |files, _| {
+        files
+            .scroll
+            .0
+            .borrow()
+            .base_handle
+            .set_offset(point(px(0.), px(-10_000.)))
+    });
+    redraw(window);
+    assert_eq!(list(window).active_descendant(), None);
+}

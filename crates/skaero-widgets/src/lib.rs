@@ -51,6 +51,10 @@
 //! - [`feedback`]: feedback and identity: [`StatusPage`], [`Banner`],
 //!   [`Tooltip`], [`Avatar`] (with its [`Presence`] dot), [`Badge`] and
 //!   [`Tag`], and [`ProgressRow`].
+//! - [`collections`]: [`ScrolledWindow`] and its [`ScrollBar`],
+//!   [`ListView`], [`GridView`] and [`ColumnView`] with their
+//!   [`Selection`], [`LazyRows`] for long lists in a page, and drag and
+//!   drop's [`DragIcon`], [`drop_highlight`] and [`DropZone`].
 //!
 //! Widgets keep no app state: they take plain data and callbacks, and keep
 //! their own state (hover, press, springs, fades) in Skaero's element state.
@@ -69,6 +73,7 @@ extern crate skaero_core as skaero;
 mod a11y_tests;
 pub mod about;
 pub mod button;
+pub mod collections;
 pub mod desktop;
 pub mod dialog;
 pub mod feedback;
@@ -93,6 +98,11 @@ pub mod window;
 
 pub use about::AboutDialog;
 pub use button::{Button, ButtonRole, ButtonSize};
+pub use collections::{
+    Column, ColumnView, ColumnViewHeader, DragIcon, DropTarget, DropZone, GridLayout, GridView,
+    Item, LazyLayout, LazyRows, ListView, ScrollBar, Scrolled, ScrolledWindow, Selection,
+    SelectionChange, SelectionMode, SortOrder, Windowing, drop_highlight,
+};
 pub use desktop::Desktop;
 pub use dialog::{AlertDialog, Dialog};
 pub use feedback::{

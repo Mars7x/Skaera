@@ -30,6 +30,10 @@ name = "backdrop_blur"
 path = "backdrop_blur.rs"
 
 [[example]]
+name = "collections"
+path = "collections.rs"
+
+[[example]]
 name = "controls"
 path = "controls.rs"
 

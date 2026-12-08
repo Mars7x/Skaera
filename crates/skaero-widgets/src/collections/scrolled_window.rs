@@ -1,0 +1,200 @@
+//! A scrolled area, as GTK's `GtkScrolledWindow`: its content scrolls
+//! under an overlay scrollbar ([`ScrollBar`]), with a soft shadow along an
+//! edge that content has scrolled past (the top, once it's scrolled down;
+//! the foot, while there's more below), as libadwaita's undershoot shows.
+//!
+//! The scrolling is Skaero's own: a mouse wheel's notch glides in over a
+//! few frames, a touchpad moves at once, and a touchpad's fingers lifting
+//! mid-swipe fling the content on, slowing to a stop (kinetic scrolling).
+//! [`ScrollHandle::glide_by`] and [`ScrollHandle::glide_to`] ease it
+//! there from code, as the keyboard moving through a list does. With
+//! animations off, every move is at once and the shadows come and go at
+//! once.
+//!
+//! Screen readers hear only its content; the keyboard scrolls it by
+//! moving through what's in it.
+//!
+//! The area holds children laid out in a column ([`ScrolledWindow::child`]),
+//! or a list that scrolls itself ([`ScrolledWindow::list`]: a
+//! [`crate::ListView`] or [`crate::GridView`] scrolling through the same
+//! handle).
+
+use super::scrollbar::{ScrollBar, Scrolled};
+use crate::style::Style;
+use skaero::prelude::*;
+use skaero::{
+    AnyElement, App, Div, ElementId, ScrollHandle, SharedString, Stateful, Window, div, px,
+};
+
+/// How tall an edge's shadow is.
+pub const SHADOW_HEIGHT: f32 = 14.;
+
+enum Content {
+    /// Children of the area, which scrolls them.
+    Children(Vec<AnyElement>),
+    /// A list scrolling itself through the area's handle.
+    List(AnyElement),
+}
+
+/// A scrolled area: `ScrolledWindow::new(id, &scroll, &bar).child(..)`.
+#[derive(IntoElement)]
+pub struct ScrolledWindow {
+    id: SharedString,
+    scroll: ScrollHandle,
+    bar: ScrollBar,
+    content: Content,
+    shadows: (bool, bool),
+    horizontal: bool,
+    palette: Option<Style>,
+}
+
+impl ScrolledWindow {
+    /// The area called `id` (its element id and debug selector; the
+    /// scrollbar's is `{id}-scrollbar`), scrolled through `scroll`, with
+    /// `bar` its scrollbar. The view keeps both, so the area holds its
+    /// place and the bar its fade between frames.
+    pub fn new(id: impl Into<SharedString>, scroll: &ScrollHandle, bar: &ScrollBar) -> Self {
+        ScrolledWindow {
+            id: id.into(),
+            scroll: scroll.clone(),
+            bar: bar.clone(),
+            content: Content::Children(Vec::new()),
+            shadows: (true, true),
+            horizontal: false,
+            palette: None,
+        }
+    }
+
+    /// Adds a child, under any earlier one.
+    pub fn child(mut self, child: impl IntoElement) -> Self {
+        if let Content::Children(children) = &mut self.content {
+            children.push(child.into_any_element());
+        }
+        self
+    }
+
+    /// Adds children, under any earlier ones.
+    pub fn children(mut self, more: impl IntoIterator<Item = impl IntoElement>) -> Self {
+        if let Content::Children(children) = &mut self.content {
+            children.extend(more.into_iter().map(IntoElement::into_any_element));
+        }
+        self
+    }
+
+    /// A list that scrolls itself through the area's handle (a
+    /// [`crate::ListView`] or [`crate::GridView`] given the same one), in
+    /// place of children.
+    pub fn list(mut self, list: impl IntoElement) -> Self {
+        self.content = Content::List(list.into_any_element());
+        self
+    }
+
+    /// Whether the top and the foot cast their shadows (both, unless said):
+    /// off where a [`crate::ToolbarView`] given the same scroll casts its own.
+    pub fn shadows(mut self, top: bool, bottom: bool) -> Self {
+        self.shadows = (top, bottom);
+        self
+    }
+
+    /// Scrolls sideways too (the bar is only drawn up the side).
+    pub fn horizontal(mut self, horizontal: bool) -> Self {
+        self.horizontal = horizontal;
+        self
+    }
+
+    /// Draws it in this palette rather than the window's.
+    pub fn palette(mut self, style: &Style) -> Self {
+        self.palette = Some(style.clone());
+        self
+    }
+
+    /// The area drawn in `style`: a `relative` box filling what it's given.
+    pub fn build(self, style: &Style) -> Stateful<Div> {
+        let ScrolledWindow {
+            id,
+            scroll,
+            bar,
+            content,
+            shadows: (top, bottom),
+            horizontal,
+            palette,
+        } = self;
+        let style = palette.as_ref().unwrap_or(style);
+        let part = |name: &str| SharedString::from(format!("{id}-{name}"));
+        let shadow = crate::window::shadow_colour(style);
+        let body = match content {
+            Content::Children(children) => div()
+                .id(ElementId::Name(part("content")))
+                .size_full()
+                .overflow_y_scroll()
+                .when(horizontal, |area| area.overflow_x_scroll())
+                .track_scroll(&scroll)
+                .children(children)
+                .into_any_element(),
+            Content::List(list) => list,
+        };
+        let edge = |name: &str, edge: skaero::ShadowEdge| {
+            skaero::scroll_shadow(part(name), scroll.clone(), edge, shadow)
+                .absolute()
+                .left_0()
+                .right_0()
+                .h(px(SHADOW_HEIGHT))
+        };
+        let selector = id.clone();
+        div()
+            .id(ElementId::Name(id.clone()))
+            .debug_selector(move || selector.to_string())
+            .relative()
+            .size_full()
+            .min_h_0()
+            .min_w_0()
+            .overflow_hidden()
+            .child(body)
+            .when(top, |area| {
+                area.child(edge("top-shadow", skaero::ShadowEdge::Top).top_0())
+            })
+            .when(bottom, |area| {
+                area.child(edge("bottom-shadow", skaero::ShadowEdge::Bottom).bottom_0())
+            })
+            .children(bar.overlay(scroll, part("scrollbar"), style))
+    }
+}
+
+impl RenderOnce for ScrolledWindow {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        self.build(&style)
+    }
+}
+
+/// Scrolls `scrolled` by as little as brings `top..bottom` (in the area's
+/// own coordinates: 0 its content's top) into view, eased as the keyboard
+/// moving through a list is. Nothing when it's already in view; something
+/// taller than the area shows its top.
+pub fn reveal(scroll: &ScrollHandle, top: f32, bottom: f32) {
+    if let Some(to) = reveal_offset(scroll, top, bottom) {
+        let at = scroll.offset();
+        scroll.glide_to(skaero::point(at.x, px(to)));
+    }
+}
+
+/// The offset [`reveal`] glides `scroll` to (0 at the top, negative
+/// scrolled down), or `None` when `top..bottom` is already in view: for an
+/// app that moves there itself, such as at once while its own motion
+/// setting is off.
+pub fn reveal_offset(scroll: &ScrollHandle, top: f32, bottom: f32) -> Option<f32> {
+    let viewport = scroll.viewport();
+    let shown = -Scrolled::offset(scroll);
+    let to = if top < shown || bottom - top > viewport {
+        top
+    } else if bottom > shown + viewport {
+        bottom - viewport
+    } else {
+        return None;
+    };
+    // Before the area's first layout its range is unknown (0): not held
+    // to it then.
+    let range = Scrolled::range(scroll);
+    let to = if range > 0. { to.min(range) } else { to }.max(0.);
+    Some(-to)
+}

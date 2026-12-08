@@ -1186,6 +1186,32 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         self
     }
 
+    /// Set whether several of this element's items can be selected at
+    /// once: a list or grid with a multiple selection.
+    fn aria_multiselectable(mut self, multiselectable: bool) -> Self {
+        self.interactivity().aria_multiselectable = Some(multiselectable);
+        self
+    }
+
+    /// Set how the column this element heads is sorted: a column view's
+    /// header.
+    fn aria_sort(mut self, direction: accesskit::SortDirection) -> Self {
+        self.interactivity().aria_sort = Some(direction);
+        self
+    }
+
+    /// Set which of this element's items the keyboard is on, while this
+    /// element itself has the focus: a list's or grid's current item. The
+    /// item is the descendant reached by `path`, each id one of an element
+    /// with an id of its own on the way (a grid's row, then its cell).
+    /// Screen readers follow it as they would the focus. It's dropped
+    /// while that item isn't drawn (scrolled out of a windowed list).
+    fn aria_active_descendant(mut self, path: impl IntoIterator<Item = ElementId>) -> Self {
+        let path: Vec<ElementId> = path.into_iter().collect();
+        self.interactivity().aria_active_descendant = (!path.is_empty()).then_some(path);
+        self
+    }
+
     /// Set whether this element is disabled: shown, but not usable.
     fn aria_disabled(mut self, disabled: bool) -> Self {
         self.interactivity().aria_disabled = Some(disabled);
@@ -1563,6 +1589,10 @@ impl Element for Div {
     fn a11y_described_by(&self) -> Option<ElementId> {
         self.interactivity.aria_described_by.clone()
     }
+
+    fn a11y_active_descendant(&self) -> Option<Vec<ElementId>> {
+        self.interactivity.aria_active_descendant.clone()
+    }
     fn request_layout(
         &mut self,
         global_id: Option<&GlobalElementId>,
@@ -1808,6 +1838,9 @@ pub struct Interactivity {
     pub(crate) aria_has_popup: Option<accesskit::HasPopup>,
     pub(crate) aria_keyboard_shortcut: Option<SharedString>,
     pub(crate) aria_described_by: Option<ElementId>,
+    pub(crate) aria_active_descendant: Option<Vec<ElementId>>,
+    pub(crate) aria_multiselectable: Option<bool>,
+    pub(crate) aria_sort: Option<accesskit::SortDirection>,
     pub(crate) aria_hidden: Option<bool>,
 
     #[cfg(any(feature = "inspector", debug_assertions))]
@@ -2054,6 +2087,34 @@ impl Interactivity {
             // Move this frame's share of a mouse-wheel glide
             // (`super::wheel_motion`), and keep frames coming while it lasts.
             let mut scroll_offset = scroll_offset.borrow_mut();
+            // A glide asked for through the handle (`ScrollHandle::glide_by`)
+            // starts as a wheel's notch would.
+            let (asked, replaces) = tracked_scroll_handle
+                .as_deref_mut()
+                .map(|state| {
+                    (
+                        mem::take(&mut state.glide),
+                        mem::take(&mut state.glide_replaces),
+                    )
+                })
+                .unwrap_or_default();
+            if let Some(motion) = self.wheel_motion.as_ref().filter(|_| replaces) {
+                motion.borrow_mut().reset();
+            }
+            if asked != Point::default() {
+                match self.wheel_motion.as_ref() {
+                    Some(motion) if cx.animations_enabled() => {
+                        let now = motion.borrow_mut().input(asked, std::time::Instant::now());
+                        scroll_offset.x += now.x;
+                        scroll_offset.y += now.y;
+                        window.request_animation_frame();
+                    }
+                    _ => {
+                        scroll_offset.x += asked.x;
+                        scroll_offset.y += asked.y;
+                    }
+                }
+            }
             if let Some(motion) = self.wheel_motion.as_ref() {
                 let mut motion = motion.borrow_mut();
                 if let Some(step) = motion.step(std::time::Instant::now()) {
@@ -2785,6 +2846,16 @@ impl Interactivity {
     ) {
         if let Some(scroll_offset) = self.scroll_offset.clone() {
             let wheel_motion = self.wheel_motion.clone();
+            // A press on content that's flinging stops it where it is
+            // (`super::wheel_motion`).
+            if let Some(motion) = wheel_motion.clone() {
+                let pressed = hitbox.clone();
+                window.on_mouse_event(move |_: &MouseDownEvent, phase, window, _| {
+                    if phase == DispatchPhase::Capture && pressed.is_hovered(window) {
+                        motion.borrow_mut().press();
+                    }
+                });
+            }
             let overflow = style.overflow;
             let allow_concurrent_scroll = style.allow_concurrent_scroll;
             let restrict_scroll_to_axis = style.restrict_scroll_to_axis;
@@ -2822,12 +2893,15 @@ impl Interactivity {
                     }
                     // A mouse wheel's notch glides in over a few frames
                     // (`super::wheel_motion`); precise devices move at once and
-                    // cancel a glide.
+                    // cancel a glide, and their fingers lifting fling on.
                     let mut gliding = false;
                     if let Some(motion) = wheel_motion.as_ref() {
                         let mut motion = motion.borrow_mut();
-                        if event.delta.precise() {
-                            motion.precise_input();
+                        let now = std::time::Instant::now();
+                        if event.touch_phase == crate::TouchPhase::Ended {
+                            gliding = cx.animations_enabled() && motion.fling(now);
+                        } else if event.delta.precise() {
+                            motion.precise_input(point(delta_x, delta_y), now);
                         } else {
                             let now =
                                 motion.input(point(delta_x, delta_y), std::time::Instant::now());
@@ -3038,6 +3112,12 @@ impl Interactivity {
         }
         if self.aria_hidden == Some(true) {
             node.set_hidden();
+        }
+        if self.aria_multiselectable == Some(true) {
+            node.set_multiselectable();
+        }
+        if let Some(direction) = self.aria_sort {
+            node.set_sort_direction(direction);
         }
         if !self.click_listeners.is_empty() {
             node.add_action(accesskit::Action::Click);
@@ -3446,6 +3526,10 @@ where
         self.element.a11y_described_by()
     }
 
+    fn a11y_active_descendant(&self) -> Option<Vec<ElementId>> {
+        self.element.a11y_active_descendant()
+    }
+
     fn request_layout(
         &mut self,
         id: Option<&GlobalElementId>,
@@ -3548,6 +3632,11 @@ struct ScrollHandleState {
     scroll_to_bottom: bool,
     overflow: Point<Overflow>,
     active_item: Option<ScrollActiveItem>,
+    /// Distance asked to glide by ([`ScrollHandle::glide_by`]), taken on
+    /// the next frame.
+    glide: Point<Pixels>,
+    /// Whether that glide replaces one under way ([`ScrollHandle::glide_to`]).
+    glide_replaces: bool,
 }
 
 #[derive(Default, Debug, Clone, Copy)]
@@ -3705,6 +3794,28 @@ impl ScrollHandle {
     pub fn scroll_to_bottom(&self) {
         let mut state = self.0.borrow_mut();
         state.scroll_to_bottom = true;
+    }
+
+    /// Scrolls by `delta` (negative to go down, as offsets are), easing
+    /// there as a mouse wheel's notch does (`super::wheel_motion`): a
+    /// tenth at once, the rest over the next few frames. At once while the
+    /// app's animations are off. For moving the keyboard's place into
+    /// view, a press on a scrollbar's track, or a wheel turned beside the
+    /// area. Taken when the area is next drawn, so the caller asks for a
+    /// frame (`cx.notify()` or `window.refresh()`).
+    pub fn glide_by(&self, delta: Point<Pixels>) {
+        let mut state = self.0.borrow_mut();
+        state.glide.x += delta.x;
+        state.glide.y += delta.y;
+    }
+
+    /// Scrolls to `offset`, easing there as [`ScrollHandle::glide_by`]
+    /// does: from where any glide under way would end.
+    pub fn glide_to(&self, offset: Point<Pixels>) {
+        let now = self.offset();
+        let mut state = self.0.borrow_mut();
+        state.glide = point(offset.x - now.x, offset.y - now.y);
+        state.glide_replaces = true;
     }
 
     /// Set the offset explicitly. The offset is the distance from the top left of the

@@ -1,0 +1,38 @@
+//! Collections, GTK's and libadwaita's widgets for showing many things:
+//! [`ScrolledWindow`] with its overlay [`ScrollBar`], [`ListView`],
+//! [`GridView`] and [`ColumnView`] (with [`ColumnViewHeader`]), the
+//! [`selection`] they share, [`LazyRows`] for long lists in a page that
+//! scrolls as a whole, a cover's [`lift`], and what a drag looks like
+//! ([`dnd`]: [`DragIcon`], [`drop_highlight`], [`DropZone`]).
+//!
+//! Each works at a phone's width: a grid fits as many items across as the
+//! room it's given holds ([`GridLayout::spread_gaps`],
+//! [`GridLayout::spread_lanes`]), down to one, and a column view's app
+//! hides the columns a narrow window has no room for.
+
+pub mod column_view;
+pub mod dnd;
+pub mod grid_view;
+pub mod lazy;
+pub mod lift;
+pub mod list_view;
+pub mod scrollbar;
+pub mod scrolled_window;
+pub mod selection;
+mod view;
+
+#[cfg(test)]
+mod tests;
+
+pub use column_view::{Column, ColumnView, ColumnViewHeader, SortOrder};
+pub use dnd::{DragIcon, DropTarget, DropZone, drop_highlight, drop_highlight_at};
+pub use grid_view::GridView;
+pub use lazy::{LazyLayout, LazyRows};
+pub use lift::{Lift, lift};
+pub use list_view::ListView;
+pub use scrollbar::{ScrollBar, Scrolled, autoscroll_speed};
+pub use scrolled_window::{ScrolledWindow, reveal, reveal_offset};
+pub use selection::{
+    KeyAction, Selection, SelectionChange, SelectionMode, Shape, TypeAhead, key_action,
+};
+pub use view::{GridLayout, Item, Windowing};

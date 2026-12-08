@@ -251,6 +251,24 @@ impl Element for UniformList {
         None
     }
 
+    fn a11y_role(&self) -> Option<accesskit::Role> {
+        self.interactivity
+            .override_role
+            .filter(|role| *role != accesskit::Role::GenericContainer)
+    }
+
+    fn write_a11y_info(&self, node: &mut accesskit::Node) {
+        self.interactivity.write_a11y_info(node);
+    }
+
+    fn a11y_described_by(&self) -> Option<ElementId> {
+        self.interactivity.aria_described_by.clone()
+    }
+
+    fn a11y_active_descendant(&self) -> Option<Vec<ElementId>> {
+        self.interactivity.aria_active_descendant.clone()
+    }
+
     fn request_layout(
         &mut self,
         global_id: Option<&GlobalElementId>,
@@ -723,3 +741,7 @@ impl InteractiveElement for UniformList {
         &mut self.interactivity
     }
 }
+
+// A uniform list always has an id, so it takes a role and the states a
+// screen reader hears: a windowed list or grid is the list itself.
+impl crate::StatefulInteractiveElement for UniformList {}

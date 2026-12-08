@@ -14,7 +14,7 @@ apps depend on. This page is about the core.
 | --- | --- |
 | `app/` | `App`, entities and their contexts (`Context`, `AsyncApp`, `TestAppContext`), globals, subscriptions, and assets with their cache |
 | `window/` | `Window`: the frame cycle, focus, hit testing, painting calls, prompts, the inspector and the accessibility tree (`a11y.rs`) |
-| `element/` | The `Element` trait, views (`view.rs`), the element arena, and the elements: `div`, `img`, `svg`, `canvas`, text, lists, `anchored`, `deferred`, animation, scroll shadows and the mouse-wheel glide (`wheel_motion.rs`) |
+| `element/` | The `Element` trait, views (`view.rs`), the element arena, and the elements: `div`, `img`, `svg`, `canvas`, text, lists, `anchored`, `deferred`, animation, scroll shadows and the mouse-wheel glide and touchpad fling (`wheel_motion.rs`) |
 | `style/` | `Style` and the `Styled` builder methods, colours, and the default colours (`skaero::colors`) |
 | `layout/` | Geometry (`Pixels`, `Point`, `Bounds` and the rest) and the taffy layout engine |
 | `text/` | The text system: fonts, shaping, line layout and wrapping, `SharedString`, and the cosmic-text backend (`cosmic.rs`) |
@@ -97,8 +97,12 @@ A node's name and states are set on the element: `aria_label`,
 `aria_described_by` (a descendant that describes it, such as its tooltip,
 while that's drawn), `aria_hidden`, `aria_invalid` (a field with an
 error), numeric values with their step and page
-(`aria_numeric_value_step`, `aria_numeric_value_jump`) and a place in a
-set. In tests, `VisualTestContext::a11y_tree` gives the whole tree as a
+(`aria_numeric_value_step`, `aria_numeric_value_jump`), a place in a set,
+a table's rows and columns, `aria_multiselectable`, `aria_sort` (a column
+header's direction) and `aria_active_descendant` (a list's or grid's
+current item, by the ids on the way to it, while the list keeps the
+focus; dropped while that item isn't drawn). A `uniform_list` takes a
+role and these states as a `div` does. In tests, `VisualTestContext::a11y_tree` gives the whole tree as a
 screen reader has it (`a11y_tree_with_ids` with each node's id, to
 follow relations), and `a11y_focused` the focused node.
 `docs/widgets.md` says what each widget gives screen readers.
