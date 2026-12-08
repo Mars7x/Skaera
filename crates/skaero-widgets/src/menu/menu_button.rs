@@ -68,6 +68,8 @@ pub struct MenuButton {
     custom: Option<AnyElement>,
     wrap: Option<Wrap>,
     ring: Option<crate::focus::Ring>,
+    circular: Option<ButtonSize>,
+    indicator: Option<skaero::Hsla>,
 }
 
 impl MenuButton {
@@ -90,7 +92,17 @@ impl MenuButton {
             custom: None,
             wrap: None,
             ring: None,
+            circular: None,
+            indicator: None,
         }
+    }
+
+    /// libadwaita's `.circular` style, as [`Button::circular`], at `size`:
+    /// an icon menu button among other circular buttons (a game's More
+    /// beside its favourite).
+    pub fn circular(mut self, size: ButtonSize) -> Self {
+        self.circular = Some(size);
+        self
     }
 
     /// An icon alone on a round button, its label for screen readers only:
@@ -112,6 +124,14 @@ impl MenuButton {
     /// screen readers say for it.
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = Some(label.into());
+        self
+    }
+
+    /// A status dot in `colour` before its label, as
+    /// [`Button::indicator`]: a status button's presence ("Online"), its
+    /// label saying the same in words.
+    pub fn indicator(mut self, colour: skaero::Hsla) -> Self {
+        self.indicator = Some(colour);
         self
     }
 
@@ -243,6 +263,9 @@ impl MenuButton {
             .touch(self.touch)
             .disabled(self.disabled)
             .popup(popup, open);
+        if let Some(size) = self.circular {
+            button = button.circular().size(size);
+        }
         if let Some(icon) = self.icon.clone() {
             button = button.icon(icon);
         }
@@ -251,6 +274,9 @@ impl MenuButton {
         }
         if !icon_only {
             button = button.chevron(true);
+        }
+        if let Some(colour) = self.indicator {
+            button = button.indicator(colour);
         }
         let set = {
             let toggle = self.on_toggle.clone();

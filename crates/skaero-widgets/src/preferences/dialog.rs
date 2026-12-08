@@ -67,6 +67,23 @@ pub fn page_height(window: f32, sheet: bool, touch: bool) -> f32 {
     }
 }
 
+/// The band along a dialog's head (as tall as [`header_height`]) that
+/// moves the window, as a header bar does: under the dialog's content, so
+/// what's in the head (titles, Back, the close button) keeps its presses.
+/// Its debug selector is `id`.
+pub fn header_drag_area(id: impl Into<SharedString>, touch: bool) -> Div {
+    let id = id.into();
+    let selector = id.clone();
+    div()
+        .debug_selector(move || selector.to_string())
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .h(px(header_height(touch)))
+        .child(crate::window::drag_area(id))
+}
+
 /// One of the dialog's pages, as its list shows it: an id (its entry's
 /// element id and debug selector), its title, and its icon.
 #[derive(Clone, Debug)]
@@ -537,6 +554,7 @@ impl RenderOnce for PreferencesDialog {
                     .right(px(DIALOG_CLOSE_INSET))
                     .child(close_button),
             );
+        let drag = header_drag_area(format!("{id}-header-drag"), touch);
         let mut dialog = Dialog::new(id)
             .label(dialog_title)
             .sheet(sheet)
@@ -544,6 +562,7 @@ impl RenderOnce for PreferencesDialog {
             .p_0()
             .gap_0()
             .when(!sheet, |dialog| dialog.w(px(width(across))))
+            .child(drag)
             .child(body);
         if let Some(close) = on_close {
             dialog = dialog.on_close(move |window, cx| close(window, cx));

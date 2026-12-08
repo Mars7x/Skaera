@@ -187,9 +187,12 @@ impl Split {
             motion::next_frame(window);
         }
         let pop = pop.filter(|_| pushed);
-        // Full screen, a sidebar takes the window's colour, as any page.
+        // Full screen, a sidebar takes the window's colour, as any page;
+        // a page with a colour of its own keeps it (clear, say, over a
+        // picture the app draws behind the whole view).
         let page = |page: NavigationPage, back: Option<Handler>, cx: &App| {
-            page.background(look.style.main)
+            let colour = page.background.unwrap_or(look.style.main);
+            page.background(colour)
                 .build(&id, back, (true, true), look, cx)
         };
         let shown = shown

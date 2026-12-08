@@ -2,13 +2,15 @@
 //! and moving about it: [`ToolbarView`], the split views
 //! ([`NavigationSplitView`], [`OverlaySplitView`]), [`NavigationView`], the
 //! view switchers ([`ViewSwitcher`], [`ViewSwitcherBar`],
-//! [`InlineViewSwitcher`]), [`Sidebar`], [`Clamp`] and [`PathBar`], with
-//! [`breakpoints`] for the widths a window changes its layout at.
+//! [`InlineViewSwitcher`]), [`Sidebar`], [`Clamp`], [`PathBar`] and
+//! [`ActionBar`], with [`breakpoints`] for the widths a window changes its
+//! layout at.
 //!
 //! Each works at a phone's width: the sidebar is never a floating card or
 //! a panel over a scrim, but a full-screen page there, with what it opens
 //! pushed over it.
 
+pub mod action_bar;
 pub mod breakpoints;
 pub mod clamp;
 pub mod navigation_view;
@@ -21,6 +23,7 @@ pub mod view_switcher;
 #[cfg(test)]
 mod tests;
 
+pub use action_bar::ActionBar;
 pub use breakpoints::Layout;
 pub use clamp::Clamp;
 pub use navigation_view::{

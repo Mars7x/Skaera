@@ -1275,6 +1275,7 @@ impl RenderOnce for AboutDialog {
                 .right(px(DIALOG_CLOSE_INSET))
                 .child(close_button),
         );
+        let drag = crate::preferences::dialog::header_drag_area(format!("{id}-header-drag"), touch);
         let mut dialog = Dialog::new(id)
             .label(label)
             .palette(&style)
@@ -1283,6 +1284,7 @@ impl RenderOnce for AboutDialog {
             .p_0()
             .gap_0()
             .when(!sheet, |dialog| dialog.rounded(px(RADIUS)))
+            .child(drag)
             .child(body);
         if let Some(close) = on_close {
             dialog = dialog.on_close(move |window, cx| close(window, cx));

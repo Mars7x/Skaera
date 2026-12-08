@@ -134,6 +134,66 @@ pub fn progress_fill(id: Option<ElementId>, fraction: f32, colour: Hsla) -> skae
     .size_full()
 }
 
+/// How long an indeterminate fill takes to sweep across once.
+pub const SWEEP: f32 = 1.4;
+/// How much of the width the sweeping fill covers, as a
+/// [`crate::ProgressRow`]'s sliver.
+pub const SWEEP_WIDTH: f32 = 0.28;
+/// Where a still sweep stands, with animations off: a third of the way in.
+pub const SWEEP_STILL: f32 = 0.34;
+
+/// Where an indeterminate fill is `seconds` into its sweep: its start and
+/// end, as fractions of the width (either may lie outside it, where the
+/// track clips it). It comes in from the start, crosses and leaves at the
+/// end, easing in and out, then comes round again.
+pub fn sweep_at(seconds: f32) -> (f32, f32) {
+    let eased = motion::ease_in_out((seconds / SWEEP).fract());
+    let start = -SWEEP_WIDTH + eased * (1. + SWEEP_WIDTH);
+    (start, start + SWEEP_WIDTH)
+}
+
+/// The fill for work whose progress isn't known: [`SWEEP_WIDTH`] of the
+/// shape it fills, sweeping across it ([`sweep_at`]), clipped to that
+/// (rounded) shape, timed from when it was first drawn under `id`. With
+/// the desktop's animations off it stands still a third of the way in
+/// ([`SWEEP_STILL`]), as a [`crate::ProgressRow`]'s does.
+pub fn sweep_fill(id: ElementId, colour: Hsla) -> skaero::Canvas<()> {
+    skaero::canvas(
+        |_, _, _| {},
+        move |bounds, _, window, cx| {
+            let height = bounds.size.height;
+            let track = skaero::ContentMask::rounded(bounds, skaero::Corners::all(height / 2.));
+            let (from, to) = if motion::animate(cx) {
+                let start = window.with_global_id(id, |global, window| {
+                    window.with_element_state(global, |start: Option<std::time::Instant>, _| {
+                        let start = start.unwrap_or_else(motion::now);
+                        (start, start)
+                    })
+                });
+                motion::next_frame(window);
+                sweep_at(motion::elapsed(start).as_secs_f32())
+            } else {
+                (SWEEP_STILL, SWEEP_STILL + SWEEP_WIDTH)
+            };
+            let (from, to) = (from.max(0.), to.min(1.));
+            if to <= from {
+                return;
+            }
+            let width = bounds.size.width;
+            window.with_content_mask(Some(track), |window| {
+                window.paint_quad(skaero::fill(
+                    skaero::Bounds::new(
+                        skaero::point(bounds.origin.x + width * from, bounds.origin.y),
+                        skaero::size(width * (to - from), height),
+                    ),
+                    colour,
+                ));
+            });
+        },
+    )
+    .size_full()
+}
+
 /// A thin rounded bar, `fraction` full: by default 4 points high, its track
 /// the text colour at 14% and its fill the text colour at 85%.
 ///
@@ -309,5 +369,17 @@ mod tests {
                 .iter()
                 .all(|node| !node.supports_action(skaero::AccessibleAction::Focus))
         );
+    }
+
+    #[test]
+    fn the_sweep_crosses_from_before_the_start_to_past_the_end() {
+        assert_eq!(sweep_at(0.), (-SWEEP_WIDTH, 0.));
+        let (start, end) = sweep_at(SWEEP / 2.);
+        assert!((start + end - 1.).abs() < 1e-4, "halfway, it's centred");
+        assert!((end - start - SWEEP_WIDTH).abs() < 1e-4);
+        let (start, _) = sweep_at(SWEEP * 0.999);
+        assert!(start > 0.99, "it leaves at the end");
+        // And comes round again.
+        assert_eq!(sweep_at(SWEEP), sweep_at(0.));
     }
 }

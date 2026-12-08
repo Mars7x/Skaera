@@ -1,7 +1,8 @@
 //! Widget group c, feedback and identity: a banner under the header (with
 //! a button, dismissible, revealed again from the header), icon buttons
-//! with tooltips, avatars with their status dots, badges and tags, a boxed
-//! list of progress rows in each state, and a status page.
+//! with tooltips, avatars with their status dots, badges and tags, status
+//! indicators, buttons showing their progress, a drive's level bar, a
+//! boxed list of progress rows in each state, and a status page.
 //!
 //! Narrow the window to a phone's width: the banner's buttons go under its
 //! words and the rows' details under their titles. Tab and the arrows go
@@ -13,8 +14,9 @@
 
 use skaero::widgets::navigation::breakpoints::{self, Layout};
 use skaero::widgets::{
-    Avatar, Badge, Banner, Button, ButtonSize, Clamp, PreferencesGroup, Presence, ProgressRow,
-    ProgressState, StatusPage, Style, Tag, TagTone, Tooltip, focus::Ring,
+    Avatar, Badge, Banner, Button, ButtonSize, Clamp, LevelBar, LevelSegment, LevelTone,
+    PreferencesGroup, Presence, ProgressRow, ProgressState, StatusIndicator, StatusPage, Style,
+    Tag, TagTone, Tooltip, focus::Ring,
 };
 use skaero::{
     App, Application, Bounds, Context, FontWeight, SharedString, Window, WindowBounds,
@@ -146,6 +148,77 @@ impl Render for Gallery {
             )
             .child(Tag::new("Update ready").tone(TagTone::Accent).build(&style));
 
+        // Status dots before words; buttons whose fill is their work; a
+        // drive's used space and a game's share.
+        let status = div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(16.))
+                    .child(
+                        Button::new("own-status")
+                            .size(ButtonSize::Small)
+                            .label("Online")
+                            .indicator(style.success)
+                            .chevron(true)
+                            .build(&style),
+                    )
+                    .child(
+                        StatusIndicator::new("juno-status", "In game")
+                            .presence(Presence::InGame)
+                            .build(&style),
+                    )
+                    .child(
+                        StatusIndicator::new("chat-status", "Not connected")
+                            .presence(Presence::Offline)
+                            .muted(true)
+                            .build(&style),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(12.))
+                    .child(
+                        Button::new("starfall-progress")
+                            .label(if self.paused {
+                                "Paused at 36%"
+                            } else {
+                                "Downloading 36%"
+                            })
+                            .progress(Some(0.36))
+                            .on_click(Self::set(cx, |this| this.paused = !this.paused))
+                            .build(&style)
+                            .w(px(200.)),
+                    )
+                    .child(
+                        Button::new("tidebreaker-progress")
+                            .label("Preparing")
+                            .progress(None)
+                            .build(&style)
+                            .w(px(200.)),
+                    ),
+            )
+            .child(
+                LevelBar::new("home-drive")
+                    .label("Home, 1 TB")
+                    .segment(LevelSegment::new("Used", 0.62))
+                    .segment(
+                        LevelSegment::new("Starfall Drift", 0.12).tone(if self.paused {
+                            LevelTone::Error
+                        } else {
+                            LevelTone::Accent
+                        }),
+                    )
+                    .build(&style),
+            );
+
         let paused = self.paused;
         let rows = PreferencesGroup::new()
             .heading("Downloads")
@@ -247,6 +320,7 @@ impl Render for Gallery {
                             .gap(px(24.))
                             .child(avatars)
                             .child(marks)
+                            .child(status)
                             .child(rows)
                             .child(empty)
                             .child(

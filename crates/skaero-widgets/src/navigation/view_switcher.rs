@@ -140,6 +140,9 @@ impl Switcher {
             } = item;
             let chosen = index == active;
             let ink = if chosen { style.text } else { style.muted };
+            // Along the foot, as libadwaita's bar on a phone: the icon over
+            // a smaller label, so many tabs share a narrow window's width.
+            let stacked = look == Look::Bar && symbol.is_some();
             let mut tab = div()
                 .id(name.clone())
                 .role(skaero::Role::Tab)
@@ -150,13 +153,18 @@ impl Switcher {
                 .when_some(badge, |tab, n| tab.aria_description(format!("{n}")))
                 .relative()
                 .h(px(height))
-                .px(px(if look == Look::Inline { 14. } else { 16. }))
+                .px(px(match look {
+                    Look::Inline => 14.,
+                    _ if stacked => 4.,
+                    _ => 16.,
+                }))
                 .flex()
+                .when(stacked, |tab| tab.flex_col())
                 .items_center()
                 .justify_center()
-                .gap(px(8.))
+                .gap(px(if stacked { 0. } else { 8. }))
                 .rounded_full()
-                .text_size(if look == Look::Inline {
+                .text_size(if look == Look::Inline || stacked {
                     text::SECONDARY.px()
                 } else {
                     text::BODY.px()
@@ -184,7 +192,14 @@ impl Switcher {
                     style.rim.filter(|_| chosen),
                 ))
                 .children(symbol.map(|name| icon(name, 16.).relative().text_color(ink)))
-                .child(div().relative().min_w_0().truncate().child(label))
+                .child(
+                    div()
+                        .relative()
+                        .min_w_0()
+                        .when(stacked, |label| label.max_w_full())
+                        .truncate()
+                        .child(label),
+                )
                 .children(badge.map(|n| Badge::new(n).on_fill(chosen).build(style)));
             if disabled {
                 tab = tab.opacity(0.5).aria_disabled(true);

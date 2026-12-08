@@ -3,8 +3,9 @@
 //! couldn't load), [`Banner`] (a floating pill with news and a button),
 //! [`Tooltip`] (what an icon button does, on hover or keyboard focus),
 //! [`Avatar`] (a picture or initials, with a status dot), [`Badge`] and
-//! [`Tag`] (libadwaita's `.pill` and `.tag`: counts, sales, file types) and
-//! [`ProgressRow`] (work under way in a boxed list).
+//! [`Tag`] (libadwaita's `.pill` and `.tag`: counts, sales, file types),
+//! [`StatusIndicator`] (a coloured dot before words: someone's presence on
+//! a status button) and [`ProgressRow`] (work under way in a boxed list).
 //!
 //! Each works at a phone's width: a status page's words wrap in a
 //! narrower column, a banner's button drops under its words, and a
@@ -18,6 +19,7 @@ pub mod avatar;
 pub mod badge;
 pub mod banner;
 pub mod progress_row;
+pub mod status_indicator;
 pub mod status_page;
 pub mod tooltip;
 
@@ -28,6 +30,7 @@ pub use avatar::{Avatar, Presence};
 pub use badge::{Badge, Tag, TagTone};
 pub use banner::{Banner, BannerKind};
 pub use progress_row::{ProgressRow, ProgressState};
+pub use status_indicator::{StatusIndicator, status_dot};
 pub use status_page::StatusPage;
 pub use tooltip::Tooltip;
 

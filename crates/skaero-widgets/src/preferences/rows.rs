@@ -17,7 +17,7 @@ use crate::input::entry::{
     CAPS_LOCK, Field, caps_lock_icon, caps_lock_warns, follow_caps_lock, name_field, note_under,
     reveal_button,
 };
-use crate::press::hover_fill;
+use crate::press::{Fill, press_fill};
 use crate::style::{Style, text};
 use crate::switch::{Switch, SwitchHover, hover_probe};
 use crate::text_input::TextInput;
@@ -115,6 +115,7 @@ pub struct ActionRow {
     suffix: Vec<AnyElement>,
     on_click: Option<ClickHandler>,
     inset: bool,
+    selected: bool,
 }
 
 impl ActionRow {
@@ -131,7 +132,17 @@ impl ActionRow {
             suffix: Vec::new(),
             on_click: None,
             inset: false,
+            selected: false,
         }
+    }
+
+    /// Whether it's the row chosen in its list, as a `GtkListBoxRow`
+    /// selected: filled grey (the fill fading in where it is), and so
+    /// heard. For a list whose rows each open something beside it, the
+    /// one open (a conversation beside a list of chats).
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
     }
 
     /// A row for an inset group ([`super::PreferencesGroup::inset`]): its
@@ -204,6 +215,7 @@ impl ActionRow {
             suffix,
             on_click,
             inset,
+            selected,
         } = self;
         let selector = id.clone();
         let activatable = on_click.is_some();
@@ -234,7 +246,20 @@ impl ActionRow {
                 .bottom_0()
                 .left(px(-reach))
                 .right(px(-reach))
-                .child(hover_fill(format!("{id}-hover"), style.fill, radius))
+                .child(press_fill(
+                    format!("{id}-hover"),
+                    Fill {
+                        rest: if selected {
+                            style.selected
+                        } else {
+                            style.fill.opacity(0.)
+                        },
+                        hover: if selected { style.selected } else { style.fill },
+                        pressed: if selected { style.selected } else { style.fill },
+                        radius,
+                        spring: false,
+                    },
+                ))
         });
         let row = frame()
             .when(inset, |row| {
@@ -258,7 +283,8 @@ impl ActionRow {
             .when_some(description, |row, description| {
                 row.aria_description(description)
             })
-            .when_some(spoken_value, |row, value| row.aria_value(value));
+            .when_some(spoken_value, |row, value| row.aria_value(value))
+            .when(selected, |row| row.aria_selected(true));
         match on_click {
             None => row.role(skaero::Role::ListItem),
             Some(click) => row
@@ -673,7 +699,13 @@ impl EntryRow {
             .flex_col()
             .gap(px(10.))
             .children(text)
-            .child(field.build(style, cx))
+            // Workaround: stretched across the row (width auto, the column
+            // stretching it) rather than `w_full`, as Skaero's layout gives
+            // a full-width child of a column its least width once text
+            // above it wraps, which squeezed the field to its padding at a
+            // phone's width. It can go once a percentage width resolves
+            // against the column there too.
+            .child(field.build(style, cx).w_auto())
             .children(under)
     }
 

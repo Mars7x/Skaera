@@ -363,3 +363,72 @@ fn a_preferences_dialogs_pages_are_tabs_the_arrows_move_between(cx: &mut TestApp
     window.simulate_keystrokes("escape");
     assert_eq!(view.read_with(window, |d, _| d.closes), 1);
 }
+
+/// A narrow column of an entry row whose subtitle wraps, and a list's
+/// chosen row.
+struct Narrow {
+    input: Entity<TextInput>,
+}
+
+impl Render for Narrow {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        div().w(px(280.)).child(
+            PreferencesGroup::new()
+                .row(
+                    EntryRow::new("narrow-arguments", self.input.clone())
+                        .subtitle("Added to the game's command line when it starts.")
+                        .build(&style, cx),
+                )
+                .row(
+                    ActionRow::new("Wren")
+                        .selected(true)
+                        .on_click(|_, _, _| {})
+                        .build(&style),
+                )
+                .row(ActionRow::new("Fen").on_click(|_, _, _| {}).build(&style))
+                .build(&style),
+        )
+    }
+}
+
+#[skaero::test]
+fn a_narrow_entry_rows_field_spans_its_row_under_a_wrapped_subtitle(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme(
+            "Inter".into(),
+            false,
+            crate::style::DEFAULT_ACCENT,
+        ))
+    });
+    let (_, window) = cx.add_window_view(|_, cx| Narrow {
+        input: cx.new(|cx| TextInput::new("", "", cx)),
+    });
+    window.run_until_parked();
+    let row = window.debug_bounds("narrow-arguments").unwrap();
+    let field = window.debug_bounds("narrow-arguments-field").unwrap();
+    assert!(
+        field.size.width > row.size.width - px(1.),
+        "the field is squeezed: {field:?} in {row:?}"
+    );
+}
+
+#[skaero::test]
+fn a_selected_row_is_heard_as_selected(cx: &mut TestAppContext) {
+    use crate::a11y_tests::find;
+    use skaero::Role;
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme(
+            "Inter".into(),
+            false,
+            crate::style::DEFAULT_ACCENT,
+        ))
+    });
+    let (_, window) = cx.add_window_view(|_, cx| Narrow {
+        input: cx.new(|cx| TextInput::new("", "", cx)),
+    });
+    window.run_until_parked();
+    let nodes = window.a11y_tree();
+    assert_eq!(find(&nodes, Role::Button, "Wren").is_selected(), Some(true));
+    assert_eq!(find(&nodes, Role::Button, "Fen").is_selected(), None);
+}

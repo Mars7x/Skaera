@@ -895,3 +895,42 @@ fn the_ring_follows_a_plain_tab_stop_when_asked(cx: &mut TestAppContext) {
     let (_, settled) = ring.trajectory().expect("a ring");
     assert_eq!(settled, plain);
 }
+
+/// Seven tabs with icons along a phone's foot.
+struct ManyTabs;
+
+impl Render for ManyTabs {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        let names = [
+            "Overview",
+            "Settings",
+            "Saves",
+            "Add-ons",
+            "Achievements",
+            "News",
+            "Workshop",
+        ];
+        let bar = names.iter().fold(
+            ViewSwitcherBar::new("many").label("Game page"),
+            |bar, name| bar.item(ViewSwitcherItem::new(*name, *name).icon("library")),
+        );
+        ToolbarView::new("many-view")
+            .content(div())
+            .bottom_bar(bar.build_with(&style, |index, tab| {
+                tab.debug_selector(move || format!("many-{index}"))
+            }))
+            .build(&style)
+    }
+}
+
+#[skaero::test]
+fn a_bars_tabs_with_icons_stack_them_over_their_labels_to_share_a_phone(cx: &mut TestAppContext) {
+    let (_, window) = open(cx, 360., |_, _| ManyTabs);
+    let first = window.debug_bounds("many-0").unwrap();
+    let last = window.debug_bounds("many-6").unwrap();
+    assert!(last.right() <= px(360.), "{last:?}");
+    assert_eq!(first.size.width, last.size.width);
+    // Icon over label: each tab is a column, about as tall as the bar.
+    assert!(first.size.height >= px(32.), "{first:?}");
+}

@@ -88,7 +88,7 @@ pub struct NavigationPage {
     header: Header,
     scroll: Option<ScrollHandle>,
     frosted: bool,
-    background: Option<Hsla>,
+    pub(super) background: Option<Hsla>,
 }
 
 impl NavigationPage {

@@ -3,7 +3,8 @@
 //! [`GridView`] and [`ColumnView`] (with [`ColumnViewHeader`]), the
 //! [`selection`] they share, [`LazyRows`] for long lists in a page that
 //! scrolls as a whole, a cover's [`lift`], and what a drag looks like
-//! ([`dnd`]: [`DragIcon`], [`drop_highlight`], [`DropZone`]).
+//! ([`dnd`]: [`DragIcon`], [`drop_highlight`], [`DropZone`]), and a folder
+//! opening while a drag rests on it ([`spring_fill`]).
 //!
 //! Each works at a phone's width: a grid fits as many items across as the
 //! room it's given holds ([`GridLayout::spread_gaps`],
@@ -20,6 +21,7 @@ pub mod list_view;
 pub mod scrollbar;
 pub mod scrolled_window;
 pub mod selection;
+pub mod spring;
 mod view;
 
 #[cfg(test)]
@@ -36,4 +38,5 @@ pub use scrolled_window::{ScrolledWindow, reveal, reveal_offset};
 pub use selection::{
     KeyAction, Selection, SelectionChange, SelectionMode, Shape, TypeAhead, key_action,
 };
+pub use spring::{spring_colour, spring_fill};
 pub use view::{GridLayout, Item, Windowing};

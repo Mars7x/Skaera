@@ -25,14 +25,27 @@
 //! when it has a chevron. It's a Tab stop unless disabled or
 //! [`Button::spoken_for`]; Enter and Space press it. Its focus ring is the
 //! app's ([`crate::focus::Ring::control`] round what `build` returns).
+//!
+//! Two more things a button can show:
+//!
+//! - **How far its work has got** ([`Button::progress`]): the fill grows
+//!   from its start to its end under the label, gliding to each new figure,
+//!   or sweeps across while how far isn't known. A game's Install becomes
+//!   its download, its label how far it's got ("Downloading 42%"). Screen
+//!   readers hear the button with its progress as its value (0 to 100), or
+//!   busy while it isn't known. With the desktop's animations off the fill
+//!   steps to each figure, and an unknown one's sliver stands still.
+//! - **A status dot** before its label ([`Button::indicator`], the
+//!   [`crate::feedback::status_indicator`]'s dot): a status button's
+//!   "Online". The label says the same in words; the dot isn't heard.
 
 use crate::icons::icon;
 use crate::press::{Fill, ROUND, rimmed_press_fill};
-use crate::progress::Spinner;
+use crate::progress::{Spinner, progress_fill, sweep_fill};
 use crate::style::{Style, size, text};
 use skaero::prelude::*;
 use skaero::{
-    App, ClickEvent, Div, FontWeight, Hsla, SharedString, Stateful, Window, div, px,
+    App, ClickEvent, Div, ElementId, FontWeight, Hsla, SharedString, Stateful, Window, div, px,
     transparent_black,
 };
 
@@ -128,6 +141,11 @@ pub struct Button {
     tab_stop: bool,
     circular: bool,
     tooltip: Option<crate::feedback::Tooltip>,
+    /// How far its work has got (`Some(None)`: not known), drawn as its
+    /// fill.
+    progress: Option<Option<f32>>,
+    /// A status dot's colour, before its label.
+    indicator: Option<Hsla>,
     on_click: Option<ClickHandler>,
 }
 
@@ -151,6 +169,8 @@ impl Button {
             tab_stop: true,
             circular: false,
             tooltip: None,
+            progress: None,
+            indicator: None,
             on_click: None,
         }
     }
@@ -278,6 +298,44 @@ impl Button {
         self
     }
 
+    /// How far the work it stands for has got, `0.` to `1.`, or `None`
+    /// while that isn't known: the fill grows under its label from its
+    /// start, gliding to each new figure over [`crate::progress::GLIDE`]
+    /// (or sweeps across, not known), as Skiff's game page shows a
+    /// download on its Install. The label is the app's ("Downloading
+    /// 42%"), and a press still does what [`Button::on_click`] says
+    /// (opening Downloads).
+    ///
+    /// It doesn't spring on a press, so the fill and its progress stay
+    /// together. Screen readers hear the button with how far it's got as
+    /// its value, 0 to 100, or busy while that isn't known. With the
+    /// desktop's animations off, it steps to each figure, and an unknown
+    /// one's sliver stands still a third of the way in.
+    pub fn progress(mut self, fraction: Option<f32>) -> Self {
+        self.progress = Some(fraction.map(|fraction| fraction.clamp(0., 1.)));
+        self
+    }
+
+    /// A status dot in `colour` before its label
+    /// ([`crate::feedback::status_dot`]): a status button's presence. The
+    /// label must say the same in words; screen readers hear only it.
+    pub fn indicator(mut self, colour: Hsla) -> Self {
+        self.indicator = Some(colour);
+        self
+    }
+
+    /// The colour the progress fill is drawn in, over the button's own
+    /// fill: the accent at 55% on a neutral or flat button (Skiff's
+    /// chosen look, option CS), a lighter veil on the accent, a deeper red
+    /// on a destructive one.
+    fn progress_colour(&self, style: &Style) -> Hsla {
+        match self.role {
+            ButtonRole::Primary => style.on_accent.opacity(0.25),
+            ButtonRole::Destructive => style.destructive.opacity(0.35),
+            ButtonRole::Neutral | ButtonRole::Flat => style.accent.opacity(0.55),
+        }
+    }
+
     /// What a click does, unless the button's [`Button::disabled`].
     pub fn on_click(mut self, handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
         self.on_click = Some(Box::new(handler));
@@ -287,7 +345,9 @@ impl Button {
     /// Its fill at rest, under the pointer and pressed, and its text colour,
     /// in `style`.
     fn colours(&self, style: &Style) -> (Fill, Hsla) {
-        let spring = self.size.springs();
+        // A progress fill doesn't shrink with a press, so neither does the
+        // button's.
+        let spring = self.size.springs() && self.progress.is_none();
         let (rest, hover, pressed, ink) = match self.role {
             ButtonRole::Primary => (
                 style.accent,
@@ -419,6 +479,13 @@ impl Button {
                     })
                 })
                 .when(self.busy, |button| button.aria_busy(true))
+                .when_some(self.progress, |button, progress| match progress {
+                    Some(fraction) => button
+                        .aria_min_numeric_value(0.)
+                        .aria_max_numeric_value(100.)
+                        .aria_numeric_value((fraction * 100.).round() as f64),
+                    None => button.aria_busy(true),
+                })
                 .when(self.disabled, |button| button.aria_disabled(true))
                 .when(self.chevron, |button| {
                     button.aria_has_popup(skaero::HasPopup::Menu)
@@ -432,6 +499,7 @@ impl Button {
         } else if !self.spoken_for && self.tab_stop {
             button = button.tab_index(0);
         }
+        let progress_colour = self.progress_colour(style);
         let leading = if self.busy {
             Some(
                 Spinner::new(SharedString::from(format!("{id}-spinner")), icon_size, ink)
@@ -442,8 +510,25 @@ impl Button {
             self.icon
                 .map(|name| icon(name, icon_size).text_color(ink).into_any_element())
         };
+        // The progress fill lies over the button's own, under its label,
+        // clipped to the pill.
+        let progress = self.progress.map(|progress| {
+            let colour = progress_colour;
+            let fill_id = ElementId::Name(format!("{id}-progress").into());
+            div().absolute().inset_0().child(match progress {
+                Some(fraction) => progress_fill(Some(fill_id), fraction, colour),
+                None => sweep_fill(fill_id, colour),
+            })
+        });
+        // The status dot goes before the icon and label; the label says it
+        // in words.
+        let dot = self.indicator.map(|colour| {
+            crate::feedback::status_dot(SharedString::from(format!("{id}-indicator")), colour)
+        });
         button = button
             .child(rimmed_press_fill(id.to_string(), fill, rim))
+            .children(progress)
+            .children(dot)
             .children(leading)
             .when(!icon_only, |button| {
                 button.children(
@@ -688,5 +773,138 @@ mod tests {
         // Tab goes past the disabled button to the next.
         window.update(|window, _| window.focus_next());
         assert_eq!(focused(window), Some((Role::Button, "Search".into())));
+    }
+
+    struct Downloads {
+        progress: Option<f32>,
+    }
+
+    impl Render for Downloads {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let style = cx.global::<Style>().clone();
+            let words = match self.progress {
+                Some(fraction) => format!("Downloading {}%", (fraction * 100.).round()),
+                None => "Preparing".into(),
+            };
+            div()
+                .flex()
+                .flex_col()
+                .items_start()
+                .child(
+                    Button::new("plain")
+                        .label("Install")
+                        .build(&style)
+                        .w(px(200.))
+                        .debug_selector(|| "plain".into()),
+                )
+                .child(
+                    Button::new("job")
+                        .label(words)
+                        .progress(self.progress)
+                        .build(&style)
+                        .w(px(200.))
+                        .debug_selector(|| "job".into()),
+                )
+                .child(
+                    Button::new("status")
+                        .size(ButtonSize::Small)
+                        .label("Online")
+                        .indicator(style.success)
+                        .chevron(true)
+                        .build(&style)
+                        .debug_selector(|| "status".into()),
+                )
+        }
+    }
+
+    fn style_with(cx: &mut TestAppContext, animate: bool) {
+        cx.update(|cx| {
+            cx.set_global(Style::for_scheme(
+                "Inter".into(),
+                false,
+                crate::style::DEFAULT_ACCENT,
+            ));
+            cx.set_animations_enabled(animate);
+        });
+    }
+
+    #[skaero::test]
+    fn a_progress_button_keeps_its_size_and_a_dot_leads_its_label(cx: &mut TestAppContext) {
+        style_with(cx, false);
+        let (_, window) = cx.add_window_view(|_, _| Downloads {
+            progress: Some(0.42),
+        });
+        window.run_until_parked();
+        let plain = window.debug_bounds("plain").unwrap();
+        let job = window.debug_bounds("job").unwrap();
+        assert_eq!(plain.size, job.size, "the progress fill changes no size");
+        let status = window.debug_bounds("status").unwrap();
+        let dot = window.debug_bounds("status-indicator").unwrap();
+        assert_eq!(dot.size.width, px(crate::feedback::status_indicator::DOT));
+        assert_eq!(dot.origin.x, status.origin.x + px(20.), "after the padding");
+        let centre = |b: skaero::Bounds<skaero::Pixels>| b.origin.y + b.size.height / 2.;
+        assert!((centre(status) - centre(dot)).abs() < px(0.5));
+        // It doesn't spring, so its fill and progress stay together.
+        let style = cx.update(|cx| cx.global::<Style>().clone());
+        let (fill, _) = Button::new("x").progress(Some(0.5)).colours(&style);
+        assert!(!fill.spring);
+    }
+
+    #[skaero::test]
+    fn screen_readers_hear_a_progress_buttons_value(cx: &mut TestAppContext) {
+        use crate::a11y_tests::{all, find};
+        use skaero::Role;
+        style_with(cx, false);
+        let (view, window) = cx.add_window_view(|_, _| Downloads {
+            progress: Some(0.426),
+        });
+        let nodes = window.a11y_tree();
+        let job = find(&nodes, Role::Button, "Downloading 43%");
+        assert_eq!(job.numeric_value(), Some(43.));
+        assert_eq!(job.min_numeric_value(), Some(0.));
+        assert_eq!(job.max_numeric_value(), Some(100.));
+        assert!(!job.is_busy());
+        // The dot isn't heard: the status button is its words.
+        find(&nodes, Role::Button, "Online");
+        assert!(all(&nodes, Role::Label).is_empty());
+        // Not known, it's busy, with no value.
+        view.update(window, |downloads, cx| {
+            downloads.progress = None;
+            cx.notify();
+        });
+        window.run_until_parked();
+        let nodes = window.a11y_tree();
+        let job = find(&nodes, Role::Button, "Preparing");
+        assert!(job.is_busy());
+        assert_eq!(job.numeric_value(), None);
+    }
+
+    #[skaero::test]
+    fn a_progress_fill_moves_only_with_animations_on(cx: &mut TestAppContext) {
+        for animate in [false, true] {
+            style_with(cx, animate);
+            let (view, window) = cx.add_window_view(|_, _| Downloads {
+                progress: Some(0.2),
+            });
+            window.run_until_parked();
+            // A new figure: it glides there, or steps.
+            let before = crate::motion::frames_requested();
+            view.update(window, |downloads, cx| {
+                downloads.progress = Some(0.6);
+                cx.notify();
+            });
+            window.run_until_parked();
+            let asked = crate::motion::frames_requested() - before;
+            assert_eq!(asked > 0, animate, "gliding, animate {animate}");
+            // Not known: it sweeps, or stands still.
+            let before = crate::motion::frames_requested();
+            view.update(window, |downloads, cx| {
+                downloads.progress = None;
+                cx.notify();
+            });
+            window.run_until_parked();
+            let asked = crate::motion::frames_requested() - before;
+            assert_eq!(asked > 0, animate, "sweeping, animate {animate}");
+        }
     }
 }

@@ -598,6 +598,54 @@ fn tags_sort_by_what_they_say() {
     }
 }
 
+#[test]
+fn a_tag_over_a_moving_picture_keeps_its_place_and_a_whole_width() {
+    use skaero::Bounds;
+    // Mid-press, at a fractional place, with words of a fractional width.
+    let at = |x: f32| Bounds::new(point(px(x), px(110.3)), size(px(47.6), px(22.)));
+    let mut widths = Vec::new();
+    for x in [16.0, 16.2, 16.45, 16.7, 16.95] {
+        let moving = badge::picture_bounds(at(x), 1.);
+        // It moves exactly as the press moves it.
+        assert_eq!(f32::from(moving.origin.x), x + 1.);
+        widths.push(f32::from(moving.size.width));
+    }
+    // Its width never flickers between pixels.
+    assert!(
+        widths.iter().all(|w| *w == widths[0] && w.fract() == 0.),
+        "{widths:?}"
+    );
+}
+
+#[test]
+fn a_tag_over_a_picture_reads_on_the_lightest_one() {
+    fn linear(c: f32) -> f32 {
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    }
+    fn luminance(c: skaero::Rgba) -> f32 {
+        0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b)
+    }
+    // Over white, the brightest picture there is, in the brightest colours.
+    for colour in [0xffffff, 0xffff00, 0x00ffff, 0x00ff00, 0xff8800] {
+        let fill = skaero::Rgba::from(badge::picture_fill(skaero::rgb(colour)));
+        let over_white = skaero::Rgba {
+            r: fill.r * fill.a + 1. - fill.a,
+            g: fill.g * fill.a + 1. - fill.a,
+            b: fill.b * fill.a + 1. - fill.a,
+            a: 1.,
+        };
+        let text = luminance(skaero::rgb(badge::PICTURE_TEXT));
+        assert!(
+            (text + 0.05) / (luminance(over_white) + 0.05) >= 4.5,
+            "{colour:06x}"
+        );
+    }
+}
+
 // ProgressRow.
 
 struct Downloads {

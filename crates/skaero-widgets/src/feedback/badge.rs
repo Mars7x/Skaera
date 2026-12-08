@@ -2,15 +2,18 @@
 //! `.pill`), and a [`Tag`] with a word or two (a sale, a file type, a
 //! state), tinted by what it sorts.
 //!
-//! Both sit beside text, never over a picture (a game's cover takes
-//! nothing on it). Neither takes the keyboard. Given an id, each is a
+//! Both sit beside text, never over a game's cover. A file's type can sit
+//! on its picture ([`Tag::over_picture`]), drawn to read there. Neither takes the keyboard. Given an id, each is a
 //! label screen readers hear; without one it's drawn only, for a row or
 //! tab that carries its count or words itself (in its description).
 
 use crate::icons::icon;
 use crate::style::{Style, text};
 use skaero::prelude::*;
-use skaero::{App, Div, ElementId, FontWeight, Hsla, SharedString, Window, div, px};
+use skaero::{
+    App, BorderStyle, Bounds, Div, ElementId, FontWeight, Hsla, Pixels, Rgba, SharedString, Window,
+    canvas, div, px, quad, size, transparent_black,
+};
 
 /// How high a badge is.
 pub const BADGE_HEIGHT: f32 = 20.;
@@ -187,6 +190,39 @@ pub struct Tag {
     id: Option<ElementId>,
     label: Option<SharedString>,
     max_width: Option<f32>,
+    over_picture: Option<Hsla>,
+}
+
+/// The words of a tag over a picture, in both themes: its fill is a dark
+/// tint whatever the picture, so they stay light.
+pub const PICTURE_TEXT: u32 = 0xf0f0f0;
+
+/// A tag's fill over a picture, for one in `colour`: the colour darkened
+/// to a little over a third, nearly opaque, so light words read on it
+/// over a light photo and a dark one alike.
+pub fn picture_fill(colour: impl Into<Hsla>) -> Hsla {
+    let colour = Rgba::from(colour.into());
+    Hsla::from(Rgba {
+        r: colour.r * 0.36,
+        g: colour.g * 0.36,
+        b: colour.b * 0.36,
+        a: 0.90,
+    })
+}
+
+/// Where a tag over a picture has its fill, within its layout `bounds` at
+/// `scale` device pixels to a point: a whole number of device pixels
+/// across and down, starting exactly where it's laid out (inset a pixel).
+/// Rounded to whole pixels where it lies, a fractional width gave its two
+/// ends different edges; snapped onto whole pixels, it stepped a pixel at
+/// a time as a press scaled its picture.
+pub(crate) fn picture_bounds(bounds: Bounds<Pixels>, scale: f32) -> Bounds<Pixels> {
+    let down = |v: Pixels| px((f32::from(v) * scale).floor() / scale);
+    Bounds::new(
+        bounds.origin,
+        size(down(bounds.size.width), down(bounds.size.height)),
+    )
+    .inset(px(1. / scale))
 }
 
 impl Tag {
@@ -198,6 +234,7 @@ impl Tag {
             id: None,
             label: None,
             max_width: None,
+            over_picture: None,
         }
     }
 
@@ -245,8 +282,23 @@ impl Tag {
         self
     }
 
+    /// Drawn to read over a picture, as [`crate::CheckButton::over_picture`]
+    /// is: a file's type on its thumbnail. Its fill is a dark tint of
+    /// `colour` (the type's own; [`picture_fill`]) under light words
+    /// ([`PICTURE_TEXT`]), the same in both themes, and a whole number of
+    /// pixels wide in its exact place, so it moves smoothly with a picture
+    /// a press scales.
+    pub fn over_picture(mut self, colour: impl Into<Hsla>) -> Self {
+        self.over_picture = Some(colour.into());
+        self
+    }
+
     pub fn build(self, style: &Style) -> Div {
-        let (fill, ink) = self.tone.colours(style);
+        let over = self.over_picture.map(picture_fill);
+        let (fill, ink) = match over {
+            Some(fill) => (fill, Hsla::from(skaero::rgb(PICTURE_TEXT))),
+            None => self.tone.colours(style),
+        };
         let text = self.text.clone();
         let node = self.id.map(|id| {
             div()
@@ -264,8 +316,27 @@ impl Tag {
             .flex()
             .items_center()
             .gap(px(5.))
-            .rounded_full()
-            .bg(fill)
+            .map(|tag| match over {
+                None => tag.rounded_full().bg(fill),
+                Some(fill) => tag.child(
+                    canvas(
+                        |_, _, _| {},
+                        move |bounds, _, window, _| {
+                            let bounds = picture_bounds(bounds, window.scale_factor());
+                            window.paint_quad(quad(
+                                bounds,
+                                bounds.size.height / 2.,
+                                fill,
+                                px(0.),
+                                transparent_black(),
+                                BorderStyle::default(),
+                            ));
+                        },
+                    )
+                    .absolute()
+                    .inset_0(),
+                ),
+            })
             .text_color(ink)
             .text_size(text::CAPTION.px())
             .line_height(text::CAPTION.line_px())

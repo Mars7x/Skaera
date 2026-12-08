@@ -21,7 +21,8 @@
 //! - [`Button`]: buttons, by role and size.
 //! - [`Switch`]: on/off switches.
 //! - [`TextInput`]: a one-line text field, drawing only its line.
-//! - [`progress`]: the [`Spinner`] and [`ProgressBar`].
+//! - [`progress`]: the [`Spinner`] and [`ProgressBar`]; [`level_bar`], the
+//!   [`LevelBar`] of parts (a drive's used space and a game's share).
 //! - [`ToggleGroup`]: a few [`Toggle`]s side by side, one active.
 //! - [`toast`]: [`Toast`]s at the window's foot ([`Toasts`],
 //!   [`ToastOverlay`]).
@@ -50,7 +51,8 @@
 //!   [`Scale`] and [`ExpanderRow`].
 //! - [`feedback`]: feedback and identity: [`StatusPage`], [`Banner`],
 //!   [`Tooltip`], [`Avatar`] (with its [`Presence`] dot), [`Badge`] and
-//!   [`Tag`], and [`ProgressRow`].
+//!   [`Tag`], [`StatusIndicator`] (a coloured dot before words), and
+//!   [`ProgressRow`].
 //! - [`collections`]: [`ScrolledWindow`] and its [`ScrollBar`],
 //!   [`ListView`], [`GridView`] and [`ColumnView`] with their
 //!   [`Selection`], [`LazyRows`] for long lists in a page, and drag and
@@ -81,6 +83,7 @@ pub mod focus;
 pub mod header_bar;
 pub mod icons;
 pub mod input;
+pub mod level_bar;
 pub mod menu;
 pub mod motion;
 pub mod navigation;
@@ -109,8 +112,8 @@ pub use dialog::{
     ShortcutsSection,
 };
 pub use feedback::{
-    Avatar, Badge, Banner, BannerKind, Presence, ProgressRow, ProgressState, StatusPage, Tag,
-    TagTone, Tooltip,
+    Avatar, Badge, Banner, BannerKind, Presence, ProgressRow, ProgressState, StatusIndicator,
+    StatusPage, Tag, TagTone, Tooltip,
 };
 pub use header_bar::HeaderBar;
 pub use icons::icon;
@@ -123,7 +126,7 @@ pub use menu::{
     SplitButton,
 };
 pub use navigation::{
-    Clamp, InlineViewSwitcher, NavigationPage, NavigationSplitView, NavigationView,
+    ActionBar, Clamp, InlineViewSwitcher, NavigationPage, NavigationSplitView, NavigationView,
     OverlaySplitView, PathBar, PathSegment, Sidebar, SidebarItem, SidebarSection, ToolbarView,
     ViewSwitcher, ViewSwitcherBar, ViewSwitcherItem,
 };
@@ -131,6 +134,7 @@ pub use preferences::{
     ActionRow, ButtonRow, ComboRow, EntryRow, Footnote, PasswordEntryRow, PreferencesDialog,
     PreferencesGroup, PreferencesPage, SwitchRow,
 };
+pub use level_bar::{LevelBar, LevelSegment, LevelTone};
 pub use progress::{ProgressBar, Spinner};
 pub use scrim::Scrim;
 pub use shortcut_label::ShortcutLabel;
