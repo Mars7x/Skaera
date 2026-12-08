@@ -417,7 +417,6 @@ pub struct AboutDialog {
     credits: Vec<CreditGroup>,
     legal: Option<SharedString>,
     sheet: bool,
-    frosted: bool,
     touch: bool,
     keyboard: bool,
     animate: Option<bool>,
@@ -453,7 +452,6 @@ impl AboutDialog {
             credits: Vec::new(),
             legal: None,
             sheet: false,
-            frosted: false,
             touch: false,
             keyboard: true,
             animate: None,
@@ -546,12 +544,6 @@ impl AboutDialog {
     /// A line of small print at the foot of Credits: the licence.
     pub fn legal(mut self, legal: impl Into<SharedString>) -> Self {
         self.legal = Some(legal.into());
-        self
-    }
-
-    /// Frosted glass, for a dialog over art: see [`Dialog::frosted`].
-    pub fn frosted(mut self, frosted: bool) -> Self {
-        self.frosted = frosted;
         self
     }
 
@@ -1031,7 +1023,7 @@ impl AboutDialog {
         // Each page on a layer of its own, `x` of the width along, in the
         // dialog's colour so the one under doesn't show through.
         // Frosted, the pages are clear, so the glass shows through them.
-        let backing = if self.frosted {
+        let backing = if style.blurred {
             skaero::transparent_black()
         } else {
             style.main
@@ -1228,14 +1220,10 @@ impl RenderOnce for AboutDialog {
             Some(style) => style,
             None => cx.global::<Style>().clone(),
         };
-        // Frosted, over art: the glass palette, its fills washes.
-        let style = if self.frosted {
-            style.over_art().on_glass()
-        } else {
-            style
-        };
+        // Frosted over a view that blurs: the glass palette, its fills
+        // washes (the dialog's surface rule, `dialog::content_palette`).
+        let style = crate::dialog::content_palette(&style);
         let (id, sheet, phase, touch) = (self.id.clone(), self.sheet, self.phase, self.touch);
-        let frosted = self.frosted;
         let label = self
             .title
             .clone()
@@ -1290,7 +1278,6 @@ impl RenderOnce for AboutDialog {
         let mut dialog = Dialog::new(id)
             .label(label)
             .palette(&style)
-            .frosted(frosted)
             .sheet(sheet)
             .phase(phase)
             .p_0()

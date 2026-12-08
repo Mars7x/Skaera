@@ -918,6 +918,9 @@ pub struct Window {
     pub(crate) appearance_observers: SubscriberSet<(), AnyObserver>,
     active: Rc<Cell<bool>>,
     hovered: Rc<Cell<bool>>,
+    /// The press now held moved the window ([`Window::start_window_move`]):
+    /// letting it go clicks nothing. Cleared by the next press.
+    press_moved_window: Cell<bool>,
     pub(crate) needs_present: Rc<Cell<bool>>,
     pub(crate) last_input_timestamp: Rc<Cell<Instant>>,
     pub(crate) refreshing: bool,
@@ -1384,6 +1387,7 @@ impl Window {
             appearance_observers: SubscriberSet::new(),
             active,
             hovered,
+            press_moved_window: Cell::new(false),
             needs_present,
             last_input_timestamp,
             refreshing: false,
@@ -2018,9 +2022,19 @@ impl Window {
         self.platform_window.native_file_drag_active()
     }
 
-    /// Ask the compositor to move this window.
+    /// Ask the compositor to move this window. The press that started the
+    /// move clicks nothing when it's let go (if the compositor hands the
+    /// release back at all), whatever it was on: a header's button the drag
+    /// began on stays unpressed.
     pub fn start_window_move(&self) {
+        self.press_moved_window.set(true);
         self.platform_window.start_window_move()
+    }
+
+    /// Whether the press now held moved the window, so letting it go is no
+    /// click ([`Window::start_window_move`]).
+    pub fn press_moved_window(&self) -> bool {
+        self.press_moved_window.get()
     }
 
     /// When using client side decorations, set this to the width of the invisible decorations (Wayland and X11)
@@ -4144,6 +4158,7 @@ impl Window {
             PlatformInput::MouseDown(mouse_down) => {
                 self.mouse_position = mouse_down.position;
                 self.modifiers = mouse_down.modifiers;
+                self.press_moved_window.set(false);
                 PlatformInput::MouseDown(mouse_down)
             }
             PlatformInput::MouseUp(mouse_up) => {

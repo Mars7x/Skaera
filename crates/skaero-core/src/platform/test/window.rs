@@ -302,9 +302,9 @@ impl PlatformWindow for TestWindow {
         unimplemented!()
     }
 
-    fn start_window_move(&self) {
-        unimplemented!()
-    }
+    /// Nothing to move in a test; the window still marks the press spent
+    /// (`Window::press_moved_window`), as tests of header drags check.
+    fn start_window_move(&self) {}
 
     fn update_ime_position(&self, _bounds: Bounds<Pixels>) {}
 

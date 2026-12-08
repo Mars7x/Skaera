@@ -185,6 +185,11 @@ pub fn perform(action: WindowAction, window: &mut Window, cx: &mut App) {
     #[cfg(any(test, feature = "test-support"))]
     if cx.has_global::<Recorded>() {
         cx.global_mut::<Recorded>().0.push(action);
+        // The test platform moves nothing, but the press is still spent:
+        // letting it go clicks nothing, as after a real move.
+        if action == WindowAction::Move {
+            window.start_window_move();
+        }
         return;
     }
     #[cfg(not(any(test, feature = "test-support")))]
@@ -584,7 +589,12 @@ pub fn drag_area(id: impl Into<SharedString>) -> impl IntoElement {
             });
             let (down, area) = (state.clone(), hitbox);
             window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
-                if !phase.bubble() || !area.is_hovered(window) {
+                // Within the area, whether a control over it hides it from
+                // the pointer (a path bar's folder occludes what's under
+                // it) or not. What lies over the window instead of in its
+                // header (a dialog's scrim, a menu) keeps its presses, so
+                // they don't come here.
+                if !phase.bubble() || !area.bounds.contains(&event.position) {
                     return;
                 }
                 match event.button {
@@ -599,7 +609,9 @@ pub fn drag_area(id: impl Into<SharedString>) -> impl IntoElement {
                             down.on_control.set(on_control);
                         }
                     }
-                    MouseButton::Right => {
+                    // The window menu, from the header's own space: a
+                    // control keeps its right click.
+                    MouseButton::Right if area.is_topmost(window) => {
                         cx.stop_propagation();
                         perform(WindowAction::Menu(event.position), window, cx);
                     }
@@ -610,7 +622,10 @@ pub fn drag_area(id: impl Into<SharedString>) -> impl IntoElement {
             window.on_mouse_event(move |event: &MouseUpEvent, phase, _, _| {
                 // Let go without moving the window, on the area itself: a
                 // click, which a second may follow. A control's isn't one.
-                if phase.bubble()
+                // Taken as the release starts, so a control that stops its
+                // click from going on (to its parents) leaves no press here
+                // for the next drag to take as its own.
+                if phase.capture()
                     && event.button == MouseButton::Left
                     && up.press.take().is_some()
                     && !up.on_control.get()

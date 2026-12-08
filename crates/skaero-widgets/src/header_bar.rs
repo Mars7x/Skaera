@@ -253,6 +253,11 @@ mod tests {
         Point, Render, TestAppContext, VisualTestContext, point,
     };
 
+    thread_local! {
+        /// How many times Back was clicked.
+        static BACK_CLICKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
     /// A window that's all header: Back at its start, a title, and the
     /// window's buttons.
     struct Header;
@@ -268,7 +273,11 @@ mod tests {
                             .id("back")
                             .debug_selector(|| "back".into())
                             .size(px(34.))
-                            .on_click(|_, _, _| {}),
+                            // As most controls do, its click goes no further.
+                            .on_click(|_, _, cx| {
+                                cx.stop_propagation();
+                                BACK_CLICKS.with(|n| n.set(n.get() + 1))
+                            }),
                     )
                     .title(div().flex_1().child("Title")),
             )
@@ -387,6 +396,40 @@ mod tests {
         double_click(window, back);
         assert!(actions(window).is_empty(), "two clicks on Back");
         drag(window, back);
+        assert_eq!(actions(window), [WindowAction::Move]);
+    }
+
+    #[skaero::test]
+    fn a_drag_from_a_control_moves_the_window_and_never_clicks_it(cx: &mut TestAppContext) {
+        let window = open(cx, "appmenu:close");
+        BACK_CLICKS.with(|n| n.set(0));
+        let back = window.debug_bounds("back").unwrap().center();
+        // Let go where it was pressed, as a compositor that hands the
+        // release back after the move does: still no click.
+        press(window, back, 1);
+        window.update(|window, _| window.refresh());
+        window.run_until_parked();
+        window.simulate_event(MouseMoveEvent {
+            position: back + point(px(12.), px(0.)),
+            pressed_button: Some(MouseButton::Left),
+            modifiers: Modifiers::default(),
+        });
+        release(window, back, 1);
+        window.run_until_parked();
+        assert_eq!(actions(window), [WindowAction::Move]);
+        assert_eq!(BACK_CLICKS.with(|n| n.get()), 0, "Back was clicked");
+        // The next press is a click again.
+        press(window, back, 1);
+        release(window, back, 1);
+        window.run_until_parked();
+        assert_eq!(BACK_CLICKS.with(|n| n.get()), 1);
+        // And leaves no press behind for a drag that never pressed here.
+        window.simulate_event(MouseMoveEvent {
+            position: back + point(px(12.), px(0.)),
+            pressed_button: Some(MouseButton::Left),
+            modifiers: Modifiers::default(),
+        });
+        window.run_until_parked();
         assert_eq!(actions(window), [WindowAction::Move]);
     }
 

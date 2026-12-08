@@ -1,0 +1,435 @@
+use super::*;
+use crate::a11y_tests::{all, find, focused, press};
+use crate::button::Button;
+use skaero::{Context, Render, Role, TestAppContext, Toggled, VisualTestContext, size};
+use std::cell::RefCell;
+
+#[derive(Default)]
+struct Heard {
+    responses: Vec<SharedString>,
+    closes: usize,
+    ticked: Option<bool>,
+    actions: usize,
+}
+
+type Shared = Rc<RefCell<Heard>>;
+
+/// What a test window shows over a button behind.
+#[derive(Clone, Copy, PartialEq)]
+enum Showing {
+    /// An alert whose action can't be taken back, with a tick box and two
+    /// files compared.
+    Destructive,
+    /// An alert that suggests its action.
+    Suggested,
+    /// A form dialog with Cancel and an action in its header.
+    Form { enabled: bool },
+    /// The keyboard shortcuts.
+    Shortcuts,
+}
+
+struct Asking {
+    heard: Shared,
+    showing: Showing,
+}
+
+fn shortcut_sections() -> Vec<ShortcutsSection> {
+    vec![
+        ShortcutsSection::new("Navigation")
+            .item(ShortcutsItem::new("Back", "Alt+Left"))
+            .item(ShortcutsItem::new("Type a location", "Ctrl+L")),
+        ShortcutsSection::new("Files")
+            .item(ShortcutsItem::new("New folder", "Ctrl+Shift+N"))
+            .item(ShortcutsItem::new("Rename", "F2")),
+        ShortcutsSection::new("View")
+            .item(ShortcutsItem::new("Search", "Ctrl+F"))
+            .item(ShortcutsItem::new("Zoom in", "Ctrl+Plus").or("Ctrl+scroll up")),
+    ]
+}
+
+impl Render for Asking {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let (answer, close, tick, act) = (
+            self.heard.clone(),
+            self.heard.clone(),
+            self.heard.clone(),
+            self.heard.clone(),
+        );
+        let dialog = match self.showing {
+            Showing::Destructive => {
+                AlertDialog::new("confirm", "Replace \u{201c}dawn.jpg\u{201d}?")
+                    .icon("user-trash")
+                    .body("A file with this name is already here.")
+                    .compare(
+                        ComparedFile::new("Already there", "4.1 MB", "Today, 08:14"),
+                        ComparedFile::new("Pasting, newer", "4.3 MB", "Yesterday, 19:02")
+                            .newer(true),
+                    )
+                    .choice(Choice {
+                        label: "Do the same for the other 2 files".into(),
+                        detail: None,
+                        on: false,
+                    })
+                    .on_choice(move |on, _, _| tick.borrow_mut().ticked = Some(*on))
+                    .response("cancel", "Cancel", ResponseAppearance::Default)
+                    .response("replace", "Replace", ResponseAppearance::Destructive)
+                    .default_response("replace")
+                    .on_response(move |id, _, _| answer.borrow_mut().responses.push(id.clone()))
+                    .on_close(move |_, _| close.borrow_mut().closes += 1)
+                    .into_any_element()
+            }
+            Showing::Suggested => AlertDialog::new("confirm", "Start Celeste again?")
+                .body("It's already running.")
+                .response("cancel", "Cancel", ResponseAppearance::Default)
+                .response("start", "Start", ResponseAppearance::Suggested)
+                .default_response("start")
+                .on_response(move |id, _, _| answer.borrow_mut().responses.push(id.clone()))
+                .on_close(move |_, _| close.borrow_mut().closes += 1)
+                .into_any_element(),
+            Showing::Form { enabled } => Dialog::new("rename")
+                .title("Rename File")
+                .cancel("Cancel")
+                .action("rename-action", "Rename", ResponseAppearance::Suggested)
+                .action_enabled(enabled)
+                .on_action(move |_, _| act.borrow_mut().actions += 1)
+                .on_close(move |_, _| close.borrow_mut().closes += 1)
+                .child(
+                    div()
+                        .debug_selector(|| "form-content".into())
+                        .h(px(40.))
+                        .child("harbour-dawn.jpg"),
+                )
+                .into_any_element(),
+            Showing::Shortcuts => ShortcutsDialog::new("shortcuts")
+                .sections(shortcut_sections())
+                .on_close(move |_, _| close.borrow_mut().closes += 1)
+                .into_any_element(),
+        };
+        div()
+            .size_full()
+            .child(Button::new("behind").label("Behind"))
+            .child(dialog)
+    }
+}
+
+fn open(cx: &mut TestAppContext, showing: Showing, width: f32) -> (Shared, &mut VisualTestContext) {
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme(
+            "Inter".into(),
+            false,
+            crate::style::DEFAULT_ACCENT,
+        ));
+        cx.set_animations_enabled(false);
+    });
+    let heard = Rc::new(RefCell::new(Heard::default()));
+    let (_, window) = cx.add_window_view(|_, _| Asking {
+        heard: heard.clone(),
+        showing,
+    });
+    window.simulate_resize(size(px(width), px(700.)));
+    window.run_until_parked();
+    (heard, window)
+}
+
+fn click(window: &mut VisualTestContext, at: skaero::Point<Pixels>) {
+    window.simulate_click(at, skaero::Modifiers::default());
+    window.run_until_parked();
+}
+
+const DESKTOP: f32 = 900.;
+const PHONE: f32 = 360.;
+
+#[skaero::test]
+fn escape_closes_it(cx: &mut TestAppContext) {
+    let (heard, window) = open(cx, Showing::Suggested, DESKTOP);
+    window.simulate_keystrokes("escape");
+    window.run_until_parked();
+    assert_eq!(heard.borrow().closes, 1);
+    assert!(heard.borrow().responses.is_empty());
+}
+
+#[skaero::test]
+fn a_press_on_the_scrim_closes_it_and_one_on_the_card_doesnt(cx: &mut TestAppContext) {
+    let (heard, window) = open(cx, Showing::Destructive, DESKTOP);
+    let card = window.debug_bounds("confirm").unwrap();
+    click(window, card.center());
+    assert_eq!(heard.borrow().closes, 0, "a press on the card closed it");
+    let scrim = window.debug_bounds("confirm-scrim").unwrap();
+    click(window, scrim.origin + skaero::point(px(4.), px(4.)));
+    assert_eq!(heard.borrow().closes, 1);
+}
+
+#[skaero::test]
+fn an_answer_is_told_by_its_id(cx: &mut TestAppContext) {
+    let (heard, window) = open(cx, Showing::Suggested, DESKTOP);
+    // The alert has the keyboard as it opens: Enter gives the default.
+    assert_eq!(
+        focused(window),
+        Some((Role::AlertDialog, "Start Celeste again?".into()))
+    );
+    window.simulate_keystrokes("enter");
+    window.run_until_parked();
+    assert_eq!(heard.borrow().responses, ["start"]);
+    let cancel = window.debug_bounds("cancel").unwrap();
+    click(window, cancel.center());
+    let start = window.debug_bounds("start").unwrap();
+    click(window, start.center());
+    assert_eq!(heard.borrow().responses, ["start", "cancel", "start"]);
+}
+
+#[skaero::test]
+fn a_destructive_alert_opens_on_cancel(cx: &mut TestAppContext) {
+    let (heard, window) = open(cx, Showing::Destructive, DESKTOP);
+    assert_eq!(focused(window), Some((Role::Button, "Cancel".into())));
+    // Enter presses Cancel, never Replace.
+    press(window, "enter");
+    assert_eq!(heard.borrow().responses, ["cancel"]);
+    // The tick box says what it's to become.
+    let choice = window.debug_bounds("confirm-choice").unwrap();
+    click(window, choice.center());
+    assert_eq!(heard.borrow().ticked, Some(true));
+}
+
+#[skaero::test]
+fn screen_readers_hear_a_modal_alert(cx: &mut TestAppContext) {
+    let (_, window) = open(cx, Showing::Destructive, DESKTOP);
+    let nodes = window.a11y_tree();
+    let alert = find(
+        &nodes,
+        Role::AlertDialog,
+        "Replace \u{201c}dawn.jpg\u{201d}?",
+    );
+    assert!(alert.is_modal());
+    assert_eq!(
+        alert.description(),
+        Some("A file with this name is already here.")
+    );
+    let tick = find(&nodes, Role::CheckBox, "Do the same for the other 2 files");
+    assert_eq!(tick.toggled(), Some(Toggled::False));
+    find(&nodes, Role::Group, "Already there, 4.1 MB, Today, 08:14");
+    find(
+        &nodes,
+        Role::Group,
+        "Pasting, newer, 4.3 MB, Yesterday, 19:02",
+    );
+    find(&nodes, Role::Button, "Cancel");
+    find(&nodes, Role::Button, "Replace");
+}
+
+#[skaero::test]
+fn tab_goes_round_the_alert_and_never_behind_it(cx: &mut TestAppContext) {
+    let (heard, window) = open(cx, Showing::Destructive, DESKTOP);
+    let order = [
+        (Role::Button, "Replace"),
+        // Round to the first, past the button behind.
+        (Role::CheckBox, "Do the same for the other 2 files"),
+        (Role::Button, "Cancel"),
+    ];
+    for (role, label) in order {
+        window.simulate_keystrokes("tab");
+        assert_eq!(focused(window), Some((role, label.into())));
+    }
+    window.simulate_keystrokes("shift-tab");
+    assert_eq!(
+        focused(window),
+        Some((Role::CheckBox, "Do the same for the other 2 files".into()))
+    );
+    // Space ticks the box.
+    press(window, "space");
+    assert_eq!(heard.borrow().ticked, Some(true));
+    // Escape closes it from anywhere in it.
+    window.simulate_keystrokes("escape");
+    assert_eq!(heard.borrow().closes, 1);
+}
+
+#[skaero::test]
+fn the_two_files_sit_side_by_side_and_stack_on_a_phone(cx: &mut TestAppContext) {
+    let (_, window) = open(cx, Showing::Destructive, DESKTOP);
+    let existing = window.debug_bounds("confirm-existing").unwrap();
+    let incoming = window.debug_bounds("confirm-incoming").unwrap();
+    assert_eq!(existing.top(), incoming.top());
+    assert!(existing.right() < incoming.left());
+
+    let (_, window) = open(cx, Showing::Destructive, PHONE);
+    let existing = window.debug_bounds("confirm-existing").unwrap();
+    let incoming = window.debug_bounds("confirm-incoming").unwrap();
+    assert_eq!(existing.left(), incoming.left());
+    assert!(existing.bottom() < incoming.top());
+}
+
+#[skaero::test]
+fn an_alert_stays_in_the_middle_on_a_phone_its_answers_stacked(cx: &mut TestAppContext) {
+    let (_, window) = open(cx, Showing::Suggested, PHONE);
+    let card = window.debug_bounds("confirm").unwrap();
+    let scrim = window.debug_bounds("confirm-scrim").unwrap();
+    // In the middle, not along the foot.
+    assert!((card.center().y - scrim.center().y).abs() <= px(1.));
+    assert!(card.size.width < scrim.size.width);
+    let cancel = window.debug_bounds("cancel").unwrap();
+    let start = window.debug_bounds("start").unwrap();
+    assert_eq!(cancel.left(), start.left());
+    assert_eq!(cancel.size.width, start.size.width);
+    assert!(cancel.bottom() <= start.top());
+
+    // Side by side, sharing the width, on a desktop.
+    let (_, window) = open(cx, Showing::Suggested, DESKTOP);
+    let cancel = window.debug_bounds("cancel").unwrap();
+    let start = window.debug_bounds("start").unwrap();
+    assert_eq!(cancel.top(), start.top());
+    assert_eq!(cancel.size.width, start.size.width);
+}
+
+#[skaero::test]
+fn a_form_has_cancel_and_its_action_in_its_header(cx: &mut TestAppContext) {
+    let (heard, window) = open(cx, Showing::Form { enabled: true }, DESKTOP);
+    let card = window.debug_bounds("rename").unwrap();
+    let header = window.debug_bounds("rename-header").unwrap();
+    let cancel = window.debug_bounds("rename-cancel").unwrap();
+    let action = window.debug_bounds("rename-action").unwrap();
+    let content = window.debug_bounds("form-content").unwrap();
+    // The header along the card's top, Cancel at its start, the action at
+    // its end, the content under it.
+    assert!(header.top() - card.top() <= px(1.));
+    assert_eq!(header.size.height, px(size::header_height(false)));
+    assert!(cancel.center().x < card.center().x);
+    assert!(action.center().x > card.center().x);
+    assert!((cancel.center().y - header.center().y).abs() <= px(1.));
+    assert!(content.top() >= header.bottom());
+    assert_eq!(card.size.width, px(WIDTH));
+
+    // Enter, with the dialog itself focused, takes the action.
+    window.simulate_keystrokes("enter");
+    window.run_until_parked();
+    assert_eq!(heard.borrow().actions, 1);
+    click(window, action.center());
+    assert_eq!(heard.borrow().actions, 2);
+    click(window, cancel.center());
+    assert_eq!(heard.borrow().closes, 1);
+
+    let nodes = window.a11y_tree();
+    let dialog = find(&nodes, Role::Dialog, "Rename File");
+    assert!(dialog.is_modal());
+    find(&nodes, Role::Button, "Cancel");
+    find(&nodes, Role::Button, "Rename");
+}
+
+#[skaero::test]
+fn a_forms_action_waits_until_it_can_be_taken(cx: &mut TestAppContext) {
+    let (heard, window) = open(cx, Showing::Form { enabled: false }, DESKTOP);
+    window.simulate_keystrokes("enter");
+    let action = window.debug_bounds("rename-action").unwrap();
+    click(window, action.center());
+    assert_eq!(heard.borrow().actions, 0);
+    let nodes = window.a11y_tree();
+    assert!(find(&nodes, Role::Button, "Rename").is_disabled());
+    // Tab goes from Cancel round to Cancel: the action takes no focus.
+    window.simulate_keystrokes("tab");
+    assert_eq!(focused(window), Some((Role::Button, "Cancel".into())));
+    window.simulate_keystrokes("tab");
+    assert_eq!(focused(window), Some((Role::Button, "Cancel".into())));
+}
+
+#[skaero::test]
+fn a_dialog_is_a_bottom_sheet_on_a_phone(cx: &mut TestAppContext) {
+    let (_, window) = open(cx, Showing::Form { enabled: true }, PHONE);
+    let card = window.debug_bounds("rename").unwrap();
+    let scrim = window.debug_bounds("rename-scrim").unwrap();
+    // Across the window's width, along its foot, with a handle.
+    assert_eq!(card.size.width, scrim.size.width);
+    assert_eq!(card.left(), scrim.left());
+    assert!((card.bottom() - scrim.bottom()).abs() <= px(1.));
+    assert!(window.debug_bounds("sheet-handle").is_some());
+    // The header under the handle, its buttons at its ends.
+    let header = window.debug_bounds("rename-header").unwrap();
+    assert!(header.top() > card.top());
+    let cancel = window.debug_bounds("rename-cancel").unwrap();
+    let action = window.debug_bounds("rename-action").unwrap();
+    assert!(cancel.left() < card.left() + px(20.));
+    assert!(action.right() > card.right() - px(20.));
+
+    // A card in the middle on a desktop, with no handle.
+    let (_, window) = open(cx, Showing::Form { enabled: true }, DESKTOP);
+    let card = window.debug_bounds("rename").unwrap();
+    let scrim = window.debug_bounds("rename-scrim").unwrap();
+    assert!((card.center().x - scrim.center().x).abs() <= px(1.));
+    assert!(card.bottom() < scrim.bottom());
+    assert!(window.debug_bounds("sheet-handle").is_none());
+}
+
+#[skaero::test]
+fn shortcuts_open_on_their_search_and_filter_as_its_typed(cx: &mut TestAppContext) {
+    let (heard, window) = open(cx, Showing::Shortcuts, DESKTOP);
+    assert_eq!(
+        focused(window),
+        Some((Role::SearchInput, "Search shortcuts".into()))
+    );
+    let nodes = window.a11y_tree();
+    let dialog = find(&nodes, Role::Dialog, "Keyboard Shortcuts");
+    assert!(dialog.is_modal());
+    find(&nodes, Role::List, "Navigation");
+    find(&nodes, Role::Heading, "Files");
+    let zoom = find(&nodes, Role::ListItem, "Zoom in");
+    assert_eq!(zoom.description(), Some("Ctrl++ or Ctrl+scroll up"));
+    let back = find(&nodes, Role::ListItem, "Back");
+    assert_eq!(back.description(), Some("Alt+\u{2190}"));
+    assert_eq!(all(&nodes, Role::ListItem).len(), 6);
+
+    // Typing filters every section at once: by a shortcut's name...
+    window.simulate_input("ren");
+    window.run_until_parked();
+    let nodes = window.a11y_tree();
+    let items: Vec<_> = all(&nodes, Role::ListItem)
+        .into_iter()
+        .filter_map(|node| node.label())
+        .collect();
+    assert_eq!(items, ["Rename"]);
+    assert!(nodes.iter().all(|node| node.label() != Some("Navigation")));
+
+    // ...nothing found...
+    window.simulate_input("zzz");
+    window.run_until_parked();
+    let nodes = window.a11y_tree();
+    assert!(all(&nodes, Role::ListItem).is_empty());
+    find(&nodes, Role::Heading, "No Results Found");
+
+    // Escape empties the search first, then closes.
+    window.simulate_keystrokes("escape");
+    window.run_until_parked();
+    assert_eq!(heard.borrow().closes, 0);
+    assert_eq!(all(&window.a11y_tree(), Role::ListItem).len(), 6);
+    window.simulate_keystrokes("escape");
+    window.run_until_parked();
+    assert_eq!(heard.borrow().closes, 1);
+}
+
+#[skaero::test]
+fn shortcuts_are_two_columns_on_a_desktop_and_one_on_a_phone(cx: &mut TestAppContext) {
+    let (_, window) = open(cx, Showing::Shortcuts, DESKTOP);
+    let first = window.debug_bounds("shortcuts-0-0").unwrap();
+    let second = window.debug_bounds("shortcuts-1-0").unwrap();
+    let third = window.debug_bounds("shortcuts-2-0").unwrap();
+    // Navigation and Files side by side, View under Navigation.
+    assert_eq!(first.top(), second.top());
+    assert!(first.right() < second.left());
+    assert_eq!(first.left(), third.left());
+    assert!(third.top() > first.bottom());
+
+    let (_, window) = open(cx, Showing::Shortcuts, PHONE);
+    let first = window.debug_bounds("shortcuts-0-0").unwrap();
+    let second = window.debug_bounds("shortcuts-1-0").unwrap();
+    assert_eq!(first.left(), second.left());
+    assert!(second.top() > first.bottom());
+    // A bottom sheet, across the window.
+    let card = window.debug_bounds("shortcuts").unwrap();
+    assert_eq!(card.size.width, px(PHONE));
+}
+
+#[skaero::test]
+fn the_shortcuts_close_button_closes_them(cx: &mut TestAppContext) {
+    let (heard, window) = open(cx, Showing::Shortcuts, DESKTOP);
+    let close = window.debug_bounds("shortcuts-close").unwrap();
+    click(window, close.center());
+    assert_eq!(heard.borrow().closes, 1);
+    let nodes = window.a11y_tree();
+    find(&nodes, Role::Button, "Close");
+}

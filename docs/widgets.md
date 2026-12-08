@@ -10,15 +10,16 @@ keyboard.
 
 | Widget | libadwaita / GTK | Screen readers hear | Keys |
 | --- | --- | --- | --- |
-| `Button` | `GtkButton`, `GtkToggleButton`; `circular`, libadwaita's `.circular` | A button named by its label (an icon button by its `label`). Told `chosen`, a toggle button, pressed or not. Told `popup`, that it opens a menu or dialog and whether that's open. Busy while its spinner turns, disabled when it is, opening a menu when it has a chevron. A circular one's label is its tooltip too. | A Tab stop unless disabled, `spoken_for` or `tab_stop(false)` (a button inside a field). Enter and Space press it. |
+| `Button` | `GtkButton`, `GtkToggleButton`; `circular`, libadwaita's `.circular`; `destructive`, `.destructive-action` (tinted red, its label red; solid in high contrast) | A button named by its label (an icon button by its `label`). Told `chosen`, a toggle button, pressed or not. Told `popup`, that it opens a menu or dialog and whether that's open. Busy while its spinner turns, disabled when it is, opening a menu when it has a chevron. A circular one's label is its tooltip too. | A Tab stop unless disabled, `spoken_for` or `tab_stop(false)` (a button inside a field). Enter and Space press it. |
 | `Switch` | `GtkSwitch` | A switch named by its `label`, on or off. Without `on_toggle` it's drawn for a row that speaks for it. | A Tab stop with `on_toggle`. Enter and Space turn it over. |
 | `ToggleGroup`, `Toggle` | `AdwToggleGroup`, `AdwToggle` | A radio group named by its `label`, of radio buttons, each saying whether it's the active one and its place in the group. | Each toggle is a Tab stop. With `on_activate`, Left and Up, Right and Down move to the toggle before or after (going round) and make it active. Home and End go to the first and last. Enter and Space activate the focused one. |
 | `Spinner` | `AdwSpinner` | A busy progress indicator, "Loading" unless given a `label`. A `decorative` one (inside a busy button) isn't heard. | None. |
 | `ProgressBar` | `GtkProgressBar` | With an `id` (or the id it glides under), a progress indicator named by its `label`, saying how far it's got, 0 to 100. Without one it's drawn only. | None. |
 | `TextInput` | `GtkText` | A text field (a password field when `secret`) named by its `label`, or by its placeholder for want of one. What's typed is its value (dots for a password), and it has its placeholder. Screen readers can set its text. | Every key GTK's entries have: moving and selecting by character and word, Home and End, deleting by word, the clipboard, undo and redo, Enter and Escape as events. |
-| `HeaderBar` | `AdwHeaderBar` | A title bar holding its content and the window buttons, each a button named for what it does (Minimize, Maximize or Restore, Close). | The window buttons are Tab stops. Enter and Space press them. |
-| `Dialog` | `AdwDialog` | A modal dialog named by its `label` (its title), with its `description`. | It takes the focus as it opens. Tab and Shift+Tab go round its controls, never to the page behind. Escape (or a press on the scrim) calls `on_close`. Enter, while the dialog itself has the focus, calls `on_enter`. |
-| `AlertDialog` | `AdwAlertDialog` | An alert dialog named by its heading, its body as its description. Its tick box is a check box, ticked or not, its detail as its description. Its answers are buttons. | As `Dialog`. Enter gives the `default_response`. Space ticks the box. |
+| `HeaderBar` | `AdwHeaderBar` | A title bar holding its content and the window buttons, each a button named for what it does (Minimize, Maximize or Restore, Close). | The window buttons are Tab stops. Enter and Space press them. A drag from anywhere in its band, on a control too, moves the window; a double click does what GNOME is set to; a right click shows the window menu. |
+| `Dialog` | `AdwDialog` | A modal dialog named by its `label` (or its `title`), with its `description`. A form's Cancel and action, and its close button, are buttons. | It takes the focus as it opens (`initial_focus` where the app says). Tab and Shift+Tab go round its controls, never to the page behind. Escape, a press on the scrim, Cancel and Close call `on_close`. Enter, while the dialog or a field in it that passes Enter on has the focus, calls `on_enter` (the action, without). |
+| `AlertDialog` | `AdwAlertDialog` | An alert dialog named by its heading, its body as its description. Its tick box is a check box, ticked or not, its detail as its description. Two files compared are groups named by what each is ("Already there, 4.1 MB, Today, 08:14"). Its answers are buttons. | As `Dialog`. It opens on itself, so Enter gives the `default_response`; with a destructive answer it opens on its close answer (Cancel), so Enter never does that by accident. Space ticks the box. |
+| `ShortcutsDialog`, `ShortcutsSection`, `ShortcutsItem` | `AdwShortcutsDialog`, `AdwShortcutsSection`, `AdwShortcutsItem` | A modal dialog named by its title, holding a search field ("Search shortcuts"); each section a list named by its heading (a level 2 heading too), each row a list item named by what it does, its keys as its description ("Ctrl+Shift+N"). Close is a button. | It opens on its search field: typing filters every section. Escape empties the search, then closes. Tab goes between the field and Close. |
 | `Toast`, `ToastOverlay`, `Toasts` | `AdwToast`, `AdwToastOverlay` | Told of each toast as it comes, without it taking the focus: a status (an alert, said at once, for a failure) named by its title, its detail as its description. Its buttons and Dismiss are buttons. | Its buttons and Dismiss are Tab stops. Enter and Space press them. |
 | `PreferencesGroup` | `AdwPreferencesGroup` | A list named by its heading, and the heading as a level 2 heading, to jump between groups by. | None of its own. |
 | `ActionRow` | `AdwActionRow` | Named by its title, its subtitle as its description. With `on_click` a button. Otherwise a list item, with its value. | With `on_click`, a Tab stop that Enter and Space press. |
@@ -43,7 +44,7 @@ keyboard.
 | `SplitButton` | `AdwSplitButton` | Two buttons: the action, named by its label, and the arrow, named by its `menu_label`, that opens a menu and whether it's open. | Each half is a Tab stop that Enter and Space press. The arrow's menu as `PopoverMenu`'s. |
 | `Popover` | `GtkPopover` | A dialog named by its `label`, holding what the app puts in it. | It takes the focus as it opens. Tab and Shift+Tab go round its controls. Escape closes it and gives the focus back. |
 | `ContextMenuArea` | `GtkGestureClick` (secondary) and `GtkGestureLongPress` | Nothing of its own. | The Menu key or Shift+F10, with the focus inside it, asks for its menu, which opens with its first item focused. |
-| `ShortcutLabel` | `GtkShortcutLabel` | With an id, a label named by its keys ("Ctrl+Shift+N"); without, drawn only (a menu item carries its shortcut itself). | None. |
+| `ShortcutLabel` | `GtkShortcutLabel` | With an id, a label named by its keys ("Ctrl+Shift+N"); without, drawn only (a menu item carries its shortcut itself). A word to do ("Ctrl+click") is read as written. | None. |
 | `StatusPage` | `AdwStatusPage` | A group named by its title, its description as its description; the title a level 1 heading. | None of its own: what the app puts under it. |
 | `Banner` | `AdwBanner` | A status named by its title, told politely as it comes (an alert, said at once, for an error), without taking the focus. Its button and Dismiss are buttons. | Its button and Dismiss are Tab stops that Enter and Space press. |
 | `Tooltip` | `GtkTooltip` | A tooltip named by its words and shortcut ("Search, Ctrl+F"); its widget is described by it while it shows. | It shows when its widget takes the keyboard focus. Escape hides it until the focus and pointer leave, and goes on to do what it does there (closing a dialog, going back). |
@@ -443,6 +444,60 @@ focus off the list: `aria_active_descendant(path)` names the item (by the
 ids on the way to it), dropped while it isn't drawn. `aria_multiselectable`
 and `aria_sort` say the rest.
 
+## Dialogs
+
+`skaero::widgets::dialog` holds group f: what asks, and what's shown over
+the window. `examples/dialogs.rs` has a form, a destructive alert, a file
+conflict and the shortcuts dialog, and narrows to a phone's width.
+
+- **`Dialog`**: a card over the window dimmed by a `Scrim`, in the page's
+  own dark colour with its outline. Given a `title` it has a header bar of
+  its own, as libadwaita's dialogs do: the title in the middle, a form's
+  Cancel (`cancel`, flat) at its start and its action (`action`, with a
+  `ResponseAppearance`) at its end, faded and taking nothing until
+  `action_enabled`, a spinner while `action_busy`; or a close button
+  (`close_button`); or what the app puts there (`header_start`,
+  `header_end`). The header moves the window, as a header bar does. Its
+  content goes under the header with room round it. `content_width` and
+  `content_height` say how big it wants to be (420 points wide without),
+  never more than the window has room for.
+- **Bottom sheets**: at a phone's width (`breakpoints::Layout::Phone`) a
+  dialog is a sheet across the window, rising from its foot with a handle
+  on top, as libadwaita's `AdwDialog` is; `sheet(bool)` says otherwise. An
+  alert stays a card in the middle, its answers stacked full width.
+- **`AlertDialog`**: an optional icon in a round tint, a heading and what it
+  means, centred; then, as the app needs, two files compared side by side
+  (`compare`, each a `ComparedFile`: its picture or icon, what it is, its
+  size and date, the newer on the accent's tint; stacked on a phone), a
+  tick box (`choice`) and anything of the app's (`extra_child`). Its
+  answers share the width along its foot. Each has a `ResponseAppearance`:
+  default, suggested (the accent) or destructive (tinted red, its words in
+  red: never a solid red button). An alert with a destructive answer opens
+  with the keyboard on its close answer (`close_response`, or the first
+  plain one), so Enter can't do what can't be taken back by accident.
+- **`ShortcutsDialog`**: the app's keyboard shortcuts, from a model it
+  fills from its own bindings: `ShortcutsSection`s (grouped as its menus
+  are) of `ShortcutsItem`s, each what it does and its keys, with other ways
+  to do it (`or`). Keys are `ShortcutLabel` key caps; a word in lower case
+  ("Ctrl+click", "start typing") is drawn as words. A search field filters
+  every section as it's typed; sections sit in two columns, one in a
+  narrow window or on a phone, where it's a sheet. Rows fill in place under
+  the pointer. Apps open it from their main menu and with Ctrl+?.
+
+**The surface rule**, as for menus: a dialog is solid, and frosted only
+over a view that already blurs, which its palette says (`Style::blurred`,
+from `Style::over_blur`). There's no per-dialog switch;
+`dialog::content_palette` is the palette for what an app puts in one.
+
+**Window moves**: a drag that starts on a header's control moves the window
+and clicks nothing as it's let go: `Window::start_window_move` marks the
+press spent (`Window::press_moved_window`), so no element takes the release
+as a click, whichever compositor hands it back. Apps keep no drag state of
+their own.
+
+With reduced motion a dialog comes and goes at once (its `Phase` from a
+`motion::Presence`).
+
 ## Renamed for libadwaita
 
 | Was | Now |
@@ -452,6 +507,8 @@ and `aria_sort` say the rest.
 | `SegmentedControl::selected(index)` | `ToggleGroup::active(index)` |
 | `SegmentedControl::on_select(..)` | `ToggleGroup::on_activate(..)` |
 | `progress::spinner(id, size, colour)` | `Spinner::new(id, size, colour)` |
+| `AlertDialog::response(id, label, ButtonRole::..)` | `AlertDialog::response(id, label, ResponseAppearance::..)` |
+| `Dialog::frosted(bool)`, `AlertDialog::frosted`, `AboutDialog::frosted` | The palette: `palette(&style.over_blur())` |
 
 The rest already had libadwaita's or GTK's names. `TextInput` keeps its
 name, as `Text` is the core's text element (GTK's `GtkText`); the framed
@@ -466,8 +523,8 @@ focusable parts take a ring from the app:
 - through `build_with` (`ToggleGroup`, `ButtonRow`) or a `wrap`
   (`PreferencesDialog::build_body_with`, `AboutDialog::build_body_with`);
 - or, for the widgets that draw their own controls as elements,
-  `focus_ring(&ring)` (`AlertDialog`, `ToastOverlay`, `HeaderBar`,
-  `PreferencesDialog`, `AboutDialog`).
+  `focus_ring(&ring)` (`Dialog`, `AlertDialog`, `ShortcutsDialog`,
+  `ToastOverlay`, `HeaderBar`, `PreferencesDialog`, `AboutDialog`).
 
 The app shows it only while the keyboard is in use: `ring.overlay(keyboard,
 animations)`, with `keyboard` set on a key press and cleared on a pointer

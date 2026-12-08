@@ -5,7 +5,7 @@
 //! - `backdrop_blur`: frosted glass over busy art.
 //! - `controls`: buttons, the switch, the spinner, a progress bar and a
 //!   segmented control.
-//! - `dialogs`: toasts and alert dialogs.
+//! - `dialogs`: toasts, a form dialog, alerts, a file conflict and the shortcuts dialog.
 //! - `feedback`: widget group c, feedback and identity: a banner,
 //!   tooltips on icon buttons, avatars with status dots, badges and tags,
 //!   progress rows in each state, and a status page.

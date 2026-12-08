@@ -44,7 +44,7 @@ pub enum ButtonRole {
     /// Cancel and other actions: a plain fill.
     #[default]
     Neutral,
-    /// Irreversible actions: GNOME's red.
+    /// Irreversible actions: tinted GNOME red, its label in red.
     Destructive,
     /// No fill until the pointer is over it, or it's [`Button::chosen`]:
     /// chips, tabs and icon buttons.
@@ -307,12 +307,29 @@ impl Button {
                 style.window_button_pressed,
                 style.text,
             ),
-            ButtonRole::Destructive => (
+            // High contrast keeps the solid red: nothing is translucent.
+            ButtonRole::Destructive if style.high_contrast => (
                 style.destructive,
                 style.destructive_hover,
                 style.destructive_hover,
                 style.on_accent,
             ),
+            // Tinted red, its words in red, as libadwaita's
+            // `.destructive-action` in a dialog: it stands out without
+            // shouting louder than the way back.
+            ButtonRole::Destructive => {
+                let tint = |light: f32, dark: f32| {
+                    style
+                        .destructive
+                        .opacity(if style.light { light } else { dark })
+                };
+                (
+                    tint(0.13, 0.32),
+                    tint(0.2, 0.42),
+                    tint(0.27, 0.5),
+                    style.error,
+                )
+            }
             ButtonRole::Flat => {
                 let lit = self.lit();
                 let rest = if lit {

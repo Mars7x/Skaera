@@ -104,7 +104,10 @@ pub use collections::{
     SelectionChange, SelectionMode, SortOrder, Windowing, drop_highlight,
 };
 pub use desktop::Desktop;
-pub use dialog::{AlertDialog, Dialog};
+pub use dialog::{
+    AlertDialog, ComparedFile, Dialog, ResponseAppearance, ShortcutsDialog, ShortcutsItem,
+    ShortcutsSection,
+};
 pub use feedback::{
     Avatar, Badge, Banner, BannerKind, Presence, ProgressRow, ProgressState, StatusPage, Tag,
     TagTone, Tooltip,

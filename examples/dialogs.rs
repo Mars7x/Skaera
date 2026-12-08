@@ -1,50 +1,94 @@
-//! Toasts and dialogs: a toast with a button and a progress line, an alert
-//! with a tick box, and one whose action can't be taken back.
+//! Toasts and dialogs: a toast with a button and a progress line; a form
+//! dialog with Cancel and Rename in its header; an alert whose action can't
+//! be taken back; a file conflict comparing two files, with a tick box; and
+//! the keyboard shortcuts dialog (Ctrl+? opens it too). Narrow the window
+//! to a phone's width and the form and shortcuts become bottom sheets.
 //!
 //! `cargo run -p skaero-examples --example dialogs`
 
 use skaero::widgets::dialog::Choice;
 use skaero::widgets::motion::{self, Presence};
-use skaero::widgets::{AlertDialog, Button, ButtonRole, Style, Toast, ToastOverlay, Toasts};
+use skaero::widgets::{
+    AlertDialog, Button, ComparedFile, Dialog, Entry, ResponseAppearance, ShortcutsDialog,
+    ShortcutsItem, ShortcutsSection, Style, TextInput, Toast, ToastOverlay, Toasts,
+};
 use skaero::{
-    App, Application, Bounds, Context, Entity, SharedString, Window, WindowBounds, WindowOptions,
-    div, prelude::*, px, size,
+    App, Application, Bounds, Context, Entity, Focusable, KeyBinding, SharedString, Window,
+    WindowBounds, WindowOptions, actions, div, prelude::*, px, size,
 };
 use std::time::Duration;
 
-/// Which alert is open.
+actions!(dialogs_example, [ShowShortcuts]);
+
+/// Which dialog is open.
 #[derive(Clone, Copy, PartialEq)]
-enum Alert {
-    Uninstall,
-    Forget,
+enum Open {
+    Rename,
+    EmptyTrash,
+    Conflict,
+    Shortcuts,
 }
 
 struct Example {
     toasts: Entity<Toasts>,
-    alert: Option<Alert>,
-    shown: Presence<Alert>,
-    also_cache: bool,
+    open: Option<Open>,
+    shown: Presence<Open>,
+    name: Entity<TextInput>,
+    same_for_all: bool,
     progress: f32,
+}
+
+/// The names already in the folder: Rename waits while the name is one.
+const TAKEN: [&str; 2] = ["aurora-01.jpg", "reine-sunset.jpg"];
+
+fn sections() -> Vec<ShortcutsSection> {
+    vec![
+        ShortcutsSection::new("Navigation")
+            .item(ShortcutsItem::new("Back", "Alt+Left"))
+            .item(ShortcutsItem::new("Forward", "Alt+Right"))
+            .item(ShortcutsItem::new("Parent folder", "Alt+Up"))
+            .item(ShortcutsItem::new("Type a location", "Ctrl+L")),
+        ShortcutsSection::new("Files")
+            .item(ShortcutsItem::new("New folder", "Ctrl+Shift+N"))
+            .item(ShortcutsItem::new("Rename", "F2"))
+            .item(ShortcutsItem::new("Move to Trash", "Delete"))
+            .item(ShortcutsItem::new("Properties", "Alt+Enter")),
+        ShortcutsSection::new("View")
+            .item(ShortcutsItem::new("Show hidden files", "Ctrl+H"))
+            .item(ShortcutsItem::new("Search", "Ctrl+F"))
+            .item(ShortcutsItem::new("Zoom in", "Ctrl+Plus").or("Ctrl+scroll up"))
+            .item(ShortcutsItem::new("Zoom out", "Ctrl+Minus")),
+        ShortcutsSection::new("General")
+            .item(ShortcutsItem::new("New window", "Ctrl+N"))
+            .item(ShortcutsItem::new("Preferences", "Ctrl+,"))
+            .item(ShortcutsItem::new("Keyboard shortcuts", "Ctrl+?"))
+            .item(ShortcutsItem::new("Quit", "Ctrl+Q")),
+    ]
 }
 
 impl Example {
     fn close(&mut self, cx: &mut Context<Self>) {
-        self.alert = None;
+        self.open = None;
         cx.notify();
     }
 
-    fn answered(&mut self, id: &SharedString, cx: &mut Context<Self>) {
-        let alert = self.alert.take();
-        let said = match (alert, id.as_ref()) {
-            (Some(Alert::Uninstall), "uninstall") if self.also_cache => {
-                "Uninstalled, with its shader cache"
-            }
-            (Some(Alert::Uninstall), "uninstall") => "Uninstalled",
-            (Some(Alert::Forget), "forget") => "Forgot the account",
-            _ => "Cancelled",
-        };
-        self.toasts
-            .update(cx, |toasts, cx| toasts.push(Toast::new(said).succeeded(), cx));
+    fn said(&mut self, said: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.open = None;
+        let said = said.into();
+        self.toasts.update(cx, |toasts, cx| {
+            toasts.push(Toast::new(said).succeeded(), cx)
+        });
+        cx.notify();
+    }
+
+    fn show(&mut self, open: Open, window: &mut Window, cx: &mut Context<Self>) {
+        self.open = Some(open);
+        if open == Open::Rename {
+            self.name
+                .update(cx, |name, cx| name.set_text("harbour-dawn.jpg", cx));
+            let focus = self.name.read(cx).focus_handle(cx);
+            window.focus(&focus);
+        }
         cx.notify();
     }
 }
@@ -52,15 +96,9 @@ impl Example {
 impl Render for Example {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = cx.global::<Style>().clone();
-        if self.shown.sync(self.alert.as_ref(), motion::animate(cx)) {
+        if self.shown.sync(self.open.as_ref(), motion::animate(cx)) {
             motion::next_frame(window);
         }
-        let open = |alert: Alert| {
-            cx.listener(move |this: &mut Example, _: &skaero::ClickEvent, _, cx| {
-                this.alert = Some(alert);
-                cx.notify();
-            })
-        };
         let copying = cx.listener(|this: &mut Example, _: &skaero::ClickEvent, _, cx| {
             this.progress = (this.progress + 0.2) % 1.;
             let toast = Toast::new("Copying 12 items to Games")
@@ -70,47 +108,122 @@ impl Render for Example {
                 .drain(true);
             this.toasts.update(cx, |toasts, cx| toasts.push(toast, cx));
         });
-        let alert = self.shown.shown().map(|(alert, phase)| {
+        let name = self.name.read(cx).text().trim().to_owned();
+        let taken = TAKEN.contains(&name.as_str());
+        let shown = self.shown.shown().map(|(open, phase)| (*open, phase));
+        let dialog = shown.map(|(open, phase)| {
             let view = cx.entity().downgrade();
             let closing = view.clone();
-            let ticking = view.clone();
-            let dialog = match alert {
-                Alert::Uninstall => AlertDialog::new("uninstall-alert", "Uninstall Celeste?")
-                    .body("Its saves stay on this computer and in the cloud.")
-                    .choice(Choice {
-                        label: "Also remove its shader cache".into(),
-                        detail: Some("412 MB more".into()),
-                        on: self.also_cache,
+            match open {
+                Open::Rename => {
+                    let renaming = view.clone();
+                    let field = Entry::new("rename-name", self.name.clone())
+                        .error(taken.then_some("A file with this name is already here"))
+                        .build(&style, cx);
+                    Dialog::new("rename")
+                        .title("Rename File")
+                        .cancel("Cancel")
+                        .action("rename-action", "Rename", ResponseAppearance::Suggested)
+                        .action_enabled(!taken && !name.is_empty())
+                        .phase(phase)
+                        .on_action(move |_, cx| {
+                            renaming
+                                .update(cx, |this, cx| this.said("Renamed", cx))
+                                .ok();
+                        })
+                        .on_close(move |_, cx| {
+                            closing.update(cx, |this, cx| this.close(cx)).ok();
+                        })
+                        .child(field)
+                        .into_any_element()
+                }
+                Open::EmptyTrash => AlertDialog::new("empty-trash", "Empty Trash?")
+                    .icon("user-trash")
+                    .body("12 items will be deleted for good. This can't be undone.")
+                    .response("cancel", "Cancel", ResponseAppearance::Default)
+                    .response("empty", "Empty Trash", ResponseAppearance::Destructive)
+                    .phase(phase)
+                    .on_response(move |id, _, cx| {
+                        let said = if id == "empty" {
+                            "Emptied the Trash"
+                        } else {
+                            "Kept"
+                        };
+                        view.update(cx, |this, cx| this.said(said, cx)).ok();
                     })
-                    .on_choice(move |on, _, cx| {
-                        let on = *on;
-                        ticking
-                            .update(cx, |this, cx| {
-                                this.also_cache = on;
-                                cx.notify();
-                            })
-                            .ok();
+                    .on_close(move |_, cx| {
+                        closing.update(cx, |this, cx| this.close(cx)).ok();
                     })
-                    .response("cancel", "Cancel", ButtonRole::Neutral)
-                    .response("uninstall", "Uninstall", ButtonRole::Primary)
-                    .default_response("uninstall"),
-                Alert::Forget => AlertDialog::new("forget-alert", "Forget this account?")
-                    .body("Its games leave the library until you sign in again.")
-                    .response("cancel", "Cancel", ButtonRole::Neutral)
-                    .response("forget", "Forget", ButtonRole::Destructive),
-            };
-            dialog
-                .phase(phase)
-                .on_response(move |id, _, cx| {
-                    view.update(cx, |this, cx| this.answered(id, cx)).ok();
-                })
-                .on_close(move |_, cx| {
-                    closing.update(cx, |this, cx| this.close(cx)).ok();
-                })
+                    .into_any_element(),
+                Open::Conflict => {
+                    let ticking = view.clone();
+                    AlertDialog::new("conflict", "Replace \u{201c}harbour-dawn.jpg\u{201d}?")
+                        .body("A file with this name is already in Lofoten trip.")
+                        .compare(
+                            ComparedFile::new("Already there", "4.1 MB", "Today, 08:14")
+                                .icon("image-x-generic"),
+                            ComparedFile::new("Pasting, newer", "4.3 MB", "Yesterday, 19:02")
+                                .icon("image-x-generic")
+                                .newer(true),
+                        )
+                        .choice(Choice {
+                            label: "Do the same for the other 2 files".into(),
+                            detail: None,
+                            on: self.same_for_all,
+                        })
+                        .on_choice(move |on, _, cx| {
+                            let on = *on;
+                            ticking
+                                .update(cx, |this, cx| {
+                                    this.same_for_all = on;
+                                    cx.notify();
+                                })
+                                .ok();
+                        })
+                        .response("skip", "Skip", ResponseAppearance::Default)
+                        .response("keep", "Keep Both", ResponseAppearance::Default)
+                        .response("replace", "Replace", ResponseAppearance::Suggested)
+                        .default_response("replace")
+                        .phase(phase)
+                        .on_response(move |id, _, cx| {
+                            let said = match id.as_ref() {
+                                "replace" => "Replaced",
+                                "keep" => {
+                                    "Kept both, the copy as \u{201c}harbour-dawn (2).jpg\u{201d}"
+                                }
+                                _ => "Skipped",
+                            };
+                            view.update(cx, |this, cx| this.said(said, cx)).ok();
+                        })
+                        .on_close(move |_, cx| {
+                            closing.update(cx, |this, cx| this.close(cx)).ok();
+                        })
+                        .into_any_element()
+                }
+                Open::Shortcuts => ShortcutsDialog::new("shortcuts")
+                    .sections(sections())
+                    .phase(phase)
+                    .on_close(move |_, cx| {
+                        closing.update(cx, |this, cx| this.close(cx)).ok();
+                    })
+                    .into_any_element(),
+            }
         });
+        let open = |open: Open| {
+            cx.listener(
+                move |this: &mut Example, _: &skaero::ClickEvent, window, cx| {
+                    this.show(open, window, cx)
+                },
+            )
+        };
+        let button = |id: &'static str, label: &'static str| Button::new(id).label(label);
         div()
             .size_full()
             .relative()
+            .key_context("DialogsExample")
+            .on_action(cx.listener(|this, _: &ShowShortcuts, window, cx| {
+                this.show(Open::Shortcuts, window, cx)
+            }))
             .p(px(24.))
             .flex()
             .flex_col()
@@ -125,30 +238,35 @@ impl Render for Example {
                     .flex_wrap()
                     .gap(px(12.))
                     .child(
-                        Button::new("show-toast")
-                            .label("Show a toast")
+                        button("show-toast", "Show a toast")
                             .on_click(copying)
                             .build(&style),
                     )
                     .child(
-                        Button::new("show-alert")
-                            .label("Ask to uninstall")
-                            .on_click(open(Alert::Uninstall))
+                        button("show-rename", "Rename a file")
+                            .on_click(open(Open::Rename))
                             .build(&style),
                     )
                     .child(
-                        Button::new("show-destructive")
+                        button("show-empty", "Empty the Trash")
                             .destructive()
-                            .label("Ask to forget")
-                            .on_click(open(Alert::Forget))
+                            .on_click(open(Open::EmptyTrash))
+                            .build(&style),
+                    )
+                    .child(
+                        button("show-conflict", "Paste over a file")
+                            .on_click(open(Open::Conflict))
+                            .build(&style),
+                    )
+                    .child(
+                        button("show-shortcuts", "Keyboard shortcuts")
+                            .on_click(open(Open::Shortcuts))
                             .build(&style),
                     ),
             )
-            .child(
-                div()
-                    .text_color(style.muted)
-                    .child("A toast stays while the pointer is on it."),
-            )
+            .child(div().text_color(style.muted).child(
+                "Rename waits while the name is taken: try aurora-01.jpg. Ctrl+? shows the shortcuts.",
+            ))
             .child(ToastOverlay::new(&self.toasts).on_action({
                 let toasts = self.toasts.clone();
                 move |action, _, cx| {
@@ -156,7 +274,7 @@ impl Render for Example {
                     toasts.update(cx, |toasts, cx| toasts.push(Toast::new(said), cx));
                 }
             }))
-            .children(alert)
+            .children(dialog)
     }
 }
 
@@ -165,7 +283,12 @@ fn main() {
         .with_assets(skaero::widgets::icons::Assets)
         .run(|cx: &mut App| {
             skaero::widgets::init(cx, skaero::widgets::Desktop::read());
-            let bounds = Bounds::centered(None, size(px(720.), px(560.)), cx);
+            // Ctrl+?, which arrives as Ctrl+Shift+/ on most layouts.
+            cx.bind_keys([
+                KeyBinding::new("ctrl-?", ShowShortcuts, Some("DialogsExample")),
+                KeyBinding::new("ctrl-shift-/", ShowShortcuts, Some("DialogsExample")),
+            ]);
+            let bounds = Bounds::centered(None, size(px(900.), px(640.)), cx);
             cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -179,9 +302,14 @@ fn main() {
                         .detach();
                         Example {
                             toasts: cx.new(|_| Toasts::new(Duration::from_secs(6))),
-                            alert: None,
+                            open: None,
                             shown: Presence::new(),
-                            also_cache: false,
+                            name: cx.new(|cx| {
+                                TextInput::new("harbour-dawn.jpg", "Name", cx)
+                                    .label("Name")
+                                    .pass_enter_and_escape()
+                            }),
+                            same_for_all: false,
                             progress: 0.,
                         }
                     })

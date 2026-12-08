@@ -24,14 +24,51 @@ const COMPACT_PADDING: f32 = 6.;
 pub(crate) const GAP: f32 = 4.;
 
 /// The keys of `shortcut`, each as its cap says it: modifiers first
-/// ("Ctrl", "Alt", "Shift", "Super"), then the key.
+/// ("Ctrl", "Alt", "Shift", "Super"), then the key. A word to do
+/// ("click") is as it's written.
 pub fn keys(shortcut: &str) -> Vec<SharedString> {
-    let parts: Vec<&str> = if shortcut.len() > 1 && shortcut.contains('+') {
+    parts(shortcut)
+        .into_iter()
+        .map(|part| match part {
+            Part::Key(key) | Part::Word(key) => key,
+        })
+        .collect()
+}
+
+/// A piece of a shortcut: a key, drawn as a cap, or a word saying what to
+/// do with the pointer or keyboard ("click", "scroll up", "start typing"),
+/// drawn as words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Part {
+    Key(SharedString),
+    Word(SharedString),
+}
+
+/// The pieces of `shortcut`. Written as people read it ("Ctrl+click"), a
+/// piece in lower case of more than one letter, or one with a space in it,
+/// is a word; written as Skaero binds keys ("ctrl-shift-n") every piece is a
+/// key.
+pub fn parts(shortcut: &str) -> Vec<Part> {
+    let readable = shortcut.len() > 1 && shortcut.contains('+');
+    let pieces: Vec<&str> = if readable {
         split_keeping_last(shortcut, '+')
+    } else if shortcut.contains(' ') {
+        vec![shortcut]
     } else {
         split_keeping_last(shortcut, '-')
     };
-    parts.into_iter().map(name).collect()
+    pieces
+        .into_iter()
+        .map(|piece| {
+            let lower = piece.chars().next().is_some_and(char::is_lowercase);
+            let word = piece.contains(' ') || (readable && lower && piece.chars().count() > 1);
+            if word {
+                Part::Word(piece.to_owned().into())
+            } else {
+                Part::Key(name(piece))
+            }
+        })
+        .collect()
 }
 
 /// `shortcut` split at `separator`, where the separator can also be the
@@ -76,6 +113,8 @@ fn name(key: &str) -> SharedString {
         "up" => "↑",
         "down" => "↓",
         "menu" => "Menu",
+        "plus" => "+",
+        "minus" => "−",
         _ => {
             let mut chars = key.chars();
             return match (chars.next(), chars.next()) {
@@ -168,7 +207,20 @@ impl ShortcutLabel {
     /// The caps drawn in `style`.
     pub fn build(self, style: &Style) -> Div {
         let (height, padding) = metrics(self.compact);
-        let caps = keys(&self.shortcut).into_iter().map(|key| {
+        let caps = parts(&self.shortcut).into_iter().map(|part| {
+            let key = match part {
+                Part::Key(key) => key,
+                // Something to do, not a key: words beside the caps.
+                Part::Word(word) => {
+                    return div()
+                        .flex_none()
+                        .text_size(text::CAPTION.px())
+                        .line_height(text::CAPTION.line_px())
+                        .text_color(style.muted)
+                        .whitespace_nowrap()
+                        .child(word);
+                }
+            };
             div()
                 .flex_none()
                 .min_w(px(height))
@@ -236,6 +288,31 @@ mod tests {
         assert_eq!(names("+"), ["+"]);
         assert_eq!(names("super-pageup"), ["Super", "Page Up"]);
         assert_eq!(spoken("ctrl-shift-n"), "Ctrl+Shift+N");
+        assert_eq!(names("Ctrl+Plus"), ["Ctrl", "+"]);
+        assert_eq!(names("Ctrl+Minus"), ["Ctrl", "−"]);
+    }
+
+    #[test]
+    fn words_to_do_are_words_not_caps() {
+        assert_eq!(
+            parts("Ctrl+click"),
+            [Part::Key("Ctrl".into()), Part::Word("click".into())]
+        );
+        assert_eq!(
+            parts("Ctrl+scroll up"),
+            [Part::Key("Ctrl".into()), Part::Word("scroll up".into())]
+        );
+        assert_eq!(parts("start typing"), [Part::Word("start typing".into())]);
+        // Written as Skaero binds keys, every piece is a key.
+        assert_eq!(
+            parts("ctrl-shift-n"),
+            [
+                Part::Key("Ctrl".into()),
+                Part::Key("Shift".into()),
+                Part::Key("N".into())
+            ]
+        );
+        assert_eq!(spoken("Ctrl+click"), "Ctrl+click");
     }
 
     #[test]
