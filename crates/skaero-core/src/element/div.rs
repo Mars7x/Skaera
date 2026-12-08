@@ -1225,6 +1225,22 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         self
     }
 
+    /// Set what describes this element: its descendant with the id
+    /// `child`, reached through elements without ids of their own (a
+    /// tooltip drawn from it, say). It's described by that node only while
+    /// it's drawn.
+    fn aria_described_by(mut self, child: impl Into<ElementId>) -> Self {
+        self.interactivity().aria_described_by = Some(child.into());
+        self
+    }
+
+    /// Set whether this element is hidden from screen readers while it's
+    /// still drawn: something fading out, say.
+    fn aria_hidden(mut self, hidden: bool) -> Self {
+        self.interactivity().aria_hidden = Some(hidden);
+        self
+    }
+
     /// Register a handler for an accessibility action on this element.
     /// The handler is called when a screen reader requests the given action.
     ///
@@ -1522,6 +1538,10 @@ impl Element for Div {
     fn write_a11y_info(&self, node: &mut accesskit::Node) {
         self.interactivity.write_a11y_info(node);
     }
+
+    fn a11y_described_by(&self) -> Option<ElementId> {
+        self.interactivity.aria_described_by.clone()
+    }
     fn request_layout(
         &mut self,
         global_id: Option<&GlobalElementId>,
@@ -1763,6 +1783,8 @@ pub struct Interactivity {
     pub(crate) aria_live: Option<accesskit::Live>,
     pub(crate) aria_has_popup: Option<accesskit::HasPopup>,
     pub(crate) aria_keyboard_shortcut: Option<SharedString>,
+    pub(crate) aria_described_by: Option<ElementId>,
+    pub(crate) aria_hidden: Option<bool>,
 
     #[cfg(any(feature = "inspector", debug_assertions))]
     pub(crate) source_location: Option<&'static core::panic::Location<'static>>,
@@ -2981,6 +3003,9 @@ impl Interactivity {
         if let Some(shortcut) = &self.aria_keyboard_shortcut {
             node.set_keyboard_shortcut(shortcut.to_string());
         }
+        if self.aria_hidden == Some(true) {
+            node.set_hidden();
+        }
         if !self.click_listeners.is_empty() {
             node.add_action(accesskit::Action::Click);
         }
@@ -3382,6 +3407,10 @@ where
 
     fn write_a11y_info(&self, node: &mut accesskit::Node) {
         self.element.write_a11y_info(node);
+    }
+
+    fn a11y_described_by(&self) -> Option<ElementId> {
+        self.element.a11y_described_by()
     }
 
     fn request_layout(

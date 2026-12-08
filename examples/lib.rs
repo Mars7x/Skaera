@@ -6,6 +6,9 @@
 //! - `controls`: buttons, the switch, the spinner, a progress bar and a
 //!   segmented control.
 //! - `dialogs`: toasts and alert dialogs.
+//! - `feedback`: widget group c, feedback and identity: a banner,
+//!   tooltips on icon buttons, avatars with status dots, badges and tags,
+//!   progress rows in each state, and a status page.
 //! - `header_bar`: a window with the widgets' frame and header bar.
 //! - `image_grid`: a benchmark of hundreds of pictures through `img()`.
 //! - `menus`: widget group b, menus and popovers: a menu button and its

@@ -22,6 +22,7 @@
 //! to the first and last, and show it; Enter and Space show the focused
 //! tab. Disabled tabs are passed over.
 
+use crate::feedback::Badge;
 use crate::icons::icon;
 use crate::press::{Fill, ROUND, rimmed_press_fill};
 use crate::style::{Style, size, text};
@@ -184,22 +185,7 @@ impl Switcher {
                 ))
                 .children(symbol.map(|name| icon(name, 16.).relative().text_color(ink)))
                 .child(div().relative().min_w_0().truncate().child(label))
-                .children(badge.map(|n| {
-                    div()
-                        .relative()
-                        .flex_none()
-                        .min_w(px(20.))
-                        .h(px(20.))
-                        .px(px(6.))
-                        .rounded_full()
-                        .bg(if chosen { style.fill } else { style.selected })
-                        .text_color(style.text)
-                        .text_size(text::CAPTION.px())
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(n.to_string())
-                }));
+                .children(badge.map(|n| Badge::new(n).on_fill(chosen).build(style)));
             if disabled {
                 tab = tab.opacity(0.5).aria_disabled(true);
             } else {

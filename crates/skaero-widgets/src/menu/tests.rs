@@ -738,3 +738,30 @@ fn a_context_menu_opens_as_a_native_popup_and_acts_in_its_window(cx: &mut TestAp
     assert_eq!(*log.borrow(), ["viewer"]);
     let _ = view;
 }
+
+// A native popup's size. The test platform opens no popups
+// (`PopoverMenu::open_popup` fails there), so what's tested is the size
+// its window is given for each level: the level shown's, not the tallest.
+
+#[test]
+fn a_native_popup_is_sized_to_the_level_shown() {
+    let menu = Menu::new()
+        .items((0..6).map(|n| MenuItem::new(format!("item-{n}"), format!("Item {n}"))))
+        .submenu(
+            MenuItem::new("more", "More"),
+            Menu::new().item(MenuItem::new("one", "Only one")),
+        );
+    let config = popover_menu::Config {
+        id: "menu".into(),
+        label: None,
+        menu: Rc::new(menu),
+        touch: false,
+        min_width: 200.,
+    };
+    let root = popover_menu::height(&config, &[]);
+    let sub = popover_menu::height(&config, &[6]);
+    // The submenu (its Back row and one item) is shorter than the menu
+    // it opens from, so its popup shrinks with it.
+    assert!(sub < root, "{sub} {root}");
+    assert!(sub > 0.);
+}

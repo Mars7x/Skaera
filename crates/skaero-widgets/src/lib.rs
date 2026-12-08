@@ -44,6 +44,9 @@
 //!   widget), [`ContextMenuArea`], and the [`placement`](menu::placement)
 //!   they share.
 //! - [`ShortcutLabel`]: a keyboard shortcut as key caps.
+//! - [`feedback`]: feedback and identity: [`StatusPage`], [`Banner`],
+//!   [`Tooltip`], [`Avatar`] (with its [`Presence`] dot), [`Badge`] and
+//!   [`Tag`], and [`ProgressRow`].
 //!
 //! Widgets keep no app state: they take plain data and callbacks, and keep
 //! their own state (hover, press, springs, fades) in Skaero's element state.
@@ -64,6 +67,7 @@ pub mod about;
 pub mod button;
 pub mod desktop;
 pub mod dialog;
+pub mod feedback;
 pub mod focus;
 pub mod header_bar;
 pub mod icons;
@@ -86,6 +90,10 @@ pub use about::AboutDialog;
 pub use button::{Button, ButtonRole, ButtonSize};
 pub use desktop::Desktop;
 pub use dialog::{AlertDialog, Dialog};
+pub use feedback::{
+    Avatar, Badge, Banner, BannerKind, Presence, ProgressRow, ProgressState, StatusPage, Tag,
+    TagTone, Tooltip,
+};
 pub use header_bar::HeaderBar;
 pub use icons::icon;
 pub use menu::{

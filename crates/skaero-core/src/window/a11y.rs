@@ -342,6 +342,26 @@ impl A11yNodeBuilder {
                     .collect();
                 node.set_children(valid);
             }
+            // A node is described by another only while that one is drawn
+            // (a tooltip shows only for a while): a reference to one that
+            // isn't is dropped, as expected rather than a bug.
+            if node
+                .described_by()
+                .iter()
+                .any(|other| !node_ids.contains(other))
+            {
+                let valid: Vec<NodeId> = node
+                    .described_by()
+                    .iter()
+                    .copied()
+                    .filter(|other| node_ids.contains(other))
+                    .collect();
+                if valid.is_empty() {
+                    node.clear_described_by();
+                } else {
+                    node.set_described_by(valid);
+                }
+            }
         }
 
         update

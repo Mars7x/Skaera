@@ -837,6 +837,19 @@ impl VisualTestContext {
         state.a11y_nodes.values().cloned().collect()
     }
 
+    /// The window's accessibility tree with each node's id, for following
+    /// relations between nodes (what describes what).
+    pub fn a11y_tree_with_ids(&mut self) -> Vec<(accesskit::NodeId, accesskit::Node)> {
+        self.run_until_parked();
+        let window = self.cx.test_window(self.window);
+        let state = window.0.lock();
+        state
+            .a11y_nodes
+            .iter()
+            .map(|(id, node)| (*id, node.clone()))
+            .collect()
+    }
+
     /// The accessibility node that has the keyboard focus, if it's one with
     /// a role (and so in the tree) and not the window itself.
     pub fn a11y_focused(&mut self) -> Option<accesskit::Node> {

@@ -21,6 +21,7 @@
 //! The sidebar is its rows: it doesn't scroll itself. Put it in the
 //! sidebar page's scrolled content.
 
+use crate::feedback::Badge;
 use crate::icons::icon;
 use crate::press::{Fill, ROUND, press_fill};
 use crate::style::{Style, size, text};
@@ -39,6 +40,7 @@ pub struct SidebarItem {
     title: SharedString,
     icon: Option<SharedString>,
     suffix: Option<SharedString>,
+    count: Option<usize>,
     end: Option<AnyElement>,
     selected: bool,
     disabled: bool,
@@ -55,6 +57,7 @@ impl SidebarItem {
             title: title.into(),
             icon: None,
             suffix: None,
+            count: None,
             end: None,
             selected: false,
             disabled: false,
@@ -80,7 +83,15 @@ impl SidebarItem {
         self
     }
 
-    /// Something of the app's at its end, after any suffix: a badge.
+    /// A count at its end in a neutral pill ([`crate::Badge`]), while it's
+    /// more than none: what waits there. Screen readers hear it as the
+    /// row's description; its debug selector is `{id}-count`.
+    pub fn count(mut self, count: usize) -> Self {
+        self.count = (count > 0).then_some(count);
+        self
+    }
+
+    /// Something of the app's at its end, after any suffix and count.
     pub fn end(mut self, end: impl IntoElement) -> Self {
         self.end = Some(end.into_any_element());
         self
@@ -357,12 +368,15 @@ fn row(
         title,
         icon: symbol,
         suffix,
+        count: waiting,
         end,
         selected,
         disabled,
         dimmed,
         on_activate,
     } = item;
+    let description = suffix.clone().or_else(|| waiting.map(Badge::text));
+    let count_id = id.to_string();
     let ink = if dimmed { style.muted } else { style.text };
     let fill_id = format!("sidebar-row-{id:?}");
     let mut row = div()
@@ -372,7 +386,9 @@ fn row(
         .aria_selected(selected)
         .aria_position_in_set(position + 1)
         .aria_size_of_set(count)
-        .when_some(suffix.clone(), |row, suffix| row.aria_description(suffix))
+        .when_some(description, |row, description| {
+            row.aria_description(description)
+        })
         .relative()
         .flex_none()
         .h(px(size::control_height(touch)))
@@ -433,6 +449,13 @@ fn row(
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(style.muted)
                 .child(suffix)
+        }))
+        .children(waiting.map(|waiting| {
+            let selector = format!("{count_id}-count");
+            Badge::new(waiting)
+                .on_fill(selected)
+                .build(style)
+                .debug_selector(move || selector)
         }))
         .children(end.map(|end| div().relative().flex_none().child(end)));
     if disabled {

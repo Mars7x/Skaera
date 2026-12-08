@@ -150,6 +150,7 @@ pub struct ProgressBar {
     glide: Option<ElementId>,
     id: Option<ElementId>,
     label: Option<SharedString>,
+    description: Option<SharedString>,
 }
 
 impl ProgressBar {
@@ -162,6 +163,7 @@ impl ProgressBar {
             glide: None,
             id: None,
             label: None,
+            description: None,
         }
     }
 
@@ -174,6 +176,12 @@ impl ProgressBar {
     /// What screen readers say is under way.
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = Some(label.into());
+        self
+    }
+
+    /// What screen readers hear after how far it's got: "Paused".
+    pub fn description(mut self, description: impl Into<SharedString>) -> Self {
+        self.description = Some(description.into());
         self
     }
 
@@ -213,6 +221,9 @@ impl ProgressBar {
                 .inset_0()
                 .role(skaero::Role::ProgressIndicator)
                 .when_some(self.label.clone(), |node, label| node.aria_label(label))
+                .when_some(self.description.clone(), |node, description| {
+                    node.aria_description(description)
+                })
                 .aria_min_numeric_value(0.)
                 .aria_max_numeric_value(100.)
                 .aria_numeric_value((fraction * 100.).round() as f64)

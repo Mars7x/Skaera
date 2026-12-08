@@ -38,6 +38,10 @@ name = "dialogs"
 path = "dialogs.rs"
 
 [[example]]
+name = "feedback"
+path = "feedback.rs"
+
+[[example]]
 name = "header_bar"
 path = "header_bar.rs"
 

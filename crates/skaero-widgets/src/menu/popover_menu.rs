@@ -534,16 +534,6 @@ pub(crate) fn height(config: &Config, path: &[usize]) -> f32 {
     level_height(&level_rows(level, opener), config.touch)
 }
 
-/// How tall its tallest level is: a native popup's size, set as it opens.
-pub(crate) fn tallest(config: &Config) -> f32 {
-    config
-        .menu
-        .levels()
-        .into_iter()
-        .map(|(path, _)| height(config, &path))
-        .fold(0., f32::max)
-}
-
 /// The menu's panel: its rows in a column that scrolls, the keys, and the
 /// pointer. `finish` closes it, doing what was chosen.
 pub(crate) fn panel(
@@ -917,7 +907,6 @@ pub struct PopoverMenu {
     align: Align,
     open: bool,
     keyboard: bool,
-    frosted: bool,
     palette: Option<Style>,
     on_close: Option<Handler>,
     on_popup: Option<PopupHandler>,
@@ -940,7 +929,6 @@ impl PopoverMenu {
             align: Align::End,
             open: true,
             keyboard: false,
-            frosted: false,
             palette: None,
             on_close: None,
             on_popup: None,
@@ -1000,13 +988,6 @@ impl PopoverMenu {
         self
     }
 
-    /// Frosted glass tinted with the page's colour, in the glass palette,
-    /// rather than the solid surface.
-    pub fn frosted(mut self, frosted: bool) -> Self {
-        self.frosted = frosted;
-        self
-    }
-
     /// Drawn in `style` rather than the window's [`Style`].
     pub fn palette(mut self, style: &Style) -> Self {
         self.palette = Some(style.clone());
@@ -1034,9 +1015,10 @@ impl PopoverMenu {
     /// Opens it as a native popup instead, which the compositor places and
     /// which can pass the window's edge: for a context menu. It opens at
     /// the point or below the widget it opens from (end edges aligned; the
-    /// compositor flips and slides it to stay on screen), sized for its
-    /// widest row and tallest level; `align` and `frosted` don't apply, as
-    /// a popup can't blur what's under it.
+    /// compositor flips and slides it to stay on screen), as wide as its
+    /// widest row and as tall as the level shown, resized as a submenu
+    /// opens or closes; `align` doesn't apply, and it's always solid, as a
+    /// popup can't blur what's under it.
     ///
     /// It needs the press or key that asked for it (Wayland's popups grab
     /// the pointer with that input's serial), so it's opened from that
@@ -1074,7 +1056,7 @@ impl PopoverMenu {
             return Ok(());
         }
         let width = width(&self.config, &style, window);
-        let height = tallest(&self.config);
+        let height = height(&self.config, &[]);
         let (origin, popup_anchor) = match self.anchor {
             Anchor::Point(at) => (at, None),
             Anchor::Bounds(bounds) => {
@@ -1138,6 +1120,7 @@ impl PopoverMenu {
                         on_close,
                         style,
                         closing: false,
+                        sized_for: height,
                     }
                 })
             },
@@ -1156,11 +1139,10 @@ impl RenderOnce for PopoverMenu {
             .palette
             .clone()
             .unwrap_or_else(|| cx.global::<Style>().clone());
-        let style = if self.frosted {
-            style.on_glass()
-        } else {
-            style
-        };
+        // Frosted only over a view that already blurs ([`Style::blurred`]);
+        // solid everywhere else.
+        let frosted = style.blurred;
+        let style = if frosted { style.on_glass() } else { style };
         let state = window.use_keyed_state(self.config.id.clone(), cx, |_, cx| MenuState::new(cx));
         let animate = motion::animate(cx);
         let focused = window.focused(cx);
@@ -1245,7 +1227,7 @@ impl RenderOnce for PopoverMenu {
         let panel = framed(
             panel(&self.config, &state, &style, finish, window, cx),
             &style,
-            self.frosted,
+            frosted,
         )
         .w(placed.bounds.size.width)
         .h(placed.bounds.size.height)
@@ -1286,6 +1268,8 @@ pub struct MenuPopup {
     style: Style,
     /// Closing: its window goes, and input to it is ignored meanwhile.
     closing: bool,
+    /// The height its window was last asked to be: the level shown's.
+    sized_for: f32,
 }
 
 impl MenuPopup {
@@ -1363,6 +1347,16 @@ impl Render for MenuPopup {
         let style = self.style.clone();
         let path = self.state.read(cx).path.clone();
         let height = height(&self.config, &path);
+        // The popup's window fits the level shown: resized (placed again by
+        // the compositor) as a submenu opens or closes, so there's no empty
+        // room under a shorter level.
+        // Asked once per level: the compositor may make it shorter to fit
+        // the screen, and that's kept.
+        if self.sized_for != height {
+            self.sized_for = height;
+            let width = window.viewport_size().width;
+            window.resize(skaero::size(width, px(height)));
+        }
         framed(
             panel(&self.config, &self.state, &style, finish, window, cx),
             &style,
@@ -1371,9 +1365,8 @@ impl Render for MenuPopup {
         .w_full()
         .h(px(height))
         .max_h_full()
-        // The popup's window is as tall as the menu's tallest level: a
-        // press in the room below a shorter one closes it, as a press
-        // outside would.
+        // A press outside the panel while the window is still being
+        // resized to a new level closes it, as a press outside would.
         .on_mouse_down_out(move |_, window, cx| dismiss(None, window, cx))
     }
 }

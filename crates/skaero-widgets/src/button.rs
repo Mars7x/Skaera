@@ -125,6 +125,7 @@ pub struct Button {
     disabled: bool,
     touch: bool,
     spoken_for: bool,
+    tooltip: Option<crate::feedback::Tooltip>,
     on_click: Option<ClickHandler>,
 }
 
@@ -145,6 +146,7 @@ impl Button {
             disabled: false,
             touch: false,
             spoken_for: false,
+            tooltip: None,
             on_click: None,
         }
     }
@@ -241,6 +243,14 @@ impl Button {
     /// its own.
     pub fn spoken_for(mut self, spoken_for: bool) -> Self {
         self.spoken_for = spoken_for;
+        self
+    }
+
+    /// A tooltip saying what it does, for an icon button: shown on hover
+    /// and keyboard focus ([`crate::feedback::Tooltip`]). Not for a button
+    /// whose label shows: a tooltip never repeats what's on screen.
+    pub fn tooltip(mut self, tooltip: impl Into<crate::feedback::Tooltip>) -> Self {
+        self.tooltip = Some(tooltip.into());
         self
     }
 
@@ -399,8 +409,12 @@ impl Button {
             .when(self.chevron, |button| {
                 button.child(icon("pan-down", 14.).text_color(ink))
             });
-        match self.on_click {
+        let button = match self.on_click {
             Some(handler) if !self.disabled => button.on_click(handler),
+            _ => button,
+        };
+        match self.tooltip {
+            Some(tooltip) if !self.disabled && !self.spoken_for => tooltip.attach(button),
             _ => button,
         }
     }

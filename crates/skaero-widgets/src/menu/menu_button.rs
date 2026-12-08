@@ -63,7 +63,6 @@ pub struct MenuButton {
     align: Align,
     disabled: bool,
     touch: bool,
-    frosted: bool,
     min_width: Option<f32>,
     palette: Option<Style>,
     custom: Option<AnyElement>,
@@ -86,7 +85,6 @@ impl MenuButton {
             align: Align::End,
             disabled: false,
             touch: false,
-            frosted: false,
             min_width: None,
             palette: None,
             custom: None,
@@ -171,12 +169,6 @@ impl MenuButton {
     /// Sized for a touchscreen, its menu's rows too.
     pub fn touch(mut self, touch: bool) -> Self {
         self.touch = touch;
-        self
-    }
-
-    /// Its menu on frosted glass ([`PopoverMenu::frosted`]).
-    pub fn frosted(mut self, frosted: bool) -> Self {
-        self.frosted = frosted;
         self
     }
 
@@ -306,7 +298,6 @@ impl MenuButton {
                     .open(open)
                     .keyboard(keyboard)
                     .touch(self.touch)
-                    .frosted(self.frosted)
                     .palette(style)
                     .on_close(close);
                 if let Some(label) = self.menu_label.or(self.label) {

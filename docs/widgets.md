@@ -44,6 +44,12 @@ keyboard.
 | `Popover` | `GtkPopover` | A dialog named by its `label`, holding what the app puts in it. | It takes the focus as it opens. Tab and Shift+Tab go round its controls. Escape closes it and gives the focus back. |
 | `ContextMenuArea` | `GtkGestureClick` (secondary) and `GtkGestureLongPress` | Nothing of its own. | The Menu key or Shift+F10, with the focus inside it, asks for its menu, which opens with its first item focused. |
 | `ShortcutLabel` | `GtkShortcutLabel` | With an id, a label named by its keys ("Ctrl+Shift+N"); without, drawn only (a menu item carries its shortcut itself). | None. |
+| `StatusPage` | `AdwStatusPage` | A group named by its title, its description as its description; the title a level 1 heading. | None of its own: what the app puts under it. |
+| `Banner` | `AdwBanner` | A status named by its title, told politely as it comes (an alert, said at once, for an error), without taking the focus. Its button and Dismiss are buttons. | Its button and Dismiss are Tab stops that Enter and Space press. |
+| `Tooltip` | `GtkTooltip` | A tooltip named by its words and shortcut ("Search, Ctrl+F"); its widget is described by it while it shows. | It shows when its widget takes the keyboard focus. Escape hides it until the focus and pointer leave, and goes on to do what it does there (closing a dialog, going back). |
+| `Avatar` | `AdwAvatar` | An image named by the person and how they are ("juno, in game"); a `decorative` one isn't heard. | None. |
+| `Badge`, `Tag` | libadwaita's `.pill` and `.tag` style classes | With an id, a label named by its count or words (`label` to say it otherwise; a sale is "40% off"); without, drawn only, for a row that carries it. | None. |
+| `ProgressRow` | None: an `AdwActionRow` with a `GtkProgressBar` | A list item (a button with `on_activate`) named by its title, its detail as its description, holding a progress indicator named by the title: how far (0 to 100), "Paused" or "Failed" as its description, busy while indeterminate. | With `on_activate`, a Tab stop that Enter and Space press. Its icon actions are Tab stops, with tooltips. |
 | `Scrim` | None (part of `AdwDialog`) | Nothing: it only dims. | None. |
 | `window::round_button`, `window_button`, `close_button` | `GtkWindowControls`' buttons | A button named for what it does. | A Tab stop. Enter and Space press it. |
 
@@ -98,7 +104,7 @@ all of them, and narrows to a phone's width.
   which keys to pass on.
 - **The view switchers**: each tab is its icon and label in a pill, the
   one shown filled in place (a choice made fades in where it is; nothing
-  slides between tabs), a count as a neutral pill after its label.
+  slides between tabs), a count as a neutral `Badge` after its label.
   `ViewSwitcher` goes in a header, `ViewSwitcherBar` along the foot on
   narrow windows (`reveal`), and `InlineViewSwitcher`, in a rounded track,
   inside a page.
@@ -107,6 +113,7 @@ all of them, and narrows to a phone's width.
   end (`end`, a badge). The row you're on is filled grey, the fill fading
   between rows as you choose (no slide, no spring). `footer_section` keeps
   sections at the foot while everything fits, with `footer` above them.
+  A row's `count` is a neutral `Badge`, and its description.
   The sidebar is its rows; the app scrolls it.
 - **`Clamp`**: a centred column at most `maximum_size` wide (600). Given
   its room (`within`), it tightens as libadwaita's does from
@@ -151,11 +158,16 @@ the pointer. `examples/menus.rs` has every one of them.
   nothing until the pointer moves. A submenu slides in in the menu's
   place, with a Back row at its top, as libadwaita's do; the menu keeps
   its width (its widest row at any level, 200 to 420 points).
-  `frosted(true)` draws it on frosted glass where an app's menus are
-  (Skiff's); otherwise it's on the solid surface, a step above the page.
+  Its surface follows the rule below: solid, a step above the page, or
+  frosted over a view that already blurs.
 - **Native popups**: `PopoverMenu::open_popup` opens the same menu in an
   `xdg_popup` the compositor places and which can pass the window's edge:
-  for context menus. It needs the press or key that asked for it, so it's
+  for context menus. The popup is as wide as the menu's widest row and as
+  tall as the level shown: opening or leaving a submenu resizes it
+  (`Window::resize`, which places a popup again at its new size with
+  `xdg_popup.reposition`), so there's no empty room under a shorter
+  level. The test platform opens no popups, so the tests check the size
+  each level asks for. It needs the press or key that asked for it, so it's
   opened from that handler; where it can't open (a test, no such input),
   it fails and the app draws the menu in the window. A popup can't blur,
   and appears and goes at once, as GNOME's menus do. `MenuPopup::find`
@@ -185,10 +197,73 @@ the pointer. `examples/menus.rs` has every one of them.
   width it narrows to fit; it never becomes a bottom sheet, as
   libadwaita's popovers don't.
 
+**One surface rule**, as for the header bar: menus and popovers are
+solid by default, and frosted only over a view that already blurs what's
+behind it (Skiff's game page over its art). The rule is decided in one
+place, the palette: a view with blur draws in `style.over_blur()`
+(`Style::blurred`), and every `PopoverMenu`, `MenuButton`'s menu and
+`Popover` given that palette (`palette`, or the window's `Style`) is
+frosted; there's no per-menu switch. A native popup is always solid, as
+it can't blur.
+
 Open, a popover takes the keyboard focus. Escape, a press or the wheel
 anywhere outside it closes it, and the press does nothing else; the focus
 goes back to what had it (the button). Every unmodified key is the menu's
 while it's open. With animations off it comes and goes at once.
+
+## Feedback and identity
+
+`skaero::widgets::feedback` holds group c: what says how things stand,
+and who someone is. `examples/feedback.rs` has every one of them.
+
+- **`StatusPage`**: a large plain icon (muted), a title that's a name
+  ("Folder Is Empty"), a line saying what to do next, and whatever the
+  app puts under it, centred, filling its parent. `compact(true)` is
+  smaller and as tall as its content, for part of a page; `narrow(true)`
+  tightens its edges at a phone's width.
+- **`Banner`**: a floating pill on the surface, inset `banner::INSET` (16)
+  from the page's edges, under the header bar: an icon by its kind (info
+  in the accent, warning yellow, error red), its title, an optional
+  button (`button`, `primary_button`) and Dismiss (`on_dismiss`). The app
+  says whether it's `revealed`; it grows and fades in and out of its
+  place (at once with animations off). `narrow(true)` puts its buttons
+  under its words.
+- **`Tooltip`**: on the menu surface, just below its widget
+  (`tooltip::GAP`, 6 points; placed by `menu::placement`, above where
+  there's no room), never over the pointer. It shows after the pointer
+  rests `tooltip::DELAY` (500 ms, GTK's), at once while another is showing
+  or went within `tooltip::BROWSE`, and at once on keyboard focus. A press
+  on its widget or Escape hides it until the pointer and focus leave.
+  `Button::tooltip` gives an icon button one; `Tooltip::attach` any
+  positioned element with an id. Only for icon-only buttons and words cut
+  short: never a label that shows, never a link.
+- **`Avatar`**: a picture through `img()` (so decoded at its size, in a
+  sandboxed worker for a file), fading in over the initials, which show
+  while it loads or if it can't. Initials are up to two letters on one of
+  the muted accents, picked from the name (or `colour_key`, an account's
+  id) so a person keeps one colour. `presence` puts a dot in the corner,
+  cut out of the colour behind (`cutout`): online green, away yellow, do
+  not disturb red, in game the accent; offline has no dot and is dimmed.
+  The status is in its accessible name too, never told by colour alone.
+- **`Badge`**: a count in a neutral pill (never the accent), "99+" past 99;
+  `on_fill` when it sits on a chosen fill. The view switchers and the
+  sidebar draw their counts with it.
+- **`Tag`**: a word or two in a tinted pill, by `TagTone`: neutral, the
+  accent (`Tag::sale`, beside a price), success, warning, error.
+  `Tag::file_type` tints by extension (`TagTone::for_extension`). Tags sit
+  beside text, never over a picture: nothing goes on a game's cover.
+- **`ProgressRow`**: a row for a boxed list (`PreferencesGroup`): an
+  optional prefix (art, an icon), its title with its detail beside it
+  (under it with `narrow`), a thin bar under the words, and what goes at
+  its end (`suffix`, or `icon_action`: a round icon button with a
+  tooltip). Running fills the bar with the accent; paused greys it;
+  indeterminate sweeps a sliver (still with animations off); failed turns
+  bar and detail red; done drops the bar and ticks the detail in green.
+
+The core gives screen readers the tooltip relation: an element's
+`aria_described_by(child)` names a descendant (reached through elements
+without ids) that describes it, dropped while that isn't drawn, and
+`aria_hidden` keeps something fading out from being read.
 
 ## Renamed for libadwaita
 

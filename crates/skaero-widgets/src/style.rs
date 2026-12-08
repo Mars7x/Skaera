@@ -272,6 +272,11 @@ pub struct Style {
     /// Whether this is the high-contrast palette ([`Style::with_high_contrast`]),
     /// for the desktop's High Contrast setting.
     pub high_contrast: bool,
+    /// Whether the view this palette is for already blurs what's behind
+    /// it ([`Style::over_blur`]): Skiff's game page over its art. Menus
+    /// and popovers opened over it are frosted glass; everywhere else they
+    /// are solid. This is the one place that rule is decided.
+    pub blurred: bool,
 }
 
 impl Global for Style {}
@@ -358,6 +363,7 @@ impl Style {
             menu_over_dialog: hsla(c.menu_over_dialog),
             text_selection: hsla(c.text_selection),
             high_contrast: false,
+            blurred: false,
         }
     }
 
@@ -440,6 +446,17 @@ impl Style {
             window_button_hover: if self.light { shade(0.7) } else { shade(0.1) },
             window_button_pressed: if self.light { shade(0.9) } else { shade(0.15) },
             rim: Some(rim),
+            ..self.clone()
+        }
+    }
+
+    /// This palette for a view that already blurs what's behind it (a
+    /// frosted header over a game's art): the menus and popovers opened
+    /// over it are frosted too ([`Style::blurred`]). A view without blur
+    /// never sets this, so its menus stay solid.
+    pub fn over_blur(&self) -> Style {
+        Style {
+            blurred: true,
             ..self.clone()
         }
     }
@@ -561,6 +578,7 @@ impl Style {
             } else {
                 to.high_contrast
             },
+            blurred: if t < 0.5 { self.blurred } else { to.blurred },
         }
     }
 

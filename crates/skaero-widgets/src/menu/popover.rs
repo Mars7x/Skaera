@@ -1,7 +1,8 @@
 //! A card opened from a widget, as GTK's `GtkPopover`: Skiff's account
 //! card, a settings popover. It drops just below what it opens from, with
-//! no arrow, on a solid surface a step above the page (frosted only where
-//! the app asks), and holds whatever the app puts in it, in a column.
+//! no arrow, on a solid surface a step above the page (frosted only over a
+//! view that already blurs, [`Style::blurred`]), and holds whatever the
+//! app puts in it, in a column.
 //!
 //! Open, it takes the keyboard focus, unless something in it has taken it
 //! already; Tab and Shift+Tab go round the controls inside it. Escape, a
@@ -53,7 +54,6 @@ pub struct Popover {
     align: Align,
     open: bool,
     width: f32,
-    frosted: bool,
     palette: Option<Style>,
     on_close: Option<Handler>,
     children: Vec<AnyElement>,
@@ -69,7 +69,6 @@ impl Popover {
             align: Align::End,
             open: true,
             width: WIDTH,
-            frosted: false,
             palette: None,
             on_close: None,
             children: Vec::new(),
@@ -113,13 +112,6 @@ impl Popover {
         self
     }
 
-    /// Frosted glass tinted with the page's colour, in the glass palette,
-    /// rather than the solid surface. Not for a card over art.
-    pub fn frosted(mut self, frosted: bool) -> Self {
-        self.frosted = frosted;
-        self
-    }
-
     /// Drawn in `style` rather than the window's [`Style`].
     pub fn palette(mut self, style: &Style) -> Self {
         self.palette = Some(style.clone());
@@ -146,11 +138,10 @@ impl RenderOnce for Popover {
             .palette
             .clone()
             .unwrap_or_else(|| cx.global::<Style>().clone());
-        let style = if self.frosted {
-            style.on_glass()
-        } else {
-            style
-        };
+        // Frosted only over a view that already blurs ([`Style::blurred`]);
+        // solid everywhere else.
+        let frosted = style.blurred;
+        let style = if frosted { style.on_glass() } else { style };
         let state = window.use_keyed_state(self.id.clone(), cx, |_, cx| PopoverState {
             focus: cx.focus_handle(),
             open: false,
@@ -259,7 +250,7 @@ impl RenderOnce for Popover {
             .line_height(text::BODY.line_px())
             .shadow(shadows(&style))
             .map(|card| {
-                if self.frosted {
+                if frosted {
                     card.glass(style.main)
                 } else {
                     card.bg(style.surface).border_1().border_color(style.edge)

@@ -149,6 +149,13 @@ pub trait Element: 'static + IntoElement {
     /// Skaero's `docs/architecture.md` has an overview of accessibility.
     fn write_a11y_info(&self, _node: &mut accesskit::Node) {}
 
+    /// The id of the descendant whose node describes this one, reached
+    /// through elements without ids of their own
+    /// (`StatefulInteractiveElement::aria_described_by`).
+    fn a11y_described_by(&self) -> Option<ElementId> {
+        None
+    }
+
     /// Convert this element into a dynamically-typed [`AnyElement`].
     fn into_any(self) -> AnyElement {
         AnyElement::new(self)
@@ -485,6 +492,13 @@ impl<E: Element> Drawable<E> {
                                 y1: ((bounds.origin.y.0 + bounds.size.height.0) * scale) as f64,
                             });
                             self.element.write_a11y_info(&mut node);
+                            // The describing node's id is its own global
+                            // id: this element's, and the descendant's.
+                            if let Some(child) = self.element.a11y_described_by() {
+                                let mut path = GlobalElementId(global_id.0.clone());
+                                path.0.push(child);
+                                node.set_described_by(vec![path.accesskit_node_id()]);
+                            }
                             window.a11y.node_bounds.insert(node_id, bounds);
                             pushed_a11y_node = window.a11y.nodes.push(node_id, node);
                         }

@@ -99,6 +99,9 @@ pub struct WaylandWindowState {
     blur_panels: Vec<crate::BlurShape>,
     toplevel: Option<xdg_toplevel::XdgToplevel>,
     popup: Option<xdg_popup::XdgPopup>,
+    /// Where a popup is placed against its parent, to place it again at a
+    /// new size ([`PopupPlacement`]).
+    popup_placement: Option<PopupPlacement>,
     viewport: Option<wp_viewport::WpViewport>,
     outputs: HashMap<ObjectId, Output>,
     display: Option<(ObjectId, Output)>,
@@ -298,6 +301,7 @@ impl WaylandWindowState {
         };
 
         Ok(Self {
+            popup_placement: None,
             xdg_surface,
             acknowledged_first_configure: false,
             surface,
@@ -446,45 +450,37 @@ impl WaylandWindow {
         let xdg_surface = globals
             .wm_base
             .get_xdg_surface(&surface, &globals.qh, surface.id());
+        let mut popup_placement = None;
         let (toplevel, popup) = if params.kind == WindowKind::PopUp {
             let parent = parent
                 .as_ref()
                 .ok_or_else(|| anyhow::anyhow!("Popup requires a focused parent"))?;
             let parent = parent.state.borrow();
-            let positioner = globals.wm_base.create_positioner(&globals.qh, ());
-            positioner.set_size(
-                params.bounds.size.width.0.max(1.) as i32,
-                params.bounds.size.height.0.max(1.) as i32,
-            );
-            if let Some(anchor) = params.popup_anchor {
+            let placement = if let Some(anchor) = params.popup_anchor {
                 // Below the anchor, right edges aligned; the compositor flips
                 // it above only when it would leave the screen.
-                positioner.set_anchor_rect(
-                    (anchor.origin.x.0 - parent.inset().0).max(0.) as i32,
-                    (anchor.origin.y.0 - parent.inset().0).max(0.) as i32,
-                    anchor.size.width.0.max(1.) as i32,
-                    anchor.size.height.0.max(1.) as i32,
-                );
-                positioner.set_anchor(xdg_positioner::Anchor::BottomRight);
-                positioner.set_gravity(xdg_positioner::Gravity::BottomLeft);
+                PopupPlacement {
+                    anchor_rect: (
+                        (anchor.origin.x.0 - parent.inset().0).max(0.) as i32,
+                        (anchor.origin.y.0 - parent.inset().0).max(0.) as i32,
+                        anchor.size.width.0.max(1.) as i32,
+                        anchor.size.height.0.max(1.) as i32,
+                    ),
+                    gravity: xdg_positioner::Gravity::BottomLeft,
+                }
             } else {
-                positioner.set_anchor_rect(
-                    (params.bounds.origin.x.0 - parent.inset().0).max(0.) as i32,
-                    (params.bounds.origin.y.0 - parent.inset().0).max(0.) as i32,
-                    1,
-                    1,
-                );
-                positioner.set_anchor(xdg_positioner::Anchor::BottomRight);
-                positioner.set_gravity(xdg_positioner::Gravity::BottomRight);
-            }
-            positioner.set_constraint_adjustment(
-                (xdg_positioner::ConstraintAdjustment::FlipX
-                    | xdg_positioner::ConstraintAdjustment::FlipY
-                    | xdg_positioner::ConstraintAdjustment::SlideX
-                    | xdg_positioner::ConstraintAdjustment::SlideY
-                    | xdg_positioner::ConstraintAdjustment::ResizeY)
-                    .into(),
-            );
+                PopupPlacement {
+                    anchor_rect: (
+                        (params.bounds.origin.x.0 - parent.inset().0).max(0.) as i32,
+                        (params.bounds.origin.y.0 - parent.inset().0).max(0.) as i32,
+                        1,
+                        1,
+                    ),
+                    gravity: xdg_positioner::Gravity::BottomRight,
+                }
+            };
+            let positioner = placement.positioner(&globals, params.bounds.size);
+            popup_placement = Some(placement);
             let popup = xdg_surface.get_popup(
                 Some(&parent.xdg_surface),
                 &positioner,
@@ -557,9 +553,42 @@ impl WaylandWindow {
             }),
         });
 
+        this.borrow_mut().popup_placement = popup_placement;
+
         // The initial commit waits for `map_window`, which runs after the app
         // ID is set: the shell matches a window to its app when it is created.
         Ok((this, surface.id()))
+    }
+}
+
+/// Where a popup goes against its parent: the anchor rectangle (in the
+/// parent's surface, inset left out) and which way from its bottom-right
+/// corner the popup grows. Kept to place the popup again at a new size.
+#[derive(Clone, Copy)]
+struct PopupPlacement {
+    anchor_rect: (i32, i32, i32, i32),
+    gravity: xdg_positioner::Gravity,
+}
+
+impl PopupPlacement {
+    /// A positioner for a popup of `size` placed so: flipped and slid by
+    /// the compositor to stay on screen, and shortened if it must be.
+    fn positioner(&self, globals: &Globals, size: Size<Pixels>) -> xdg_positioner::XdgPositioner {
+        let positioner = globals.wm_base.create_positioner(&globals.qh, ());
+        positioner.set_size(size.width.0.max(1.) as i32, size.height.0.max(1.) as i32);
+        let (x, y, width, height) = self.anchor_rect;
+        positioner.set_anchor_rect(x, y, width, height);
+        positioner.set_anchor(xdg_positioner::Anchor::BottomRight);
+        positioner.set_gravity(self.gravity);
+        positioner.set_constraint_adjustment(
+            (xdg_positioner::ConstraintAdjustment::FlipX
+                | xdg_positioner::ConstraintAdjustment::FlipY
+                | xdg_positioner::ConstraintAdjustment::SlideX
+                | xdg_positioner::ConstraintAdjustment::SlideY
+                | xdg_positioner::ConstraintAdjustment::ResizeY)
+                .into(),
+        );
+        positioner
     }
 }
 
@@ -1168,6 +1197,18 @@ impl PlatformWindow for WaylandWindow {
         let state = self.borrow();
         let state_ptr = self.0.clone();
         let dp_size = size.to_device_pixels(self.scale_factor());
+
+        // A popup can't size itself: it asks to be placed again at the new
+        // size (`xdg_popup.reposition`, xdg-shell 3, which every GNOME
+        // since 40 has), so the compositor keeps it on screen. Older
+        // compositors keep the popup at its first size.
+        if let (Some(popup), Some(placement)) = (&state.popup, &state.popup_placement)
+            && popup.version() >= 3
+        {
+            let positioner = placement.positioner(&state.globals, size);
+            popup.reposition(&positioner, 0);
+            positioner.destroy();
+        }
 
         state.xdg_surface.set_window_geometry(
             state.bounds.origin.x.0 as i32,

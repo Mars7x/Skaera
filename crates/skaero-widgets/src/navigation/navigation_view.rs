@@ -306,6 +306,7 @@ pub fn back_button(
         .size(ButtonSize::Icon)
         .icon(SharedString::from(icon.to_owned()))
         .label("Back")
+        .tooltip(crate::Tooltip::new("Back").shortcut("alt-left"))
         .touch(touch)
         .build(style)
         .debug_selector(move || selector.to_string());
