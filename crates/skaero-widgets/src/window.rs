@@ -141,10 +141,7 @@ fn resize_edge(edge: ResizeEdge) -> impl IntoElement {
     let along = px(RESIZE_INSET + RESIZE_REACH);
     let corner = reach * 2.;
     let name = format!("resize-{edge:?}");
-    let strip = div()
-        .absolute()
-        .occlude()
-        .debug_selector(move || name.clone());
+    let strip = div().absolute().occlude().debug_selector(move || name);
     let strip = match edge {
         Top => strip.top(out).left(along).right(along).h(reach),
         Bottom => strip.bottom(out).left(along).right(along).h(reach),
@@ -579,13 +576,13 @@ pub fn drag_area(id: impl Into<SharedString>) -> impl IntoElement {
     skaero::canvas(
         |bounds, window, _| window.insert_hitbox(bounds, skaero::HitboxBehavior::Normal),
         move |_, hitbox, window, _| {
-            let state = window.with_global_id(id.clone().into(), |global, window| {
+            let state = window.with_global_id(id.into(), |global, window| {
                 window.with_element_state(global, |state: Option<Rc<DragState>>, _| {
                     let state = state.unwrap_or_default();
                     (state.clone(), state)
                 })
             });
-            let (down, area) = (state.clone(), hitbox.clone());
+            let (down, area) = (state.clone(), hitbox);
             window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
                 if !phase.bubble() || !area.is_hovered(window) {
                     return;

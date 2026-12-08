@@ -9,58 +9,20 @@
 extern crate self as skaero;
 
 #[macro_use]
-mod action;
-mod app;
-
-mod arena;
-mod asset_cache;
-mod assets;
-mod bounds_tree;
-/// Hash maps and sets with a fast hasher, and the standard collections.
-// From Zed's `collections` crate, which documents none of it.
-#[allow(missing_docs)]
-pub mod collections;
-mod color;
-/// The default colors used by Skaero.
-pub mod colors;
-mod element;
-mod elements;
-mod executor;
-mod geometry;
-mod global;
 mod input;
-mod inspector;
-mod interactive;
-mod key_dispatch;
-mod keymap;
-mod path_builder;
+mod app;
+mod element;
+mod executor;
+mod layout;
 mod platform;
 pub mod prelude;
-mod refineable;
-mod scene;
-mod shared_string;
-mod shared_uri;
+mod render;
 mod style;
-mod styled;
-mod subscription;
-/// A sum tree: a B-tree that keeps a summary of each subtree, for seeking by any of them.
-// From Zed's `sum_tree` crate, which documents only some of it.
-#[allow(missing_docs)]
-pub mod sum_tree;
-mod svg_renderer;
-mod tab_stop;
-mod taffy;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test;
-mod text_system;
+mod text;
 mod util;
-mod view;
 mod window;
-
-#[cfg(doc)]
-pub mod _accessibility;
-#[cfg(doc)]
-pub mod _ownership_and_data_flow;
 
 /// Do not touch, here be dragons for use by skaero_macros and such.
 #[doc(hidden)]
@@ -81,49 +43,28 @@ mod seal {
 pub use accesskit;
 pub use accesskit::Action as AccessibleAction;
 pub use accesskit::{Orientation, Role, Toggled};
-pub use action::*;
 pub use anyhow::Result;
 pub use app::*;
-pub(crate) use arena::*;
-pub use asset_cache::*;
-pub use assets::*;
-pub use color::*;
 pub use ctor::ctor;
 pub use element::*;
-pub use elements::*;
 pub use executor::*;
-pub use geometry::*;
-pub use global::*;
-pub use skaero_macros::{AppContext, IntoElement, Render, VisualContext, register_action, test};
 pub use input::*;
-pub use inspector::*;
-pub use interactive::*;
-use key_dispatch::*;
-pub use keymap::*;
-pub use path_builder::*;
+pub use layout::*;
 pub use platform::*;
-pub use refineable::*;
-pub use scene::*;
-pub use shared_string::*;
-pub use shared_uri::*;
+pub use render::*;
+pub use skaero_macros::{AppContext, IntoElement, Render, VisualContext, register_action, test};
 pub use smol::Timer;
 pub use style::*;
-pub use styled::*;
-pub use subscription::*;
-pub use svg_renderer::*;
-pub(crate) use tab_stop::*;
-pub use taffy::{AvailableSpace, LayoutId, LayoutKey};
 #[cfg(any(test, feature = "test-support"))]
 pub use test::*;
-pub use text_system::*;
+pub use text::*;
+pub use util::refineable::*;
 #[cfg(any(test, feature = "test-support"))]
 pub use util::smol_timeout;
-pub use util::{FutureExt, Timeout, arc_cow::ArcCow};
-pub use view::*;
+pub use util::{FutureExt, Timeout, arc_cow::ArcCow, collections, sum_tree};
 pub use window::*;
 
 use std::{any::Any, borrow::BorrowMut, future::Future};
-use taffy::TaffyLayoutEngine;
 
 /// The context trait, allows the different contexts in Skaero to be used
 /// interchangeably for certain operations.

@@ -46,7 +46,7 @@ impl super::Context {
                         .core
                         .get_physical_device_memory_properties(self.physical_device)
                 };
-                // Aera: device-local memory where the image allows it.
+                // Device-local memory where the image allows it.
                 let memory_type_index = (0..32)
                     .filter(|i| memory_types & (1 << i) != 0)
                     .find(|&i| {
@@ -84,7 +84,7 @@ impl super::Context {
                     },
                 };
 
-                // Aera: an exported image has memory of its own, as drivers
+                // An exported image has memory of its own, as drivers
                 // require to share it.
                 let mut dedicated_info = dedicated.map(|image| vk::MemoryDedicatedAllocateInfo {
                     image,
@@ -266,13 +266,13 @@ impl super::Context {
         buffer
     }
 
-    /// Aera: an exported dma-buf texture's DRM format modifier: its own,
+    /// An exported dma-buf texture's DRM format modifier: its own,
     /// or linear (0).
     pub fn dma_buf_modifier(&self, texture: super::Texture) -> u64 {
         texture.drm_modifier.unwrap_or(0)
     }
 
-    /// Aera: an exported dma-buf texture's file descriptor, and its pixels'
+    /// An exported dma-buf texture's file descriptor, and its pixels'
     /// offset and row pitch in bytes.
     pub fn dma_buf_layout(&self, texture: super::Texture) -> Option<(i32, u64, u64)> {
         let Some(crate::ExternalMemorySource::Dma(Some(fd))) = texture.external else {
@@ -414,7 +414,7 @@ impl crate::traits::ResourceDevice for super::Context {
             mip_levels: desc.mip_level_count,
             array_layers: desc.array_layer_count,
             samples: vk::SampleCountFlags::from_raw(desc.sample_count),
-            // Aera: an image exported as a dma-buf is laid out linearly, so the
+            // An image exported as a dma-buf is laid out linearly, so the
             // compositor can read it without format modifiers.
             tiling: if matches!(desc.external, Some(crate::ExternalMemorySource::Dma(None))) {
                 vk::ImageTiling::LINEAR

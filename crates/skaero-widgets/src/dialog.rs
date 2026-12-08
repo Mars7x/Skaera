@@ -179,7 +179,7 @@ pub fn sheet_backing(bottom_radius: f32, colour: skaero::Hsla, shadow: BoxShadow
                 skaero::Bounds::from_corners(shown.origin, point(shown.right(), shadow_end));
             if !shadow_mask.is_empty() {
                 window.with_content_mask(Some(ContentMask::new(shadow_mask)), |window| {
-                    window.paint_shadows(sheet, corners, &[shadow.clone()]);
+                    window.paint_shadows(sheet, corners, std::slice::from_ref(&shadow));
                 });
             }
             let mut backing = skaero::fill(visible, colour);
@@ -478,7 +478,7 @@ impl RenderOnce for Dialog {
         };
         card.style().refine(&self.refinement);
         let (on_close, on_enter) = (self.on_close.clone(), self.on_enter);
-        let own = focus.clone();
+        let own = focus;
         let card = keep_presses(card)
             .on_key_down(move |event, window, cx| match event.keystroke.key.as_str() {
                 "escape" => {

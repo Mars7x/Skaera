@@ -32,13 +32,7 @@ pub fn icon(name: impl Into<SharedString>, edge: f32) -> Div {
                 let colour = window.text_style().color;
                 // An icon that isn't there draws as nothing: the asset
                 // source's tests are what catch a missing one.
-                let _ = window.paint_svg(
-                    drawn,
-                    name.clone(),
-                    TransformationMatrix::unit(),
-                    colour,
-                    cx,
-                );
+                let _ = window.paint_svg(drawn, name, TransformationMatrix::unit(), colour, cx);
             },
         )
         .size_full(),

@@ -29,7 +29,7 @@ pub(crate) struct TestWindowState {
     moved_callback: Option<Box<dyn FnMut()>>,
     input_handler: Option<PlatformInputHandler>,
     is_fullscreen: bool,
-    /// Aera: the accessibility tree, as a screen reader would have it:
+    /// The accessibility tree, as a screen reader would have it:
     /// accessibility is switched on for test windows.
     pub(crate) a11y_nodes: std::collections::HashMap<accesskit::NodeId, accesskit::Node>,
 }
@@ -120,7 +120,7 @@ impl PlatformWindow for TestWindow {
         self.0.lock().bounds
     }
 
-    // Aera: as though a screen reader were listening, so tests can read
+    // As though a screen reader were listening, so tests can read
     // the tree.
     fn a11y_init(&self, callbacks: crate::A11yCallbacks) {
         if let Some(tree) = (callbacks.activation)() {

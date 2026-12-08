@@ -232,7 +232,7 @@ impl ActionRow {
                     .py(px(8.))
                     .rounded(px(INSET_ROW_RADIUS))
             })
-            .id(id.clone())
+            .id(id)
             .debug_selector(move || selector.to_string())
             .relative()
             .children(lit)

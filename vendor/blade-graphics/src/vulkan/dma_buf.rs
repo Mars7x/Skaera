@@ -1,4 +1,4 @@
-//! Aera: dma-buf images laid out by DRM format modifiers, the GPU's own
+//! Dma-buf images laid out by DRM format modifiers, the GPU's own
 //! tiled layouts, which it draws into faster than a linear one. Only
 //! single-plane layouts are offered: a compressed layout's extra planes
 //! would each have to be shared and described too.

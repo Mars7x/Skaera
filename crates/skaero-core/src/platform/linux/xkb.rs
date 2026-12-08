@@ -1,4 +1,4 @@
-//! Aera: the keyboard in pure Rust. Keymaps, keysyms, modifiers and compose
+//! The keyboard in pure Rust. Keymaps, keysyms, modifiers and compose
 //! sequences come from kbvm, wrapped in the shape of the libxkbcommon calls
 //! the platform code made, so the key handling around them is unchanged.
 

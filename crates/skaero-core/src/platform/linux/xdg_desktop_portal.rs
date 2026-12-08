@@ -13,7 +13,7 @@ pub enum Event {
     WindowAppearance(WindowAppearance),
     CursorTheme(String),
     CursorSize(u32),
-    /// Skiff: how a caret blinks changed.
+    /// How a caret blinks changed.
     CursorBlink(CursorBlink),
 }
 
@@ -89,7 +89,7 @@ impl XDPEventSource {
                         .detach();
                 }
 
-                // Skiff: any of the caret's blink settings changing, each
+                // Any of the caret's blink settings changing, each
                 // read as the type the desktop keeps it in.
                 macro_rules! watch_blink {
                     ($key:literal, $type:ty) => {

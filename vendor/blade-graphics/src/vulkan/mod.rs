@@ -61,9 +61,9 @@ struct Device {
     shader_info: Option<ash::amd::shader_info::Device>,
     full_screen_exclusive: Option<ash::ext::full_screen_exclusive::Device>,
     external_memory: Option<ash::khr::external_memory_fd::Device>,
-    /// Aera: exports a submission's completion as a sync file.
+    /// Exports a submission's completion as a sync file.
     external_semaphore: Option<khr::external_semaphore_fd::Device>,
-    /// Aera: images laid out by DRM format modifiers.
+    /// Images laid out by DRM format modifiers.
     drm_format_modifier: Option<ash::ext::image_drm_format_modifier::Device>,
     command_scope: Option<CommandScopeDevice>,
     timing: Option<TimingDevice>,
@@ -79,7 +79,7 @@ struct MemoryManager {
 struct Queue {
     raw: vk::Queue,
     timeline_semaphore: vk::Semaphore,
-    /// Aera: signalled by a submission whose completion is exported.
+    /// Signalled by a submission whose completion is exported.
     sync_semaphore: vk::Semaphore,
     last_progress: u64,
 }
@@ -203,7 +203,7 @@ pub struct Texture {
     target_size: [u16; 2],
     format: crate::TextureFormat,
     external: Option<crate::ExternalMemorySource>,
-    /// Aera: the DRM format modifier of an image laid out by one.
+    /// The DRM format modifier of an image laid out by one.
     drm_modifier: Option<u64>,
 }
 
@@ -734,7 +734,7 @@ impl Device {
 }
 
 impl Context {
-    /// Aera: submits, also giving the work's completion as a sync file
+    /// Submits, also giving the work's completion as a sync file
     /// where the device can export one.
     pub fn submit_with_sync_file(
         &self,
@@ -804,7 +804,7 @@ impl Context {
             let _ = encoder.check_gpu_crash(ret);
         }
 
-        // Aera: the completion as a sync file; exporting leaves the
+        // The completion as a sync file; exporting leaves the
         // semaphore unsignalled, ready for the next submission.
         let sync_file = if export {
             let info = vk::SemaphoreGetFdInfoKHR::default()

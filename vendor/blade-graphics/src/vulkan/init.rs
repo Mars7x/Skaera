@@ -47,11 +47,11 @@ struct AdapterCapabilities {
     shader_info: bool,
     full_screen_exclusive: bool,
     external_memory: bool,
-    /// Aera: images can be exported as dma-bufs, to hand to the compositor.
+    /// Images can be exported as dma-bufs, to hand to the compositor.
     dma_buf: bool,
-    /// Aera: a submission's completion can be exported as a sync file.
+    /// A submission's completion can be exported as a sync file.
     sync_file: bool,
-    /// Aera: images can be laid out by DRM format modifiers, for dma-bufs.
+    /// Images can be laid out by DRM format modifiers, for dma-bufs.
     drm_format_modifier: bool,
     timing: bool,
 }
@@ -728,7 +728,7 @@ impl super::Context {
             .core
             .create_semaphore(&timeline_semaphore_create_info, None)
             .unwrap();
-        // Aera: a binary semaphore whose signal is exported as a sync file.
+        // A binary semaphore whose signal is exported as a sync file.
         let sync_semaphore = if capabilities.sync_file {
             let mut export = vk::ExportSemaphoreCreateInfo::default()
                 .handle_types(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
@@ -779,7 +779,7 @@ impl super::Context {
         })
     }
 
-    /// Aera: whether textures can be exported as dma-bufs
+    /// Whether textures can be exported as dma-bufs
     /// (`ExternalMemorySource::Dma(None)`).
     pub fn supports_dma_buf(&self) -> bool {
         self.dma_buf

@@ -11,9 +11,9 @@ fn check_wgsl_shaders() {
     use std::process;
     use std::str::FromStr;
 
-    let shader_source_path = "./src/platform/blade/shaders.wgsl";
+    let shader_source_path = "./src/render/blade/shaders.wgsl";
     let shader_path = PathBuf::from_str(shader_source_path).unwrap();
-    println!("cargo:rerun-if-changed={}", &shader_path.display());
+    println!("cargo:rerun-if-changed={}", shader_path.display());
 
     let shader_source = std::fs::read_to_string(&shader_path).unwrap();
 

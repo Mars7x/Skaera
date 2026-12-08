@@ -104,7 +104,7 @@ pub(crate) struct LinuxCommon {
     pub(crate) foreground_executor: ForegroundExecutor,
     pub(crate) text_system: Arc<dyn PlatformTextSystem>,
     pub(crate) appearance: WindowAppearance,
-    /// Skiff: how the desktop blinks a text caret.
+    /// How the desktop blinks a text caret.
     pub(crate) cursor_blink: crate::CursorBlink,
     pub(crate) auto_hide_scrollbars: bool,
     pub(crate) callbacks: PlatformHandlers,
@@ -594,7 +594,7 @@ impl<P: LinuxClient + 'static> Platform for P {
 }
 
 #[cfg(feature = "wayland")]
-pub(super) fn open_uri_internal(
+pub(crate) fn open_uri_internal(
     executor: BackgroundExecutor,
     uri: &str,
     activation_token: Option<String>,
@@ -632,7 +632,7 @@ pub(super) fn open_uri_internal(
 }
 
 #[cfg(feature = "wayland")]
-pub(super) fn reveal_path_internal(
+pub(crate) fn reveal_path_internal(
     executor: BackgroundExecutor,
     path: PathBuf,
     activation_token: Option<String>,
@@ -659,18 +659,18 @@ pub(super) fn reveal_path_internal(
 }
 
 #[allow(unused)]
-pub(super) fn is_within_click_distance(a: Point<Pixels>, b: Point<Pixels>) -> bool {
+pub(crate) fn is_within_click_distance(a: Point<Pixels>, b: Point<Pixels>) -> bool {
     let diff = a - b;
     diff.x.abs() <= DOUBLE_CLICK_DISTANCE && diff.y.abs() <= DOUBLE_CLICK_DISTANCE
 }
 
 #[cfg(feature = "wayland")]
-pub(super) fn get_xkb_compose_state() -> Option<xkb::Compose> {
+pub(crate) fn get_xkb_compose_state() -> Option<xkb::Compose> {
     xkb::Compose::from_locale()
 }
 
 #[cfg(feature = "wayland")]
-pub(super) unsafe fn read_fd(fd: filedescriptor::FileDescriptor) -> Result<Vec<u8>> {
+pub(crate) unsafe fn read_fd(fd: filedescriptor::FileDescriptor) -> Result<Vec<u8>> {
     // Duplicate rather than making two owning wrappers for the same fd.
     let raw = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 0) };
     if raw < 0 {
@@ -713,11 +713,11 @@ pub(super) unsafe fn read_fd(fd: filedescriptor::FileDescriptor) -> Result<Vec<u
 }
 
 #[cfg(feature = "wayland")]
-pub(super) const DEFAULT_CURSOR_ICON_NAME: &str = "left_ptr";
+pub(crate) const DEFAULT_CURSOR_ICON_NAME: &str = "left_ptr";
 
 impl CursorStyle {
     #[cfg(feature = "wayland")]
-    pub(super) fn to_icon_names(self) -> &'static [&'static str] {
+    pub(crate) fn to_icon_names(self) -> &'static [&'static str] {
         // Based on cursor names from chromium:
         // https://github.com/chromium/chromium/blob/d3069cf9c973dc3627fa75f64085c6a86c8f41bf/ui/base/cursor/cursor_factory.cc#L113
         match self {
@@ -753,7 +753,7 @@ impl CursorStyle {
 }
 
 #[cfg(feature = "wayland")]
-pub(super) fn log_cursor_icon_warning(message: impl std::fmt::Display) {
+pub(crate) fn log_cursor_icon_warning(message: impl std::fmt::Display) {
     if let Ok(xcursor_path) = env::var("XCURSOR_PATH") {
         log::warn!(
             "{:#}\ncursor icon loading may be failing if XCURSOR_PATH environment variable is invalid. \
@@ -822,7 +822,7 @@ fn guess_ascii(keycode: Keycode, shift: bool) -> Option<char> {
 
 #[cfg(feature = "wayland")]
 impl crate::Keystroke {
-    pub(super) fn from_xkb(
+    pub(crate) fn from_xkb(
         state: &State,
         mut modifiers: crate::Modifiers,
         keycode: Keycode,
@@ -1008,7 +1008,7 @@ impl crate::Keystroke {
 
 #[cfg(feature = "wayland")]
 impl crate::Modifiers {
-    pub(super) fn from_xkb(keymap_state: &State) -> Self {
+    pub(crate) fn from_xkb(keymap_state: &State) -> Self {
         let shift = keymap_state.shift();
         let alt = keymap_state.alt();
         let control = keymap_state.control();
@@ -1025,7 +1025,7 @@ impl crate::Modifiers {
 
 #[cfg(feature = "wayland")]
 impl crate::Capslock {
-    pub(super) fn from_xkb(keymap_state: &State) -> Self {
+    pub(crate) fn from_xkb(keymap_state: &State) -> Self {
         let on = keymap_state.caps_lock();
         Self { on }
     }

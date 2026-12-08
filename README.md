@@ -26,7 +26,12 @@ crates/
   skaero-widgets/ the widget set
 examples/         skaero-examples: cargo run -p skaero-examples --example <name>
 vendor/           blade-graphics (Vulkan only), blade-util, blade-macros, kbvm
+docs/             architecture.md: how the core is laid out and how a frame is made
 ```
+
+[`docs/architecture.md`](docs/architecture.md) describes the core's folders
+(`app/`, `window/`, `element/`, `layout/`, `text/`, `render/`, `input/`,
+`platform/`, `executor/`) and how they fit together.
 
 ## Changes
 
@@ -75,7 +80,7 @@ libgit2's C, for a Zed-only `TempTree`).
 came with it, Zed's helpers and blade's, are here, so nothing comes from
 Zed or blade on crates.io. Zed's are part of our crates: `gpui_macros` is
 `skaero-macros`, with `derive_refineable`; `collections`, `refineable`,
-`sum_tree` and `util` are modules of `skaero-core`. Blade's `blade-util` and
+`sum_tree` and `util` are in `skaero-core`'s `util/`. Blade's `blade-util` and
 `blade-macros` are in `vendor/`. Each is cut to what gpui uses. `util` keeps `ArcCow`,
 `ResultExt`, `TryFutureExt::log_tracked_err`, `defer`, `post_inc`, `measure`
 and `debug_panic!`; Zed's paths, shell, archive, markdown, JSON-merging and
@@ -96,7 +101,7 @@ elements don't show their own shadow).
 **Input**: mouse-wheel notches in scroll containers glide in over a few frames
 instead of jumping (a tenth at once, the rest easing out, the total distance
 kept, at most 480 px queued per axis); touchpads and other precise devices pass
-through unchanged and cancel a glide (`elements/wheel_motion.rs`). Content that shrinks under the scroll position (a tab
+through unchanged and cancel a glide (`element/wheel_motion.rs`). Content that shrinks under the scroll position (a tab
 switched to a shorter one, rows removed) settles the offset at the new end over
 240 ms, eased out, instead of jumping there; a resize of the container, and
 scrolling into the end, still clamp at once. Whatever moves it, scrolled
@@ -129,7 +134,7 @@ GNOME's headers and footers cast one only while content has scrolled beneath
 them: a gradient from `color` to clear, its strength rising smoothly over
 the first 24 points scrolled past that edge and easing there over 240 ms
 (`SHADOW_FADE`, cubic ease out), so a notch that jumps past still fades it
-in and scrolling back fades it out (`elements/scroll_shadow.rs`). It's a
+in and scrolling back fades it out (`element/scroll_shadow.rs`). It's a
 `canvas`: the caller places and sizes it (absolutely, a few points tall,
 along the edge of a `relative` container over the scrolled area) and
 chooses its colour.
@@ -230,7 +235,7 @@ prefix: `SKAERO_SHM_FRAMES`, `SKAERO_LINEAR_FRAMES`, `SKAERO_HEADLESS`,
 | `crates/skaero-core/` | crates.io `gpui` 0.2.2 (zed-industries/zed `69e2130`, `crates/gpui`) | Apache-2.0 (`crates/skaero-core/LICENSE-APACHE`, `LICENSE-APACHE`) |
 | `vendor/blade-graphics/` | crates.io `blade-graphics` 0.7.0 (kvark/blade `896b1cc`) | MIT (`LICENSE-MIT`) |
 | `vendor/kbvm/` | crates.io `kbvm` 0.2.0 (mahkoh/kbvm `c590a12`) | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) |
-| `crates/skaero-macros/`, and in `crates/skaero-core/src/` `collections.rs`, `refineable.rs`, `sum_tree.rs` and `sum_tree/`, `util/helpers.rs` and `util/arc_cow.rs` | crates.io `gpui-macros`, `gpui_collections`, `gpui_derive_refineable`, `gpui_refineable`, `gpui_sum_tree`, `gpui_util` 0.2.2 (zed-industries/zed) | Apache-2.0 (`crates/skaero-macros/LICENSE-APACHE`, `crates/skaero-core/LICENSE-APACHE`) |
+| `crates/skaero-macros/`, and in `crates/skaero-core/src/util/` `collections.rs`, `refineable.rs`, `sum_tree/`, `helpers.rs` and `arc_cow.rs` | crates.io `gpui-macros`, `gpui_collections`, `gpui_derive_refineable`, `gpui_refineable`, `gpui_sum_tree`, `gpui_util` 0.2.2 (zed-industries/zed) | Apache-2.0 (`crates/skaero-macros/LICENSE-APACHE`, `crates/skaero-core/LICENSE-APACHE`) |
 | `vendor/blade-util/`, `vendor/blade-macros/` | crates.io `blade-util` 0.3.0, `blade-macros` 0.3.0 (kvark/blade) | MIT (`LICENSE-MIT`) |
 | `crates/skaero/` | None: new | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) |
 | `crates/skaero-widgets/` | None: moved in from Skiff and Aera; `src/text_input.rs` started from gpui 0.2.2's `examples/input.rs` | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`), but `src/text_input.rs` Apache-2.0 as gpui's; its Inter fonts are OFL (`assets/fonts/LICENSE-OFL.txt`), and eight of its icons Lucide's, ISC (`assets/icons/LICENSE-Lucide.txt`) |

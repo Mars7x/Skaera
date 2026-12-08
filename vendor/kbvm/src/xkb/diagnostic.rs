@@ -2163,7 +2163,7 @@ impl DiagnosticLocation {
                             }
                         }
                     }
-                    // Aera: typed, as other crates' `From<fmt::Error>` impls
+                    // Typed, as other crates' `From<fmt::Error>` impls
                     // (log's key-values) made it ambiguous.
                     Ok::<usize, std::fmt::Error>(counter)
                 } else {

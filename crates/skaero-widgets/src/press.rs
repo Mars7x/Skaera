@@ -189,7 +189,7 @@ pub fn rimmed_press_fill(
                     }
                 }
             });
-            let (left, dropped) = (outside.clone(), state.clone());
+            let (left, dropped) = (outside, state.clone());
             window.on_mouse_event(move |_: &MouseExitEvent, _, window, _| {
                 left.set(true);
                 if let Some(mut press) = dropped.get() {
@@ -200,7 +200,7 @@ pub fn rimmed_press_fill(
             });
             // Pressed while it holds the pointer, released when it's let go
             // anywhere.
-            let (down, held) = (state.clone(), hitbox.clone());
+            let (down, held) = (state.clone(), hitbox);
             window.on_mouse_event(move |event: &MouseDownEvent, phase, window, _| {
                 if phase.bubble() && event.button == MouseButton::Left && held.is_hovered(window) {
                     down.set(Some(Press {

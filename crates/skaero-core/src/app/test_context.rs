@@ -804,7 +804,7 @@ impl VisualTestContext {
         self.simulate_window_resize(self.window, size)
     }
 
-    /// Aera: the window's accessibility nodes, as a screen reader has them:
+    /// The window's accessibility nodes, as a screen reader has them:
     /// each one's role, label, and toggled and selected states.
     pub fn a11y_nodes(
         &mut self,

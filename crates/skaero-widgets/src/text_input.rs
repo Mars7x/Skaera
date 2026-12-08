@@ -1,4 +1,4 @@
-//! Skiff: a one-line text field, complete enough to use as it is.
+//! A one-line text field, complete enough to use as it is.
 //!
 //! The core had no text field of its own, only the pieces: an entity
 //! implementing [`EntityInputHandler`] receives typing, input-method

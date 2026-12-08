@@ -1,6 +1,6 @@
 //! Accessibility support, provided by [AccessKit][accesskit].
 //!
-//! There are user-facing guide-level docs [here](crate::_accessibility).
+//! Skaero's `docs/architecture.md` has an overview for apps.
 //!
 //! ## Architecture
 //!
@@ -169,8 +169,8 @@ impl A11y {
 
     /// Finalize the tree and produce a [`TreeUpdate`] for the platform adapter.
     pub(crate) fn end_frame(&mut self) -> TreeUpdate {
-        // Aera: its elements have roles and names, so the tree has more than
-        // the root; Zed's warning about that is gone.
+        // Elements have roles and names, so the tree has more than
+        // the root.
         self.nodes.finalize()
     }
 }
