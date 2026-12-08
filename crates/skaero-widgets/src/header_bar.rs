@@ -3,8 +3,15 @@
 //! the window buttons where GNOME puts them. Dragging it moves the window;
 //! a double click does what GNOME does with one on a title bar, and a right
 //! click shows the window menu ([`crate::window::drag_area`]).
+//!
+//! Screen readers hear a title bar holding its content and the window
+//! buttons, each a button named for what it does (Minimize, Maximize or
+//! Restore, Close). The buttons are Tab stops, pressed by Enter and Space,
+//! and take the window's focus ring when given one
+//! ([`HeaderBar::focus_ring`]).
 
-use crate::style::{Style, size};
+use crate::focus::Ring;
+use crate::style::{Style, radius, size};
 use crate::window::{self, ButtonLayout, Look, WindowButton, perform};
 use skaero::prelude::*;
 use skaero::{
@@ -46,6 +53,7 @@ pub struct HeaderBar {
     end_buttons: bool,
     palette: Option<Style>,
     on_close: Option<OnClose>,
+    ring: Option<Ring>,
 }
 
 impl HeaderBar {
@@ -59,6 +67,7 @@ impl HeaderBar {
             base: div()
                 .id(id.clone())
                 .debug_selector(move || selector.to_string())
+                .role(skaero::Role::TitleBar)
                 .relative()
                 .flex_none()
                 .h(px(size::header_height(false)))
@@ -75,7 +84,15 @@ impl HeaderBar {
             end_buttons: true,
             palette: None,
             on_close: None,
+            ring: None,
         }
+    }
+
+    /// The window's focus ring, round its window buttons while they have
+    /// the keyboard focus.
+    pub fn focus_ring(mut self, ring: &Ring) -> Self {
+        self.ring = Some(ring.clone());
+        self
     }
 
     /// Adds `child` to the start, after any earlier one.
@@ -167,27 +184,34 @@ impl RenderOnce for HeaderBar {
             still: false,
         };
         let on_close = self.on_close;
-        let buttons = |side: &[WindowButton]| -> Vec<AnyElement> {
+        let ring = self.ring;
+        let buttons = |side: &[WindowButton], cx: &App| -> Vec<AnyElement> {
             side.iter()
                 .filter(|button| button.allowed(&controls))
                 .map(|&button| {
                     let close = on_close.clone();
-                    window::window_button(button, maximized, look, &style)
-                        .on_click(move |_, window, cx| match (&close, button) {
+                    let element = window::window_button(button, maximized, look, &style).on_click(
+                        move |_, window, cx| match (&close, button) {
                             (Some(close), WindowButton::Close) => close(window, cx),
                             _ => perform(button.action(), window, cx),
-                        })
-                        .into_any_element()
+                        },
+                    );
+                    match &ring {
+                        Some(ring) => ring
+                            .control(element, button.id().into(), radius::PILL, cx)
+                            .into_any_element(),
+                        None => element.into_any_element(),
+                    }
                 })
                 .collect()
         };
         let start = if self.start_buttons {
-            buttons(&layout.start)
+            buttons(&layout.start, cx)
         } else {
             Vec::new()
         };
         let end = if self.end_buttons {
-            buttons(&layout.end)
+            buttons(&layout.end, cx)
         } else {
             Vec::new()
         };
@@ -423,5 +447,25 @@ mod tests {
             window.run_until_parked();
             assert_eq!(actions(window), [done]);
         }
+    }
+
+    #[skaero::test]
+    fn screen_readers_hear_a_title_bar_and_the_keyboard_works_its_buttons(cx: &mut TestAppContext) {
+        use crate::a11y_tests::{all, find, focused, press};
+        use skaero::Role;
+        let window = open(cx, ":minimize,maximize,close");
+        let nodes = window.a11y_tree();
+        let bar = all(&nodes, Role::TitleBar);
+        assert_eq!(bar.len(), 1);
+        assert_eq!(bar[0].children().len(), 3, "the window buttons are in it");
+        for name in ["Minimize", "Maximize", "Close"] {
+            find(&nodes, Role::Button, name);
+        }
+        // The window buttons are Tab stops, after what the app put first.
+        window.update(|window, _| window.focus_next());
+        assert_eq!(focused(window), Some((Role::Button, "Minimize".into())));
+        record_actions_in(window);
+        press(window, "enter");
+        assert_eq!(actions(window), [WindowAction::Minimize]);
     }
 }

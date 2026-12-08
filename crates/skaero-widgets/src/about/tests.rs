@@ -264,3 +264,45 @@ fn a_page_slides_in_over_the_first_and_away_again(cx: &mut TestAppContext) {
     assert_eq!(window.debug_bounds("about-page-Credits").unwrap().left(), home.left());
     motion::freeze_clock(None);
 }
+
+#[skaero::test]
+fn screen_readers_hear_the_dialog_and_all_it_says(cx: &mut TestAppContext) {
+    use crate::a11y_tests::find;
+    use skaero::Role;
+    let (_, window) = open(cx);
+    let nodes = window.a11y_tree();
+    assert!(find(&nodes, Role::Dialog, "About Example").is_modal());
+    let said: Vec<_> = nodes
+        .iter()
+        .filter(|node| node.role() == Role::Label)
+        .filter_map(|node| node.value())
+        .collect();
+    for words in ["Example", "Version 1.0", "An example"] {
+        assert!(said.contains(&words), "{words:?} isn't heard in {said:?}");
+    }
+    for row in ["What's new", "System details", "Credits", "Close"] {
+        find(&nodes, Role::Button, row);
+    }
+}
+
+#[skaero::test]
+fn the_keyboard_opens_a_page_and_alt_left_comes_back(cx: &mut TestAppContext) {
+    use crate::a11y_tests::{focused, press};
+    use skaero::Role;
+    let (heard, window) = open(cx);
+    window.simulate_keystrokes("tab");
+    assert_eq!(focused(window), Some((Role::Button, "What's new".into())));
+    press(window, "enter");
+    assert!(window.debug_bounds("about-page-What's new").is_some());
+    // What the page says is heard.
+    let nodes = window.a11y_tree();
+    assert!(nodes.iter().any(|node| node.value() == Some("Everything")));
+    // Tab stays in the dialog: Back, then Close.
+    window.simulate_keystrokes("tab");
+    assert_eq!(focused(window), Some((Role::Button, "Back".into())));
+    window.simulate_keystrokes("alt-left");
+    assert!(window.debug_bounds("about-main").is_some());
+    assert_eq!(heard.borrow().pages, [Some(AboutPage::ReleaseNotes), None]);
+    window.simulate_keystrokes("escape");
+    assert_eq!(heard.borrow().closes, 1);
+}

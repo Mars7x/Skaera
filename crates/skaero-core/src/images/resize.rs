@@ -1,0 +1,108 @@
+//! Scaling decoded pictures down to the size they're shown, with
+//! `fast_image_resize` (SIMD), in linear light.
+//!
+//! sRGB values aren't proportional to light, so averaging them darkens fine
+//! detail and fringes edges between colours. The pixels are mapped to 16-bit
+//! linear light first, resized there (premultiplied by alpha, so transparent
+//! pixels don't bleed their colour), and mapped back.
+
+use fast_image_resize::{
+    FilterType, PixelComponentMapper, PixelType, ResizeAlg, ResizeOptions, Resizer,
+    create_srgb_mapper, images::Image,
+};
+use image::RgbaImage;
+use std::sync::LazyLock;
+
+/// The sRGB curve, both ways, as lookup tables (built once).
+static SRGB: LazyLock<PixelComponentMapper> = LazyLock::new(create_srgb_mapper);
+
+/// Scales straight-alpha sRGB RGBA pixels to `width` × `height`. `opaque`
+/// skips the alpha weighting when the caller knows every pixel is opaque.
+pub(crate) fn resize_rgba(source: &RgbaImage, width: u32, height: u32, opaque: bool) -> RgbaImage {
+    let (source_width, source_height) = source.dimensions();
+    if (source_width, source_height) == (width, height) {
+        return source.clone();
+    }
+    let width = width.max(1);
+    let height = height.max(1);
+
+    let mut linear = Image::new(source_width, source_height, PixelType::U16x4);
+    let source_view = image_view(source);
+    SRGB.forward_map(&source_view, &mut linear)
+        .expect("the u8 to u16 mapping is supported");
+
+    let mut scaled = Image::new(width, height, PixelType::U16x4);
+    // Catmull-Rom: sharp enough for thumbnails, and two-thirds the work of
+    // Lanczos 3 over a big source.
+    let options = ResizeOptions::new()
+        .resize_alg(ResizeAlg::Convolution(FilterType::CatmullRom))
+        .use_alpha(!opaque);
+    Resizer::new()
+        .resize(&linear, &mut scaled, &options)
+        .expect("source and destination are both U16x4");
+    drop(linear);
+
+    let mut output = RgbaImage::new(width, height);
+    let mut output_view =
+        Image::from_slice_u8(width, height, output.as_mut(), PixelType::U8x4).expect("sized");
+    SRGB.backward_map(&scaled, &mut output_view)
+        .expect("the u16 to u8 mapping is supported");
+    output
+}
+
+/// A read-only view of an `RgbaImage` for `fast_image_resize`.
+fn image_view(source: &RgbaImage) -> fast_image_resize::images::ImageRef<'_> {
+    let (width, height) = source.dimensions();
+    fast_image_resize::images::ImageRef::new(width, height, source.as_raw(), PixelType::U8x4)
+        .expect("an RgbaImage holds exactly width × height × 4 bytes")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::Rgba;
+
+    #[test]
+    fn scales_to_the_requested_size() {
+        let source = RgbaImage::from_pixel(400, 300, Rgba([10, 20, 30, 255]));
+        let scaled = resize_rgba(&source, 40, 30, true);
+        assert_eq!(scaled.dimensions(), (40, 30));
+        // A flat colour stays that colour (the round trip through linear
+        // light loses nothing visible).
+        for pixel in scaled.pixels() {
+            for (got, want) in pixel.0.iter().zip([10, 20, 30, 255]) {
+                assert!(got.abs_diff(want) <= 1, "{pixel:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn averages_in_linear_light() {
+        // Alternating black and white columns, scaled to half: averaged in
+        // sRGB that's 128; in linear light it's half the light, sRGB 188.
+        let source = RgbaImage::from_fn(64, 8, |x, _| {
+            let v = if x % 2 == 0 { 0 } else { 255 };
+            Rgba([v, v, v, 255])
+        });
+        let scaled = resize_rgba(&source, 8, 1, true);
+        let middle = scaled.get_pixel(4, 0)[0];
+        assert!((180..=196).contains(&middle), "{middle}");
+    }
+
+    #[test]
+    fn transparent_pixels_do_not_bleed_colour() {
+        // Opaque red beside fully transparent green: the green must not
+        // tint the red where they're averaged.
+        let source = RgbaImage::from_fn(64, 8, |x, _| {
+            if x % 2 == 0 {
+                Rgba([255, 0, 0, 255])
+            } else {
+                Rgba([0, 255, 0, 0])
+            }
+        });
+        let scaled = resize_rgba(&source, 8, 1, false);
+        let pixel = scaled.get_pixel(4, 0);
+        assert!(pixel[0] > 240 && pixel[1] < 10, "{pixel:?}");
+        assert!((110..=145).contains(&pixel[3]), "{pixel:?}");
+    }
+}

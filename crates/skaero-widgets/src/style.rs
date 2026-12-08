@@ -269,6 +269,9 @@ pub struct Style {
     pub menu_over_dialog: Hsla,
     /// Selected text in fields.
     pub text_selection: Hsla,
+    /// Whether this is the high-contrast palette ([`Style::with_high_contrast`]),
+    /// for the desktop's High Contrast setting.
+    pub high_contrast: bool,
 }
 
 impl Global for Style {}
@@ -354,6 +357,47 @@ impl Style {
             success: hsla(c.success),
             menu_over_dialog: hsla(c.menu_over_dialog),
             text_selection: hsla(c.text_selection),
+            high_contrast: false,
+        }
+    }
+
+    /// This palette for the desktop's High Contrast setting (`on`), or the
+    /// usual one: as libadwaita's high-contrast stylesheet, secondary text
+    /// reads nearly as strong as text, lines and edges are drawn at half
+    /// the text colour, chosen fills are stronger, and controls on a fill
+    /// get an outline ([`Style::rim`]) so their shape shows without
+    /// relying on shade alone. Nothing is translucent: [`Style::on_glass`]
+    /// and [`Style::over_art`] keep it as it is.
+    pub fn with_high_contrast(&self, on: bool) -> Style {
+        if on == self.high_contrast {
+            return self.clone();
+        }
+        if !on {
+            return Style::for_scheme(self.font.clone(), self.light, self.desktop_accent);
+        }
+        let c = Colours::of(self.light);
+        let hsla = |colour: u32| -> Hsla { rgb(colour).into() };
+        // Toward the text from the page: a tenth for secondary text (its
+        // contrast stays near the text's), half for lines (3:1 or more
+        // against the page, as WCAG asks of a control's edge).
+        let toward_text = |t: f32| hsla(blend(c.main, c.text, t));
+        let line = toward_text(0.5);
+        Style {
+            muted: toward_text(0.85),
+            settings_heading: toward_text(0.9),
+            settings_description: toward_text(0.85),
+            rule: line,
+            border: line,
+            divider: line,
+            settings_divider: line,
+            control_edge: line,
+            edge: line,
+            rim: Some(line),
+            selected: toward_text(0.25),
+            switch_off: toward_text(0.45),
+            knob_off: hsla(c.text),
+            high_contrast: true,
+            ..self.clone()
         }
     }
 
@@ -362,13 +406,19 @@ impl Style {
     /// (`cx.observe_window_appearance`).
     pub fn follow_window(window: &skaero::Window, cx: &mut skaero::App) {
         let style = cx.global::<Style>();
-        let style = Style::new(style.font.clone(), window.appearance(), style.accent_rgb());
+        let contrast = style.high_contrast;
+        let style = Style::new(style.font.clone(), window.appearance(), style.accent_rgb())
+            .with_high_contrast(contrast);
         cx.set_global(style);
     }
 
     /// The palette on frosted glass (Skaero's `glass`): fills are faint
     /// washes, so the glass shows through them, each inside a light rim.
     pub fn on_glass(&self) -> Style {
+        // High contrast keeps its solid fills and outlines.
+        if self.high_contrast {
+            return self.clone();
+        }
         let wash = skaero::white();
         let rim = if self.light {
             skaero::black().opacity(0.07)
@@ -398,6 +448,10 @@ impl Style {
     /// translucent shades of the text colour, so they take on the colour
     /// beneath rather than sitting on it as grey.
     pub fn over_art(&self) -> Style {
+        // High contrast keeps its solid fills and lines.
+        if self.high_contrast {
+            return self.clone();
+        }
         let shade = |amount: f32| self.text.opacity(amount);
         Style {
             sidebar: shade(0.06),
@@ -418,7 +472,15 @@ impl Style {
     /// or a lighter shade, and highlights, hovers and fills lighter shades
     /// of the bar's, so nothing grey sits beside it.
     pub fn shop(&self, page: u32, behind: Option<u32>) -> Style {
-        let dark = Style::for_scheme(self.font.clone(), false, self.desktop_accent);
+        let dark = Style::for_scheme(self.font.clone(), false, self.desktop_accent)
+            .with_high_contrast(self.high_contrast);
+        if self.high_contrast {
+            // High contrast keeps its own palette beside the site's.
+            return Style {
+                main: rgb(page).into(),
+                ..dark
+            };
+        }
         let shade = |lift: u32| rgb(lifted(page, lift)).into();
         Style {
             main: rgb(page).into(),
@@ -494,6 +556,11 @@ impl Style {
             success: mix(self.success, to.success),
             menu_over_dialog: mix(self.menu_over_dialog, to.menu_over_dialog),
             text_selection: mix(self.text_selection, to.text_selection),
+            high_contrast: if t < 0.5 {
+                self.high_contrast
+            } else {
+                to.high_contrast
+            },
         }
     }
 
@@ -584,16 +651,56 @@ pub fn blend(a: u32, b: u32, t: f32) -> u32 {
     })
 }
 
-/// A size of text and the line it sits on, in points.
+/// A size of text and the line it sits on, in points, before the desktop's
+/// large-text scaling ([`text::scale`]); [`TextSize::px`] and
+/// [`TextSize::line_px`] give them scaled, as the widgets draw them.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TextSize {
     pub size: f32,
     pub line: f32,
 }
 
+impl TextSize {
+    /// The text's size, scaled for the desktop's large text.
+    pub fn px(self) -> skaero::Pixels {
+        skaero::px(self.size * text::scale())
+    }
+
+    /// The line's height, scaled for the desktop's large text.
+    pub fn line_px(self) -> skaero::Pixels {
+        skaero::px(self.line * text::scale())
+    }
+}
+
 /// The type scale.
 pub mod text {
     use super::TextSize;
+    use std::cell::Cell;
+
+    thread_local! {
+        /// How much larger than the scale the desktop wants text drawn
+        /// (GNOME's Large Text is 1.25). Kept for the thread the app's
+        /// windows draw on, so each test thread has its own.
+        static SCALE: Cell<f32> = const { Cell::new(1.) };
+    }
+
+    /// How much larger than the scale text is drawn: GNOME's
+    /// `text-scaling-factor`, 1 unless the desktop has Large Text on.
+    pub fn scale() -> f32 {
+        SCALE.with(Cell::get)
+    }
+
+    /// Draws text `scale` times the scale's sizes from the next frame,
+    /// within reason (half to three times). [`crate::init`] sets it from
+    /// the desktop and follows it.
+    pub fn set_scale(scale: f32) {
+        let scale = if scale.is_finite() {
+            scale.clamp(0.5, 3.)
+        } else {
+            1.
+        };
+        SCALE.with(|cell| cell.set(scale));
+    }
 
     /// A page's large title, at phone width.
     pub const LARGE_TITLE: TextSize = TextSize {
@@ -788,5 +895,60 @@ mod tests {
         assert_eq!(size::control_height(true), 48.);
         assert_eq!(size::row_height(false), 44.);
         assert_eq!(size::header_height(false), 56.);
+    }
+
+    /// WCAG's contrast ratio between two opaque colours.
+    fn contrast(a: Hsla, b: Hsla) -> f32 {
+        let luminance = |colour: Hsla| {
+            let rgb = colour.to_rgb();
+            let channel = |c: f32| {
+                if c <= 0.03928 {
+                    c / 12.92
+                } else {
+                    ((c + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * channel(rgb.r) + 0.7152 * channel(rgb.g) + 0.0722 * channel(rgb.b)
+        };
+        let (x, y) = (luminance(a), luminance(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    #[test]
+    fn high_contrast_reads_stronger_and_outlines_controls() {
+        for light in [false, true] {
+            let usual = Style::for_scheme("Inter".into(), light, DEFAULT_ACCENT);
+            let high = usual.with_high_contrast(true);
+            assert!(high.high_contrast && !usual.high_contrast);
+            // Secondary text nearly as strong as text: 7:1 or more.
+            assert!(contrast(high.muted, high.main) >= 7., "{light}");
+            assert!(contrast(high.muted, high.main) > contrast(usual.muted, usual.main));
+            // Lines and control edges at 3:1 or more against the page.
+            for line in [high.divider, high.rule, high.control_edge, high.border] {
+                assert!(contrast(line, high.main) >= 3., "{light} {line:?}");
+            }
+            // Text on a chosen fill stays readable.
+            assert!(contrast(high.text, high.selected) >= 4.5, "{light}");
+            // Controls get an outline, and glass and art keep it solid.
+            assert!(high.rim.is_some());
+            assert_eq!(high.on_glass(), high);
+            assert_eq!(high.over_art(), high);
+            // It survives a new accent, and goes back.
+            assert!(high.with_accent(0xe01b24).high_contrast);
+            assert_eq!(high.with_high_contrast(false), usual);
+        }
+    }
+
+    #[test]
+    fn large_text_scales_the_type() {
+        assert_eq!(text::BODY.px(), skaero::px(14.));
+        text::set_scale(1.25);
+        assert_eq!(text::BODY.px(), skaero::px(17.5));
+        assert_eq!(text::BODY.line_px(), skaero::px(25.));
+        // Out of reason, it's held within it.
+        text::set_scale(10.);
+        assert_eq!(text::scale(), 3.);
+        text::set_scale(f32::NAN);
+        assert_eq!(text::scale(), 1.);
     }
 }

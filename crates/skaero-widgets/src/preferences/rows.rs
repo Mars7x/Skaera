@@ -57,8 +57,8 @@ fn title_block(title: SharedString, subtitle: Option<SharedString>, colour: Hsla
         .gap(px(2.))
         .child(
             div()
-                .text_size(px(text::BODY.size))
-                .line_height(px(text::BODY.line))
+                .text_size(text::BODY.px())
+                .line_height(text::BODY.line_px())
                 .font_weight(FontWeight::MEDIUM)
                 .child(title),
         )
@@ -85,7 +85,7 @@ pub fn row_value(value: impl Into<SharedString>, style: &Style) -> Div {
         .flex_none()
         .max_w(px(320.))
         .truncate()
-        .text_size(px(text::BODY.size))
+        .text_size(text::BODY.px())
         .text_color(style.muted)
         .font_weight(FontWeight::NORMAL)
         .child(value.into())
@@ -198,6 +198,8 @@ impl ActionRow {
         } = self;
         let selector = id.clone();
         let activatable = on_click.is_some();
+        let spoken_value = value.clone();
+        let description = subtitle.clone().filter(|subtitle| !subtitle.is_empty());
         let mut ends: Vec<AnyElement> = value
             .map(|value| row_value(value, style).into_any_element())
             .into_iter()
@@ -242,13 +244,17 @@ impl ActionRow {
                 subtitle,
                 subtitle_colour.unwrap_or(style.muted),
             ))
-            .when(!ends.is_empty(), |row| row.child(end().children(ends)));
+            .when(!ends.is_empty(), |row| row.child(end().children(ends)))
+            .aria_label(title)
+            .when_some(description, |row, description| {
+                row.aria_description(description)
+            })
+            .when_some(spoken_value, |row, value| row.aria_value(value));
         match on_click {
-            None => row,
+            None => row.role(skaero::Role::ListItem),
             Some(click) => row
                 .tab_index(0)
                 .role(skaero::Role::Button)
-                .aria_label(title)
                 .cursor_pointer()
                 .on_click(move |event, window, cx| click(event, window, cx)),
         }
@@ -318,6 +324,7 @@ impl SwitchRow {
         } = self;
         let selector = id.clone();
         let hover = SwitchHover::default();
+        let description = subtitle.clone().filter(|subtitle| !subtitle.is_empty());
         let switch = Switch::new(id.clone(), on).row_hover(hover.clone());
         let row = div()
             .id(id)
@@ -333,6 +340,9 @@ impl SwitchRow {
                 skaero::Toggled::True
             } else {
                 skaero::Toggled::False
+            })
+            .when_some(description, |row, description| {
+                row.aria_description(description)
             })
             .child(
                 frame()
@@ -483,12 +493,18 @@ impl ComboRow {
                 .inset_0(),
             );
         let selector = id.clone();
+        let description = subtitle.clone().filter(|subtitle| !subtitle.is_empty());
         let row = frame()
             .id(id)
             .debug_selector(move || selector.to_string())
-            .role(skaero::Role::Button)
-            .aria_label(SharedString::from(format!("{title}: {value}")))
+            .role(skaero::Role::ComboBox)
+            .aria_label(title.clone())
+            .aria_value(value)
             .aria_expanded(open)
+            .aria_has_popup(skaero::HasPopup::Listbox)
+            .when_some(description, |row, description| {
+                row.aria_description(description)
+            })
             .child(title_block(title, subtitle, style.muted))
             .child(end().child(chooser));
         match on_open {
@@ -567,6 +583,13 @@ impl EntryRow {
         let selector = id.clone();
         let field_id = SharedString::from(format!("{id}-field"));
         let field_selector = field_id.clone();
+        // Screen readers hear a group round the field, named by the title
+        // (or the subtitle alone), so the field's purpose is said as the
+        // focus comes into it.
+        let (name, description) = match (&title, &subtitle) {
+            (Some(title), subtitle) => (Some(title.clone()), subtitle.clone()),
+            (None, subtitle) => (subtitle.clone(), None),
+        };
         let text = match title {
             Some(title) => Some(title_block(title, subtitle, style.muted)),
             None => subtitle.map(|subtitle| div().child(caption(subtitle, style.muted))),
@@ -574,6 +597,11 @@ impl EntryRow {
         div()
             .id(id)
             .debug_selector(move || selector.to_string())
+            .role(skaero::Role::Group)
+            .when_some(name, |row, name| row.aria_label(name))
+            .when_some(description, |row, description| {
+                row.aria_description(description)
+            })
             .w_full()
             .py(px(14.))
             .flex()
@@ -722,11 +750,20 @@ impl ButtonRow {
         if let Some(click) = on_click {
             built = built.on_click(move |event, window, cx| click(event, window, cx));
         }
+        // The button says which row it's on: its title (and subtitle) are
+        // read after its own label.
+        let context = match &subtitle {
+            Some(subtitle) if !subtitle.is_empty() => format!("{title}, {subtitle}"),
+            _ => title.to_string(),
+        };
         let built = built
             .build(style)
-            .debug_selector(move || selector.to_string());
+            .debug_selector(move || selector.to_string())
+            .aria_description(context);
         frame()
             .id(SharedString::from(format!("{id}-row")))
+            .role(skaero::Role::ListItem)
+            .aria_label(title.clone())
             .child(title_block(title, subtitle, style.muted))
             .child(end().child(button(built)))
     }

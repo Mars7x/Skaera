@@ -1165,6 +1165,59 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         self
     }
 
+    /// Set whether this element is disabled: shown, but not usable.
+    fn aria_disabled(mut self, disabled: bool) -> Self {
+        self.interactivity().aria_disabled = Some(disabled);
+        self
+    }
+
+    /// Set whether this element is busy: its content is still changing,
+    /// as a spinner's or a button's whose work is under way.
+    fn aria_busy(mut self, busy: bool) -> Self {
+        self.interactivity().aria_busy = Some(busy);
+        self
+    }
+
+    /// Set whether this element is modal: what's outside it can't be used
+    /// while it's shown, as a dialog's.
+    fn aria_modal(mut self, modal: bool) -> Self {
+        self.interactivity().aria_modal = Some(modal);
+        self
+    }
+
+    /// Set the text value of this element: what a combo box shows chosen,
+    /// or what's typed in a field.
+    fn aria_value(mut self, value: impl Into<SharedString>) -> Self {
+        self.interactivity().aria_value = Some(value.into());
+        self
+    }
+
+    /// Set the description of this element, read after its label: a row's
+    /// subtitle, or a dialog's body.
+    fn aria_description(mut self, description: impl Into<SharedString>) -> Self {
+        self.interactivity().aria_description = Some(description.into());
+        self
+    }
+
+    /// Set the placeholder of this element: what an empty field says.
+    fn aria_placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+        self.interactivity().aria_placeholder = Some(placeholder.into());
+        self
+    }
+
+    /// Set how changes to this element are announced as they happen,
+    /// without it taking the focus: a toast's, say.
+    fn aria_live(mut self, live: accesskit::Live) -> Self {
+        self.interactivity().aria_live = Some(live);
+        self
+    }
+
+    /// Set the kind of popup this element opens: a menu, a list box.
+    fn aria_has_popup(mut self, popup: accesskit::HasPopup) -> Self {
+        self.interactivity().aria_has_popup = Some(popup);
+        self
+    }
+
     /// Register a handler for an accessibility action on this element.
     /// The handler is called when a screen reader requests the given action.
     ///
@@ -1694,6 +1747,14 @@ pub struct Interactivity {
     pub(crate) aria_column_index: Option<usize>,
     pub(crate) aria_row_count: Option<usize>,
     pub(crate) aria_column_count: Option<usize>,
+    pub(crate) aria_disabled: Option<bool>,
+    pub(crate) aria_busy: Option<bool>,
+    pub(crate) aria_modal: Option<bool>,
+    pub(crate) aria_value: Option<SharedString>,
+    pub(crate) aria_description: Option<SharedString>,
+    pub(crate) aria_placeholder: Option<SharedString>,
+    pub(crate) aria_live: Option<accesskit::Live>,
+    pub(crate) aria_has_popup: Option<accesskit::HasPopup>,
 
     #[cfg(any(feature = "inspector", debug_assertions))]
     pub(crate) source_location: Option<&'static core::panic::Location<'static>>,
@@ -2870,6 +2931,30 @@ impl Interactivity {
         }
         if let Some(count) = self.aria_column_count {
             node.set_column_count(count);
+        }
+        if self.aria_disabled == Some(true) {
+            node.set_disabled();
+        }
+        if self.aria_busy == Some(true) {
+            node.set_busy();
+        }
+        if self.aria_modal == Some(true) {
+            node.set_modal();
+        }
+        if let Some(value) = &self.aria_value {
+            node.set_value(value.to_string());
+        }
+        if let Some(description) = &self.aria_description {
+            node.set_description(description.to_string());
+        }
+        if let Some(placeholder) = &self.aria_placeholder {
+            node.set_placeholder(placeholder.to_string());
+        }
+        if let Some(live) = self.aria_live {
+            node.set_live(live);
+        }
+        if let Some(popup) = self.aria_has_popup {
+            node.set_has_popup(popup);
         }
         if !self.click_listeners.is_empty() {
             node.add_action(accesskit::Action::Click);

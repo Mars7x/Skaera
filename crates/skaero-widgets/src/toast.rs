@@ -22,8 +22,15 @@
 //! frame, with no timing of its own.
 //!
 //! Times are read from Skaero's executor, so tests move them with its clock.
+//!
+//! Screen readers are told of a toast as it comes, without it taking the
+//! focus: a status (an alert, said at once, for a failure) called by its
+//! title, its detail as its description. Its buttons and its close button
+//! are Tab stops, ringed by the window's focus ring when given one
+//! ([`ToastOverlay::focus_ring`]).
 
 use crate::button::{Button, ButtonRole, ButtonSize};
+use crate::focus::Ring;
 use crate::icons::icon;
 use crate::motion::{self, Phase, Presence};
 use crate::press::{Fill, press_fill};
@@ -418,6 +425,7 @@ pub struct ToastOverlay {
     live: Vec<Toast>,
     on_action: Option<ActionHandler>,
     palette: Option<Style>,
+    ring: Option<Ring>,
 }
 
 impl ToastOverlay {
@@ -427,7 +435,15 @@ impl ToastOverlay {
             live: Vec::new(),
             on_action: None,
             palette: None,
+            ring: None,
         }
+    }
+
+    /// The window's focus ring, round a toast's buttons while they have the
+    /// keyboard focus.
+    pub fn focus_ring(mut self, ring: &Ring) -> Self {
+        self.ring = Some(ring.clone());
+        self
     }
 
     /// A live toast above the timed one: drawn from the app's state each
@@ -510,6 +526,7 @@ impl RenderOnce for ToastOverlay {
                             queued: None,
                             drain: None,
                             on_action: self.on_action.clone(),
+                            ring: self.ring.clone(),
                         }
                         .build(&glass, window, cx),
                     )
@@ -533,6 +550,7 @@ impl RenderOnce for ToastOverlay {
                     queued: Some(self.toasts.clone()),
                     drain,
                     on_action: self.on_action.clone(),
+                    ring: self.ring.clone(),
                 }
                 .build(&glass, window, cx),
             )
@@ -561,6 +579,7 @@ struct Strip {
     /// How much of its drain line is left.
     drain: Option<f32>,
     on_action: Option<ActionHandler>,
+    ring: Option<Ring>,
 }
 
 impl Strip {
@@ -572,7 +591,12 @@ impl Strip {
             queued,
             drain,
             on_action,
+            ring,
         } = self;
+        let wrap = |element: Stateful<Div>, id: SharedString, radius: f32, cx: &App| match &ring {
+            Some(ring) => ring.control(element, id.into(), radius, cx),
+            None => element,
+        };
         let live = queued.is_none();
         let selector = if live { "toast-live" } else { "toast" };
         let leading = leading(&toast, glass, window, cx);
@@ -587,7 +611,7 @@ impl Strip {
                 div()
                     .debug_selector(|| "toast-detail".into())
                     .truncate()
-                    .text_size(px(text::CAPTION.size))
+                    .text_size(text::CAPTION.px())
                     .text_color(glass.muted)
                     .font_weight(FontWeight::NORMAL)
                     .child(detail)
@@ -600,36 +624,60 @@ impl Strip {
                         .debug_selector(|| "toast-progress".into()),
                 )
             }));
-        let actions = toast.actions.iter().map(|action| {
-            let selector = action.id.clone();
-            let pressed = ToastAction {
-                toast: id,
-                action: action.id.clone(),
-            };
-            let (queued, on_action) = (queued.clone(), on_action.clone());
-            Button::new(action.id.clone())
-                .role(action.role)
-                .size(ButtonSize::Small)
-                .label(action.label.clone())
-                .on_click(move |_, window, cx| {
-                    if let Some(toasts) = &queued {
-                        toasts.update(cx, |toasts, cx| toasts.dismiss(pressed.toast, cx));
-                    }
-                    if let Some(on_action) = &on_action {
-                        on_action(&pressed, window, cx);
-                    }
-                })
-                .build(glass)
-                .debug_selector(move || selector.to_string())
+        let actions = toast
+            .actions
+            .iter()
+            .map(|action| {
+                let selector = action.id.clone();
+                let pressed = ToastAction {
+                    toast: id,
+                    action: action.id.clone(),
+                };
+                let (queued, on_action) = (queued.clone(), on_action.clone());
+                let button = Button::new(action.id.clone())
+                    .role(action.role)
+                    .size(ButtonSize::Small)
+                    .label(action.label.clone())
+                    .on_click(move |_, window, cx| {
+                        if let Some(toasts) = &queued {
+                            toasts.update(cx, |toasts, cx| toasts.dismiss(pressed.toast, cx));
+                        }
+                        if let Some(on_action) = &on_action {
+                            on_action(&pressed, window, cx);
+                        }
+                    })
+                    .build(glass)
+                    .debug_selector(move || selector.to_string());
+                wrap(button, action.id.clone(), radius::PILL, cx)
+            })
+            .collect::<Vec<_>>();
+        let dismiss = queued.clone().filter(|_| toast.closes).map(|toasts| {
+            wrap(
+                dismiss_button(id, toasts, glass),
+                "toast-dismiss".into(),
+                15.,
+                cx,
+            )
         });
-        let dismiss = queued
-            .clone()
-            .filter(|_| toast.closes)
-            .map(|toasts| dismiss_button(id, toasts, glass));
-        let hold = queued.clone();
+        let failed = toast.outcome == Some(Outcome::Failure);
+        let hold = queued;
         div()
             .id(("toast", id.0))
             .debug_selector(move || selector.into())
+            .role(if failed {
+                skaero::Role::Alert
+            } else {
+                skaero::Role::Status
+            })
+            .aria_live(if failed {
+                skaero::Live::Assertive
+            } else {
+                skaero::Live::Polite
+            })
+            .aria_label(toast.title.clone())
+            .when_some(toast.detail.clone(), |strip, detail| {
+                strip.aria_description(detail)
+            })
             .occlude()
             .relative()
             .max_w(px(MAX_WIDTH))
@@ -646,7 +694,7 @@ impl Strip {
             .glass(glass.main)
             .shadow(vec![crate::dialog::shadow(glass)])
             .text_color(glass.text)
-            .text_size(px(text::SECONDARY.size))
+            .text_size(text::SECONDARY.px())
             .children(leading)
             .child(words)
             .children(actions)
@@ -893,5 +941,41 @@ mod tests {
         wait(window, Duration::from_secs(2));
         let title = window.update(|_, cx| toasts.read(cx).current().map(|(_, t)| t.title().clone()));
         assert_eq!(title.as_ref().map(|t| t.as_ref()), Some("Two"));
+    }
+
+    #[skaero::test]
+    fn screen_readers_are_told_of_a_toast_and_the_keyboard_reaches_it(cx: &mut TestAppContext) {
+        use crate::a11y_tests::{find, focused, press};
+        use skaero::{Live, Role};
+        let (toasts, pressed, window) = open(cx);
+        push(
+            window,
+            &toasts,
+            Toast::new("Moved to Trash")
+                .detail("notes.txt")
+                .action("undo", "Undo"),
+        );
+        let nodes = window.a11y_tree();
+        let status = find(&nodes, Role::Status, "Moved to Trash");
+        assert_eq!(status.live(), Some(Live::Polite));
+        assert_eq!(status.description(), Some("notes.txt"));
+        find(&nodes, Role::Button, "Undo");
+        find(&nodes, Role::Button, "Dismiss");
+        // Its buttons are Tab stops; Enter presses one.
+        window.update(|window, _| window.focus_next());
+        assert_eq!(focused(window), Some((Role::Button, "Undo".into())));
+        window.update(|window, _| window.focus_next());
+        assert_eq!(focused(window), Some((Role::Button, "Dismiss".into())));
+        window.update(|window, _| window.focus_prev());
+        press(window, "enter");
+        assert_eq!(pressed.borrow().len(), 1);
+        assert!(!showing(window, &toasts));
+        // A failure is said at once.
+        push(window, &toasts, Toast::new("Couldn't copy").failed());
+        let nodes = window.a11y_tree();
+        assert_eq!(
+            find(&nodes, Role::Alert, "Couldn't copy").live(),
+            Some(Live::Assertive)
+        );
     }
 }

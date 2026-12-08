@@ -87,13 +87,23 @@ impl SvgRenderer {
 
     /// Rasterize a trusted application-owned SVG into a pixmap.
     pub fn render_pixmap(&self, bytes: &[u8], size: SvgSize) -> Result<Pixmap, usvg::Error> {
-        let tree = usvg::Tree::from_data(bytes, &self.usvg_options)?;
+        let tree = self.parse(bytes)?;
         let svg_size = tree.size();
         let scale = match size {
             SvgSize::Size(size) => size.width.0 as f32 / svg_size.width(),
             SvgSize::ScaleFactor(scale) => scale,
         };
+        Self::render_tree(&tree, scale)
+    }
 
+    /// Parses an SVG with this renderer's fonts.
+    pub(crate) fn parse(&self, bytes: &[u8]) -> Result<usvg::Tree, usvg::Error> {
+        usvg::Tree::from_data(bytes, &self.usvg_options)
+    }
+
+    /// Draws a parsed SVG at `scale` times its own size.
+    pub(crate) fn render_tree(tree: &usvg::Tree, scale: f32) -> Result<Pixmap, usvg::Error> {
+        let svg_size = tree.size();
         // Render the SVG to a pixmap with the specified width and height.
         let mut pixmap = resvg::tiny_skia::Pixmap::new(
             (svg_size.width() * scale) as u32,
@@ -103,7 +113,7 @@ impl SvgRenderer {
 
         let transform = resvg::tiny_skia::Transform::from_scale(scale, scale);
 
-        resvg::render(&tree, transform, &mut pixmap.as_mut());
+        resvg::render(tree, transform, &mut pixmap.as_mut());
 
         Ok(pixmap)
     }

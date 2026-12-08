@@ -7,6 +7,7 @@
 //!   segmented control.
 //! - `dialogs`: toasts and alert dialogs.
 //! - `header_bar`: a window with the widgets' frame and header bar.
+//! - `image_grid`: a benchmark of hundreds of pictures through `img()`.
 //! - `preferences`: preference groups, rows, a page and a dialog.
 //! - `text_input`: two text fields, plain and password.
 //! - `window_shadow`: a client-side decorated window.

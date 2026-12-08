@@ -25,6 +25,13 @@
 //! An app with a dialog surface of its own puts [`AboutDialog::build_body`]
 //! in it instead of the whole dialog.
 //!
+//! As libadwaita's `AdwAboutDialog`: screen readers hear a modal dialog
+//! called "About {name}", whose name, version, tagline and pages' words are
+//! all read; its rows are buttons opening their pages, Back a button. Tab
+//! goes round the rows and buttons, Enter and Space press them, Alt+Left
+//! (or the mouse's back button) goes back from a page, and Escape closes
+//! the dialog.
+//!
 //! Debug selectors, for an `id` of `about`: `about` (the card), `about-main`
 //! (the first page), `about-icon`, `about-version`, `about-rows`, the rows
 //! `about-new`, `about-details` and `about-credits`, a page's
@@ -34,6 +41,7 @@
 
 use crate::button::{Button, ButtonSize};
 use crate::dialog::{Dialog, title};
+use crate::focus::Ring;
 use crate::icons::icon;
 use crate::motion::{self, Fade, Phase};
 use crate::preferences::{ActionRow, INSET_ROW_RADIUS, PreferencesGroup, sheet_height};
@@ -421,6 +429,12 @@ pub struct AboutDialog {
     on_page: Option<PageHandler>,
     on_copy: Option<CopyHandler>,
     on_close: Option<Handler>,
+    ring: Option<Ring>,
+}
+
+/// `text`, read by screen readers as a label known by `id`.
+fn spoken(id: String, text: impl Into<SharedString>) -> skaero::Text {
+    skaero::Text::new(SharedString::from(id).into(), text.into())
 }
 
 impl AboutDialog {
@@ -451,7 +465,16 @@ impl AboutDialog {
             on_page: None,
             on_copy: None,
             on_close: None,
+            ring: None,
         }
+    }
+
+    /// The window's focus ring, round its rows and buttons while they have
+    /// the keyboard focus. (An app putting [`AboutDialog::build_body_with`]
+    /// in its own dialog rings them itself.)
+    pub fn focus_ring(mut self, ring: &Ring) -> Self {
+        self.ring = Some(ring.clone());
+        self
     }
 
     /// The app's icon, from its asset source (`"app.svg"`) or a file.
@@ -685,10 +708,10 @@ impl AboutDialog {
             }))
             .child(
                 div()
-                    .text_size(px(text::TITLE.size))
-                    .line_height(px(text::TITLE.line))
+                    .text_size(text::TITLE.px())
+                    .line_height(text::TITLE.line_px())
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(self.name.clone()),
+                    .child(spoken(format!("{id}-name"), self.name.clone())),
             )
             .when(!self.version.is_empty(), |main| {
                 main.child(
@@ -699,18 +722,21 @@ impl AboutDialog {
                         .py(px(2.))
                         .rounded(px(radius::PILL))
                         .bg(style.fill)
-                        .text_size(px(text::SECONDARY.size))
-                        .child(format!("Version {}", self.version)),
+                        .text_size(text::SECONDARY.px())
+                        .child(spoken(
+                            format!("{id}-version-label"),
+                            format!("Version {}", self.version),
+                        )),
                 )
             })
             .children(self.tagline.clone().map(|tagline| {
                 div()
                     .mt(px(space::S))
-                    .text_size(px(text::SECONDARY.size))
+                    .text_size(text::SECONDARY.px())
                     .text_color(style.muted)
                     .font_weight(FontWeight::NORMAL)
                     .text_center()
-                    .child(tagline)
+                    .child(spoken(format!("{id}-tagline"), tagline))
             }))
             .when(!rows.is_empty(), |main| {
                 main.child(
@@ -735,24 +761,27 @@ impl AboutDialog {
         let id = &self.id;
         let body = match page {
             AboutPage::ReleaseNotes => div().flex().flex_col().gap(px(space::L)).children(
-                self.releases.iter().map(|release| {
+                self.releases.iter().enumerate().map(|(r, release)| {
                     div()
                         .flex()
                         .flex_col()
                         .gap(px(space::XS))
                         .child(
                             div()
-                                .text_size(px(text::BODY.size))
-                                .line_height(px(text::BODY.line))
-                                .child(release.version.clone()),
+                                .text_size(text::BODY.px())
+                                .line_height(text::BODY.line_px())
+                                .child(spoken(
+                                    format!("{id}-release-{r}"),
+                                    release.version.clone(),
+                                )),
                         )
-                        .children(release.items.iter().map(|item| {
+                        .children(release.items.iter().enumerate().map(|(i, item)| {
                             div()
-                                .text_size(px(text::SECONDARY.size))
-                                .line_height(px(text::SECONDARY.line))
+                                .text_size(text::SECONDARY.px())
+                                .line_height(text::SECONDARY.line_px())
                                 .font_weight(FontWeight::NORMAL)
                                 .text_color(style.muted)
-                                .child(item.clone())
+                                .child(spoken(format!("{id}-release-{r}-{i}"), item.clone()))
                         }))
                 }),
             ),
@@ -809,24 +838,29 @@ impl AboutDialog {
                     .p(px(space::M))
                     .rounded(px(radius::SURFACE))
                     .bg(style.inset)
-                    .text_size(px(text::SECONDARY.size))
-                    .line_height(px(text::BODY.line))
+                    .text_size(text::SECONDARY.px())
+                    .line_height(text::BODY.line_px())
                     .font_weight(FontWeight::NORMAL)
                     .flex()
                     .flex_col()
                     .gap(px(space::M))
-                    .children(self.details.iter().map(|(label, value)| {
+                    .children(self.details.iter().enumerate().map(|(i, (label, value))| {
                         div()
                             .flex()
                             .gap(px(space::S))
-                            .child(div().flex_none().text_color(style.muted).child(label.clone()))
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .text_color(style.muted)
+                                    .child(spoken(format!("{id}-detail-{i}"), label.clone())),
+                            )
                             .child(
                                 div()
                                     .flex_1()
                                     .min_w_0()
                                     .text_right()
                                     .text_color(style.text)
-                                    .child(value.clone()),
+                                    .child(spoken(format!("{id}-detail-{i}-value"), value.clone())),
                             )
                     })),
             )
@@ -840,24 +874,25 @@ impl AboutDialog {
 
     /// Who made it on a card, then what it's built on, then its licence.
     fn credits_page(&self, style: &Style) -> Div {
-        let credit = |heading: SharedString, names: Vec<SharedString>| {
+        let id = &self.id;
+        let credit = |key: String, heading: SharedString, names: Vec<SharedString>| {
             div()
                 .flex()
                 .flex_col()
                 .gap(px(space::XS))
                 .child(
                     div()
-                        .text_size(px(text::SECONDARY.size))
-                        .line_height(px(text::SECONDARY.line))
+                        .text_size(text::SECONDARY.px())
+                        .line_height(text::SECONDARY.line_px())
                         .font_weight(FontWeight::NORMAL)
                         .text_color(style.muted)
-                        .child(heading),
+                        .child(spoken(format!("{id}-credit-{key}"), heading)),
                 )
-                .children(names.into_iter().map(|name| {
+                .children(names.into_iter().enumerate().map(|(n, name)| {
                     div()
-                        .text_size(px(text::BODY.size))
-                        .line_height(px(text::BODY.line))
-                        .child(name)
+                        .text_size(text::BODY.px())
+                        .line_height(text::BODY.line_px())
+                        .child(spoken(format!("{id}-credit-{key}-{n}"), name))
                 }))
         };
         let selector = format!("{}-credits-content", self.id);
@@ -871,7 +906,11 @@ impl AboutDialog {
                     .rounded(px(radius::SURFACE))
                     .bg(style.inset)
                     .p(px(space::L))
-                    .child(credit("Created by".into(), vec![developer]))
+                    .child(credit(
+                        "developer".into(),
+                        "Created by".into(),
+                        vec![developer],
+                    ))
             }))
             .when(!self.credits.is_empty(), |page| {
                 page.child(
@@ -882,23 +921,21 @@ impl AboutDialog {
                         .child(
                             div()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_size(px(text::BODY.size))
-                                .child("Open-source projects"),
+                                .text_size(text::BODY.px())
+                                .child(spoken(format!("{id}-projects"), "Open-source projects")),
                         )
-                        .children(
-                            self.credits
-                                .iter()
-                                .map(|group| credit(group.heading.clone(), group.names.clone())),
-                        ),
+                        .children(self.credits.iter().enumerate().map(|(g, group)| {
+                            credit(g.to_string(), group.heading.clone(), group.names.clone())
+                        })),
                 )
             })
             .children(self.legal.clone().map(|legal| {
                 div()
-                    .text_size(px(text::CAPTION.size))
-                    .line_height(px(text::CAPTION.line))
+                    .text_size(text::CAPTION.px())
+                    .line_height(text::CAPTION.line_px())
                     .font_weight(FontWeight::NORMAL)
                     .text_color(style.muted)
-                    .child(legal)
+                    .child(spoken(format!("{id}-legal"), legal))
             }))
     }
 
@@ -945,21 +982,38 @@ impl AboutDialog {
             motion::next_frame(window);
         }
 
+        // The body keeps the keyboard focus while a row or Back that had it
+        // goes from view with its page, so the dialog's keys (Escape, Tab,
+        // Alt+Left) still come to it.
+        let body_focus = window
+            .use_keyed_state(
+                SharedString::from(format!("{id}-about-focus")),
+                cx,
+                |_, cx| cx.focus_handle(),
+            )
+            .read(cx)
+            .clone();
         // A row or Back shows its page, then tells the app.
         let (keyboard, on_page) = (self.keyboard, self.on_page.clone());
         let go = |page: Option<AboutPage>| -> Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)> {
             let (state, on_page) = (state.clone(), on_page.clone());
-            Rc::new(move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
-                if !keyboard && event.is_keyboard() {
-                    return;
-                }
-                cx.stop_propagation();
-                state.update(cx, |state, _| state.show(page, animate));
-                window.refresh();
-                if let Some(on_page) = &on_page {
-                    on_page(&page, window, cx);
-                }
-            })
+            let body_focus = body_focus.clone();
+            Rc::new(
+                move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
+                    if !keyboard && event.is_keyboard() {
+                        return;
+                    }
+                    cx.stop_propagation();
+                    if event.is_keyboard() {
+                        window.focus(&body_focus);
+                    }
+                    state.update(cx, |state, _| state.show(page, animate));
+                    window.refresh();
+                    if let Some(on_page) = &on_page {
+                        on_page(&page, window, cx);
+                    }
+                },
+            )
         };
 
         let scroll_area = self.scroll_area.clone();
@@ -1079,12 +1133,31 @@ impl AboutDialog {
         };
         // The mouse's back and forward buttons move between the pages.
         let (back_page, forward_page) = (go(None), state.read(cx).forward().map(|page| go(Some(page))));
+        let back_key = go(None);
         let shadow_selector = format!("{id}-header-shadow");
         div()
             .flex()
             .flex_col()
             .h(px(height))
             .text_color(style.text)
+            .track_focus(&body_focus)
+            // Alt+Left goes back from a page, as in GNOME's own navigation.
+            .on_key_down(move |event, window, cx| {
+                let stroke = &event.keystroke;
+                if keyboard
+                    && shown.is_some()
+                    && stroke.key == "left"
+                    && stroke.modifiers.alt
+                    && !stroke.modifiers.control
+                    && !stroke.modifiers.shift
+                {
+                    back_key(
+                        &ClickEvent::Keyboard(skaero::KeyboardClickEvent::default()),
+                        window,
+                        cx,
+                    );
+                }
+            })
             .on_mouse_down(
                 MouseButton::Navigate(NavigationDirection::Back),
                 move |_, window, cx| {
@@ -1163,6 +1236,11 @@ impl RenderOnce for AboutDialog {
         };
         let (id, sheet, phase, touch) = (self.id.clone(), self.sheet, self.phase, self.touch);
         let frosted = self.frosted;
+        let label = self
+            .title
+            .clone()
+            .unwrap_or_else(|| format!("About {}", self.name).into());
+        let ring = self.ring.take();
         let on_close = self.on_close.clone();
         let close = on_close.clone();
         let close_id = format!("{id}-close");
@@ -1182,7 +1260,27 @@ impl RenderOnce for AboutDialog {
                 close(window, cx)
             }
         });
-        let body = self.build_body(&style, window, cx).relative().child(
+        let close_button = match &ring {
+            Some(ring) => ring.control(
+                close_button,
+                SharedString::from(format!("{id}-close")).into(),
+                radius::PILL,
+                cx,
+            ),
+            None => close_button,
+        };
+        let body = self
+            .build_body_with(&style, window, cx, |id, element, radius, cx| match &ring {
+                Some(ring) => ring.control(
+                    element,
+                    SharedString::from(id.to_string()).into(),
+                    radius,
+                    cx,
+                ),
+                None => element,
+            })
+            .relative()
+            .child(
             div()
                 .absolute()
                 .top(px(DIALOG_CLOSE_INSET))
@@ -1190,6 +1288,7 @@ impl RenderOnce for AboutDialog {
                 .child(close_button),
         );
         let mut dialog = Dialog::new(id)
+            .label(label)
             .palette(&style)
             .frosted(frosted)
             .sheet(sheet)

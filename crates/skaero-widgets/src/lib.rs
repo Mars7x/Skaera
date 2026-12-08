@@ -5,21 +5,24 @@
 //!
 //! - [`style`]: the design tokens, and the [`Style`] global holding the
 //!   palette for the desktop's colour scheme and accent.
-//! - [`desktop`]: the accent and animations setting, from the XDG portal.
+//! - [`desktop`]: the accent, the animations setting, High Contrast and
+//!   Large Text, from the XDG portal.
 //! - [`motion`]: durations, the easing curve, the clock, fades and springs.
 //! - [`press`]: how a button's fill answers hover and a press.
 //! - [`focus`]: the keyboard focus ring.
 //! - [`icons`]: crisp icons, the icons every app has, and the typeface.
 //!
-//! Then the components:
+//! Then the components, named as libadwaita and GTK name theirs
+//! (`docs/widgets.md` lists each with its counterpart, what screen readers
+//! hear and its keys):
 //!
 //! - [`window`]: the window's frame, its buttons and the area that moves it.
 //! - [`HeaderBar`]: the bar across the top of a window or pane.
 //! - [`Button`]: buttons, by role and size.
 //! - [`Switch`]: on/off switches.
 //! - [`TextInput`]: a one-line text field, drawing only its line.
-//! - [`progress`]: the [`progress::spinner`] and [`ProgressBar`].
-//! - [`SegmentedControl`]: a few choices side by side.
+//! - [`progress`]: the [`Spinner`] and [`ProgressBar`].
+//! - [`ToggleGroup`]: a few [`Toggle`]s side by side, one active.
 //! - [`toast`]: [`Toast`]s at the window's foot ([`Toasts`],
 //!   [`ToastOverlay`]).
 //! - [`dialog`]: the [`AlertDialog`], and the [`Dialog`] it stands on.
@@ -33,11 +36,19 @@
 //!
 //! Widgets keep no app state: they take plain data and callbacks, and keep
 //! their own state (hover, press, springs, fades) in Skaero's element state.
+//!
+//! Every widget is reachable by screen readers (its AccessKit role, name,
+//! value and states) and from the keyboard. The focus ring is the window's
+//! ([`focus::Ring`]): each widget's focusable parts take one from the app
+//! (through `build_with`, a `wrap`, or `focus_ring`), and the app shows it
+//! while the keyboard is in use.
 
 // The macros generate `skaero::...` paths, as apps see them through the
 // `skaero` crate; here they reach the core directly.
 extern crate skaero_core as skaero;
 
+#[cfg(test)]
+mod a11y_tests;
 pub mod about;
 pub mod button;
 pub mod desktop;
@@ -50,11 +61,11 @@ pub mod preferences;
 pub mod press;
 pub mod progress;
 pub mod scrim;
-pub mod segmented;
 pub mod style;
 pub mod switch;
 pub mod text_input;
 pub mod toast;
+pub mod toggle_group;
 pub mod window;
 
 pub use about::AboutDialog;
@@ -67,25 +78,29 @@ pub use preferences::{
     ActionRow, ButtonRow, ComboRow, EntryRow, Footnote, PreferencesDialog, PreferencesGroup,
     PreferencesPage, SwitchRow,
 };
-pub use progress::{ProgressBar, spinner};
+pub use progress::{ProgressBar, Spinner};
 pub use scrim::Scrim;
-pub use segmented::SegmentedControl;
 pub use style::Style;
 pub use switch::Switch;
 pub use text_input::{TEXT_INPUT_CONTEXT, TextInput, TextInputEvent, TextInputStyle};
 pub use toast::{Toast, ToastOverlay, Toasts};
+pub use toggle_group::{Toggle, ToggleGroup};
 
 /// Sets the widgets up in an app, before its first window: registers the
-/// typeface, sets the [`Style`] global for the desktop's colour scheme and
-/// accent, turns motion on or off with the desktop, sets where the window
-/// buttons go and what a double click on a header does, and follows all of
-/// those from then on.
+/// typeface, sets the [`Style`] global for the desktop's colour scheme,
+/// accent and contrast, scales text for Large Text, turns motion on or off
+/// with the desktop, sets where the window buttons go and what a double
+/// click on a header does, and follows all of those from then on.
 ///
 /// The colour scheme is followed per window, as Skaero reports it: call
 /// [`Style::follow_window`] from `cx.observe_window_appearance`.
 pub fn init(cx: &mut skaero::App, desktop: Desktop) {
     let font = icons::register_fonts(cx);
-    cx.set_global(Style::new(font, cx.window_appearance(), desktop.accent));
+    cx.set_global(
+        Style::new(font, cx.window_appearance(), desktop.accent)
+            .with_high_contrast(desktop.high_contrast),
+    );
+    style::text::set_scale(desktop.text_scale);
     cx.set_animations_enabled(desktop.animations);
     cx.set_global(desktop.buttons);
     cx.set_global(desktop.titlebar);

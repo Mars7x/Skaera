@@ -222,6 +222,16 @@ change.
 **kbvm**: one `Ok(counter)` typed in `xkb/diagnostic.rs`, made ambiguous by
 `log`'s `From<fmt::Error>` impls.
 
+**Images** (`docs/images.md`): `img()` loads paths, embedded assets and
+`Image`s through a shared loader: decoded off the main thread at the size
+they're drawn (scaled in linear light), newest first, cancelled when they
+leave the screen before decoding, and cached by source and size with a
+memory budget. JPEG XL (jxl-rs) and APNG join PNG, JPEG, WebP, GIF and SVG;
+WebP, GIF, APNG and JPEG XL animate; ICC profiles are converted to sRGB
+(moxcms) and JPEG's EXIF orientation applied. `decode_image` is public.
+`crates/skaero-core/tests/fixtures/animated.jxl` is from jxl-rs's test data
+(BSD-3-Clause, the JPEG XL Project Authors).
+
 Environment variables and metadata names carry a `SKAERO_` or `skaero:`
 prefix: `SKAERO_SHM_FRAMES`, `SKAERO_LINEAR_FRAMES`, `SKAERO_HEADLESS`,
 `SKAERO_DEVICE_ID`, `SKAERO_PATH_SAMPLE_COUNT`, `SKAERO_FONTS_GAMMA`,

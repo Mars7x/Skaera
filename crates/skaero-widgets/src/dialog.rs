@@ -16,8 +16,15 @@
 //! The pieces a dialog is made of ([`panel`], [`title`], [`body`],
 //! [`footer`], [`tick_box`], [`centred`], [`sheet_backing`]) are here too,
 //! for an app that lays one out itself.
+//!
+//! As libadwaita's `AdwDialog` and `AdwAlertDialog`: screen readers hear a
+//! modal dialog (an alert dialog for [`AlertDialog`]) called by its title,
+//! an alert's body as its description. The keyboard stays inside while
+//! it's open: Tab and Shift+Tab go round its controls, Escape closes it
+//! and Enter gives an alert's default answer.
 
 use crate::button::{Button, ButtonRole, ButtonSize};
+use crate::focus::Ring;
 use crate::icons::icon;
 use crate::motion::{self, Phase};
 use crate::scrim::{Scrim, keep_presses};
@@ -26,7 +33,7 @@ use skaero::prelude::*;
 use skaero::{
     AnyElement, App, Bounds, BoxShadow, ContentMask, Corners, Display, Div, Element, ElementId,
     FocusHandle, FontWeight, GlobalElementId, InspectorElementId, LayoutId, Pixels, Position,
-    SharedString, StyleRefinement, Window, canvas, div, point, px, relative,
+    SharedString, Stateful, StyleRefinement, Window, canvas, div, point, px, relative,
 };
 use std::rc::Rc;
 
@@ -83,8 +90,8 @@ pub fn sheet_shadow(style: &Style) -> BoxShadow {
 /// A dialog's title, [`text::TITLE`].
 pub fn title(title: impl Into<SharedString>) -> Div {
     div()
-        .text_size(px(text::TITLE.size))
-        .line_height(px(text::TITLE.line))
+        .text_size(text::TITLE.px())
+        .line_height(text::TITLE.line_px())
         .font_weight(FontWeight::SEMIBOLD)
         .child(title.into())
 }
@@ -93,7 +100,7 @@ pub fn title(title: impl Into<SharedString>) -> Div {
 /// little apart to read.
 pub fn body(copy: impl Into<SharedString>, style: &Style) -> Div {
     div()
-        .text_size(px(text::BODY.size))
+        .text_size(text::BODY.px())
         .line_height(relative(1.45))
         .text_color(style.muted)
         .font_weight(FontWeight::NORMAL)
@@ -305,12 +312,21 @@ struct Kept {
 /// calls [`Dialog::on_close`]; Enter, while the dialog itself has the focus
 /// (not a field or button in it), calls [`Dialog::on_enter`].
 ///
+/// Tab and Shift+Tab move between the controls inside it, going round from
+/// the last to the first, never to the page behind.
+///
+/// Screen readers hear a modal dialog called by its [`Dialog::label`]
+/// (its title), with its [`Dialog::description`].
+///
 /// Its element id is `id`, and its card's debug selector too; the scrim's
 /// is `{id}-scrim`. It keeps its focus and place between frames under
 /// `id`, which must be unique in the window.
 #[derive(IntoElement)]
 pub struct Dialog {
     id: SharedString,
+    label: Option<SharedString>,
+    description: Option<SharedString>,
+    alert: bool,
     refinement: StyleRefinement,
     children: Vec<AnyElement>,
     phase: Phase,
@@ -325,6 +341,9 @@ impl Dialog {
     pub fn new(id: impl Into<SharedString>) -> Self {
         Dialog {
             id: id.into(),
+            label: None,
+            description: None,
+            alert: false,
             refinement: StyleRefinement::default(),
             children: Vec::new(),
             phase: Phase::SHOWN,
@@ -377,6 +396,53 @@ impl Dialog {
         self.on_enter = Some(Rc::new(handler));
         self
     }
+
+    /// What screen readers call it: its title.
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// What screen readers read after its title: what it says.
+    pub fn description(mut self, description: impl Into<SharedString>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// Heard as an alert dialog, a question to answer.
+    pub(crate) fn alert(mut self, alert: bool) -> Self {
+        self.alert = alert;
+        self
+    }
+}
+
+/// Moves the keyboard focus to the next control (or, `back`, the one
+/// before) inside the dialog whose focus is `own`, going round past its
+/// ends. The window's tab order runs through the page behind too; the
+/// steps out there are skipped. With no control inside, the dialog keeps
+/// the focus itself.
+///
+/// Workaround: Skaero's tab order is the window's alone, so a dialog walks
+/// it to keep the focus inside. It can go once the core can confine the
+/// tab order to an element (a modal tab group).
+fn cycle_focus(own: &FocusHandle, back: bool, window: &mut Window, cx: &mut App) {
+    // More steps than a window has tab stops, so the search always ends.
+    const MOST_STEPS: usize = 512;
+    for _ in 0..MOST_STEPS {
+        if back {
+            window.focus_prev();
+        } else {
+            window.focus_next();
+        }
+        if own.contains_focused(window, cx) && !own.is_focused(window) {
+            return;
+        }
+        if own.is_focused(window) {
+            // The window has no tab stops at all.
+            break;
+        }
+    }
+    window.focus(own);
 }
 
 impl ParentElement for Dialog {
@@ -442,6 +508,16 @@ impl RenderOnce for Dialog {
         let mut card = div()
             .id(self.id.clone())
             .debug_selector(move || id.to_string())
+            .role(if self.alert {
+                skaero::Role::AlertDialog
+            } else {
+                skaero::Role::Dialog
+            })
+            .aria_modal(true)
+            .when_some(self.label.clone(), |card, label| card.aria_label(label))
+            .when_some(self.description.clone(), |card, description| {
+                card.aria_description(description)
+            })
             .track_focus(&focus)
             .relative()
             .flex()
@@ -481,6 +557,10 @@ impl RenderOnce for Dialog {
         let own = focus;
         let card = keep_presses(card)
             .on_key_down(move |event, window, cx| match event.keystroke.key.as_str() {
+                "tab" if !event.keystroke.modifiers.control && !event.keystroke.modifiers.alt => {
+                    cx.stop_propagation();
+                    cycle_focus(&own, event.keystroke.modifiers.shift, window, cx);
+                }
                 "escape" => {
                     if let Some(close) = &on_close {
                         cx.stop_propagation();
@@ -590,6 +670,7 @@ pub struct AlertDialog {
     frosted: bool,
     touch: bool,
     palette: Option<Style>,
+    ring: Option<Ring>,
 }
 
 impl AlertDialog {
@@ -610,7 +691,15 @@ impl AlertDialog {
             frosted: false,
             touch: false,
             palette: None,
+            ring: None,
         }
+    }
+
+    /// The window's focus ring, round its tick box and buttons while they
+    /// have the keyboard focus.
+    pub fn focus_ring(mut self, ring: &Ring) -> Self {
+        self.ring = Some(ring.clone());
+        self
     }
 
     /// What it means, under the heading.
@@ -718,6 +807,11 @@ impl AlertDialog {
 
 impl RenderOnce for AlertDialog {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let ring = self.ring.clone();
+        let wrap = |element: Stateful<Div>, id: SharedString, radius: f32, cx: &App| match &ring {
+            Some(ring) => ring.control(element, id.into(), radius, cx),
+            None => element,
+        };
         let style = match self.palette {
             Some(style) => style,
             None => cx.global::<Style>().clone(),
@@ -732,23 +826,31 @@ impl RenderOnce for AlertDialog {
             .flex()
             .flex_col()
             .gap(px(space::S))
-            .child(title(self.heading))
-            .children(self.body.map(|copy| body(copy, &style)));
+            .child(title(self.heading.clone()))
+            .children(self.body.clone().map(|copy| body(copy, &style)));
         let choice = self.choice.map(|choice| {
             let on = choice.on;
             let id = SharedString::from(format!("{}-choice", self.id));
             let selector = id.clone();
             let on_choice = self.on_choice.clone();
-            div()
-                .id(id)
+            let checkbox = div()
+                .id(id.clone())
                 .debug_selector(move || selector.to_string())
                 .tab_index(0)
                 .role(skaero::Role::CheckBox)
                 .aria_label(choice.label.clone())
+                .aria_toggled(if on {
+                    skaero::Toggled::True
+                } else {
+                    skaero::Toggled::False
+                })
+                .when_some(choice.detail.clone(), |row, detail| {
+                    row.aria_description(detail)
+                })
                 .flex()
                 .items_start()
                 .gap(px(space::M))
-                .text_size(px(text::BODY.size))
+                .text_size(text::BODY.px())
                 .when_some(on_choice, |row, on_choice| {
                     row.on_click(move |_, window, cx| on_choice(&!on, window, cx))
                 })
@@ -761,33 +863,43 @@ impl RenderOnce for AlertDialog {
                         .child(choice.label)
                         .children(choice.detail.map(|detail| {
                             div()
-                                .text_size(px(text::SECONDARY.size))
+                                .text_size(text::SECONDARY.px())
                                 .text_color(style.muted)
                                 .font_weight(FontWeight::NORMAL)
                                 .child(detail)
                         })),
-                )
+                );
+            wrap(checkbox, id, radius::CONTROL, cx)
         });
         let on_response = self.on_response;
-        let buttons = self.responses.into_iter().map(|response| {
-            let id = response.id.clone();
-            let on_response = on_response.clone();
-            let selector = id.clone();
-            Button::new(id.clone())
-                .role(response.role)
-                .size(ButtonSize::Large)
-                .touch(self.touch)
-                .label(response.label)
-                .disabled(response.disabled)
-                .on_click(move |_, window, cx| {
-                    if let Some(on_response) = &on_response {
-                        on_response(&id, window, cx);
-                    }
-                })
-                .build(&style)
-                .debug_selector(move || selector.to_string())
-        });
+        let buttons: Vec<_> = self
+            .responses
+            .into_iter()
+            .map(|response| {
+                let id = response.id.clone();
+                let label = response.label.clone();
+                let on_response = on_response.clone();
+                let selector = id.clone();
+                let button = Button::new(id.clone())
+                    .role(response.role)
+                    .size(ButtonSize::Large)
+                    .touch(self.touch)
+                    .label(label)
+                    .disabled(response.disabled)
+                    .on_click(move |_, window, cx| {
+                        if let Some(on_response) = &on_response {
+                            on_response(&id, window, cx);
+                        }
+                    })
+                    .build(&style)
+                    .debug_selector(move || selector.to_string());
+                wrap(button, response.id, radius::PILL, cx)
+            })
+            .collect();
         let mut dialog = Dialog::new(self.id)
+            .alert(true)
+            .label(self.heading)
+            .when_some(self.body, |dialog, body| dialog.description(body))
             .phase(self.phase)
             .sheet(self.sheet)
             .frosted(self.frosted)
@@ -826,22 +938,26 @@ mod tests {
 
     impl Render for Asking {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            let (answer, close, tick) = (self.heard.clone(), self.heard.clone(), self.heard.clone());
-            div().size_full().child(
-                AlertDialog::new("confirm", "Uninstall Celeste?")
-                    .body("Its saves stay on this computer.")
-                    .choice(Choice {
-                        label: "Also remove its shader cache".into(),
-                        detail: None,
-                        on: false,
-                    })
-                    .on_choice(move |on, _, _| tick.borrow_mut().ticked = Some(*on))
-                    .response("cancel", "Cancel", ButtonRole::Neutral)
-                    .response("uninstall", "Uninstall", ButtonRole::Destructive)
-                    .default_response("uninstall")
-                    .on_response(move |id, _, _| answer.borrow_mut().responses.push(id.clone()))
-                    .on_close(move |_, _| close.borrow_mut().closes += 1),
-            )
+            let (answer, close, tick) =
+                (self.heard.clone(), self.heard.clone(), self.heard.clone());
+            div()
+                .size_full()
+                .child(Button::new("behind").label("Behind"))
+                .child(
+                    AlertDialog::new("confirm", "Uninstall Celeste?")
+                        .body("Its saves stay on this computer.")
+                        .choice(Choice {
+                            label: "Also remove its shader cache".into(),
+                            detail: None,
+                            on: false,
+                        })
+                        .on_choice(move |on, _, _| tick.borrow_mut().ticked = Some(*on))
+                        .response("cancel", "Cancel", ButtonRole::Neutral)
+                        .response("uninstall", "Uninstall", ButtonRole::Destructive)
+                        .default_response("uninstall")
+                        .on_response(move |id, _, _| answer.borrow_mut().responses.push(id.clone()))
+                        .on_close(move |_, _| close.borrow_mut().closes += 1),
+                )
         }
     }
 
@@ -899,5 +1015,56 @@ mod tests {
         let choice = window.debug_bounds("confirm-choice").unwrap();
         click(window, choice.center());
         assert_eq!(heard.borrow().ticked, Some(true));
+    }
+
+    #[skaero::test]
+    fn screen_readers_hear_a_modal_alert(cx: &mut TestAppContext) {
+        use crate::a11y_tests::find;
+        use skaero::{Role, Toggled};
+        let (_, window) = open(cx);
+        let nodes = window.a11y_tree();
+        let alert = find(&nodes, Role::AlertDialog, "Uninstall Celeste?");
+        assert!(alert.is_modal());
+        assert_eq!(
+            alert.description(),
+            Some("Its saves stay on this computer.")
+        );
+        let tick = find(&nodes, Role::CheckBox, "Also remove its shader cache");
+        assert_eq!(tick.toggled(), Some(Toggled::False));
+        find(&nodes, Role::Button, "Cancel");
+        find(&nodes, Role::Button, "Uninstall");
+    }
+
+    #[skaero::test]
+    fn tab_goes_round_the_alert_and_never_behind_it(cx: &mut TestAppContext) {
+        use crate::a11y_tests::{focused, press};
+        use skaero::Role;
+        let (heard, window) = open(cx);
+        // The alert has the focus as it opens.
+        assert_eq!(
+            focused(window),
+            Some((Role::AlertDialog, "Uninstall Celeste?".into()))
+        );
+        let order = [
+            (Role::CheckBox, "Also remove its shader cache"),
+            (Role::Button, "Cancel"),
+            (Role::Button, "Uninstall"),
+            // Round to the first, past the button behind.
+            (Role::CheckBox, "Also remove its shader cache"),
+        ];
+        for (role, label) in order {
+            window.simulate_keystrokes("tab");
+            assert_eq!(focused(window), Some((role, label.into())));
+        }
+        window.simulate_keystrokes("shift-tab");
+        assert_eq!(focused(window), Some((Role::Button, "Uninstall".into())));
+        window.simulate_keystrokes("shift-tab");
+        window.simulate_keystrokes("shift-tab");
+        // Space ticks the box.
+        press(window, "space");
+        assert_eq!(heard.borrow().ticked, Some(true));
+        // Escape closes it from anywhere in it.
+        window.simulate_keystrokes("escape");
+        assert_eq!(heard.borrow().closes, 1);
     }
 }

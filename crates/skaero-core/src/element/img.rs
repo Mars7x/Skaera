@@ -1,22 +1,19 @@
 use crate::{
-    AnyElement, AnyImageCache, App, Asset, AssetLogger, Bounds, DefiniteLength, Element, ElementId,
-    Entity, GlobalElementId, Hitbox, Image, ImageCache, InspectorElementId, InteractiveElement,
-    Interactivity, IntoElement, LayoutId, Length, ObjectFit, Pixels, RenderImage, Resource,
-    SMOOTH_SVG_SCALE_FACTOR, SharedString, SharedUri, StyleRefinement, Styled, SvgSize, Task,
-    Window, px, swap_rgba_pa_to_bgra,
+    AnyElement, AnyImageCache, App, Asset, AssetLogger, Bounds, DecodeTarget, DefiniteLength,
+    DevicePixels, Element, ElementId, Entity, GlobalElementId, Hitbox, Image, ImageCache,
+    InspectorElementId, InteractiveElement, Interactivity, IntoElement, LayoutId, Length,
+    ObjectFit, Pixels, RenderImage, Resource, SMOOTH_SVG_SCALE_FACTOR, SharedString, SharedUri,
+    Size, Style, StyleRefinement, Styled, Task, Window, decode_image,
+    images::loader::{Bucket, ImageLoader, LoadSource},
+    px,
 };
 use anyhow::Result;
 
 use crate::util::ResultExt;
 use futures::Future;
-use image::{
-    AnimationDecoder, DynamicImage, Frame, ImageBuffer, ImageError, ImageFormat, Rgba,
-    codecs::{gif::GifDecoder, webp::WebPDecoder},
-};
-use smallvec::SmallVec;
+use image::ImageError;
 use std::{
-    fs,
-    io::{self, Cursor},
+    fs, io,
     ops::{Deref, DerefMut},
     path::{Path, PathBuf},
     sync::Arc,
@@ -28,6 +25,10 @@ use super::{Stateful, StatefulInteractiveElement};
 
 /// The delay before showing the loading state.
 pub const LOADING_DELAY: Duration = Duration::from_millis(200);
+
+/// How far outside the visible area (the content mask) a picture starts
+/// decoding, so it's ready as it scrolls in.
+const PREFETCH_MARGIN: Pixels = px(256.);
 
 /// A type alias to the resource loader that the `img()` element uses.
 ///
@@ -131,6 +132,7 @@ pub struct ImageStyle {
     loading: Option<Box<dyn Fn() -> AnyElement>>,
     fallback: Option<Box<dyn Fn() -> AnyElement>>,
     fade_in: Option<crate::Animation>,
+    decode_size: Option<Size<Pixels>>,
 }
 
 impl Default for ImageStyle {
@@ -141,6 +143,7 @@ impl Default for ImageStyle {
             loading: None,
             fallback: None,
             fade_in: None,
+            decode_size: None,
         }
     }
 }
@@ -182,6 +185,17 @@ pub trait StyledImage: Sized {
         self.image_style().fade_in = Some(animation);
         self
     }
+
+    /// Decodes the picture for this size (in logical pixels, fitted by the
+    /// object fit) rather than the size it's drawn at: the biggest size an
+    /// animation will grow it to, say, so it isn't decoded again on the way.
+    /// Pictures from paths, embedded assets and [`Image`]s are otherwise
+    /// decoded at the size they're drawn, and again when that changes by
+    /// more than a little.
+    fn decode_size(mut self, size: Size<Pixels>) -> Self {
+        self.image_style().decode_size = Some(size);
+        self
+    }
 }
 
 impl StyledImage for Img {
@@ -218,11 +232,9 @@ pub fn img(source: impl Into<ImageSource>) -> Img {
 impl Img {
     /// A list of all format extensions currently supported by this img element
     pub fn extensions() -> &'static [&'static str] {
-        // This is the list in [image::ImageFormat::from_extension] + `svg`
-        &[
-            "avif", "jpg", "jpeg", "png", "gif", "webp", "tif", "tiff", "tga", "dds", "bmp", "ico",
-            "hdr", "exr", "pbm", "pam", "ppm", "pgm", "ff", "farbfeld", "qoi", "svg",
-        ]
+        // What `decode_image` reads: the `image` crate's formats built in,
+        // JPEG XL and SVG.
+        &["jpg", "jpeg", "png", "apng", "gif", "webp", "jxl", "svg"]
     }
 
     /// Sets the image cache for the current node.
@@ -240,6 +252,79 @@ impl Img {
             image_cache: Some(image_cache.clone().into()),
             ..self
         }
+    }
+}
+
+impl Img {
+    /// Where the shared loader reads this picture from, if it goes through
+    /// it: paths, embedded assets and in-memory [`Image`]s do, unless an
+    /// image cache was given (`image_cache`), which loads them its own way
+    /// at full size.
+    fn loader_source(&self, window: &Window) -> Option<LoadSource> {
+        if self.image_cache.is_some() || !window.image_cache_stack.is_empty() {
+            return None;
+        }
+        match &self.source {
+            ImageSource::Resource(resource) => Some(LoadSource::Resource(resource.clone())),
+            ImageSource::Image(image) => Some(LoadSource::Image(image.clone())),
+            ImageSource::Render(_) | ImageSource::Custom(_) => None,
+        }
+    }
+
+}
+
+/// The picture to paint into `bounds` from the shared loader: decoded for
+/// the size it's drawn at (asked for again each frame, which keeps it from
+/// being cancelled or evicted), or a stand-in at another size while that
+/// decodes. Nothing for a picture outside the visible area.
+fn loader_data(
+    source: &LoadSource,
+    bounds: Bounds<Pixels>,
+    style: &ImageStyle,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
+    let visible = window
+        .content_mask()
+        .bounds
+        .intersects(&bounds.dilate(PREFETCH_MARGIN));
+    if !visible {
+        return None;
+    }
+    let size = style.decode_size.unwrap_or(bounds.size);
+    let scale = window.scale_factor();
+    let (width, height) = (size.width.0 * scale, size.height.0 * scale);
+    let bucket = match style.object_fit {
+        ObjectFit::Cover | ObjectFit::Fill => Bucket::for_box(width, height, true),
+        ObjectFit::Contain | ObjectFit::ScaleDown => Bucket::for_box(width, height, false),
+        ObjectFit::None => Bucket::Original,
+    };
+    ImageLoader::request(source, bucket, window, cx)
+        .or_else(|| ImageLoader::stand_in(source, window, cx))
+}
+
+/// Sizes an image's auto dimensions from its own size, keeping its aspect.
+fn size_from_image(style: &mut Style, image_size: Size<Pixels>, window: &Window) {
+    style.aspect_ratio = Some(image_size.width / image_size.height);
+
+    if let Length::Auto = style.size.width {
+        style.size.width = match style.size.height {
+            Length::Definite(DefiniteLength::Absolute(abs_length)) => {
+                let height_px = abs_length.to_pixels(window.rem_size());
+                Length::Definite(px(image_size.width.0 * height_px.0 / image_size.height.0).into())
+            }
+            _ => Length::Definite(image_size.width.into()),
+        };
+    }
+
+    if let Length::Auto = style.size.height {
+        style.size.height = match style.size.width {
+            Length::Definite(DefiniteLength::Absolute(abs_length)) => {
+                let width_px = abs_length.to_pixels(window.rem_size());
+                Length::Definite(px(image_size.height.0 * width_px.0 / image_size.width.0).into())
+            }
+            _ => Length::Definite(image_size.height.into()),
+        };
     }
 }
 
@@ -310,6 +395,7 @@ impl Element for Img {
             });
 
             let frame_index = state.as_ref().map(|state| state.frame_index).unwrap_or(0);
+            let loader_source = self.loader_source(window);
 
             let layout_id = self.interactivity.request_layout(
                 global_id,
@@ -319,13 +405,36 @@ impl Element for Img {
                 |mut style, window, cx| {
                     let mut replacement_id = None;
 
-                    match self.source.use_data(
-                        self.image_cache
-                            .clone()
-                            .or_else(|| window.image_cache_stack.last().cloned()),
-                        window,
-                        cx,
-                    ) {
+                    // From the shared loader, any size decoded so far will do
+                    // for layout: they all lay out at the picture's own size.
+                    let mut data = match &loader_source {
+                        Some(source) => ImageLoader::any_ready(source, cx),
+                        None => self.source.use_data(
+                            self.image_cache
+                                .clone()
+                                .or_else(|| window.image_cache_stack.last().cloned()),
+                            window,
+                            cx,
+                        ),
+                    };
+                    // Nothing decoded yet, and its size is needed to lay it
+                    // out: read just its size first.
+                    if data.is_none()
+                        && let Some(source) = &loader_source
+                        && (matches!(style.size.width, Length::Auto)
+                            || matches!(style.size.height, Length::Auto))
+                    {
+                        match ImageLoader::request_info(source, window, cx) {
+                            Some(Ok(info)) => {
+                                let own = Size::new(px(info.width as f32), px(info.height as f32));
+                                size_from_image(&mut style, own, window);
+                            }
+                            Some(Err(error)) => data = Some(Err(error)),
+                            None => {}
+                        }
+                    }
+
+                    match data {
                         Some(Ok(data)) => {
                             if let Some(state) = &mut state {
                                 let frame_count = data.frame_count();
@@ -333,8 +442,9 @@ impl Element for Img {
                                     let current_time = Instant::now();
                                     if let Some(last_frame_time) = state.last_frame_time {
                                         let elapsed = current_time - last_frame_time;
-                                        let frame_duration =
-                                            Duration::from(data.delay(state.frame_index));
+                                        let frame_duration = Duration::from(
+                                            data.delay(state.frame_index % frame_count),
+                                        );
 
                                         if elapsed >= frame_duration {
                                             state.frame_index =
@@ -367,36 +477,8 @@ impl Element for Img {
                                 }
                             }
 
-                            let image_size = data.render_size(frame_index);
-                            style.aspect_ratio = Some(image_size.width / image_size.height);
-
-                            if let Length::Auto = style.size.width {
-                                style.size.width = match style.size.height {
-                                    Length::Definite(DefiniteLength::Absolute(abs_length)) => {
-                                        let height_px = abs_length.to_pixels(window.rem_size());
-                                        Length::Definite(
-                                            px(image_size.width.0 * height_px.0
-                                                / image_size.height.0)
-                                            .into(),
-                                        )
-                                    }
-                                    _ => Length::Definite(image_size.width.into()),
-                                };
-                            }
-
-                            if let Length::Auto = style.size.height {
-                                style.size.height = match style.size.width {
-                                    Length::Definite(DefiniteLength::Absolute(abs_length)) => {
-                                        let width_px = abs_length.to_pixels(window.rem_size());
-                                        Length::Definite(
-                                            px(image_size.height.0 * width_px.0
-                                                / image_size.width.0)
-                                            .into(),
-                                        )
-                                    }
-                                    _ => Length::Definite(image_size.height.into()),
-                                };
-                            }
+                            let frame = frame_index % data.frame_count();
+                            size_from_image(&mut style, data.render_size(frame), window);
 
                             if global_id.is_some() && data.frame_count() > 1 {
                                 window.request_animation_frame();
@@ -484,6 +566,7 @@ impl Element for Img {
         cx: &mut App,
     ) {
         let source = self.source.clone();
+        let loader_source = self.loader_source(window);
         self.interactivity.paint(
             global_id,
             inspector_id,
@@ -492,17 +575,26 @@ impl Element for Img {
             window,
             cx,
             |style, window, cx| {
-                if let Some(Ok(data)) = source.use_data(
-                    self.image_cache
-                        .clone()
-                        .or_else(|| window.image_cache_stack.last().cloned()),
-                    window,
-                    cx,
-                ) {
-                    let new_bounds = self
-                        .style
-                        .object_fit
-                        .get_bounds(bounds, data.size(layout_state.frame_index));
+                let data = match &loader_source {
+                    Some(loader_source) => {
+                        loader_data(loader_source, bounds, &self.style, window, cx)
+                    }
+                    None => source.use_data(
+                        self.image_cache
+                            .clone()
+                            .or_else(|| window.image_cache_stack.last().cloned()),
+                        window,
+                        cx,
+                    ),
+                };
+                if let Some(Ok(data)) = data {
+                    let frame_index = layout_state.frame_index % data.frame_count();
+                    // Its own size in logical pixels (what `ScaleDown` and
+                    // `None` draw it at), whatever size it was decoded at.
+                    let own_size = data
+                        .render_size(frame_index)
+                        .map(|length| DevicePixels(length.0.round() as i32));
+                    let new_bounds = self.style.object_fit.get_bounds(bounds, own_size);
                     let corner_radii = style
                         .corner_radii
                         .to_pixels(window.rem_size())
@@ -513,7 +605,7 @@ impl Element for Img {
                                 new_bounds,
                                 corner_radii,
                                 data,
-                                layout_state.frame_index,
+                                frame_index,
                                 self.style.grayscale,
                             )
                             .log_err();
@@ -594,9 +686,13 @@ impl ImageSource {
         match self {
             ImageSource::Resource(resource) => {
                 cx.remove_asset::<ImgResourceLoader>(resource);
+                ImageLoader::remove(&LoadSource::Resource(resource.clone()), cx);
             }
             ImageSource::Custom(_) | ImageSource::Render(_) => {}
-            ImageSource::Image(data) => cx.remove_asset::<AssetLogger<ImageDecoder>>(data),
+            ImageSource::Image(data) => {
+                cx.remove_asset::<AssetLogger<ImageDecoder>>(data);
+                ImageLoader::remove(&LoadSource::Image(data.clone()), cx);
+            }
         }
     }
 }
@@ -629,9 +725,6 @@ impl Asset for ImageAssetLoader {
         source: Self::Source,
         cx: &mut App,
     ) -> impl Future<Output = Self::Output> + Send + 'static {
-        // TODO: Can we make SVGs always rescale?
-        // let scale_factor = cx.scale_factor();
-        let svg_renderer = cx.svg_renderer();
         let asset_source = cx.asset_source().clone();
         async move {
             let bytes = match source.clone() {
@@ -653,83 +746,10 @@ impl Asset for ImageAssetLoader {
                 }
             };
 
-            let data = if let Ok(format) = image::guess_format(&bytes) {
-                let data = match format {
-                    ImageFormat::Gif => {
-                        let decoder = GifDecoder::new(Cursor::new(&bytes))?;
-                        let mut frames = SmallVec::new();
-
-                        for frame in decoder.into_frames() {
-                            let mut frame = frame?;
-                            // Convert from RGBA to BGRA.
-                            for pixel in frame.buffer_mut().chunks_exact_mut(4) {
-                                pixel.swap(0, 2);
-                            }
-                            frames.push(frame);
-                        }
-
-                        frames
-                    }
-                    ImageFormat::WebP => {
-                        let mut decoder = WebPDecoder::new(Cursor::new(&bytes))?;
-
-                        if decoder.has_animation() {
-                            let _ = decoder.set_background_color(Rgba([0, 0, 0, 0]));
-                            let mut frames = SmallVec::new();
-
-                            for frame in decoder.into_frames() {
-                                let mut frame = frame?;
-                                // Convert from RGBA to BGRA.
-                                for pixel in frame.buffer_mut().chunks_exact_mut(4) {
-                                    pixel.swap(0, 2);
-                                }
-                                frames.push(frame);
-                            }
-
-                            frames
-                        } else {
-                            let mut data = DynamicImage::from_decoder(decoder)?.into_rgba8();
-
-                            // Convert from RGBA to BGRA.
-                            for pixel in data.chunks_exact_mut(4) {
-                                pixel.swap(0, 2);
-                            }
-
-                            SmallVec::from_elem(Frame::new(data), 1)
-                        }
-                    }
-                    _ => {
-                        let mut data =
-                            image::load_from_memory_with_format(&bytes, format)?.into_rgba8();
-
-                        // Convert from RGBA to BGRA.
-                        for pixel in data.chunks_exact_mut(4) {
-                            pixel.swap(0, 2);
-                        }
-
-                        SmallVec::from_elem(Frame::new(data), 1)
-                    }
-                };
-
-                RenderImage::new(data)
-            } else {
-                let pixmap =
-                    // TODO: Can we make svgs always rescale?
-                    svg_renderer.render_pixmap(&bytes, SvgSize::ScaleFactor(SMOOTH_SVG_SCALE_FACTOR))?;
-
-                let mut buffer =
-                    ImageBuffer::from_raw(pixmap.width(), pixmap.height(), pixmap.take()).unwrap();
-
-                for pixel in buffer.chunks_exact_mut(4) {
-                    swap_rgba_pa_to_bgra(pixel);
-                }
-
-                let mut image = RenderImage::new(SmallVec::from_elem(Frame::new(buffer), 1));
-                image.scale_factor = SMOOTH_SVG_SCALE_FACTOR;
-                image
-            };
-
-            Ok(Arc::new(data))
+            // Full size, as image caches (`image_cache`) keep it; an SVG
+            // at twice its size, to stay sharp on high-density screens.
+            let target = DecodeTarget::Scale(SMOOTH_SVG_SCALE_FACTOR);
+            Ok(Arc::new(decode_image(&bytes, target)?.into_render_image()))
         }
     }
 }

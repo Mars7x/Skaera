@@ -1,8 +1,16 @@
 //! A dialog of preference pages: their list down its side, the chosen
 //! page's title and groups beside it. At phone width it's a sheet, its
-//! pages as tabs along its foot.
+//! pages as tabs along its foot. As libadwaita's `AdwPreferencesDialog`.
+//!
+//! Screen readers hear a modal dialog called by its title, holding a tab
+//! list (its pages, each saying whether it's shown and its place among
+//! them) beside the shown page. Each page in the list is a Tab stop; Enter
+//! and Space show it, and the arrow keys (up and down the side list, left
+//! and right along the tabs), Home and End move to another and show it.
+//! Escape closes the dialog.
 
 use crate::dialog::{Dialog, SHEET_GAP, title};
+use crate::focus::Ring;
 use crate::icons::icon;
 use crate::motion::Phase;
 use crate::press::{Fill, ROUND, press_fill};
@@ -113,6 +121,7 @@ pub struct PreferencesDialog {
     phase: Phase,
     on_page: Option<PageHandler>,
     on_close: Option<Handler>,
+    ring: Option<Ring>,
 }
 
 impl PreferencesDialog {
@@ -132,7 +141,17 @@ impl PreferencesDialog {
             phase: Phase::SHOWN,
             on_page: None,
             on_close: None,
+            ring: None,
         }
+    }
+
+    /// The window's focus ring, round its pages in the list and its close
+    /// button while they have the keyboard focus. (An app putting
+    /// [`PreferencesDialog::build_body_with`] in its own dialog rings them
+    /// itself.)
+    pub fn focus_ring(mut self, ring: &Ring) -> Self {
+        self.ring = Some(ring.clone());
+        self
     }
 
     /// One more page in the list.
@@ -222,6 +241,7 @@ impl PreferencesDialog {
         mut wrap: impl FnMut(usize, Stateful<Div>) -> Stateful<Div>,
     ) -> Vec<Stateful<Div>> {
         let (touch, compact, keyboard) = (self.touch, self.compact, self.keyboard);
+        let count = self.pages.len();
         self.pages
             .iter()
             .enumerate()
@@ -252,6 +272,8 @@ impl PreferencesDialog {
                     .role(skaero::Role::Tab)
                     .aria_label(page.title.clone())
                     .aria_selected(chosen)
+                    .aria_position_in_set(index + 1)
+                    .aria_size_of_set(count)
                     .relative()
                     .flex()
                     .items_center()
@@ -266,8 +288,8 @@ impl PreferencesDialog {
                         .flex_col()
                         .justify_center()
                         .gap(px(2.))
-                        .text_size(px(text::CAPTION.size))
-                        .line_height(px(text::CAPTION.line))
+                        .text_size(text::CAPTION.px())
+                        .line_height(text::CAPTION.line_px())
                         .text_color(ink)
                         .child(
                             div()
@@ -287,18 +309,56 @@ impl PreferencesDialog {
                             entry.child(
                                 div()
                                     .relative()
-                                    .text_size(px(text::BODY.size))
+                                    .text_size(text::BODY.px())
                                     .child(page.title.clone()),
                             )
                         })
                 };
                 if let Some(on_page) = self.on_page.clone() {
+                    let keys = on_page.clone();
                     entry = entry.on_click(move |event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         if keyboard || !event.is_keyboard() {
                             on_page(&index, window, cx)
                         }
                     });
+                    if keyboard {
+                        entry = entry.tab_index(0).on_key_down(move |event, window, cx| {
+                            if event.keystroke.modifiers.modified() {
+                                return;
+                            }
+                            let last = count.saturating_sub(1);
+                            // Down the side list, or along the tabs.
+                            let (back, on) = if tab {
+                                ("left", "right")
+                            } else {
+                                ("up", "down")
+                            };
+                            let key = event.keystroke.key.as_str();
+                            let to = if key == back {
+                                index.saturating_sub(1)
+                            } else if key == on {
+                                (index + 1).min(last)
+                            } else if key == "home" {
+                                0
+                            } else if key == "end" {
+                                last
+                            } else {
+                                return;
+                            };
+                            cx.stop_propagation();
+                            if to == index {
+                                return;
+                            }
+                            // The pages are Tab stops one after another.
+                            if to > index {
+                                (index..to).for_each(|_| window.focus_next());
+                            } else {
+                                (to..index).for_each(|_| window.focus_prev());
+                            }
+                            keys(&to, window, cx);
+                        });
+                    }
                 }
                 wrap(index, entry)
             })
@@ -357,6 +417,7 @@ impl PreferencesDialog {
                 .debug_selector(move || nav_selector)
                 .role(skaero::Role::TabList)
                 .aria_label(self.title.clone())
+                .aria_orientation(skaero::Orientation::Horizontal)
                 .flex_none()
                 .h(px(size::header_height(self.touch)))
                 .px(px(space::S))
@@ -380,6 +441,7 @@ impl PreferencesDialog {
             .debug_selector(move || nav_selector)
             .role(skaero::Role::TabList)
             .aria_label(self.title.clone())
+            .aria_orientation(skaero::Orientation::Vertical)
             .flex()
             .flex_col()
             .gap(px(2.))
@@ -439,8 +501,11 @@ impl RenderOnce for PreferencesDialog {
             self.height = Some(page_height(tall, self.sheet, self.touch));
         }
         let (id, sheet, phase, touch) = (self.id.clone(), self.sheet, self.phase, self.touch);
+        let dialog_title = self.title.clone();
+        let ring = self.ring.take();
         let on_close = self.on_close.clone();
         let close = on_close.clone();
+        let close_id = SharedString::from(format!("{id}-close"));
         let close_button = close_button(
             SharedString::from(format!("{id}-close")),
             Look {
@@ -455,14 +520,25 @@ impl RenderOnce for PreferencesDialog {
                 close(window, cx)
             }
         });
-        let body = self.build_body(&style).child(
-            div()
-                .absolute()
-                .top(px(DIALOG_CLOSE_INSET))
-                .right(px(DIALOG_CLOSE_INSET))
-                .child(close_button),
-        );
+        let close_button = match &ring {
+            Some(ring) => ring.control(close_button, close_id.into(), radius::PILL, cx),
+            None => close_button,
+        };
+        let ids: Vec<SharedString> = self.pages.iter().map(|page| page.id.clone()).collect();
+        let body = self
+            .build_body_with(&style, |index, entry| match &ring {
+                Some(ring) => ring.control(entry, ids[index].clone().into(), radius::PILL, cx),
+                None => entry,
+            })
+            .child(
+                div()
+                    .absolute()
+                    .top(px(DIALOG_CLOSE_INSET))
+                    .right(px(DIALOG_CLOSE_INSET))
+                    .child(close_button),
+            );
         let mut dialog = Dialog::new(id)
+            .label(dialog_title)
             .sheet(sheet)
             .phase(phase)
             .p_0()

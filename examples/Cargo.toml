@@ -14,12 +14,12 @@ doctest = false
 [lints]
 workspace = true
 
-[dependencies]
-skaero = { path = "../crates/skaero" }
-
+# Only the examples use these; the library target is empty, so they're
+# dev-dependencies (as plain dependencies Cargo warns they're unused).
 [dev-dependencies]
+skaero = { path = "../crates/skaero" }
 env_logger = "0.11"
-image = { version = "0.25.1", default-features = false }
+image = { version = "0.25.1", default-features = false, features = ["jpeg", "png", "webp"] }
 
 [[example]]
 name = "about"
@@ -40,6 +40,10 @@ path = "dialogs.rs"
 [[example]]
 name = "header_bar"
 path = "header_bar.rs"
+
+[[example]]
+name = "image_grid"
+path = "image_grid.rs"
 
 [[example]]
 name = "preferences"

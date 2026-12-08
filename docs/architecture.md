@@ -19,6 +19,7 @@ and `skaero`, which apps depend on. This page is about the core.
 | `render/` | The `Scene` a frame paints into, its bounds tree, path building, SVG rasterizing, and the Blade (Vulkan) renderer in `blade/` with its shaders |
 | `input/` | Actions, keymaps and key dispatch, keystrokes, input events, the text-input handler and tab stops |
 | `platform/` | The platform traits (`mod.rs`), app menus, keyboard layouts, and the backends: `linux/` (what Wayland and headless share: the `LinuxPlatform`, xkb, the desktop portal), `wayland/`, `headless/` and `test/` |
+| `images/` | Picture decoding at the size shown (PNG, JPEG, WebP, GIF, JPEG XL, SVG), colour profiles to sRGB, and the shared loader `img()` uses: decoders off the main thread and a cache with a memory budget (`docs/images.md`) |
 | `executor/` | The foreground and background executors, and the Linux dispatcher that runs their tasks |
 | `util/` | Helpers carried from Zed: `collections`, `sum_tree`, `Refineable`, `ArcCow` and logging |
 
@@ -82,6 +83,14 @@ written, so text made in a loop needs `.with_id(...)` or a parent with an
 id of its own; `Text::new_inaccessible` leaves it out. Elements answer a
 screen reader's requests with `.on_a11y_action(...)`; `on_click` registers
 the click action itself. `Application::inaccessible` turns the tree off.
+
+A node's name and states are set on the element: `aria_label`,
+`aria_description`, `aria_value`, `aria_placeholder`, `aria_toggled`,
+`aria_selected`, `aria_expanded`, `aria_disabled`, `aria_busy`,
+`aria_modal`, `aria_live`, `aria_has_popup`, numeric values and a place in
+a set. In tests, `VisualTestContext::a11y_tree` gives the whole tree as a
+screen reader has it, and `a11y_focused` the focused node.
+`docs/widgets.md` says what each widget gives screen readers.
 
 ## Conventions
 

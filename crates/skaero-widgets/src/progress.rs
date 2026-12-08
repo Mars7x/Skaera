@@ -1,32 +1,96 @@
-//! Work under way: a [`spinner`] while how far it's got isn't known, and a
-//! [`ProgressBar`] once it is.
+//! Work under way: a [`Spinner`] while how far it's got isn't known, and a
+//! [`ProgressBar`] once it is, as libadwaita's `AdwSpinner` and GTK's
+//! `GtkProgressBar`.
+//!
+//! Screen readers hear both as progress indicators: a spinner as busy, a
+//! bar with how far it's got, as a percentage. Neither takes the keyboard.
+//! With the desktop's animations off, a spinner stands still.
 
 use crate::motion::{self, Fade};
 use crate::style::Style;
 use skaero::prelude::*;
-use skaero::{AnimationExt, App, Div, ElementId, Hsla, Window, div, px, svg};
+use skaero::{AnimationExt, App, Div, ElementId, Hsla, SharedString, Window, div, px, svg};
 
 /// How long a bar takes to glide to a new figure: long enough that a figure
 /// coming in every second or so reads as steady movement, not steps.
 pub const GLIDE: f32 = 0.8;
 
 /// A spinner: a three-quarter ring turning once a second, `size` points
-/// square, in `colour`.
-pub fn spinner(id: impl Into<ElementId>, size: f32, colour: Hsla) -> impl IntoElement {
-    svg()
-        .path("process-working")
-        .size(px(size))
-        .flex_none()
-        .text_color(colour)
-        .with_animation(
-            id,
-            skaero::Animation::new(std::time::Duration::from_secs(1)).repeat(),
-            |spinner, turned| {
-                spinner.with_transformation(skaero::Transformation::rotate(skaero::radians(
-                    turned * std::f32::consts::TAU,
-                )))
-            },
-        )
+/// square, in `colour`. Its id must be unique in the window.
+///
+/// Screen readers hear a busy progress indicator, called "Loading" unless
+/// it's given a [`Spinner::label`]; one inside a control that says it's
+/// busy itself (a [`crate::Button`]'s) is [`Spinner::decorative`].
+#[derive(IntoElement)]
+pub struct Spinner {
+    id: ElementId,
+    size: f32,
+    colour: Hsla,
+    label: Option<SharedString>,
+    decorative: bool,
+}
+
+impl Spinner {
+    pub fn new(id: impl Into<ElementId>, size: f32, colour: Hsla) -> Self {
+        Spinner {
+            id: id.into(),
+            size,
+            colour,
+            label: None,
+            decorative: false,
+        }
+    }
+
+    /// What screen readers say is loading.
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// Left out of what screen readers hear: the control it's in says it's
+    /// busy.
+    pub fn decorative(mut self) -> Self {
+        self.decorative = true;
+        self
+    }
+}
+
+impl RenderOnce for Spinner {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let ring = svg()
+            .path("process-working")
+            .size(px(self.size))
+            .flex_none()
+            .text_color(self.colour);
+        // It turns only while the desktop plays animations; still, the ring
+        // alone says work is under way.
+        let ring = if motion::animate(cx) {
+            ring.with_animation(
+                self.id.clone(),
+                skaero::Animation::new(std::time::Duration::from_secs(1)).repeat(),
+                |spinner, turned| {
+                    spinner.with_transformation(skaero::Transformation::rotate(skaero::radians(
+                        turned * std::f32::consts::TAU,
+                    )))
+                },
+            )
+            .into_any_element()
+        } else {
+            ring.into_any_element()
+        };
+        let spinner = div()
+            .id(self.id)
+            .flex_none()
+            .size(px(self.size))
+            .child(ring);
+        if self.decorative {
+            return spinner;
+        }
+        spinner
+            .role(skaero::Role::ProgressIndicator)
+            .aria_label(self.label.unwrap_or_else(|| "Loading".into()))
+            .aria_busy(true)
+    }
 }
 
 /// A bar's fill, `fraction` of the way across the (rounded) shape it fills,
@@ -72,6 +136,11 @@ pub fn progress_fill(id: Option<ElementId>, fraction: f32, colour: Hsla) -> skae
 
 /// A thin rounded bar, `fraction` full: by default 4 points high, its track
 /// the text colour at 14% and its fill the text colour at 85%.
+///
+/// Given an id ([`ProgressBar::id`], or the one it [`ProgressBar::glide`]s
+/// under), screen readers hear it as a progress indicator saying how far
+/// it's got, called by its [`ProgressBar::label`]; without one it's drawn
+/// only, for a control that says how far it's got itself.
 #[derive(IntoElement)]
 pub struct ProgressBar {
     fraction: f32,
@@ -79,6 +148,8 @@ pub struct ProgressBar {
     track: Option<Hsla>,
     fill: Option<Hsla>,
     glide: Option<ElementId>,
+    id: Option<ElementId>,
+    label: Option<SharedString>,
 }
 
 impl ProgressBar {
@@ -89,7 +160,21 @@ impl ProgressBar {
             track: None,
             fill: None,
             glide: None,
+            id: None,
+            label: None,
         }
+    }
+
+    /// The id screen readers know it by, unique in the window.
+    pub fn id(mut self, id: impl Into<ElementId>) -> Self {
+        self.id = Some(id.into());
+        self
+    }
+
+    /// What screen readers say is under way.
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
     }
 
     pub fn height(mut self, height: f32) -> Self {
@@ -119,7 +204,21 @@ impl ProgressBar {
 
     /// The bar drawn in `style`.
     pub fn build(self, style: &Style) -> Div {
+        let fraction = self.fraction.clamp(0., 1.);
+        // Its node for screen readers lies over it, unseen, under its id.
+        let node = self.id.clone().or_else(|| self.glide.clone()).map(|id| {
+            div()
+                .id(id)
+                .absolute()
+                .inset_0()
+                .role(skaero::Role::ProgressIndicator)
+                .when_some(self.label.clone(), |node, label| node.aria_label(label))
+                .aria_min_numeric_value(0.)
+                .aria_max_numeric_value(100.)
+                .aria_numeric_value((fraction * 100.).round() as f64)
+        });
         div()
+            .relative()
             .w_full()
             .h(px(self.height))
             .flex_none()
@@ -130,11 +229,74 @@ impl ProgressBar {
                 self.fraction,
                 self.fill.unwrap_or(style.text.opacity(0.85)),
             ))
+            .children(node)
     }
 }
 
 impl RenderOnce for ProgressBar {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         self.build(cx.global::<Style>())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use skaero::{Context, Render, Role, TestAppContext};
+
+    struct Working;
+
+    impl Render for Working {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let style = cx.global::<Style>().clone();
+            div()
+                .w(px(200.))
+                .child(Spinner::new("checking", 16., style.text).label("Checking for updates"))
+                .child(Spinner::new("inside", 16., style.text).decorative())
+                .child(
+                    ProgressBar::new(0.426)
+                        .id("download")
+                        .label("Downloading Celeste")
+                        .build(&style),
+                )
+                .child(ProgressBar::new(0.5).build(&style))
+        }
+    }
+
+    #[skaero::test]
+    fn screen_readers_hear_whats_under_way(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            cx.set_global(Style::for_scheme(
+                "Inter".into(),
+                false,
+                crate::style::DEFAULT_ACCENT,
+            ));
+            cx.set_animations_enabled(false);
+        });
+        let (_, window) = cx.add_window_view(|_, _| Working);
+        let nodes = window.a11y_tree();
+        let indicators: Vec<_> = nodes
+            .iter()
+            .filter(|node| node.role() == Role::ProgressIndicator)
+            .collect();
+        // The decorative spinner and the bar without an id aren't heard.
+        assert_eq!(indicators.len(), 2, "{indicators:?}");
+        let spinner = indicators
+            .iter()
+            .find(|node| node.label() == Some("Checking for updates"))
+            .unwrap();
+        assert!(spinner.is_busy());
+        let bar = indicators
+            .iter()
+            .find(|node| node.label() == Some("Downloading Celeste"))
+            .unwrap();
+        assert_eq!(bar.numeric_value(), Some(43.));
+        assert_eq!(bar.max_numeric_value(), Some(100.));
+        // Neither takes the keyboard.
+        assert!(
+            indicators
+                .iter()
+                .all(|node| !node.supports_action(skaero::AccessibleAction::Focus))
+        );
     }
 }

@@ -19,6 +19,15 @@
 //!
 //! Rows keep no app state: they take plain data and callbacks. An app with
 //! its own focus ring or key handling wraps what `build` returns.
+//!
+//! As libadwaita's: screen readers hear a group as a list named by its
+//! heading (and the heading as a heading, to jump between groups by), and
+//! each row by its title, with its subtitle as its description. A row to
+//! click is a button; a [`SwitchRow`] a switch saying whether it's on; a
+//! [`ComboRow`] a combo box saying what's chosen and whether its menu is
+//! open; an [`EntryRow`] a group round its field; any other row a list
+//! item, with its value. Each row that does something is a Tab stop, and
+//! Enter and Space do it.
 
 pub mod dialog;
 mod rows;
@@ -201,6 +210,7 @@ impl PreferencesGroup {
             inset,
         } = self;
         let selector = heading.clone().unwrap_or_default();
+        let heading_label = heading.clone();
         let rows: Vec<AnyElement> = if already || inset {
             rows
         } else {
@@ -229,8 +239,9 @@ impl PreferencesGroup {
                                 // between the groups by.
                                 .role(skaero::Role::Heading)
                                 .aria_level(2)
-                                .text_size(px(text::SECONDARY.size))
-                                .line_height(px(text::SECONDARY.line))
+                                .aria_label(heading.clone())
+                                .text_size(text::SECONDARY.px())
+                                .line_height(text::SECONDARY.line_px())
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(style.muted)
                                 .child(heading)
@@ -241,30 +252,37 @@ impl PreferencesGroup {
                 )
                 .children(suffix)
         });
+        let card = div()
+            .debug_selector(move || format!("group-{selector}"))
+            .map(|card| {
+                if inset {
+                    card.p(px(INSET_CARD_PADDING))
+                        .rounded(px(INSET_CARD_RADIUS))
+                } else {
+                    card.px(px(CARD_PADDING)).rounded(px(radius::SURFACE))
+                }
+            })
+            // Its rows' highlights reach its edges; its corners clip them.
+            .overflow_hidden()
+            .bg(style.sidebar)
+            .flex()
+            .flex_col()
+            .children(rows);
+        // A list for screen readers, named by its heading; without one it
+        // has no name to be told by, and its rows stand alone.
+        let card = match heading_label {
+            Some(heading) => card
+                .id(SharedString::from(format!("group-{heading}")))
+                .role(skaero::Role::List)
+                .aria_label(heading),
+            None => card.id("group"),
+        };
         div()
             .flex()
             .flex_col()
             .gap(px(8.))
             .children(head)
-            .child(
-                div()
-                    .debug_selector(move || format!("group-{selector}"))
-                    .map(|card| {
-                        if inset {
-                            card.p(px(INSET_CARD_PADDING))
-                                .rounded(px(INSET_CARD_RADIUS))
-                        } else {
-                            card.px(px(CARD_PADDING)).rounded(px(radius::SURFACE))
-                        }
-                    })
-                    // Its rows' highlights reach its edges; its corners
-                    // clip them.
-                    .overflow_hidden()
-                    .bg(style.sidebar)
-                    .flex()
-                    .flex_col()
-                    .children(rows),
-            )
+            .child(card)
     }
 }
 
@@ -277,8 +295,8 @@ impl RenderOnce for PreferencesGroup {
 /// Small print ([`text::CAPTION`]) in `colour`.
 pub(crate) fn caption(copy: impl Into<SharedString>, colour: skaero::Hsla) -> Div {
     div()
-        .text_size(px(text::CAPTION.size))
-        .line_height(px(text::CAPTION.line))
+        .text_size(text::CAPTION.px())
+        .line_height(text::CAPTION.line_px())
         .text_color(colour)
         .font_weight(FontWeight::NORMAL)
         .child(copy.into())
@@ -317,8 +335,8 @@ impl Footnote {
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .text_size(px(text::CAPTION.size))
-                .line_height(px(text::CAPTION.line))
+                .text_size(text::CAPTION.px())
+                .line_height(text::CAPTION.line_px())
                 .text_color(style.muted)
                 .child(text.flex_shrink().min_w_0())
                 .child(link.flex_none().underline()),

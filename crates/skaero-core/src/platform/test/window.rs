@@ -32,6 +32,8 @@ pub(crate) struct TestWindowState {
     /// The accessibility tree, as a screen reader would have it:
     /// accessibility is switched on for test windows.
     pub(crate) a11y_nodes: std::collections::HashMap<accesskit::NodeId, accesskit::Node>,
+    /// The node the tree says has the keyboard focus.
+    pub(crate) a11y_focus: Option<accesskit::NodeId>,
 }
 
 #[derive(Clone)]
@@ -78,6 +80,7 @@ impl TestWindow {
             input_handler: None,
             is_fullscreen: false,
             a11y_nodes: Default::default(),
+            a11y_focus: None,
         })))
     }
 
@@ -132,6 +135,7 @@ impl PlatformWindow for TestWindow {
         // Each frame's update is the whole tree.
         let mut state = self.0.lock();
         state.a11y_nodes = tree_update.nodes.into_iter().collect();
+        state.a11y_focus = Some(tree_update.focus);
     }
 
     fn window_bounds(&self) -> WindowBounds {

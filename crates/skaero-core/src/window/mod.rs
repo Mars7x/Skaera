@@ -2223,6 +2223,9 @@ impl Window {
             self.rendered_frame.input_handlers.push(Some(input_handler));
         }
         self.draw_roots(cx);
+        // The image loader cancels what this frame didn't ask for and
+        // evicts over its budget.
+        crate::images::loader::ImageLoader::end_frame(self, cx);
         self.dirty_views.clear();
         self.next_frame.window_active = self.active.get();
 

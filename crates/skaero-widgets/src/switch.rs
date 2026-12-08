@@ -283,4 +283,36 @@ mod tests {
             assert!(!toggles.on);
         });
     }
+
+    #[skaero::test]
+    fn screen_readers_and_the_keyboard_turn_it_over(cx: &mut TestAppContext) {
+        use crate::a11y_tests::{find, focused, press};
+        use skaero::{Role, Toggled};
+        cx.update(|cx| {
+            cx.set_global(Style::for_scheme(
+                "Inter".into(),
+                false,
+                crate::style::DEFAULT_ACCENT,
+            ))
+        });
+        let (view, window) = cx.add_window_view(|_, _| Toggles {
+            on: false,
+            told: Vec::new(),
+        });
+        let nodes = window.a11y_tree();
+        let switch = find(&nodes, Role::Switch, "Wi-Fi");
+        assert_eq!(switch.toggled(), Some(Toggled::False));
+        assert!(switch.supports_action(skaero::AccessibleAction::Focus));
+        // A Tab stop; Space and Enter turn it over.
+        window.update(|window, _| window.focus_next());
+        assert_eq!(focused(window), Some((Role::Switch, "Wi-Fi".into())));
+        press(window, "space");
+        let nodes = window.a11y_tree();
+        assert_eq!(
+            find(&nodes, Role::Switch, "Wi-Fi").toggled(),
+            Some(Toggled::True)
+        );
+        press(window, "enter");
+        view.read_with(window, |toggles, _| assert_eq!(toggles.told, [true, false]));
+    }
 }

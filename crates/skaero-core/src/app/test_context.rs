@@ -826,6 +826,30 @@ impl VisualTestContext {
             .collect()
     }
 
+    /// The window's accessibility nodes in full, as a screen reader has
+    /// them: every property AccessKit carries (role, label, value,
+    /// description, states, place in a set, actions). The nodes come in
+    /// no particular order.
+    pub fn a11y_tree(&mut self) -> Vec<accesskit::Node> {
+        self.run_until_parked();
+        let window = self.cx.test_window(self.window);
+        let state = window.0.lock();
+        state.a11y_nodes.values().cloned().collect()
+    }
+
+    /// The accessibility node that has the keyboard focus, if it's one with
+    /// a role (and so in the tree) and not the window itself.
+    pub fn a11y_focused(&mut self) -> Option<accesskit::Node> {
+        self.run_until_parked();
+        let window = self.cx.test_window(self.window);
+        let state = window.0.lock();
+        let focus = state.a11y_focus?;
+        if focus == crate::window::a11y::ROOT_NODE_ID {
+            return None;
+        }
+        state.a11y_nodes.get(&focus).cloned()
+    }
+
     /// debug_bounds returns the bounds of the element with the given selector.
     pub fn debug_bounds(&mut self, selector: &'static str) -> Option<Bounds<Pixels>> {
         self.update(|window, _| window.rendered_frame.debug_bounds.get(selector).copied())

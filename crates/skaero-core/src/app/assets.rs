@@ -42,9 +42,12 @@ pub(crate) struct RenderImageParams {
 pub struct RenderImage {
     /// The ID associated with this image
     pub id: ImageId,
-    /// The scale factor of this image on render.
+    /// The scale factor of this image on render: its decoded width over the
+    /// width it lays out at. Below 1 for a picture decoded smaller than its
+    /// own size, 2 for an SVG drawn at twice its size.
     pub(crate) scale_factor: f32,
     data: SmallVec<[Frame; 1]>,
+    color_space: crate::ImageColorSpace,
 }
 
 impl PartialEq for RenderImage {
@@ -64,7 +67,33 @@ impl RenderImage {
             id: ImageId(NEXT_ID.fetch_add(1, SeqCst)),
             scale_factor: 1.0,
             data: data.into(),
+            color_space: crate::ImageColorSpace::Srgb,
         }
+    }
+
+    /// An image decoded at `scale_factor` times the size it lays out at.
+    pub(crate) fn decoded(
+        data: SmallVec<[Frame; 1]>,
+        scale_factor: f32,
+        color_space: crate::ImageColorSpace,
+    ) -> Self {
+        let mut image = Self::new(data);
+        image.scale_factor = scale_factor;
+        image.color_space = color_space;
+        image
+    }
+
+    /// The colour space this image's pixels are in.
+    pub fn color_space(&self) -> crate::ImageColorSpace {
+        self.color_space
+    }
+
+    /// How many bytes its frames take.
+    pub fn byte_size(&self) -> usize {
+        self.data
+            .iter()
+            .map(|frame| frame.buffer().as_raw().len())
+            .sum()
     }
 
     /// Convert this image into a byte slice.

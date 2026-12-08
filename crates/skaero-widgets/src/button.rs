@@ -18,10 +18,17 @@
 //! A button is built with the palette to draw in ([`Button::build`]), into
 //! a plain `Stateful<Div>` an app can go on styling and giving handlers to;
 //! or, drawn in the window's palette, used as an element itself.
+//!
+//! As GTK's `GtkButton`: screen readers hear a button called by its label,
+//! pressed or not once it's been told [`Button::chosen`] (a toggle button),
+//! busy while its spinner turns, disabled when it is, and opening a menu
+//! when it has a chevron. It's a Tab stop unless disabled or
+//! [`Button::spoken_for`]; Enter and Space press it. Its focus ring is the
+//! app's ([`crate::focus::Ring::control`] round what `build` returns).
 
 use crate::icons::icon;
 use crate::press::{Fill, ROUND, rimmed_press_fill};
-use crate::progress::spinner;
+use crate::progress::Spinner;
 use crate::style::{Style, size, text};
 use skaero::prelude::*;
 use skaero::{
@@ -111,6 +118,8 @@ pub struct Button {
     label: Option<SharedString>,
     chevron: bool,
     chosen: bool,
+    /// Whether it's been told [`Button::chosen`]: a toggle button.
+    toggle: bool,
     disabled: bool,
     touch: bool,
     spoken_for: bool,
@@ -129,6 +138,7 @@ impl Button {
             label: None,
             chevron: false,
             chosen: false,
+            toggle: false,
             disabled: false,
             touch: false,
             spoken_for: false,
@@ -189,8 +199,12 @@ impl Button {
     /// A flat button that's chosen: a chip or tab that's the one shown, or
     /// an icon button whose panel is open. It's filled, and the change
     /// fades.
+    ///
+    /// Screen readers hear a button told this, either way, as a toggle
+    /// button, pressed while it's chosen.
     pub fn chosen(mut self, chosen: bool) -> Self {
         self.chosen = chosen;
+        self.toggle = true;
         self
     }
 
@@ -298,7 +312,7 @@ impl Button {
             .h(px(height))
             .rounded_full()
             .text_color(ink)
-            .text_size(px(text::BODY.size))
+            .text_size(text::BODY.px())
             .font_weight(FontWeight::MEDIUM);
         button = if icon_only {
             button.w(px(height))
@@ -314,18 +328,35 @@ impl Button {
             _ => None,
         });
         if !self.spoken_for {
-            button = button.role(skaero::Role::Button);
+            // Its label is drawn as plain text, which screen readers don't
+            // hear, so the button carries it.
+            button = button
+                .role(skaero::Role::Button)
+                .when_some(self.label.clone(), |button, label| button.aria_label(label))
+                .when(self.toggle, |button| {
+                    button.aria_toggled(if self.chosen {
+                        skaero::Toggled::True
+                    } else {
+                        skaero::Toggled::False
+                    })
+                })
+                .when(self.busy, |button| button.aria_busy(true))
+                .when(self.disabled, |button| button.aria_disabled(true))
+                .when(self.chevron, |button| {
+                    button.aria_has_popup(skaero::HasPopup::Menu)
+                });
         }
         if self.disabled {
             button = button.opacity(0.5);
         } else if !self.spoken_for {
             button = button.tab_index(0);
         }
-        if icon_only && let Some(label) = self.label.clone() {
-            button = button.aria_label(label);
-        }
         let leading = if self.busy {
-            Some(spinner(SharedString::from(format!("{id}-spinner")), icon_size, ink).into_any_element())
+            Some(
+                Spinner::new(SharedString::from(format!("{id}-spinner")), icon_size, ink)
+                    .decorative()
+                    .into_any_element(),
+            )
         } else {
             self.icon
                 .map(|name| icon(name, icon_size).text_color(ink).into_any_element())
@@ -452,5 +483,117 @@ mod tests {
         let (fill, ink) = Button::new("x").flat().size(ButtonSize::Medium).colours(&style);
         assert_eq!(fill.rest, transparent_black());
         assert_eq!(ink, style.muted);
+    }
+
+    struct Kinds {
+        clicks: Rc<Cell<usize>>,
+    }
+
+    impl Render for Kinds {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let style = cx.global::<Style>().clone();
+            let clicks = self.clicks.clone();
+            div()
+                .flex()
+                .child(
+                    Button::new("save")
+                        .primary()
+                        .label("Save")
+                        .on_click(move |_, _, _| clicks.set(clicks.get() + 1))
+                        .build(&style),
+                )
+                .child(
+                    Button::new("off")
+                        .label("Unavailable")
+                        .disabled(true)
+                        .build(&style),
+                )
+                .child(
+                    Button::new("search")
+                        .flat()
+                        .size(ButtonSize::Icon)
+                        .icon("system-search")
+                        .label("Search")
+                        .chosen(true)
+                        .build(&style),
+                )
+                .child(
+                    Button::new("syncing")
+                        .label("Syncing")
+                        .busy(true)
+                        .build(&style),
+                )
+                .child(
+                    Button::new("sort")
+                        .label("Sort")
+                        .chevron(true)
+                        .build(&style),
+                )
+                .child(
+                    Button::new("inside")
+                        .label("Spoken for")
+                        .spoken_for(true)
+                        .build(&style),
+                )
+        }
+    }
+
+    #[skaero::test]
+    fn screen_readers_hear_each_kind_of_button(cx: &mut TestAppContext) {
+        use crate::a11y_tests::{all, find};
+        use skaero::{HasPopup, Role, Toggled};
+        cx.update(|cx| {
+            cx.set_global(Style::for_scheme(
+                "Inter".into(),
+                false,
+                crate::style::DEFAULT_ACCENT,
+            ))
+        });
+        let (_, window) = cx.add_window_view(|_, _| Kinds {
+            clicks: Rc::default(),
+        });
+        let nodes = window.a11y_tree();
+        // Every button is named, the spoken-for one left out, and the busy
+        // one's spinner not heard on its own.
+        assert_eq!(all(&nodes, Role::Button).len(), 5);
+        assert!(all(&nodes, Role::ProgressIndicator).is_empty());
+        let save = find(&nodes, Role::Button, "Save");
+        assert!(!save.is_disabled() && save.toggled().is_none());
+        assert!(find(&nodes, Role::Button, "Unavailable").is_disabled());
+        assert_eq!(
+            find(&nodes, Role::Button, "Search").toggled(),
+            Some(Toggled::True)
+        );
+        assert!(find(&nodes, Role::Button, "Syncing").is_busy());
+        assert_eq!(
+            find(&nodes, Role::Button, "Sort").has_popup(),
+            Some(HasPopup::Menu)
+        );
+    }
+
+    #[skaero::test]
+    fn the_keyboard_presses_a_button_and_passes_a_disabled_one(cx: &mut TestAppContext) {
+        use crate::a11y_tests::{focused, press};
+        use skaero::Role;
+        cx.update(|cx| {
+            cx.set_global(Style::for_scheme(
+                "Inter".into(),
+                false,
+                crate::style::DEFAULT_ACCENT,
+            ))
+        });
+        let clicks = Rc::new(Cell::new(0));
+        let (_, window) = cx.add_window_view(|_, _| Kinds {
+            clicks: clicks.clone(),
+        });
+        window.run_until_parked();
+        window.update(|window, _| window.focus_next());
+        assert_eq!(focused(window), Some((Role::Button, "Save".into())));
+        press(window, "enter");
+        press(window, "space");
+        assert_eq!(clicks.get(), 2);
+        // Tab goes past the disabled button to the next.
+        window.update(|window, _| window.focus_next());
+        assert_eq!(focused(window), Some((Role::Button, "Search".into())));
     }
 }

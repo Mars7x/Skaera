@@ -13,6 +13,7 @@ mod input;
 mod app;
 mod element;
 mod executor;
+mod images;
 mod layout;
 mod platform;
 pub mod prelude;
@@ -42,12 +43,13 @@ mod seal {
 
 pub use accesskit;
 pub use accesskit::Action as AccessibleAction;
-pub use accesskit::{Orientation, Role, Toggled};
+pub use accesskit::{HasPopup, Live, Orientation, Role, Toggled};
 pub use anyhow::Result;
 pub use app::*;
 pub use ctor::ctor;
 pub use element::*;
 pub use executor::*;
+pub use images::*;
 pub use input::*;
 pub use layout::*;
 pub use platform::*;

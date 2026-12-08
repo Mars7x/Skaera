@@ -34,6 +34,12 @@
 //! keys bound around it. It can start with part of its text selected
 //! ([`TextInput::with_selection`]), and [`TextInput::passive`] draws it
 //! without taking input, as it fades out.
+//!
+//! As GTK's `GtkText`: screen readers hear a text field (a password field
+//! when [`TextInput::secret`]) called by its [`TextInput::label`] (or, for
+//! want of one, its placeholder), with what's typed as its value (dots for
+//! a password) and its placeholder. They can set its text too. It's a Tab
+//! stop where the app gives it one, as its focus handle is its own.
 
 use std::ops::Range;
 use std::time::{Duration, Instant};
@@ -186,6 +192,8 @@ pub struct TextInput {
     scroll_x: Pixels,
     /// A password: shown as dots, and never copied.
     secret: bool,
+    /// What screen readers call it.
+    label: Option<SharedString>,
     /// Enter and Escape go on to the keys bound around the field too.
     pass_enter_and_escape: bool,
     undo: Vec<Snapshot>,
@@ -296,6 +304,7 @@ impl TextInput {
             drag_frame: None,
             scroll_x: px(0.),
             secret: false,
+            label: None,
             pass_enter_and_escape: false,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -312,6 +321,19 @@ impl TextInput {
     pub fn secret(mut self) -> Self {
         self.secret = true;
         self
+    }
+
+    /// What screen readers call it: what's to be typed in it. Without, they
+    /// call it by its placeholder.
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// Changes what screen readers call it.
+    pub fn set_label(&mut self, label: impl Into<SharedString>, cx: &mut Context<'_, Self>) {
+        self.label = Some(label.into());
+        cx.notify();
     }
 
     /// Selects `range` of the text (byte offsets) rather than putting the
@@ -1121,7 +1143,36 @@ impl EntityInputHandler for TextInput {
 
 impl Render for TextInput {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let name = self
+            .label
+            .clone()
+            .or_else(|| (!self.placeholder.is_empty()).then(|| self.placeholder.clone()));
+        // A password's value is read as the dots it shows.
+        let value: SharedString = if self.secret {
+            DOT.to_string().repeat(self.content.chars().count()).into()
+        } else {
+            self.content.clone()
+        };
+        let field = cx.entity().downgrade();
         div()
+            .id(ElementId::View(cx.entity_id()))
+            .role(if self.secret {
+                skaero::Role::PasswordInput
+            } else {
+                skaero::Role::TextInput
+            })
+            .when_some(name, |input, name| input.aria_label(name))
+            .when(!self.placeholder.is_empty(), |input| {
+                input.aria_placeholder(self.placeholder.clone())
+            })
+            .aria_value(value)
+            // A screen reader setting its text, as typing all of it would.
+            .on_a11y_action(skaero::AccessibleAction::SetValue, move |data, _, cx| {
+                if let Some(skaero::accesskit::ActionData::Value(text)) = data {
+                    let text = SharedString::from(text.to_string());
+                    field.update(cx, |field, cx| field.set_text(text, cx)).ok();
+                }
+            })
             .flex_1()
             .min_w_0()
             .h_full()
@@ -1926,5 +1977,39 @@ mod tests {
         let (after_release, _) = frame(cx, 400);
         assert_eq!(after_release, third);
         crate::motion::freeze_clock(None);
+    }
+
+    #[skaero::test]
+    fn screen_readers_hear_the_field_its_text_and_its_typing(cx: &mut TestAppContext) {
+        use crate::a11y_tests::find;
+        use skaero::Role;
+        let (input, cx) = field("notes", cx);
+        // Named by its placeholder for want of a label.
+        let nodes = cx.a11y_tree();
+        let node = find(&nodes, Role::TextInput, "Search");
+        assert_eq!(node.value(), Some("notes"));
+        assert_eq!(node.placeholder(), Some("Search"));
+        assert_eq!(
+            cx.a11y_focused().map(|node| node.role()),
+            Some(Role::TextInput),
+            "the focused field is the focused node"
+        );
+        assert!(node.supports_action(skaero::AccessibleAction::SetValue));
+        // Typing is heard as its new value; a label names it.
+        cx.simulate_input("!");
+        input.update(cx, |input, cx| input.set_label("Find files", cx));
+        let nodes = cx.a11y_tree();
+        assert_eq!(
+            find(&nodes, Role::TextInput, "Find files").value(),
+            Some("notes!")
+        );
+        // A password's value is the dots it shows.
+        input.update(cx, |input, cx| {
+            input.secret = true;
+            input.set_text("hunter2", cx)
+        });
+        let nodes = cx.a11y_tree();
+        let secret = find(&nodes, Role::PasswordInput, "Find files");
+        assert_eq!(secret.value(), Some("•••••••"));
     }
 }

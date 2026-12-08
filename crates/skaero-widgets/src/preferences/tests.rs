@@ -13,6 +13,7 @@ struct Heard {
     toggled: Vec<bool>,
     opened: Vec<Bounds<Pixels>>,
     clicks: usize,
+    cleared: usize,
 }
 
 struct Page {
@@ -25,6 +26,7 @@ impl Render for Page {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = cx.global::<Style>().clone();
         let (toggled, opened, clicked) = (self.heard.clone(), self.heard.clone(), self.heard.clone());
+        let cleared = self.heard.clone();
         let view = cx.entity().downgrade();
         div().w(px(600.)).p(px(20.)).child(
             PreferencesGroup::new()
@@ -56,6 +58,13 @@ impl Render for Page {
                     EntryRow::new("arguments", self.input.clone())
                         .subtitle("Added to the command line")
                         .build(&style, cx),
+                )
+                .row(ActionRow::new("Version").value("1.2").build(&style))
+                .row(
+                    ButtonRow::new("clear", "Shader cache", "Clear")
+                        .subtitle("2 GB")
+                        .on_click(move |_, _, _| cleared.borrow_mut().cleared += 1)
+                        .build(&style),
                 )
                 .build(&style),
         )
@@ -208,4 +217,144 @@ fn a_long_subtitle_wraps_and_keeps_the_chooser_on_its_row(cx: &mut TestAppContex
     assert!(row.bottom() <= next.top(), "{row:?} over {next:?}");
     // On the row's own line, beside the title, not under it.
     assert!((chooser.center().y - row.center().y).abs() < px(1.));
+}
+
+#[skaero::test]
+fn screen_readers_hear_each_row_for_what_it_is(cx: &mut TestAppContext) {
+    use crate::a11y_tests::find;
+    use skaero::{HasPopup, Role, Toggled};
+    let (_, _, window) = open(cx);
+    let nodes = window.a11y_tree();
+    find(&nodes, Role::List, "Rows");
+    assert_eq!(find(&nodes, Role::Heading, "Rows").level(), Some(2));
+    let wifi = find(&nodes, Role::Switch, "Wi-Fi");
+    assert_eq!(wifi.toggled(), Some(Toggled::False));
+    assert_eq!(wifi.description(), Some("Join networks you know"));
+    let speed = find(&nodes, Role::ComboBox, "Download speed");
+    assert_eq!(speed.value(), Some("No limit"));
+    assert_eq!(speed.is_expanded(), Some(false));
+    assert_eq!(speed.has_popup(), Some(HasPopup::Listbox));
+    find(&nodes, Role::Button, "Store page");
+    assert_eq!(find(&nodes, Role::ListItem, "Version").value(), Some("1.2"));
+    find(&nodes, Role::Group, "Added to the command line");
+    find(&nodes, Role::ListItem, "Shader cache");
+    assert_eq!(
+        find(&nodes, Role::Button, "Clear").description(),
+        Some("Shader cache, 2 GB")
+    );
+}
+
+#[skaero::test]
+fn the_keyboard_works_each_row(cx: &mut TestAppContext) {
+    use crate::a11y_tests::{focused, press};
+    use skaero::Role;
+    let (heard, _, window) = open(cx);
+    let next = |window: &mut VisualTestContext| {
+        window.update(|window, _| window.focus_next());
+        focused(window)
+    };
+    assert_eq!(next(window), Some((Role::Switch, "Wi-Fi".into())));
+    press(window, "space");
+    assert_eq!(heard.borrow().toggled, [true]);
+    assert_eq!(
+        next(window),
+        Some((Role::ComboBox, "Download speed".into()))
+    );
+    press(window, "enter");
+    assert_eq!(heard.borrow().opened.len(), 1);
+    assert_eq!(next(window), Some((Role::Button, "Store page".into())));
+    press(window, "enter");
+    assert_eq!(heard.borrow().clicks, 1);
+    // The value row has nothing to do, so isn't a stop.
+    assert_eq!(next(window), Some((Role::Button, "Clear".into())));
+    press(window, "space");
+    assert_eq!(heard.borrow().cleared, 1);
+}
+
+struct Dialogue {
+    shown: usize,
+    closes: usize,
+}
+
+impl Render for Dialogue {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = cx.entity().downgrade();
+        let closing = view.clone();
+        div().size_full().child(
+            PreferencesDialog::new("settings", "Settings")
+                .pages([
+                    PageTab::new("general", "General", "preferences-system"),
+                    PageTab::new("display", "Display", "video-display"),
+                    PageTab::new("sorting", "Sorting", "view-sort-ascending"),
+                ])
+                .shown(self.shown)
+                .content(div().child("Page"))
+                .on_page(move |&index, _, cx| {
+                    view.update(cx, |dialogue, cx| {
+                        dialogue.shown = index;
+                        cx.notify();
+                    })
+                    .ok();
+                })
+                .on_close(move |_, cx| {
+                    closing
+                        .update(cx, |dialogue, cx| {
+                            dialogue.closes += 1;
+                            cx.notify();
+                        })
+                        .ok();
+                }),
+        )
+    }
+}
+
+#[skaero::test]
+fn a_preferences_dialogs_pages_are_tabs_the_arrows_move_between(cx: &mut TestAppContext) {
+    use crate::a11y_tests::{all, find, focused};
+    use skaero::Role;
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme(
+            "Inter".into(),
+            false,
+            crate::style::DEFAULT_ACCENT,
+        ));
+        cx.set_animations_enabled(false);
+    });
+    let (view, window) = cx.add_window_view(|_, _| Dialogue {
+        shown: 0,
+        closes: 0,
+    });
+    window.run_until_parked();
+    let nodes = window.a11y_tree();
+    assert!(find(&nodes, Role::Dialog, "Settings").is_modal());
+    find(&nodes, Role::TabList, "Settings");
+    assert_eq!(all(&nodes, Role::Tab).len(), 3);
+    let general = find(&nodes, Role::Tab, "General");
+    assert_eq!(general.is_selected(), Some(true));
+    assert_eq!(
+        (general.position_in_set(), general.size_of_set()),
+        (Some(1), Some(3))
+    );
+    assert_eq!(
+        find(&nodes, Role::Tab, "Display").is_selected(),
+        Some(false)
+    );
+    find(&nodes, Role::Button, "Close");
+
+    // Tab reaches the pages; the arrows move down the list and show each.
+    window.simulate_keystrokes("tab");
+    assert_eq!(focused(window), Some((Role::Tab, "General".into())));
+    window.simulate_keystrokes("down");
+    assert_eq!(view.read_with(window, |d, _| d.shown), 1);
+    assert_eq!(focused(window), Some((Role::Tab, "Display".into())));
+    window.simulate_keystrokes("end");
+    assert_eq!(view.read_with(window, |d, _| d.shown), 2);
+    window.simulate_keystrokes("up");
+    assert_eq!(view.read_with(window, |d, _| d.shown), 1);
+    window.simulate_keystrokes("home");
+    assert_eq!(view.read_with(window, |d, _| d.shown), 0);
+    let nodes = window.a11y_tree();
+    assert_eq!(find(&nodes, Role::Tab, "General").is_selected(), Some(true));
+    window.simulate_keystrokes("escape");
+    assert_eq!(view.read_with(window, |d, _| d.closes), 1);
 }
