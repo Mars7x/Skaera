@@ -414,13 +414,7 @@ pub fn round_button(
         .flex()
         .items_center()
         .justify_center()
-        .child(disc(
-            id,
-            style.fill,
-            style.window_button_hover,
-            style.window_button_pressed,
-            look.still,
-        ))
+        .child(disc(id, Disc::of(style), look.still))
         .child(Glyph {
             glyph,
             active: style.text,
@@ -469,10 +463,54 @@ impl RenderOnce for Glyph {
     }
 }
 
-/// A window button's disc, 24 points across in the middle of its button:
-/// lighter under the pointer anywhere on the button, lighter still pressed.
-/// Snapped to device pixels, so its edge stays crisp.
-fn disc(id: SharedString, rest: Hsla, hover: Hsla, pressed: Hsla, still: bool) -> impl IntoElement {
+/// A window button's disc (option A, from mockups): a soft tint of the
+/// text colour, as a phone's sheet's close, stronger under the pointer
+/// and pressed, when it also draws in a little. Over a view that blurs
+/// ([`Style::blurred`]) it's glass (option C): fainter, inside a rim.
+#[derive(Clone, Copy)]
+struct Disc {
+    rest: Hsla,
+    hover: Hsla,
+    pressed: Hsla,
+    rim: Option<Hsla>,
+}
+
+impl Disc {
+    fn of(style: &Style) -> Disc {
+        let tint = |amount: f32| style.text.opacity(amount);
+        if style.blurred {
+            Disc {
+                rest: tint(0.05),
+                hover: tint(0.12),
+                pressed: tint(0.2),
+                rim: Some(tint(0.16)),
+            }
+        } else {
+            Disc {
+                rest: tint(0.1),
+                hover: tint(0.17),
+                pressed: tint(0.24),
+                rim: None,
+            }
+        }
+    }
+}
+
+/// How wide a window button's disc is, and pressed.
+const DISC: f32 = 28.;
+const DISC_PRESSED: f32 = 26.;
+
+/// A window button's [`Disc`], [`DISC`] points across in the middle of its
+/// button: stronger under the pointer anywhere on the button, stronger
+/// still and drawn in pressed. Snapped to device pixels, so its edge stays
+/// crisp.
+fn disc(id: SharedString, disc: Disc, still: bool) -> impl IntoElement {
+    let Disc {
+        rest,
+        hover,
+        pressed,
+        rim,
+    } = disc;
     skaera::canvas(
         |bounds, window, _| window.insert_hitbox(bounds, skaera::HitboxBehavior::Normal),
         move |bounds, hitbox, window, cx| {
@@ -524,7 +562,8 @@ fn disc(id: SharedString, rest: Hsla, hover: Hsla, pressed: Hsla, still: bool) -
                         motion::next_frame(window);
                     }
                     let scale = window.scale_factor();
-                    let edge = (24. * scale).round() / scale;
+                    let across = if target == pressed { DISC_PRESSED } else { DISC };
+                    let edge = (across * scale).round() / scale;
                     let snap = |v: Pixels| px((f32::from(v) * scale).round() / scale);
                     let centre = bounds.center();
                     let origin = point(
@@ -535,8 +574,8 @@ fn disc(id: SharedString, rest: Hsla, hover: Hsla, pressed: Hsla, still: bool) -
                         Bounds::new(origin, skaera::size(px(edge), px(edge))),
                         px(edge / 2.),
                         colour,
-                        px(0.),
-                        skaera::transparent_black(),
+                        px(if rim.is_some() { 1.5 } else { 0. }),
+                        rim.unwrap_or_else(skaera::transparent_black),
                         skaera::BorderStyle::default(),
                     ));
                     ((), (fade, down))
