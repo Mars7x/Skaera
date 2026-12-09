@@ -134,20 +134,49 @@ pub fn concurrency() -> Option<usize> {
 
 /// Decodes a picture at `target` in a worker (or in-process, see the
 /// module's docs). Blocks until it's done: call it from a background task.
+/// Pictures given no source share workers; [`decode_image_from`] keeps
+/// each source's to its own.
 pub fn decode_image(bytes: &[u8], target: DecodeTarget) -> Result<DecodedImage, DecodeError> {
+    decode_image_from("", bytes, target)
+}
+
+/// Decodes a picture from `source` at `target` in a worker that decodes
+/// for that source only (or in-process, see the module's docs).
+///
+/// `source` names where the picture came from: its folder, its host. A
+/// picture that took its worker over then reaches no picture from anywhere
+/// else, only others from the same place. [`source_of`] names a file's.
+pub fn decode_image_from(
+    source: &str,
+    bytes: &[u8],
+    target: DecodeTarget,
+) -> Result<DecodedImage, DecodeError> {
     match pool() {
-        Some(pool) => pool.decode(bytes, target),
+        Some(pool) => pool.decode(source, bytes, target),
         None => crate::decode_image(bytes, target),
     }
 }
 
 /// Reads a picture's size in a worker (or in-process, see the module's
-/// docs).
+/// docs), as [`decode_image`] decodes it.
 pub fn probe_image(bytes: &[u8]) -> Result<ImageInfo, DecodeError> {
+    probe_image_from("", bytes)
+}
+
+/// Reads a picture's size in a worker for `source` only, as
+/// [`decode_image_from`] decodes it.
+pub fn probe_image_from(source: &str, bytes: &[u8]) -> Result<ImageInfo, DecodeError> {
     match pool() {
-        Some(pool) => pool.probe(bytes),
+        Some(pool) => pool.probe(source, bytes),
         None => crate::probe_image(bytes),
     }
+}
+
+/// The source a file's pictures belong to: its folder.
+pub fn source_of(path: &std::path::Path) -> String {
+    path.parent()
+        .map(|folder| folder.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 /// Hooks for the sandbox's own tests: make a worker try what it mustn't,

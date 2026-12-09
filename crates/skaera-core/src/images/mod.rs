@@ -41,6 +41,23 @@ pub fn probe_image(bytes: &[u8]) -> Result<ImageInfo, ImageCacheError> {
     Ok(sandbox::probe_image(bytes)?)
 }
 
+/// [`decode_image`] in a worker that decodes for `source` only (a folder, a
+/// host; [`sandbox::source_of`] names a file's): a picture that took its
+/// worker over reaches none from anywhere else. The image loader decodes
+/// files this way.
+pub fn decode_image_from(
+    source: &str,
+    bytes: &[u8],
+    target: DecodeTarget,
+) -> Result<DecodedImage, ImageCacheError> {
+    Ok(sandbox::decode_image_from(source, bytes, target)?)
+}
+
+/// [`probe_image`] in a worker for `source` only, as [`decode_image_from`].
+pub fn probe_image_from(source: &str, bytes: &[u8]) -> Result<ImageInfo, ImageCacheError> {
+    Ok(sandbox::probe_image_from(source, bytes)?)
+}
+
 /// Decodes a picture in this process, for pictures compiled into the app
 /// (embedded assets), which needn't pay for a worker round trip. Never for
 /// bytes from outside the app: use [`decode_image`].

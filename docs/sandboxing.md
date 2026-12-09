@@ -326,3 +326,16 @@ workers' figure counts pages they share (the program and fonts) in each.
   stdout) for its previews. It uses `skaera-decode`'s decoders inside it for
   PNG, JPEG, WebP, GIF and JPEG XL; HEIC, AVIF, video, camera raws,
   executables' icons and its own SVG previews stay its own.
+
+## One source to a worker
+
+Each worker decodes for one source only: the source of the first picture
+it's given, and never another's. The image loader names a file's folder as
+its source (`sandbox::source_of`), and apps can name their own
+(`decode_image_from`, `probe_image_from`). A picture that took its worker
+over then reaches only other pictures from the same place: a bad file in
+Downloads never sees the photos decoded from Pictures. A picture from a
+source no idle worker is for gets a fresh worker, started if there's room
+or in place of the idle worker left longest. Browsing one folder costs
+nothing; moving between folders starts a worker (about 18 ms) when all are
+taken. Pictures given no source (`decode_image`) share workers, as before.

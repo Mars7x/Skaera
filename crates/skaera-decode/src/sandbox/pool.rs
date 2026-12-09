@@ -5,6 +5,13 @@
 //! timeout over one picture is killed and forgotten; that request fails and
 //! the next one starts a new worker. Workers that keep dying are started
 //! again after a growing delay, so a broken setup doesn't spin.
+//!
+//! A worker decodes for one source only (a folder, a host: the caller
+//! names it), the one of the first picture it's given. A picture that took
+//! a worker over could otherwise see and alter the pictures it decodes
+//! after, from anywhere. A picture from a source no idle worker is for
+//! takes a fresh one: started if there's room, or in place of the idle
+//! worker left longest.
 
 use super::{
     Limits, WORKER_ARG,
@@ -54,6 +61,16 @@ struct State {
 struct Worker {
     child: Child,
     socket: OwnedFd,
+    /// The source it decodes for (hashed), once it has been given a picture.
+    source: Option<u64>,
+}
+
+/// A source's key: its name hashed.
+fn source_key(source: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    source.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// Why a request didn't get an answer from its worker.
@@ -96,10 +113,11 @@ impl Pool {
 
     pub(super) fn decode(
         &self,
+        source: &str,
         bytes: &[u8],
         target: DecodeTarget,
     ) -> Result<DecodedImage, DecodeError> {
-        match self.request(Kind::Decode(target), bytes)? {
+        match self.request(source, Kind::Decode(target), bytes)? {
             (
                 Response::Decoded {
                     info,
@@ -127,8 +145,8 @@ impl Pool {
         }
     }
 
-    pub(super) fn probe(&self, bytes: &[u8]) -> Result<ImageInfo, DecodeError> {
-        match self.request(Kind::Probe, bytes)? {
+    pub(super) fn probe(&self, source: &str, bytes: &[u8]) -> Result<ImageInfo, DecodeError> {
+        match self.request(source, Kind::Probe, bytes)? {
             (Response::Probed(info), _, None) => Ok(info),
             _ => Err(DecodeError::Sandbox(
                 "the worker's reply was invalid".into(),
@@ -137,7 +155,7 @@ impl Pool {
     }
 
     pub(super) fn test(&self, op: TestOp) -> Result<u32, DecodeError> {
-        match self.request(Kind::Test(op), &[])? {
+        match self.request("", Kind::Test(op), &[])? {
             (Response::Tested { errno }, _, None) => Ok(errno),
             _ => Err(DecodeError::Sandbox(
                 "the worker's reply was invalid".into(),
@@ -145,12 +163,14 @@ impl Pool {
         }
     }
 
-    /// Sends a request to a worker and waits for its answer.
+    /// Sends a request to a worker for `source` and waits for its answer.
     fn request(
         &self,
+        source: &str,
         kind: Kind,
         input: &[u8],
     ) -> Result<(Response, Vec<u8>, Option<OwnedFd>), DecodeError> {
+        let source = source_key(source);
         if input.len() as u64 > self.limits.max_input {
             return Err(DecodeError::Invalid(format!(
                 "the picture is bigger than {} MiB",
@@ -162,7 +182,9 @@ impl Pool {
         let mut tries = self.limits.workers + 1;
         loop {
             tries -= 1;
-            let mut worker = self.take()?;
+            let mut worker = self.take(source)?;
+            // It has this source's picture now, whatever comes of it.
+            worker.source = Some(source);
             return match worker.exchange(kind, input, self.limits.timeout) {
                 Ok((Response::Failed, message, _)) => {
                     self.give_back(worker, true);
@@ -195,13 +217,28 @@ impl Pool {
         }
     }
 
-    /// An idle worker, or a new one if there's room, waiting for one to
-    /// come free if not.
-    fn take(&self) -> Result<Worker, DecodeError> {
+    /// An idle worker for `source` (or one not yet given a picture), a new
+    /// one if there's room, or a new one in place of the idle worker left
+    /// longest; waiting for one to come free if none is idle.
+    fn take(&self, source: u64) -> Result<Worker, DecodeError> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         loop {
-            if let Some(worker) = state.idle.pop() {
-                return Ok(worker);
+            let ours = (state.idle.iter().rposition(|w| w.source == Some(source)))
+                .or_else(|| state.idle.iter().rposition(|w| w.source.is_none()));
+            if let Some(at) = ours {
+                return Ok(state.idle.remove(at));
+            }
+            // Every idle worker is another source's, and there's no room
+            // for another: the one left longest makes way for a fresh one.
+            if state.live >= self.limits.workers && !state.idle.is_empty() {
+                let mut retired = state.idle.remove(0);
+                drop(state);
+                retired.kill();
+                return self.start().map_err(|error| {
+                    log::error!("A sandboxed image decoder couldn't start: {error}");
+                    self.lost();
+                    DecodeError::Sandbox(error)
+                });
             }
             if state.live < self.limits.workers {
                 let wait = state.retry_at.map_or(Duration::ZERO, |at| {
@@ -266,7 +303,11 @@ impl Pool {
             .recv()
             .map_err(|_| "the thread that starts decoders has stopped".to_string())?
             .map_err(|error| format!("couldn't run {}: {error}", WORKER_EXE))?;
-        let mut worker = Worker { child, socket };
+        let mut worker = Worker {
+            child,
+            socket,
+            source: None,
+        };
         let mut buffer = [0u8; HEADER + MESSAGE_MAX];
         let hello = match worker.receive(&mut buffer, START_TIMEOUT) {
             Ok((

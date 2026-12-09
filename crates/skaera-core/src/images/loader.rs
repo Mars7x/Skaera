@@ -9,7 +9,8 @@
 //! pictures arrive.
 
 use super::{
-    DecodeTarget, ImageInfo, decode_image, decode_trusted_image, probe_image, probe_trusted_image,
+    DecodeTarget, ImageInfo, decode_image_from, decode_trusted_image, probe_image_from,
+    probe_trusted_image, sandbox,
 };
 use crate::collections::{HashMap, HashSet};
 use crate::{
@@ -48,6 +49,15 @@ impl LoadSource {
     /// worker.
     fn trusted(&self) -> bool {
         matches!(self, LoadSource::Resource(Resource::Embedded(_)))
+    }
+
+    /// The source its decoding worker is kept to: a file's folder. Pictures
+    /// in memory share one.
+    fn sandbox_source(&self) -> String {
+        match self {
+            LoadSource::Resource(Resource::Path(path)) => sandbox::source_of(path),
+            _ => String::new(),
+        }
     }
 
     fn read(&self, assets: &dyn AssetSource) -> Result<Cow<'_, [u8]>, ImageCacheError> {
@@ -197,12 +207,16 @@ impl Job {
     /// Reads and decodes (or probes) the picture.
     pub(crate) fn run(&self, assets: &dyn AssetSource) -> Outcome {
         let bytes = self.source.read(assets);
-        let (decode, probe): (fn(&[u8], DecodeTarget) -> _, fn(&[u8]) -> _) =
-            if self.source.trusted() {
-                (decode_trusted_image, probe_trusted_image)
-            } else {
-                (decode_image, probe_image)
-            };
+        let trusted = self.source.trusted();
+        let source = self.source.sandbox_source();
+        let decode = |bytes: &[u8], target| match trusted {
+            true => decode_trusted_image(bytes, target),
+            false => decode_image_from(&source, bytes, target),
+        };
+        let probe = |bytes: &[u8]| match trusted {
+            true => probe_trusted_image(bytes),
+            false => probe_image_from(&source, bytes),
+        };
         let outcome = match self.key.bucket {
             Bucket::Probe => Outcome::Info(bytes.and_then(|bytes| probe(&bytes))),
             bucket => Outcome::Image(bytes.and_then(|bytes| {

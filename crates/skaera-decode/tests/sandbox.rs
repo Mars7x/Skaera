@@ -94,6 +94,10 @@ fn main() {
             "workers_killed_while_idle_are_replaced_unnoticed",
             workers_killed_while_idle_are_replaced_unnoticed,
         ),
+        (
+            "a_worker_decodes_for_one_source_only",
+            a_worker_decodes_for_one_source_only,
+        ),
     ];
     let filter = std::env::args().nth(1).filter(|arg| !arg.starts_with('-'));
     let mut failed = Vec::new();
@@ -436,4 +440,28 @@ fn workers_killed_while_idle_are_replaced_unnoticed() {
     // The pictures asked for next don't fail: they go to new workers.
     still_decodes();
     still_decodes();
+}
+
+fn a_worker_decodes_for_one_source_only() {
+    let picture = png(&photo(64, 48), None);
+    let decode = |source: &str| {
+        sandbox::decode_image_from(source, &picture, DecodeTarget::Scale(1.)).unwrap();
+        let mut pids = workers();
+        pids.sort();
+        pids
+    };
+    // Two of one folder's pictures go to the same worker...
+    let first = decode("/home/a/Pictures");
+    assert_eq!(decode("/home/a/Pictures"), first);
+    // ...another folder's to a fresh one (here, in place of an idle worker
+    // given other pictures before)...
+    let other = decode("/home/a/Downloads");
+    assert_ne!(other, first, "another source reused a worker");
+    // ...and the first folder's still to its own, which made way for
+    // neither.
+    assert_eq!(decode("/home/a/Pictures"), other);
+    assert_eq!(
+        sandbox::source_of(std::path::Path::new("/home/a/Pictures/cat.png")),
+        "/home/a/Pictures"
+    );
 }
