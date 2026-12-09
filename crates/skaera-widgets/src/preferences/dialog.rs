@@ -38,6 +38,19 @@ pub fn width(window: f32) -> f32 {
     (window - 2. * MARGIN).min(WIDTH)
 }
 
+/// How wide a page's content is in a window `window` wide: the dialog's
+/// width less its side list, or the whole window for a sheet. An app's
+/// [`PreferencesPage`](super::PreferencesPage) inside it is given this.
+pub fn content_width(window: f32, sheet: bool) -> f32 {
+    if sheet {
+        window
+    } else if compact(window) {
+        width(window) - SIDE_WIDTH_COMPACT
+    } else {
+        width(window) - SIDE_WIDTH
+    }
+}
+
 /// Whether the dialog, in a window `width` wide, has the narrow side list.
 pub fn compact(window: f32) -> bool {
     width(window) < COMPACT_BELOW
@@ -139,6 +152,7 @@ pub struct PreferencesDialog {
     on_page: Option<PageHandler>,
     on_close: Option<Handler>,
     ring: Option<Ring>,
+    palette: Option<Style>,
 }
 
 impl PreferencesDialog {
@@ -159,6 +173,7 @@ impl PreferencesDialog {
             on_page: None,
             on_close: None,
             ring: None,
+            palette: None,
         }
     }
 
@@ -172,6 +187,13 @@ impl PreferencesDialog {
     }
 
     /// One more page in the list.
+    /// Draws it in `style` rather than the app's: a palette marked by
+    /// [`Style::over_blur`] frosts it, as [`Dialog::palette`] does.
+    pub fn palette(mut self, style: &Style) -> Self {
+        self.palette = Some(style.clone());
+        self
+    }
+
     pub fn page(mut self, page: PageTab) -> Self {
         self.pages.push(page);
         self
@@ -506,7 +528,12 @@ impl PreferencesDialog {
 
 impl RenderOnce for PreferencesDialog {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let style = cx.global::<Style>().clone();
+        let palette = self
+            .palette
+            .take()
+            .unwrap_or_else(|| cx.global::<Style>().clone());
+        // Frosted over a view that blurs: its rows in the glass palette.
+        let style = crate::dialog::content_palette(&palette);
         let viewport = window.viewport_size();
         let inset = window.client_inset().map_or(0., f32::from);
         let (across, tall) = (
@@ -556,6 +583,7 @@ impl RenderOnce for PreferencesDialog {
             );
         let drag = header_drag_area(format!("{id}-header-drag"), touch);
         let mut dialog = Dialog::new(id)
+            .palette(&palette)
             .label(dialog_title)
             .sheet(sheet)
             .phase(phase)
