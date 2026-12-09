@@ -1,0 +1,136 @@
+//! Menus and popovers, libadwaita's and GTK's: [`MenuButton`],
+//! [`PopoverMenu`] (in the window, or as a native popup for a context
+//! menu), [`SplitButton`], [`Popover`] (a card opened from a widget) and
+//! [`ContextMenuArea`] (what opens a context menu: a right click, the Menu
+//! key or Shift+F10, a long press).
+//!
+//! A menu is built from a [`Menu`] model: [`MenuItem`]s with icons,
+//! shortcuts (drawn as key caps), checks and radios, sections between
+//! separators under optional headings, submenus, and disabled items. A
+//! submenu slides in in the menu's place, with a Back row at its top, as
+//! libadwaita's do: the menu stays one column, so it never runs off a
+//! narrow window.
+//!
+//! Every popover drops just below what it opens from, with no arrow,
+//! [`placement::GAP`] away; above it when there's no room below; along it
+//! as asked, flipped and shifted to stay in the window, and narrowed to fit
+//! a phone. It's never a bottom sheet: libadwaita's popovers aren't.
+//!
+//! Open, a popover takes the keyboard focus; Escape, a press anywhere
+//! outside it, or the wheel outside it closes it, and the focus goes back
+//! to where it was (the button that opened it). The press that closes it
+//! does nothing else. It fades in, rising a little, and out, at once with
+//! animations off.
+
+pub mod context;
+pub mod menu_button;
+pub mod model;
+pub mod placement;
+pub mod popover;
+pub mod popover_menu;
+pub mod split_button;
+
+#[cfg(test)]
+mod tests;
+
+pub use context::{ContextMenuArea, ContextRequest};
+pub use menu_button::MenuButton;
+pub use model::{Activate, ItemKind, Menu, MenuItem};
+pub use placement::{Align, Placement, place};
+pub use popover::Popover;
+pub use popover_menu::{MenuPopup, PopoverMenu};
+pub use split_button::SplitButton;
+
+use crate::style::Style;
+use skaera::prelude::*;
+use skaera::{
+    App, Bounds, BoxShadow, DispatchPhase, MouseDownEvent, Pixels, Point, ScrollWheelEvent, Window,
+    canvas, point, px,
+};
+use std::rc::Rc;
+
+/// The room round a menu's rows, and round a popover's content.
+pub const PADDING: f32 = 6.;
+/// A menu's corners: its rows' pills, and the room round them.
+pub const RADIUS: f32 = 18.;
+/// A popover card's corners.
+pub const CARD_RADIUS: f32 = 22.;
+
+/// Where a popover opens from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Anchor {
+    /// A widget drawn there, in the window: it drops below it.
+    Bounds(Bounds<Pixels>),
+    /// A point, as a context menu opens at the pointer.
+    Point(Point<Pixels>),
+}
+
+impl Anchor {
+    /// What it opens from, as bounds (a point's are empty).
+    pub fn bounds(self) -> Bounds<Pixels> {
+        match self {
+            Anchor::Bounds(bounds) => bounds,
+            Anchor::Point(at) => Bounds::new(at, skaera::size(px(0.), px(0.))),
+        }
+    }
+
+    /// The gap a popover leaves from it: none from a point.
+    pub(crate) fn gap(self) -> f32 {
+        match self {
+            Anchor::Bounds(_) => placement::GAP,
+            Anchor::Point(_) => 0.,
+        }
+    }
+}
+
+/// The shadows a popover casts, a step above the page: a wide soft one and
+/// a tight one under it.
+pub fn shadows(style: &Style) -> Vec<BoxShadow> {
+    let (wide, tight) = if style.light {
+        (0.14, 0.08)
+    } else {
+        (0.5, 0.35)
+    };
+    vec![
+        BoxShadow {
+            color: skaera::black().opacity(wide),
+            offset: point(px(0.), px(12.)),
+            blur_radius: px(32.),
+            spread_radius: px(0.),
+        },
+        BoxShadow {
+            color: skaera::black().opacity(tight),
+            offset: point(px(0.), px(2.)),
+            blur_radius: px(8.),
+            spread_radius: px(0.),
+        },
+    ]
+}
+
+/// While a popover drawn at `bounds` is open, a press anywhere outside it,
+/// or the wheel anywhere outside it, only closes it (`dismiss`): nothing
+/// under it takes the press, and nothing scrolls. Listened for on the
+/// window, so it's heard over everything the app draws.
+pub(crate) fn outside_closes(dismiss: Rc<dyn Fn(&mut Window, &mut App)>) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let close = dismiss.clone();
+            window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+                if phase == DispatchPhase::Capture && !bounds.contains(&event.position) {
+                    cx.stop_propagation();
+                    close(window, cx);
+                }
+            });
+            let close = dismiss.clone();
+            window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
+                if phase == DispatchPhase::Capture && !bounds.contains(&event.position) {
+                    cx.stop_propagation();
+                    close(window, cx);
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_full()
+}

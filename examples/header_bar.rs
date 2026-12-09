@@ -2,10 +2,10 @@
 //! move the window, double click it, right click it, and resize the window
 //! from its edges. The window buttons follow GNOME's settings.
 //!
-//! `cargo run -p skaero-examples --example header_bar`
+//! `cargo run -p skaera-examples --example header_bar`
 
-use skaero::widgets::{HeaderBar, Style, window};
-use skaero::{
+use skaera::widgets::{HeaderBar, Style, window};
+use skaera::{
     App, Application, Bounds, Context, ScrollHandle, Window, WindowBackgroundAppearance,
     WindowBounds, WindowDecorations, WindowOptions, div, prelude::*, px, size,
 };
@@ -22,7 +22,7 @@ impl Render for Example {
         let header = HeaderBar::new("header")
             .px(px(12.))
             .gap(px(8.))
-            .start(skaero::widgets::window::round_button(
+            .start(skaera::widgets::window::round_button(
                 "back",
                 "view-refresh",
                 "Refresh",
@@ -33,7 +33,7 @@ impl Render for Example {
                 div()
                     .flex_1()
                     .text_size(px(15.))
-                    .font_weight(skaero::FontWeight::SEMIBOLD)
+                    .font_weight(skaera::FontWeight::SEMIBOLD)
                     .child("Header bar"),
             );
         let page = div()
@@ -80,9 +80,9 @@ impl Render for Example {
 
 fn main() {
     Application::new()
-        .with_assets(skaero::widgets::icons::Assets)
+        .with_assets(skaera::widgets::icons::Assets)
         .run(|cx: &mut App| {
-            skaero::widgets::init(cx, skaero::widgets::Desktop::read());
+            skaera::widgets::init(cx, skaera::widgets::Desktop::read());
             let bounds = Bounds::centered(None, size(px(640.), px(480.)), cx);
             cx.open_window(
                 WindowOptions {

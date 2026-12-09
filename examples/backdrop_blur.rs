@@ -6,11 +6,11 @@
 //! art and the button above it too. Shadows stay outside their elements, as
 //! in CSS, so the glass isn't darkened by its own shadow.
 //!
-//! `cargo run -p skaero-examples --example backdrop_blur`
+//! `cargo run -p skaera-examples --example backdrop_blur`
 
 use std::sync::Arc;
 
-use skaero::{
+use skaera::{
     App, Application, Bounds, Context, Div, Hsla, ImageSource, RenderImage, SharedString, Window,
     WindowBounds, WindowOptions, div, hsla, img, prelude::*, px, rgb, size,
 };
@@ -19,7 +19,7 @@ use image::{Frame, RgbaImage};
 const ART_WIDTH: u32 = 960;
 const ART_HEIGHT: u32 = 600;
 
-/// The art, in the BGRA order Skaero's images are in.
+/// The art, in the BGRA order Skaera's images are in.
 fn art() -> Arc<RenderImage> {
     let image = RgbaImage::from_fn(ART_WIDTH, ART_HEIGHT, |x, y| {
         let (fx, fy) = (x as f32, y as f32);
@@ -58,7 +58,7 @@ fn pill(label: &str, radius: f32, tint: Hsla) -> Div {
         .bg(tint)
         .border_1()
         .border_color(hsla(0., 0., 1., 0.35))
-        .text_color(skaero::white())
+        .text_color(skaera::white())
         .child(SharedString::from(format!("{label} · {radius}px")))
 }
 
@@ -118,7 +118,7 @@ impl Render for BackdropBlur {
                     .backdrop_blur_xl()
                     .shadow_lg()
                     .bg(hsla(0.35, 0.8, 0.45, 0.45))
-                    .text_color(skaero::white())
+                    .text_color(skaera::white())
                     .text_xl()
                     .child("Play"),
             )
@@ -134,7 +134,7 @@ impl Render for BackdropBlur {
                     .flex()
                     .items_center()
                     .px_6()
-                    .text_color(skaero::white())
+                    .text_color(skaera::white())
                     .child("A bar over the art and the button's edge, blurred by 30px"),
             )
     }

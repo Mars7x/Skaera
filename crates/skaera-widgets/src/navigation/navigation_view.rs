@@ -1,0 +1,661 @@
+//! A navigation view, as libadwaita's `AdwNavigationView`: pages pushed on
+//! one another, each filling the view, with Back to the one before.
+//!
+//! The app keeps the stack (it knows what each page shows) and hands the
+//! view the page on top ([`NavigationView::page`]) and how deep it is
+//! ([`NavigationView::depth`]). As the top page changes, the view moves
+//! between them as libadwaita's do: a deeper page slides in from the end
+//! over the one before, which drifts back and dims; going back, the top page
+//! slides away, uncovering the one under it. A page that's neither deeper
+//! nor shallower fades in where it is. With the desktop's animations off,
+//! pages change at once. The page being left is drawn only if the app hands
+//! it over ([`NavigationView::leaving`]); otherwise the new page moves alone.
+//!
+//! Each page has a header bar ([`NavigationPage`]): its title centred, and
+//! Back, an icon alone, at its start on every page but the first.
+//! Back, Alt+Left, the mouse's back button and (unless
+//! [`NavigationView::pop_on_escape`] is off) Escape go back
+//! ([`NavigationView::on_pop`]); the mouse's forward button and Alt+Right go
+//! forward where the app has somewhere to ([`NavigationView::on_forward`]).
+//!
+//! Screen readers hear the page's title as a heading and Back as a button
+//! named "Back".
+
+use super::toolbar_view::ToolbarView;
+use crate::button::{Button, ButtonSize};
+use crate::focus::Ring;
+use crate::motion;
+use crate::style::{Style, radius, size, text};
+use crate::{HeaderBar, TEXT_INPUT_CONTEXT};
+use skaera::prelude::*;
+use skaera::{
+    AnyElement, App, Div, ElementId, FontWeight, Hsla, KeyDownEvent, Keystroke, MouseButton,
+    NavigationDirection, ScrollHandle, SharedString, Stateful, Window, div, px, relative,
+};
+use std::rc::Rc;
+use std::time::Instant;
+
+pub(super) type Handler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
+
+/// How far, of its width, the page underneath moves as another slides
+/// over it.
+pub const PARALLAX: f32 = 0.3;
+/// How far the page underneath fades as another covers it.
+pub const DIM: f32 = 0.5;
+
+/// Whether `keystroke` goes back: Alt+Left, as browsers and GNOME's apps
+/// take it. For an app whose keyboard focus sits outside its navigation
+/// view, to pass the key on.
+pub fn is_back_key(keystroke: &Keystroke) -> bool {
+    let m = keystroke.modifiers;
+    keystroke.key == "left" && m.alt && !(m.control || m.platform || m.shift)
+}
+
+/// Whether `keystroke` goes forward: Alt+Right.
+pub fn is_forward_key(keystroke: &Keystroke) -> bool {
+    let m = keystroke.modifiers;
+    keystroke.key == "right" && m.alt && !(m.control || m.platform || m.shift)
+}
+
+/// A page coming in over, or out from, another: `side` 1 pushing, -1
+/// popping, 0 replacing; `progress` 0 to 1, eased.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PageTransition {
+    pub side: f32,
+    pub progress: f32,
+}
+
+/// What heads a page.
+enum Header {
+    /// A header bar the view draws: the title, Back, and the page's
+    /// start and end content.
+    Bar,
+    /// The page's own header.
+    Custom(AnyElement),
+    /// None: the page is all content.
+    Hidden,
+}
+
+/// A page, as libadwaita's `AdwNavigationPage`: its tag (which page it
+/// is), its title, its header's content and the content under it.
+pub struct NavigationPage {
+    pub(super) tag: SharedString,
+    pub(super) title: SharedString,
+    start: Vec<AnyElement>,
+    end: Vec<AnyElement>,
+    content: Option<AnyElement>,
+    bottom: Vec<AnyElement>,
+    header: Header,
+    scroll: Option<ScrollHandle>,
+    frosted: bool,
+    pub(super) background: Option<Hsla>,
+}
+
+impl NavigationPage {
+    /// A page tagged `tag` (unique among the view's pages, it tells them
+    /// apart), its header titled `title`.
+    pub fn new(tag: impl Into<SharedString>, title: impl Into<SharedString>) -> Self {
+        NavigationPage {
+            tag: tag.into(),
+            title: title.into(),
+            start: Vec::new(),
+            end: Vec::new(),
+            content: None,
+            bottom: Vec::new(),
+            header: Header::Bar,
+            scroll: None,
+            frosted: false,
+            background: None,
+        }
+    }
+
+    /// Adds `child` to the header's start, after Back.
+    pub fn start(mut self, child: impl IntoElement) -> Self {
+        self.start.push(child.into_any_element());
+        self
+    }
+
+    /// Adds `child` to the header's end.
+    pub fn end(mut self, child: impl IntoElement) -> Self {
+        self.end.push(child.into_any_element());
+        self
+    }
+
+    /// What the page shows under its header.
+    pub fn content(mut self, content: impl IntoElement) -> Self {
+        self.content = Some(content.into_any_element());
+        self
+    }
+
+    /// Adds a bar along the page's foot.
+    pub fn bottom_bar(mut self, bar: impl IntoElement) -> Self {
+        self.bottom.push(bar.into_any_element());
+        self
+    }
+
+    /// The page's own header in place of the view's: for one with more in
+    /// it than a title and buttons (a path bar, a search field). It puts
+    /// Back in itself ([`back_button`]).
+    pub fn header(mut self, header: impl IntoElement) -> Self {
+        self.header = Header::Custom(header.into_any_element());
+        self
+    }
+
+    /// No header: the content is the whole page.
+    pub fn no_header(mut self) -> Self {
+        self.header = Header::Hidden;
+        self
+    }
+
+    /// The content's scroll, for the shadow under the header
+    /// ([`ToolbarView::scroll`]).
+    pub fn scroll(mut self, scroll: &ScrollHandle) -> Self {
+        self.scroll = Some(scroll.clone());
+        self
+    }
+
+    /// Frosts the header over the content ([`ToolbarView::frosted`]).
+    pub fn frosted(mut self, frosted: bool) -> Self {
+        self.frosted = frosted;
+        self
+    }
+
+    /// The page's colour; clear unless given, but filled with the window's
+    /// while it moves, so the page under it doesn't show through.
+    pub fn background(mut self, colour: impl Into<Hsla>) -> Self {
+        self.background = Some(colour.into());
+        self
+    }
+
+    /// The page as drawn: its header (Back in it when `back` is given, the
+    /// window buttons on the `buttons` sides) over its content.
+    pub(super) fn build(
+        self,
+        view: &str,
+        back: Option<Handler>,
+        buttons: (bool, bool),
+        look: &Look,
+        cx: &App,
+    ) -> AnyElement {
+        let NavigationPage {
+            tag,
+            title,
+            start,
+            end,
+            content,
+            bottom,
+            header,
+            scroll,
+            frosted,
+            background,
+        } = self;
+        let style = &look.style;
+        let header = match header {
+            Header::Hidden => None,
+            Header::Custom(header) => Some(header),
+            Header::Bar => {
+                let back = back.map(|pop| {
+                    back_button(
+                        format!("{view}-back"),
+                        look.ring.as_ref(),
+                        &look.back_icon,
+                        look.touch,
+                        style,
+                        cx,
+                    )
+                    .on_click(move |_, window, cx| pop(window, cx))
+                    .into_any_element()
+                });
+                Some(
+                    HeaderBar::new(format!("{view}-{tag}-header"))
+                        .palette(style)
+                        .touch(look.touch)
+                        .start_buttons(buttons.0)
+                        .end_buttons(buttons.1)
+                        .when_some(look.ring.as_ref(), |bar, ring| bar.focus_ring(ring))
+                        .px(px(6.))
+                        .gap(px(4.))
+                        .children_start(back.into_iter().chain(start))
+                        .title(page_title(format!("{view}-{tag}-title"), title, style))
+                        .children_end(end)
+                        .into_any_element(),
+                )
+            }
+        };
+        ToolbarView::new(format!("{view}-{tag}"))
+            .palette(style)
+            .frosted(frosted)
+            .when_some(scroll.as_ref(), |page, scroll| page.scroll(scroll))
+            .when_some(background, |page, colour| page.background(colour))
+            .when_some(header, |page, header| page.top_bar(header))
+            .when_some(content, |page, content| page.content(content))
+            .children_bottom(bottom)
+            .build(style)
+            .into_any_element()
+    }
+}
+
+impl HeaderBar {
+    fn children_start(mut self, children: impl IntoIterator<Item = AnyElement>) -> Self {
+        for child in children {
+            self = self.start(child);
+        }
+        self
+    }
+
+    fn children_end(mut self, children: impl IntoIterator<Item = AnyElement>) -> Self {
+        for child in children {
+            self = self.end(child);
+        }
+        self
+    }
+}
+
+impl ToolbarView {
+    fn children_bottom(mut self, bars: impl IntoIterator<Item = AnyElement>) -> Self {
+        for bar in bars {
+            self = self.bottom_bar(bar);
+        }
+        self
+    }
+}
+
+/// A page's title, centred in its header: the room between the header's
+/// start and end, the title in the middle of it, cut short where it's long.
+/// Screen readers hear it as the page's heading.
+pub fn page_title(
+    id: impl Into<SharedString>,
+    title: impl Into<SharedString>,
+    style: &Style,
+) -> Stateful<Div> {
+    let title: SharedString = title.into();
+    let id: SharedString = id.into();
+    let selector = id.clone();
+    div()
+        .id(ElementId::Name(id))
+        .debug_selector(move || selector.to_string())
+        .role(skaera::Role::Heading)
+        .aria_level(1)
+        .aria_label(title.clone())
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .justify_center()
+        .text_size(text::BODY.px())
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(style.text)
+        .child(div().min_w_0().truncate().child(title))
+}
+
+/// Back, as every page's header has it: an icon alone, named "Back" for
+/// screen readers, a Tab stop that Enter and Space press, sized for a
+/// touchscreen with `touch`. With `ring`, it takes the focus ring. Give it
+/// its `on_click`.
+pub fn back_button(
+    id: impl Into<SharedString>,
+    ring: Option<&Ring>,
+    icon: &str,
+    touch: bool,
+    style: &Style,
+    cx: &App,
+) -> Stateful<Div> {
+    let id: SharedString = id.into();
+    let selector = id.clone();
+    let button = Button::new(id.clone())
+        .flat()
+        .size(ButtonSize::Icon)
+        .icon(SharedString::from(icon.to_owned()))
+        .label("Back")
+        .tooltip(crate::Tooltip::new("Back").shortcut("alt-left"))
+        .touch(touch)
+        .build(style)
+        .debug_selector(move || selector.to_string());
+    match ring {
+        Some(ring) => ring.control(button, ElementId::Name(id), radius::PILL, cx),
+        None => button,
+    }
+}
+
+/// How the view's pages are drawn: in what colours, sized for what, and
+/// with what Back.
+pub(super) struct Look {
+    pub(super) style: Style,
+    pub(super) touch: bool,
+    pub(super) ring: Option<Ring>,
+    pub(super) back_icon: SharedString,
+}
+
+/// A view's memory between frames: the page it last showed, how deep, and
+/// the move to the one it shows now.
+#[derive(Default)]
+pub(super) struct Moves {
+    tag: Option<SharedString>,
+    depth: usize,
+    moving: Option<(Instant, f32)>,
+}
+
+impl Moves {
+    /// Notes the page shown now, starting a move from the last when it's
+    /// another (and `animate`): the transition to draw, if one's under way.
+    pub(super) fn follow(
+        &mut self,
+        tag: &SharedString,
+        depth: usize,
+        animate: bool,
+    ) -> Option<PageTransition> {
+        if self.tag.as_ref() != Some(tag) {
+            if self.tag.is_some() && animate {
+                let side = match depth.cmp(&self.depth) {
+                    std::cmp::Ordering::Greater => 1.,
+                    std::cmp::Ordering::Less => -1.,
+                    std::cmp::Ordering::Equal => 0.,
+                };
+                self.moving = Some((motion::now(), side));
+            } else {
+                self.moving = None;
+            }
+            self.tag = Some(tag.clone());
+            self.depth = depth;
+        }
+        let (start, side) = self.moving?;
+        let t = motion::elapsed(start).as_secs_f32() / motion::PAGE;
+        if t >= 1. || !animate {
+            self.moving = None;
+            return None;
+        }
+        Some(PageTransition {
+            side,
+            progress: motion::ease_out(t),
+        })
+    }
+}
+
+/// The page shown, and while one is coming in, the page it replaces,
+/// placed as the move has them, clipped to the view. Pages moving are
+/// filled with `backing`, so the one under doesn't show through.
+pub(super) fn stack(
+    id: &str,
+    page: AnyElement,
+    leaving: Option<AnyElement>,
+    transition: Option<PageTransition>,
+    backing: Hsla,
+) -> Div {
+    let layer = |x: f32, name: &'static str| {
+        let selector = format!("{id}-{name}");
+        div()
+            .debug_selector(move || selector)
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .w_full()
+            .left(relative(x))
+            .flex()
+            .flex_col()
+    };
+    let stack = div().relative().size_full().overflow_hidden();
+    let Some(PageTransition { side, progress: k }) = transition else {
+        return stack.child(layer(0., "page").child(page));
+    };
+    // While it moves, the page shown is the one coming in.
+    let moving = |layer: Div| layer.bg(backing);
+    match leaving {
+        Some(old) if side > 0. => stack
+            .child(
+                moving(layer(-PARALLAX * k, "leaving"))
+                    .opacity(1. - DIM * k)
+                    .child(old),
+            )
+            .child(moving(layer(1. - k, "coming")).child(page)),
+        Some(old) if side < 0. => stack
+            .child(
+                moving(layer(-PARALLAX * (1. - k), "coming"))
+                    .opacity(1. - DIM * (1. - k))
+                    .child(page),
+            )
+            .child(moving(layer(k, "leaving")).child(old)),
+        Some(old) => stack
+            .child(moving(layer(0., "leaving")).child(old))
+            .child(moving(layer(0., "coming")).opacity(k).child(page)),
+        // With nothing to leave, the new page moves alone, over nothing:
+        // it keeps its own colour (clear, over a window's art).
+        None if side > 0. => stack.child(layer(1. - k, "coming").child(page)),
+        None if side < 0. => stack.child(
+            layer(-PARALLAX * (1. - k), "coming")
+                .opacity(1. - DIM * (1. - k))
+                .child(page),
+        ),
+        None => stack.child(layer(0., "coming").opacity(k).child(page)),
+    }
+}
+
+/// A navigation view: `NavigationView::new(id).page(..).depth(..).on_pop(..)`.
+#[derive(IntoElement)]
+pub struct NavigationView {
+    id: SharedString,
+    page: Option<NavigationPage>,
+    depth: usize,
+    leaving: Option<AnyElement>,
+    transition: Option<Option<PageTransition>>,
+    on_pop: Option<Handler>,
+    on_forward: Option<Handler>,
+    pop_on_escape: bool,
+    buttons: (bool, bool),
+    touch: bool,
+    ring: Option<Ring>,
+    back_icon: SharedString,
+    palette: Option<Style>,
+}
+
+impl NavigationView {
+    /// A view called `id`: its element id and debug selector. Its page's
+    /// layer is `{id}-page`; while pages move, `{id}-coming` and
+    /// `{id}-leaving`.
+    pub fn new(id: impl Into<SharedString>) -> Self {
+        NavigationView {
+            id: id.into(),
+            page: None,
+            depth: 0,
+            leaving: None,
+            transition: None,
+            on_pop: None,
+            on_forward: None,
+            pop_on_escape: true,
+            buttons: (true, true),
+            touch: false,
+            ring: None,
+            back_icon: "go-previous".into(),
+            palette: None,
+        }
+    }
+
+    /// The page on top of the stack: the one shown.
+    pub fn page(mut self, page: NavigationPage) -> Self {
+        self.page = Some(page);
+        self
+    }
+
+    /// How deep the page shown is: 0 for the first, which has no Back.
+    pub fn depth(mut self, depth: usize) -> Self {
+        self.depth = depth;
+        self
+    }
+
+    /// What the page being left showed, drawn as the new one moves in.
+    pub fn leaving(mut self, page: impl IntoElement) -> Self {
+        self.leaving = Some(page.into_any_element());
+        self
+    }
+
+    /// Where the move between pages is, for an app that times it itself;
+    /// `None` for none. Without this, the view times its own.
+    pub fn transition(mut self, transition: Option<PageTransition>) -> Self {
+        self.transition = Some(transition);
+        self
+    }
+
+    /// What going back does: the app pops its stack.
+    pub fn on_pop(mut self, pop: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_pop = Some(Rc::new(pop));
+        self
+    }
+
+    /// What going forward does, where the app keeps pages to go forward to.
+    pub fn on_forward(mut self, forward: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_forward = Some(Rc::new(forward));
+        self
+    }
+
+    /// Whether Escape goes back, as it does by default in libadwaita.
+    pub fn pop_on_escape(mut self, pop: bool) -> Self {
+        self.pop_on_escape = pop;
+        self
+    }
+
+    /// Which window buttons the pages' header bars show: those GNOME puts
+    /// at the start, and at the end. Both, by default.
+    pub fn window_buttons(mut self, start: bool, end: bool) -> Self {
+        self.buttons = (start, end);
+        self
+    }
+
+    /// Sized for a touchscreen.
+    pub fn touch(mut self, touch: bool) -> Self {
+        self.touch = touch;
+        self
+    }
+
+    /// The window's focus ring, for Back and the window buttons.
+    pub fn focus_ring(mut self, ring: &Ring) -> Self {
+        self.ring = Some(ring.clone());
+        self
+    }
+
+    /// The icon Back shows; `go-previous` by default.
+    pub fn back_icon(mut self, icon: impl Into<SharedString>) -> Self {
+        self.back_icon = icon.into();
+        self
+    }
+
+    /// The palette to draw in, where the view has its own.
+    pub fn palette(mut self, style: &Style) -> Self {
+        self.palette = Some(style.clone());
+        self
+    }
+}
+
+/// The keys and buttons every navigation view takes: back and forward, on
+/// `root`. Escape goes back when `escape`, unless a text field has the
+/// keyboard (it takes Escape itself).
+pub(super) fn navigation_keys(
+    root: Stateful<Div>,
+    pop: Option<Handler>,
+    forward: Option<Handler>,
+    escape: bool,
+) -> Stateful<Div> {
+    let keys_pop = pop.clone();
+    let keys_forward = forward.clone();
+    root.on_key_down(move |event: &KeyDownEvent, window, cx| {
+        let keys = &event.keystroke;
+        let to = if is_back_key(keys) {
+            keys_pop.as_ref()
+        } else if is_forward_key(keys) {
+            keys_forward.as_ref()
+        } else if escape
+            && keys.key == "escape"
+            && !keys.modifiers.modified()
+            && !window
+                .context_stack()
+                .iter()
+                .any(|context| context.contains(TEXT_INPUT_CONTEXT))
+        {
+            keys_pop.as_ref()
+        } else {
+            None
+        };
+        if let Some(to) = to {
+            cx.stop_propagation();
+            to(window, cx);
+        }
+    })
+    .when_some(pop, |root, pop| {
+        root.on_mouse_down(
+            MouseButton::Navigate(NavigationDirection::Back),
+            move |_, window, cx| {
+                cx.stop_propagation();
+                pop(window, cx)
+            },
+        )
+    })
+    .when_some(forward, |root, forward| {
+        root.on_mouse_down(
+            MouseButton::Navigate(NavigationDirection::Forward),
+            move |_, window, cx| {
+                cx.stop_propagation();
+                forward(window, cx)
+            },
+        )
+    })
+}
+
+impl RenderOnce for NavigationView {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let NavigationView {
+            id,
+            page,
+            depth,
+            leaving,
+            transition,
+            on_pop,
+            on_forward,
+            pop_on_escape,
+            buttons,
+            touch,
+            ring,
+            back_icon,
+            palette,
+        } = self;
+        let style = palette.unwrap_or_else(|| cx.global::<Style>().clone());
+        let backing = style.main;
+        let look = Look {
+            style,
+            touch,
+            ring,
+            back_icon,
+        };
+        let animate = motion::animate(cx);
+        let tag = page
+            .as_ref()
+            .map(|page| page.tag.clone())
+            .unwrap_or_default();
+        let moves =
+            window.use_keyed_state(ElementId::Name(format!("{id}-moves").into()), cx, |_, _| {
+                Moves::default()
+            });
+        let own = moves.update(cx, |moves, _| moves.follow(&tag, depth, animate));
+        let transition = transition.unwrap_or(own);
+        if transition.is_some() {
+            motion::next_frame(window);
+        }
+        let pop = on_pop.filter(|_| depth > 0);
+        let shown = page
+            .map(|page| page.build(&id, pop.clone(), buttons, &look, cx))
+            .unwrap_or_else(|| div().into_any_element());
+        let leaving = leaving.filter(|_| transition.is_some());
+        let selector = id.clone();
+        let root = div()
+            .id(ElementId::Name(id.clone()))
+            .debug_selector(move || selector.to_string())
+            .relative()
+            .size_full()
+            .min_w_0()
+            .min_h_0();
+        navigation_keys(root, pop, on_forward, pop_on_escape)
+            .child(stack(&id, shown, leaving, transition, backing))
+    }
+}
+
+/// A header's height, for content under a frosted header to keep room
+/// for it.
+pub fn header_room(touch: bool) -> f32 {
+    size::header_height(touch)
+}

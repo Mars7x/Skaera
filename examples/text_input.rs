@@ -1,14 +1,14 @@
-//! Two `skaero::widgets::TextInput` fields, each in a framed box: a plain one and a
+//! Two `skaera::widgets::TextInput` fields, each in a framed box: a plain one and a
 //! password. The field draws only its line; the box around it, and the
 //! border that shows which one has the keyboard, are the caller's.
 //!
 //! Tab moves between them. Enter in either shows what was entered; Escape
 //! clears the field.
 //!
-//! `cargo run -p skaero-examples --example text_input`
+//! `cargo run -p skaera-examples --example text_input`
 
-use skaero::widgets::{TextInput, TextInputEvent};
-use skaero::{
+use skaera::widgets::{TextInput, TextInputEvent};
+use skaera::{
     App, Application, Bounds, Context, Entity, FocusHandle, Focusable, KeyBinding, SharedString,
     Subscription, Window, WindowBounds, WindowOptions, actions, div, prelude::*, px, rgb, size,
 };

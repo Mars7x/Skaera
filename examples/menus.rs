@@ -9,14 +9,14 @@
 //! and the arrows go everywhere, with the focus ring; Escape closes a
 //! menu and gives its button the focus back.
 //!
-//! `cargo run -p skaero-examples --example menus`
+//! `cargo run -p skaera-examples --example menus`
 
-use skaero::widgets::menu::ContextRequest;
-use skaero::widgets::{
+use skaera::widgets::menu::ContextRequest;
+use skaera::widgets::{
     ContextMenuArea, Menu, MenuButton, MenuItem, Popover, PopoverMenu, ShortcutLabel, SplitButton,
     Style, Toggle, ToggleGroup, focus::Ring,
 };
-use skaero::{
+use skaera::{
     App, Application, Bounds, Context, FontWeight, SharedString, Window, WindowBounds,
     WindowOptions, div, prelude::*, px, size,
 };
@@ -227,7 +227,7 @@ impl Gallery {
             .child(statuses.build_with(style, |index, toggle| {
                 ring.control(
                     toggle,
-                    skaero::ElementId::Name(format!("status-{index}").into()),
+                    skaera::ElementId::Name(format!("status-{index}").into()),
                     9999.,
                     cx,
                 )
@@ -244,7 +244,7 @@ impl Render for Gallery {
         let sort = MenuButton::new("sort")
             .label(SORTS[self.sort])
             .menu_label("Sort")
-            .align(skaero::widgets::menu::Align::Start)
+            .align(skaera::widgets::menu::Align::Start)
             .menu(
                 Menu::new().items(SORTS.iter().enumerate().map(|(index, name)| {
                     MenuItem::radio(name.to_lowercase(), *name, self.sort == index)
@@ -315,7 +315,7 @@ impl Render for Gallery {
             div()
                 .id(("file", index))
                 .tab_index(0)
-                .role(skaero::Role::ListItem)
+                .role(skaera::Role::ListItem)
                 .aria_label(*name)
                 .w(px(120.))
                 .h(px(96.))
@@ -382,7 +382,7 @@ impl Render for Gallery {
             )
             .child(context_menu)
             .on_key_down(
-                cx.listener(|this, event: &skaero::KeyDownEvent, window, cx| {
+                cx.listener(|this, event: &skaera::KeyDownEvent, window, cx| {
                     let stroke = &event.keystroke;
                     if stroke.key == "tab" && !stroke.modifiers.control && !stroke.modifiers.alt {
                         if stroke.modifiers.shift {
@@ -398,7 +398,7 @@ impl Render for Gallery {
                 }),
             )
             .on_mouse_down(
-                skaero::MouseButton::Left,
+                skaera::MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
                     this.keyboard = false;
                     cx.notify();
@@ -410,9 +410,9 @@ impl Render for Gallery {
 
 fn main() {
     Application::new()
-        .with_assets(skaero::widgets::icons::Assets)
+        .with_assets(skaera::widgets::icons::Assets)
         .run(|cx: &mut App| {
-            skaero::widgets::init(cx, skaero::widgets::Desktop::read());
+            skaera::widgets::init(cx, skaera::widgets::Desktop::read());
             let bounds = Bounds::centered(None, size(px(900.), px(620.)), cx);
             cx.open_window(
                 WindowOptions {

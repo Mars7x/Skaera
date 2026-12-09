@@ -16,7 +16,7 @@ and GLES sections no longer apply here.
 
 ## Changes
 
-**Vulkan on Linux only** (commit `fb610ee`, "Linux Wayland only"). Skaero
+**Vulkan on Linux only** (commit `fb610ee`, "Linux Wayland only"). Skaera
 runs only on Wayland, so only the Vulkan backend is built.
 - The Metal backend (`src/metal/`) and WebGL (`src/gles/web.rs`,
   `CANVAS_ID`) are gone.
@@ -30,7 +30,7 @@ runs only on Wayland, so only the Vulkan backend is built.
 only with `--cfg gles`, which nothing sets, so it was never compiled. It is
 gone, with its `cfg(gles)` dependencies (`khronos-egl`, `glow`,
 `libloading`, naga's `glsl-out`) and the `check-cfg` that declared it;
-`src/lib.rs` always uses `vulkan/mod.rs`, and `skaero-core` loses its
+`src/lib.rs` always uses `vulkan/mod.rs`, and `skaera-core` loses its
 `cfg(gles)` declaration and the `Send` impl only GLES needed.
 
 **dma-buf export and import**, for handing frames to the compositor without
@@ -58,7 +58,7 @@ a copy and drawing other processes' frames (commits `b7dd584`, `510b151`,
 docs and images (when the crate moved to `vendor/`).
 
 **Surface formats follow the colour space, and can change** (phase 7, HDR).
-Skaero's windows don't use Vulkan surfaces (`skaero-render`'s `frames.rs`), but
+Skaera's windows don't use Vulkan surfaces (`skaera-render`'s `frames.rs`), but
 the swapchain path stays sound for anything that does:
 - `ColorSpace` (`src/lib.rs`) gains `ExtendedLinear` (scRGB: 16-bit float
   with `EXTENDED_SRGB_LINEAR_EXT`) and `PassThroughFloat` (16-bit float with
@@ -77,6 +77,6 @@ the swapchain path stays sound for anything that does:
 **`Context::dma_buf_linear_supported(format)`** (`src/vulkan/dma_buf.rs`,
 phase 7): whether a format can be drawn into and exported as a linear
 dma-buf, which `create_texture` with `ExternalMemorySource::Dma(None)`
-makes and otherwise fails outright on. Skaero checks it before making
+makes and otherwise fails outright on. Skaera checks it before making
 16-bit float frames for HDR where no tiled layout is shared with the
 compositor.

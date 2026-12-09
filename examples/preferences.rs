@@ -2,15 +2,15 @@
 //! pages with their list down its side (a sheet with tabs, in a narrow
 //! window).
 //!
-//! `cargo run -p skaero-examples --example preferences`
+//! `cargo run -p skaera-examples --example preferences`
 
-use skaero::widgets::motion::{self, Presence};
-use skaero::widgets::preferences::PageTab;
-use skaero::widgets::{
+use skaera::widgets::motion::{self, Presence};
+use skaera::widgets::preferences::PageTab;
+use skaera::widgets::{
     ActionRow, ButtonRole, ButtonRow, ComboRow, EntryRow, Footnote, PreferencesDialog,
     PreferencesGroup, PreferencesPage, Style, SwitchRow, TextInput,
 };
-use skaero::{
+use skaera::{
     App, Application, Bounds, Context, Entity, Pixels, SharedString, Window, WindowBounds,
     WindowOptions, div, prelude::*, px, size,
 };
@@ -180,9 +180,9 @@ impl Render for Example {
 
 fn main() {
     Application::new()
-        .with_assets(skaero::widgets::icons::Assets)
+        .with_assets(skaera::widgets::icons::Assets)
         .run(|cx: &mut App| {
-            skaero::widgets::init(cx, skaero::widgets::Desktop::read());
+            skaera::widgets::init(cx, skaera::widgets::Desktop::read());
             let bounds = Bounds::centered(None, size(px(820.), px(720.)), cx);
             cx.open_window(
                 WindowOptions {

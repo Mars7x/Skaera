@@ -7,15 +7,15 @@
 //! to the window's foot. Tab and the arrows go everywhere, with the focus
 //! ring; Escape and Alt+Left go back.
 //!
-//! `cargo run -p skaero-examples --example navigation`
+//! `cargo run -p skaera-examples --example navigation`
 
-use skaero::widgets::navigation::{breakpoints, path_bar};
-use skaero::widgets::{
+use skaera::widgets::navigation::{breakpoints, path_bar};
+use skaera::widgets::{
     Clamp, InlineViewSwitcher, NavigationPage, NavigationSplitView, NavigationView, PathBar,
     PathSegment, Sidebar, SidebarItem, SidebarSection, Style, TextInput, ViewSwitcher,
     ViewSwitcherBar, ViewSwitcherItem, focus::Ring,
 };
-use skaero::{
+use skaera::{
     App, Application, Bounds, Context, Entity, Focusable, FontWeight, ScrollHandle, SharedString,
     Window, WindowBounds, WindowOptions, div, prelude::*, px, size,
 };
@@ -154,7 +154,7 @@ impl Gallery {
     fn pages(&self, style: &Style, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let titles = ["Accounts", "Steam", "Family sharing"];
         let deeper = (self.depth + 1 < titles.len()).then(|| {
-            skaero::widgets::Button::new("deeper")
+            skaera::widgets::Button::new("deeper")
                 .label(format!("Open {}", titles[self.depth + 1]))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.depth += 1;
@@ -200,11 +200,11 @@ impl Gallery {
         let field = cx.new(|cx| TextInput::new(text, "", cx).label("Location"));
         cx.subscribe(
             &field,
-            |this, _, event: &skaero::widgets::TextInputEvent, cx| {
+            |this, _, event: &skaera::widgets::TextInputEvent, cx| {
                 if matches!(
                     event,
-                    skaero::widgets::TextInputEvent::Submitted
-                        | skaero::widgets::TextInputEvent::Cancelled
+                    skaera::widgets::TextInputEvent::Submitted
+                        | skaera::widgets::TextInputEvent::Cancelled
                 ) {
                     this.location = None;
                     cx.notify();
@@ -337,7 +337,7 @@ impl Render for Gallery {
                     .on_show_sidebar(update(cx, |this| this.show_content = false)),
             )
             .on_key_down(
-                cx.listener(|this, event: &skaero::KeyDownEvent, window, cx| {
+                cx.listener(|this, event: &skaera::KeyDownEvent, window, cx| {
                     let stroke = &event.keystroke;
                     if stroke.key == "tab" && !stroke.modifiers.control && !stroke.modifiers.alt {
                         if stroke.modifiers.shift {
@@ -353,7 +353,7 @@ impl Render for Gallery {
                 }),
             )
             .on_mouse_down(
-                skaero::MouseButton::Left,
+                skaera::MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
                     this.keyboard = false;
                     cx.notify();
@@ -376,9 +376,9 @@ fn muted_line(n: usize, style: &Style) -> impl IntoElement {
 
 fn main() {
     Application::new()
-        .with_assets(skaero::widgets::icons::Assets)
+        .with_assets(skaera::widgets::icons::Assets)
         .run(|cx: &mut App| {
-            skaero::widgets::init(cx, skaero::widgets::Desktop::read());
+            skaera::widgets::init(cx, skaera::widgets::Desktop::read());
             path_bar::bind_keys(cx, "Gallery");
             let bounds = Bounds::centered(None, size(px(980.), px(680.)), cx);
             cx.open_window(

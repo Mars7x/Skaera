@@ -1,0 +1,29 @@
+[package]
+name = "skaera"
+version = "0.1.0"
+edition = "2024"
+description = "Skaera, a Wayland UI toolkit: the core and the widget set behind one name"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+doctest = false
+
+[lints]
+workspace = true
+
+[features]
+# Test contexts, the test platform and `#[skaera::test]`'s helpers, plus the
+# widgets' test helpers.
+test-support = ["skaera-core/test-support", "skaera-widgets/test-support"]
+# Motion's clock stands still until a test moves it on; for an app's tests
+# only, never for a build that runs.
+frozen-clock = ["skaera-widgets/frozen-clock"]
+
+[dependencies]
+skaera-core = { path = "../skaera-core" }
+# The platform apps run on, and the renderer it draws with: wired in by
+# `skaera::Application`.
+skaera-wayland = { path = "../skaera-wayland" }
+skaera-widgets = { path = "../skaera-widgets" }

@@ -1,9 +1,9 @@
 # Images
 
 `img(...)` draws pictures from files, embedded assets and bytes in memory
-through one shared loader in `crates/skaero-core/src/images/`. It decodes
+through one shared loader in `crates/skaera-core/src/images/`. It decodes
 each picture at the size it's shown, off the main thread, into one cache
-with a memory budget. The decoders are in `crates/skaero-decode/`, which
+with a memory budget. The decoders are in `crates/skaera-decode/`, which
 has no UI dependencies, and everything not compiled into the app is decoded
 in sandboxed worker processes (`docs/sandboxing.md`).
 
@@ -29,10 +29,10 @@ the version both `image` 0.25.8 and `jxl` use, so there's one copy).
 
 ## Decoding
 
-`skaero::decode_image(bytes, target)` is public, for apps that decode on
+`skaera::decode_image(bytes, target)` is public, for apps that decode on
 their own threads; it decodes in a sandboxed worker, and
 `decode_trusted_image` in-process, for bytes compiled into the app. Under
-them, `skaero_decode::decode_image` (and `decode_first_frame`, for a still
+them, `skaera_decode::decode_image` (and `decode_first_frame`, for a still
 of an animation) sniffs the format from the first bytes, then:
 
 1. decodes at full size;
@@ -150,22 +150,22 @@ app caches views; if one does, give its pictures a budget to match.
 Aera's previews don't move onto the loader: it decodes every file in its
 own sandboxed worker (one process per file, seccomp, re-executing itself),
 in `aera-core`, which has no UI dependency. Inside that worker, PNG, JPEG,
-WebP, GIF and now JPEG XL go through `skaero_decode::decode_first_frame`,
+WebP, GIF and now JPEG XL go through `skaera_decode::decode_first_frame`,
 so its previews get colour profiles converted to sRGB and scaling in
 linear light. Its HEIC, AVIF, video, camera-raw, executable-icon and SVG
 previews stay its own. Its worker's memory limit for thumbnails rose from
 256 to 512 MiB, as scaling in linear light takes a 16-bit copy of the
-whole photo. Aera also calls `skaero::sandbox::dispatch()` first, for the
+whole photo. Aera also calls `skaera::sandbox::dispatch()` first, for the
 pictures it shows through `img()`.
 
 ## Benchmark
 
-`cargo run --release -p skaero-examples --example image_grid` opens a
+`cargo run --release -p skaera-examples --example image_grid` opens a
 1280 × 800 grid of 400 pictures (1600 × 2400 JPEG covers, 2400 × 1600 PNG
 photos, 1000 × 1500 WebP covers, SVGs and small JPEG XLs), times the first
 screen, scrolls to the end a screen a frame, and prints memory. `--full`
 loads through a `retain_all` image cache instead, as `img()` did before.
-`--workers N` sizes the sandbox's pool; `SKAERO_NO_SANDBOX=1` decodes
+`--workers N` sizes the sandbox's pool; `SKAERA_NO_SANDBOX=1` decodes
 in-process. The table below is in-process; `docs/sandboxing.md` compares
 the sandbox.
 
@@ -182,7 +182,7 @@ which the allocator keeps.
 
 ## Tests
 
-- `crates/skaero-decode/tests/decoding.rs`: each format's size, scaling,
+- `crates/skaera-decode/tests/decoding.rs`: each format's size, scaling,
   alpha, animation frames and delays, an animation's first frame alone,
   EXIF orientation, ICC conversion, SVG at any size, errors, and HDR: PQ and
   HLG JPEG XLs (`hdr_pq.jxl`, `hdr_hlg.jxl`, made with ffmpeg's libjxl)
@@ -190,11 +190,11 @@ which the allocator keeps.
   are made in the test where an encoder exists; `tests/fixtures/` holds a
   lossless JPEG XL, a five-frame JPEG XL from jxl-rs's test data, and an
   animated WebP.
-- `crates/skaero-decode/tests/sandbox.rs`: the same decoders through
+- `crates/skaera-decode/tests/sandbox.rs`: the same decoders through
   sandboxed workers (`docs/sandboxing.md`).
 - `images/loader.rs`: size buckets, reuse of close sizes, newest first,
   cancellation, eviction order, on-screen protection, failure retry, probes,
   and two tests drawing `img()` in a test window.
-- `skaero-decode`'s `resize.rs`, `color.rs` and `decode.rs`: linear-light
+- `skaera-decode`'s `resize.rs`, `color.rs` and `decode.rs`: linear-light
   averaging, alpha without colour bleed, profile conversion, and an SVG
   that can't draw a local file into itself.

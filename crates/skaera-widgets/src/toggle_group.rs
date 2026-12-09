@@ -1,0 +1,467 @@
+//! A toggle group, as libadwaita's `AdwToggleGroup`: a few [`Toggle`]s side
+//! by side in a rounded track, one active.
+//!
+//! The active toggle fills in place, fading in where it is; nothing slides
+//! between toggles. Each lights under the pointer and springs on a press,
+//! as the chips do ([`crate::Button`]).
+//!
+//! Screen readers hear a radio group (named by [`ToggleGroup::label`]) of
+//! radio buttons, each saying whether it's the active one and its place in
+//! the group. Each toggle is a Tab stop; with [`ToggleGroup::on_activate`],
+//! the arrow keys move to the toggle before or after (wrapping round) and
+//! make it active, and Home and End go to the first and last, as in a GTK
+//! radio group. Enter and Space activate the focused toggle.
+
+use crate::button::rim;
+use crate::press::{Fill, ROUND, rimmed_press_fill};
+use crate::style::{Style, text};
+use skaera::prelude::*;
+use skaera::{App, Div, SharedString, Stateful, Window, div, px, transparent_black};
+use std::rc::Rc;
+
+type ActivateHandler = Rc<dyn Fn(&usize, &mut Window, &mut App) + 'static>;
+
+/// One choice in a [`ToggleGroup`], as libadwaita's `AdwToggle`: its name
+/// (its element id and debug selector too) and what it reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Toggle {
+    pub name: SharedString,
+    pub label: SharedString,
+}
+
+impl Toggle {
+    pub fn new(name: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
+        Toggle {
+            name: name.into(),
+            label: label.into(),
+        }
+    }
+}
+
+/// A toggle group: its toggles, which one's active, and what activating one
+/// does.
+#[derive(IntoElement)]
+pub struct ToggleGroup {
+    id: SharedString,
+    label: Option<SharedString>,
+    toggles: Vec<Toggle>,
+    active: usize,
+    on_activate: Option<ActivateHandler>,
+}
+
+impl ToggleGroup {
+    pub fn new(id: impl Into<SharedString>) -> Self {
+        ToggleGroup {
+            id: id.into(),
+            label: None,
+            toggles: Vec::new(),
+            active: 0,
+            on_activate: None,
+        }
+    }
+
+    /// Adds a toggle, after any earlier one.
+    pub fn toggle(mut self, toggle: Toggle) -> Self {
+        self.toggles.push(toggle);
+        self
+    }
+
+    /// What screen readers call the group: what's being chosen.
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// Which toggle is active, counting from 0; past the last, none is.
+    pub fn active(mut self, index: usize) -> Self {
+        self.active = index;
+        self
+    }
+
+    /// What activating a toggle does (a click, Enter or Space, or an arrow
+    /// key moving to it): called with its index. Taken by reference, so
+    /// `cx.listener` makes one. Without it, the arrow keys are left to the
+    /// app.
+    pub fn on_activate(
+        mut self,
+        handler: impl Fn(&usize, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_activate = Some(Rc::new(handler));
+        self
+    }
+
+    /// The group drawn in `style`.
+    pub fn build(self, style: &Style) -> Stateful<Div> {
+        self.build_with(style, |_, toggle| toggle)
+    }
+
+    /// The group drawn in `style`, each toggle passed through `each` (with
+    /// its index) on its way in: for an app to give it a focus ring
+    /// ([`crate::focus::Ring::control`]), a width, or a handler of its own.
+    pub fn build_with(
+        self,
+        style: &Style,
+        mut each: impl FnMut(usize, Stateful<Div>) -> Stateful<Div>,
+    ) -> Stateful<Div> {
+        let ToggleGroup {
+            id,
+            label,
+            toggles,
+            active,
+            on_activate,
+        } = self;
+        let count = toggles.len();
+        let toggles = toggles.into_iter().enumerate().map(|(index, toggle)| {
+            let Toggle { name, label } = toggle;
+            let chosen = index == active;
+            let element = div()
+                .id(name.clone())
+                .tab_index(0)
+                .role(skaera::Role::RadioButton)
+                .aria_label(label.clone())
+                .aria_toggled(if chosen {
+                    skaera::Toggled::True
+                } else {
+                    skaera::Toggled::False
+                })
+                .aria_position_in_set(index + 1)
+                .aria_size_of_set(count)
+                .relative()
+                // As wide as its label, sharing out any room the track has
+                // spare; squeezed, never past the track (its label
+                // truncates).
+                .flex_auto()
+                .min_w_0()
+                .h(px(28.))
+                .px(px(6.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .text_size(text::SECONDARY.px())
+                .text_color(if chosen {
+                    style.text
+                } else {
+                    style.muted
+                })
+                .when(!chosen, |toggle| {
+                    let text = style.text;
+                    toggle.hover(move |toggle| toggle.text_color(text))
+                })
+                // On glass the active one has a rim, drawn with its fill so
+                // a press shrinks both together.
+                .child(rimmed_press_fill(
+                    name.to_string(),
+                    Fill {
+                        rest: if chosen {
+                            style.selected
+                        } else {
+                            transparent_black()
+                        },
+                        hover: if chosen {
+                            style.selected
+                        } else {
+                            style.fill
+                        },
+                        pressed: style.window_button_hover,
+                        radius: ROUND,
+                        spring: true,
+                    },
+                    style.rim.filter(|_| chosen),
+                ))
+                .child(div().relative().truncate().child(label))
+                .when_some(on_activate.clone(), |toggle, activate| {
+                    let keys = activate.clone();
+                    toggle
+                        .on_click(move |_, window, cx| activate(&index, window, cx))
+                        .on_key_down(move |event, window, cx| {
+                            if event.keystroke.modifiers.modified() {
+                                return;
+                            }
+                            let last = count.saturating_sub(1);
+                            let to = match event.keystroke.key.as_str() {
+                                "left" | "up" => {
+                                    if index == 0 {
+                                        last
+                                    } else {
+                                        index - 1
+                                    }
+                                }
+                                "right" | "down" => {
+                                    if index == last {
+                                        0
+                                    } else {
+                                        index + 1
+                                    }
+                                }
+                                "home" => 0,
+                                "end" => last,
+                                _ => return,
+                            };
+                            cx.stop_propagation();
+                            move_focus(index, to, window);
+                            keys(&to, window, cx);
+                        })
+                });
+            each(index, element)
+        });
+        div()
+            .id(id)
+            .role(skaera::Role::RadioGroup)
+            .when_some(label, |group, label| group.aria_label(label))
+            .p(px(3.))
+            .flex()
+            .gap(px(2.))
+            .rounded_full()
+            // The palette's inset and selected fills: on glass they're
+            // washes, so the blur behind shows through the track.
+            .bg(style.inset)
+            .map(|track| rim(track, style))
+            .children(toggles.collect::<Vec<_>>())
+    }
+}
+
+/// Moves the keyboard focus from the toggle at `from` to the one at `to`.
+/// The toggles are Tab stops one after another, so it steps through the
+/// window's tab order, whatever focus handles the app has given them (its
+/// focus ring's, say).
+fn move_focus(from: usize, to: usize, window: &mut Window) {
+    if to > from {
+        (from..to).for_each(|_| window.focus_next());
+    } else {
+        (to..from).for_each(|_| window.focus_prev());
+    }
+}
+
+impl RenderOnce for ToggleGroup {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        self.build(cx.global::<Style>())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use skaera::{
+        Context, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Render, TestAppContext,
+    };
+
+    struct Choice {
+        chosen: usize,
+    }
+
+    impl Render for Choice {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let style = cx.global::<Style>().clone();
+            let view = cx.entity().downgrade();
+            div().w(px(300.)).child(
+                ToggleGroup::new("clicks")
+                    .label("Open items with")
+                    .toggle(Toggle::new("single", "Single click"))
+                    .toggle(Toggle::new("double", "Double click"))
+                    .toggle(Toggle::new("hover", "Hover"))
+                    .active(self.chosen)
+                    .on_activate(move |&index, _, cx| {
+                        view.update(cx, |choice, cx| {
+                            choice.chosen = index;
+                            cx.notify();
+                        })
+                        .ok();
+                    })
+                    .build_with(&style, |index, toggle| {
+                        toggle.debug_selector(move || format!("segment-{index}"))
+                    }),
+            )
+        }
+    }
+
+    #[skaera::test]
+    fn a_click_on_a_toggle_activates_it(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            cx.set_global(Style::for_scheme(
+                "Inter".into(),
+                false,
+                crate::style::DEFAULT_ACCENT,
+            ))
+        });
+        let (view, window) = cx.add_window_view(|_, _| Choice { chosen: 0 });
+        window.run_until_parked();
+        let first = window.debug_bounds("segment-0").unwrap();
+        let second = window.debug_bounds("segment-1").unwrap();
+        // The two share the track evenly.
+        assert_eq!(first.size, second.size);
+        let at = second.center();
+        window.simulate_event(MouseDownEvent {
+            button: MouseButton::Left,
+            position: at,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+            first_mouse: false,
+        });
+        window.simulate_event(MouseUpEvent {
+            button: MouseButton::Left,
+            position: at,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+        });
+        window.run_until_parked();
+        view.read_with(window, |choice, _| assert_eq!(choice.chosen, 1));
+    }
+
+    struct Narrow;
+
+    impl Render for Narrow {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let style = cx.global::<Style>().clone();
+            div().w(px(220.)).child(
+                ToggleGroup::new("status")
+                    .toggle(Toggle::new("online", "Online"))
+                    .toggle(Toggle::new("away", "Away"))
+                    .toggle(Toggle::new("busy", "Busy"))
+                    .toggle(Toggle::new("offline", "Offline"))
+                    .active(3)
+                    .build_with(&style, |index, segment| {
+                        segment.debug_selector(move || format!("status-{index}"))
+                    })
+                    .debug_selector(|| "status".into()),
+            )
+        }
+    }
+
+    #[skaera::test]
+    fn toggles_stay_inside_a_narrow_track(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            cx.set_global(Style::for_scheme(
+                "Inter".into(),
+                false,
+                crate::style::DEFAULT_ACCENT,
+            ))
+        });
+        let (_, window) = cx.add_window_view(|_, _| Narrow);
+        window.run_until_parked();
+        let track = window.debug_bounds("status").unwrap();
+        let last = window.debug_bounds("status-3").unwrap();
+        assert!(track.right() <= px(220.) + px(0.5), "{track:?}");
+        assert!(last.right() <= track.right(), "{last:?} past {track:?}");
+    }
+
+    struct Loose;
+
+    impl Render for Loose {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let style = cx.global::<Style>().clone();
+            // In a row whose end sizes to what it holds, as a settings row's.
+            div().w(px(600.)).flex().child(div().flex_1()).child(
+                ToggleGroup::new("open")
+                    .toggle(Toggle::new("single", "Single click"))
+                    .toggle(Toggle::new("double", "Double click"))
+                    // Each its own width, as Aera gives them.
+                    .build_with(&style, |index, segment| {
+                        segment
+                            .debug_selector(move || format!("open-{index}"))
+                            .flex_none()
+                            .w(px(104.))
+                    })
+                    .flex_none(),
+            )
+        }
+    }
+
+    #[skaera::test]
+    fn a_toggle_given_a_width_keeps_it(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            cx.set_global(Style::for_scheme(
+                "Inter".into(),
+                false,
+                crate::style::DEFAULT_ACCENT,
+            ))
+        });
+        let (_, window) = cx.add_window_view(|_, _| Loose);
+        window.run_until_parked();
+        for selector in ["open-0", "open-1"] {
+            let segment = window.debug_bounds(selector).unwrap();
+            assert_eq!(segment.size.width, px(104.), "{segment:?}");
+        }
+    }
+
+    fn open_choice(
+        cx: &mut TestAppContext,
+    ) -> (skaera::Entity<Choice>, &mut skaera::VisualTestContext) {
+        cx.update(|cx| {
+            cx.set_global(Style::for_scheme(
+                "Inter".into(),
+                false,
+                crate::style::DEFAULT_ACCENT,
+            ))
+        });
+        let (view, window) = cx.add_window_view(|_, _| Choice { chosen: 0 });
+        window.run_until_parked();
+        (view, window)
+    }
+
+    #[skaera::test]
+    fn screen_readers_hear_a_radio_group(cx: &mut TestAppContext) {
+        use crate::a11y_tests::{all, find};
+        use skaera::{Role, Toggled};
+        let (_, window) = open_choice(cx);
+        let nodes = window.a11y_tree();
+        let group = find(&nodes, Role::RadioGroup, "Open items with");
+        assert_eq!(group.children().len(), 3);
+        let toggles = all(&nodes, Role::RadioButton);
+        assert_eq!(toggles.len(), 3);
+        let single = find(&nodes, Role::RadioButton, "Single click");
+        assert_eq!(single.toggled(), Some(Toggled::True));
+        assert_eq!(
+            (single.position_in_set(), single.size_of_set()),
+            (Some(1), Some(3))
+        );
+        let hover = find(&nodes, Role::RadioButton, "Hover");
+        assert_eq!(hover.toggled(), Some(Toggled::False));
+        assert_eq!(hover.position_in_set(), Some(3));
+        // Each is a Tab stop, pressed by a click (Enter and Space).
+        assert!(toggles.iter().all(|toggle| {
+            toggle.supports_action(skaera::AccessibleAction::Focus)
+                && toggle.supports_action(skaera::AccessibleAction::Click)
+        }));
+    }
+
+    #[skaera::test]
+    fn arrows_move_along_the_group_and_activate(cx: &mut TestAppContext) {
+        use crate::a11y_tests::focused;
+        use skaera::Role;
+        let (view, window) = open_choice(cx);
+        let chosen =
+            |window: &mut skaera::VisualTestContext| view.read_with(window, |c, _| c.chosen);
+        window.update(|window, _| window.focus_next());
+        assert_eq!(
+            focused(window),
+            Some((Role::RadioButton, "Single click".into()))
+        );
+        window.simulate_keystrokes("right");
+        assert_eq!(chosen(window), 1);
+        assert_eq!(
+            focused(window),
+            Some((Role::RadioButton, "Double click".into()))
+        );
+        window.simulate_keystrokes("down");
+        assert_eq!(chosen(window), 2);
+        // Past the last, round to the first; before the first, the last.
+        window.simulate_keystrokes("right");
+        assert_eq!(chosen(window), 0);
+        assert_eq!(
+            focused(window),
+            Some((Role::RadioButton, "Single click".into()))
+        );
+        window.simulate_keystrokes("left");
+        assert_eq!(chosen(window), 2);
+        assert_eq!(focused(window), Some((Role::RadioButton, "Hover".into())));
+        window.simulate_keystrokes("home");
+        assert_eq!(chosen(window), 0);
+        window.simulate_keystrokes("end");
+        assert_eq!(chosen(window), 2);
+        // Space on another toggle, reached by Tab, activates it.
+        window.update(|window, _| window.focus_prev());
+        window.simulate_keystrokes("space");
+        assert_eq!(chosen(window), 1);
+    }
+}

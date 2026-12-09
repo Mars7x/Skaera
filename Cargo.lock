@@ -2681,16 +2681,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "56199f7ddabf13fe5074ce809e7d3f42b42ae711800501b5b16ea82ad029c39d"
 
 [[package]]
-name = "skaero"
+name = "skaera"
 version = "0.1.0"
 dependencies = [
- "skaero-core",
- "skaero-wayland",
- "skaero-widgets",
+ "skaera-core",
+ "skaera-wayland",
+ "skaera-widgets",
 ]
 
 [[package]]
-name = "skaero-core"
+name = "skaera-core"
 version = "0.1.0"
 dependencies = [
  "accesskit",
@@ -2721,8 +2721,8 @@ dependencies = [
  "rustc-hash 2.1.1",
  "serde",
  "serde_json",
- "skaero-decode",
- "skaero-macros",
+ "skaera-decode",
+ "skaera-macros",
  "slotmap",
  "smallvec",
  "smol",
@@ -2734,7 +2734,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "skaero-decode"
+name = "skaera-decode"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
@@ -2757,26 +2757,26 @@ dependencies = [
 ]
 
 [[package]]
-name = "skaero-examples"
+name = "skaera-examples"
 version = "0.1.0"
 dependencies = [
  "env_logger",
  "image",
- "skaero",
+ "skaera",
 ]
 
 [[package]]
-name = "skaero-macros"
+name = "skaera-macros"
 version = "0.1.0"
 dependencies = [
  "proc-macro2",
  "quote",
- "skaero",
+ "skaera",
  "syn 2.0.106",
 ]
 
 [[package]]
-name = "skaero-render"
+name = "skaera-render"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -2790,12 +2790,12 @@ dependencies = [
  "naga",
  "parking_lot",
  "profiling",
- "skaero-core",
- "skaero-decode",
+ "skaera-core",
+ "skaera-decode",
 ]
 
 [[package]]
-name = "skaero-wayland"
+name = "skaera-wayland"
 version = "0.1.0"
 dependencies = [
  "accesskit",
@@ -2813,8 +2813,8 @@ dependencies = [
  "log",
  "raw-window-handle",
  "rustix 1.1.2",
- "skaero-core",
- "skaero-render",
+ "skaera-core",
+ "skaera-render",
  "smol",
  "strum 0.27.2",
  "url",
@@ -2826,13 +2826,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "skaero-widgets"
+name = "skaera-widgets"
 version = "0.1.0"
 dependencies = [
  "ashpd",
  "async-io",
  "futures-lite",
- "skaero-core",
+ "skaera-core",
  "unicode-segmentation",
 ]
 

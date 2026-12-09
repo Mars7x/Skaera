@@ -4,15 +4,15 @@
 //! the keyboard shortcuts dialog (Ctrl+? opens it too). Narrow the window
 //! to a phone's width and the form and shortcuts become bottom sheets.
 //!
-//! `cargo run -p skaero-examples --example dialogs`
+//! `cargo run -p skaera-examples --example dialogs`
 
-use skaero::widgets::dialog::Choice;
-use skaero::widgets::motion::{self, Presence};
-use skaero::widgets::{
+use skaera::widgets::dialog::Choice;
+use skaera::widgets::motion::{self, Presence};
+use skaera::widgets::{
     AlertDialog, Button, ComparedFile, Dialog, Entry, ResponseAppearance, ShortcutsDialog,
     ShortcutsItem, ShortcutsSection, Style, TextInput, Toast, ToastOverlay, Toasts,
 };
-use skaero::{
+use skaera::{
     App, Application, Bounds, Context, Entity, Focusable, KeyBinding, SharedString, Window,
     WindowBounds, WindowOptions, actions, div, prelude::*, px, size,
 };
@@ -99,7 +99,7 @@ impl Render for Example {
         if self.shown.sync(self.open.as_ref(), motion::animate(cx)) {
             motion::next_frame(window);
         }
-        let copying = cx.listener(|this: &mut Example, _: &skaero::ClickEvent, _, cx| {
+        let copying = cx.listener(|this: &mut Example, _: &skaera::ClickEvent, _, cx| {
             this.progress = (this.progress + 0.2) % 1.;
             let toast = Toast::new("Copying 12 items to Games")
                 .detail("Celeste, 1.2 GB of 4.1 GB")
@@ -211,7 +211,7 @@ impl Render for Example {
         });
         let open = |open: Open| {
             cx.listener(
-                move |this: &mut Example, _: &skaero::ClickEvent, window, cx| {
+                move |this: &mut Example, _: &skaera::ClickEvent, window, cx| {
                     this.show(open, window, cx)
                 },
             )
@@ -280,9 +280,9 @@ impl Render for Example {
 
 fn main() {
     Application::new()
-        .with_assets(skaero::widgets::icons::Assets)
+        .with_assets(skaera::widgets::icons::Assets)
         .run(|cx: &mut App| {
-            skaero::widgets::init(cx, skaero::widgets::Desktop::read());
+            skaera::widgets::init(cx, skaera::widgets::Desktop::read());
             // Ctrl+?, which arrives as Ctrl+Shift+/ on most layouts.
             cx.bind_keys([
                 KeyBinding::new("ctrl-?", ShowShortcuts, Some("DialogsExample")),

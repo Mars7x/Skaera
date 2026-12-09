@@ -1,0 +1,936 @@
+//! The structure and navigation widgets' tests: layout, callbacks, keys,
+//! what screen readers hear, and collapsing at a phone's width.
+
+use super::*;
+use crate::a11y_tests::{all, find, focused};
+use crate::style::Style;
+use skaera::prelude::*;
+use skaera::{
+    Context, Modifiers, MouseButton, Render, Role, ScrollHandle, TestAppContext, VisualTestContext,
+    Window, div, px, size,
+};
+
+fn style(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme(
+            "Inter".into(),
+            false,
+            crate::style::DEFAULT_ACCENT,
+        ));
+        // Pages change at once unless a test says otherwise.
+        cx.set_animations_enabled(false);
+    });
+}
+
+/// Moves the keyboard focus on, Tab by Tab, to the node with `role` called
+/// `label`.
+fn focus_on(window: &mut VisualTestContext, role: Role, label: &str) {
+    for _ in 0..30 {
+        if focused(window) == Some((role, label.to_owned())) {
+            return;
+        }
+        window.update(|window, _| window.focus_next());
+        window.run_until_parked();
+    }
+    panic!("no {role:?} called {label:?} to focus");
+}
+
+/// A window `width` points wide holding `view`.
+fn open<V: Render + 'static>(
+    cx: &mut TestAppContext,
+    width: f32,
+    view: impl FnOnce(&mut Window, &mut Context<V>) -> V,
+) -> (skaera::Entity<V>, &mut VisualTestContext) {
+    style(cx);
+    let (view, window) = cx.add_window_view(view);
+    window.simulate_resize(size(px(width), px(700.)));
+    window.run_until_parked();
+    (view, window)
+}
+
+fn click(window: &mut VisualTestContext, selector: &'static str) {
+    let at = window
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("no {selector}"))
+        .center();
+    window.simulate_click(at, Modifiers::default());
+    window.run_until_parked();
+}
+
+// The sidebar.
+
+type Choose = std::rc::Rc<dyn Fn(usize, &mut Window, &mut skaera::App)>;
+
+const PLACES: [(&str, &str, &str); 4] = [
+    ("home", "Home", "user-home"),
+    ("recent", "Recent", "document-open-recent"),
+    ("starred", "Starred", "starred"),
+    ("trash", "Trash", "user-trash"),
+];
+
+/// The places' sidebar, `chosen` selected, `choose` called with a row's
+/// index as it's chosen.
+fn places(chosen: usize, choose: Choose) -> Sidebar {
+    let item = |index: usize| {
+        let (id, title, icon) = PLACES[index];
+        let choose = choose.clone();
+        let item = SidebarItem::new(id, title)
+            .icon(icon)
+            .selected(chosen == index)
+            .on_activate(move |_, window, cx| choose(index, window, cx));
+        if index == 2 { item.suffix("4") } else { item }
+    };
+    Sidebar::new("places")
+        .label("Places")
+        .section(
+            SidebarSection::new()
+                .item(item(0))
+                .item(item(1))
+                .item(item(2)),
+        )
+        .section(
+            SidebarSection::titled("Devices").item(
+                SidebarItem::new("network", "Network")
+                    .suffix("Offline")
+                    .disabled(true),
+            ),
+        )
+        .footer_section(SidebarSection::new().item(item(3)))
+}
+
+fn choose_with<V: 'static>(cx: &mut Context<V>, then: impl Fn(&mut V, usize) + 'static) -> Choose {
+    let view = cx.entity().downgrade();
+    let then = std::rc::Rc::new(then);
+    std::rc::Rc::new(move |index, _, cx| {
+        let then = then.clone();
+        view.update(cx, |view, cx| {
+            then(view, index);
+            cx.notify();
+        })
+        .ok();
+    })
+}
+
+fn rows(style: &Style, sidebar: Sidebar) -> skaera::Stateful<skaera::Div> {
+    sidebar.build_with(style, |id, row| {
+        let selector = format!("row-{id}");
+        row.debug_selector(move || selector)
+    })
+}
+
+struct Places {
+    chosen: usize,
+}
+
+impl Render for Places {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        let choose = choose_with(cx, |places: &mut Places, index| places.chosen = index);
+        div()
+            .w(px(224.))
+            .h(px(600.))
+            .flex()
+            .flex_col()
+            .child(rows(&style, places(self.chosen, choose)))
+    }
+}
+
+#[skaera::test]
+fn a_sidebar_row_chosen_by_click_is_selected(cx: &mut TestAppContext) {
+    let (view, window) = open(cx, 800., |_, _| Places { chosen: 0 });
+    click(window, "row-recent");
+    view.read_with(window, |places, _| assert_eq!(places.chosen, 1));
+    // The disabled row takes no click.
+    click(window, "row-network");
+    view.read_with(window, |places, _| assert_eq!(places.chosen, 1));
+    // Rows are full width, pills one above another.
+    let home = window.debug_bounds("row-home").unwrap();
+    let recent = window.debug_bounds("row-recent").unwrap();
+    assert_eq!(home.size.width, px(224.));
+    assert!(recent.top() >= home.bottom());
+}
+
+#[skaera::test]
+fn a_sidebars_footer_section_keeps_to_its_foot(cx: &mut TestAppContext) {
+    let (_, window) = open(cx, 800., |_, _| Places { chosen: 0 });
+    let trash = window.debug_bounds("row-trash").unwrap();
+    assert!(trash.bottom() > px(560.), "{trash:?}");
+}
+
+#[skaera::test]
+fn screen_readers_hear_a_sidebars_places(cx: &mut TestAppContext) {
+    let (_, window) = open(cx, 800., |_, _| Places { chosen: 0 });
+    let nodes = window.a11y_tree();
+    find(&nodes, Role::Navigation, "Places");
+    find(&nodes, Role::List, "Devices");
+    find(&nodes, Role::Heading, "Devices");
+    let home = find(&nodes, Role::ListItem, "Home");
+    assert_eq!(home.is_selected(), Some(true));
+    assert_eq!(
+        (home.position_in_set(), home.size_of_set()),
+        (Some(1), Some(3))
+    );
+    let starred = find(&nodes, Role::ListItem, "Starred");
+    assert_eq!(starred.is_selected(), Some(false));
+    assert_eq!(starred.description(), Some("4"));
+    let network = find(&nodes, Role::ListItem, "Network");
+    assert!(network.is_disabled());
+    assert_eq!(all(&nodes, Role::ListItem).len(), 5);
+}
+
+#[skaera::test]
+fn arrows_move_between_a_sidebars_rows(cx: &mut TestAppContext) {
+    let (view, window) = open(cx, 800., |_, _| Places { chosen: 0 });
+    focus_on(window, Role::ListItem, "Home");
+    window.simulate_keystrokes("down");
+    assert_eq!(focused(window), Some((Role::ListItem, "Recent".into())));
+    // The disabled row is passed over.
+    window.simulate_keystrokes("down down");
+    assert_eq!(focused(window), Some((Role::ListItem, "Trash".into())));
+    window.simulate_keystrokes("home");
+    assert_eq!(focused(window), Some((Role::ListItem, "Home".into())));
+    window.simulate_keystrokes("end");
+    assert_eq!(focused(window), Some((Role::ListItem, "Trash".into())));
+    window.simulate_keystrokes("enter");
+    view.read_with(window, |places, _| assert_eq!(places.chosen, 3));
+    window.simulate_keystrokes("up");
+    window.simulate_keystrokes("space");
+    view.read_with(window, |places, _| assert_eq!(places.chosen, 2));
+}
+
+// The split views.
+
+struct Browser {
+    width: f32,
+    overlay: bool,
+    show_content: bool,
+    show_sidebar: bool,
+    chosen: usize,
+}
+
+impl Browser {
+    fn new(width: f32, overlay: bool) -> Self {
+        Browser {
+            width,
+            overlay,
+            show_content: false,
+            show_sidebar: true,
+            chosen: 0,
+        }
+    }
+}
+
+impl Render for Browser {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        let choose = choose_with(cx, |browser: &mut Browser, index| {
+            browser.chosen = index;
+            browser.show_content = true;
+        });
+        let collapsed = breakpoints::Layout::of(self.width).collapsed();
+        let sidebar = NavigationPage::new("places", "Files")
+            .content(rows(&style, places(self.chosen, choose)));
+        let content = NavigationPage::new("folder", PLACES[self.chosen].1)
+            .content(div().debug_selector(|| "folder".into()).size_full());
+        let view = cx.entity().downgrade();
+        let back = move |_: &mut Window, cx: &mut skaera::App| {
+            view.update(cx, |browser, cx| {
+                browser.show_content = false;
+                browser.show_sidebar = false;
+                cx.notify();
+            })
+            .ok();
+        };
+        let split = if self.overlay {
+            OverlaySplitView::new("split")
+                .sidebar(sidebar)
+                .content(content)
+                .collapsed(collapsed)
+                .show_sidebar(self.show_sidebar)
+                .on_close_sidebar(back)
+                .into_any_element()
+        } else {
+            NavigationSplitView::new("split")
+                .sidebar(sidebar)
+                .content(content)
+                .collapsed(collapsed)
+                .show_content(self.show_content)
+                .on_show_sidebar(back)
+                .into_any_element()
+        };
+        div().size_full().child(split)
+    }
+}
+
+#[skaera::test]
+fn a_wide_split_view_has_its_sidebar_full_height_beside_the_content(cx: &mut TestAppContext) {
+    let (_, window) = open(cx, 900., |_, _| Browser::new(900., false));
+    let sidebar = window.debug_bounds("split-sidebar").unwrap();
+    let content = window.debug_bounds("split-content").unwrap();
+    assert_eq!(sidebar.size.width, px(split_view::SIDEBAR_WIDTH));
+    assert_eq!(sidebar.top(), px(0.));
+    assert_eq!(sidebar.size.height, px(700.));
+    assert_eq!(content.left(), sidebar.right());
+    assert_eq!(content.right(), px(900.));
+    // Each pane has its header; neither has Back.
+    assert!(window.debug_bounds("split-places-header").is_some());
+    assert!(window.debug_bounds("split-folder-header").is_some());
+    assert!(window.debug_bounds("split-back").is_none());
+}
+
+#[skaera::test]
+fn a_collapsed_split_view_pushes_the_content_over_its_sidebar(cx: &mut TestAppContext) {
+    let (view, window) = open(cx, 380., |_, _| Browser::new(380., false));
+    // The sidebar fills the window; the content isn't drawn.
+    let page = window.debug_bounds("split-page").unwrap();
+    assert_eq!(page.size.width, px(380.));
+    assert!(window.debug_bounds("row-home").is_some());
+    assert!(window.debug_bounds("folder").is_none());
+    assert!(window.debug_bounds("split-back").is_none());
+    click(window, "row-starred");
+    window.run_until_parked();
+    // The content, full screen, with Back.
+    view.read_with(window, |browser, _| assert!(browser.show_content));
+    let folder = window.debug_bounds("folder").unwrap();
+    assert_eq!(folder.size.width, px(380.));
+    assert!(window.debug_bounds("row-home").is_none());
+    let nodes = window.a11y_tree();
+    find(&nodes, Role::Button, "Back");
+    find(&nodes, Role::Heading, "Starred");
+    click(window, "split-back");
+    view.read_with(window, |browser, _| assert!(!browser.show_content));
+    assert!(window.debug_bounds("row-home").is_some());
+}
+
+#[skaera::test]
+fn escape_and_alt_left_go_back_to_a_collapsed_sidebar(cx: &mut TestAppContext) {
+    let (view, window) = open(cx, 380., |_, _| Browser::new(380., false));
+    focus_on(window, Role::ListItem, "Home");
+    window.simulate_keystrokes("enter");
+    view.read_with(window, |browser, _| assert!(browser.show_content));
+    focus_on(window, Role::Button, "Back");
+    window.simulate_keystrokes("escape");
+    view.read_with(window, |browser, _| assert!(!browser.show_content));
+    view.update(window, |browser, cx| {
+        browser.show_content = true;
+        cx.notify();
+    });
+    window.run_until_parked();
+    focus_on(window, Role::Button, "Back");
+    window.simulate_keystrokes("alt-left");
+    view.read_with(window, |browser, _| assert!(!browser.show_content));
+}
+
+#[skaera::test]
+fn an_overlay_split_views_sidebar_hides_and_collapses_to_a_page(cx: &mut TestAppContext) {
+    let (view, window) = open(cx, 900., |_, _| Browser::new(900., true));
+    assert!(window.debug_bounds("split-sidebar").is_some());
+    view.update(window, |browser, cx| {
+        browser.show_sidebar = false;
+        cx.notify();
+    });
+    window.run_until_parked();
+    // Hidden, the content takes the whole width.
+    assert!(window.debug_bounds("split-sidebar").is_none());
+    assert_eq!(
+        window.debug_bounds("split-content").unwrap().size.width,
+        px(900.)
+    );
+    // Collapsed and shown, the sidebar is a full-screen page with Back:
+    // never a panel over the content on a scrim.
+    let (view, window) = open(cx, 380., |_, _| Browser::new(380., true));
+    assert_eq!(
+        window.debug_bounds("split-page").unwrap().size.width,
+        px(380.)
+    );
+    assert!(window.debug_bounds("row-home").is_some());
+    assert!(window.debug_bounds("folder").is_none());
+    click(window, "split-back");
+    view.read_with(window, |browser, _| assert!(!browser.show_sidebar));
+    assert!(window.debug_bounds("folder").is_some());
+}
+
+#[skaera::test]
+fn a_collapsed_split_view_slides_the_content_in(cx: &mut TestAppContext) {
+    let (view, window) = open(cx, 380., |_, _| Browser::new(380., false));
+    window.update(|_, cx| cx.set_animations_enabled(true));
+    crate::motion::freeze_clock(Some(std::time::Instant::now()));
+    view.update(window, |browser, cx| {
+        browser.show_content = true;
+        cx.notify();
+    });
+    window.run_until_parked();
+    crate::motion::advance(std::time::Duration::from_millis(60));
+    window.update(|window, _| window.refresh());
+    window.run_until_parked();
+    // Part way: the content coming in from the end, the sidebar under it.
+    let page = window.debug_bounds("split-coming").unwrap();
+    let leaving = window.debug_bounds("split-leaving").unwrap();
+    assert!(page.left() > px(0.) && page.left() < px(380.), "{page:?}");
+    assert!(leaving.left() < px(0.), "{leaving:?}");
+    crate::motion::advance(std::time::Duration::from_millis(400));
+    window.update(|window, _| window.refresh());
+    window.run_until_parked();
+    assert_eq!(window.debug_bounds("split-page").unwrap().left(), px(0.));
+    assert!(window.debug_bounds("split-coming").is_none());
+    assert!(window.debug_bounds("split-leaving").is_none());
+    crate::motion::freeze_clock(None);
+}
+
+// The navigation view.
+
+struct Pages {
+    depth: usize,
+    popped: usize,
+    forward: usize,
+}
+
+impl Render for Pages {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = cx.entity().downgrade();
+        let forward = view.clone();
+        let titles = ["Accounts", "Steam", "Family"];
+        let page = NavigationPage::new(titles[self.depth], titles[self.depth]).content(
+            div()
+                .id("body")
+                .debug_selector(|| "body".into())
+                .tab_index(0)
+                .size_full(),
+        );
+        div().size_full().child(
+            NavigationView::new("nav")
+                .page(page)
+                .depth(self.depth)
+                .on_pop(move |_, cx| {
+                    view.update(cx, |pages, cx| {
+                        pages.depth -= 1;
+                        pages.popped += 1;
+                        cx.notify();
+                    })
+                    .ok();
+                })
+                .on_forward(move |_, cx| {
+                    forward
+                        .update(cx, |pages, cx| {
+                            pages.forward += 1;
+                            cx.notify();
+                        })
+                        .ok();
+                }),
+        )
+    }
+}
+
+#[skaera::test]
+fn a_pushed_page_has_back_and_its_title_centred(cx: &mut TestAppContext) {
+    let (view, window) = open(cx, 600., |_, _| Pages {
+        depth: 0,
+        popped: 0,
+        forward: 0,
+    });
+    // The first page has no Back.
+    assert!(window.debug_bounds("nav-back").is_none());
+    view.update(window, |pages, cx| {
+        pages.depth = 1;
+        cx.notify();
+    });
+    window.run_until_parked();
+    let back = window.debug_bounds("nav-back").unwrap();
+    // Back is an icon alone: as wide as it's tall.
+    assert_eq!(back.size.width, back.size.height);
+    let title = window.debug_bounds("nav-Steam-title").unwrap();
+    let header = window.debug_bounds("nav-Steam-header").unwrap();
+    assert!(title.left() > back.right() - px(1.));
+    let nodes = window.a11y_tree();
+    find(&nodes, Role::Heading, "Steam");
+    find(&nodes, Role::Button, "Back");
+    assert!(header.size.width == px(600.));
+    click(window, "nav-back");
+    view.read_with(window, |pages, _| {
+        assert_eq!((pages.depth, pages.popped), (0, 1))
+    });
+}
+
+#[skaera::test]
+fn back_keys_and_the_mouses_buttons_go_back_and_forward(cx: &mut TestAppContext) {
+    let (view, window) = open(cx, 600., |_, _| Pages {
+        depth: 2,
+        popped: 0,
+        forward: 0,
+    });
+    let body = window.debug_bounds("body").unwrap().center();
+    window.simulate_mouse_move(body, None, Modifiers::default());
+    window.simulate_mouse_down(
+        body,
+        MouseButton::Navigate(skaera::NavigationDirection::Back),
+        Modifiers::default(),
+    );
+    window.run_until_parked();
+    view.read_with(window, |pages, _| assert_eq!(pages.depth, 1));
+    window.simulate_mouse_down(
+        body,
+        MouseButton::Navigate(skaera::NavigationDirection::Forward),
+        Modifiers::default(),
+    );
+    window.run_until_parked();
+    view.read_with(window, |pages, _| assert_eq!(pages.forward, 1));
+    // With the keyboard inside the view.
+    click(window, "body");
+    window.simulate_keystrokes("alt-right");
+    view.read_with(window, |pages, _| assert_eq!(pages.forward, 2));
+    window.simulate_keystrokes("alt-left");
+    view.read_with(window, |pages, _| assert_eq!(pages.depth, 0));
+    // The first page has nowhere back to go.
+    window.simulate_keystrokes("escape");
+    view.read_with(window, |pages, _| assert_eq!(pages.popped, 2));
+}
+
+#[test]
+fn back_and_forward_keys_are_alt_and_an_arrow() {
+    let key = |text: &str| skaera::Keystroke::parse(text).unwrap();
+    assert!(is_back_key(&key("alt-left")));
+    assert!(!is_back_key(&key("left")));
+    assert!(!is_back_key(&key("ctrl-alt-left")));
+    assert!(is_forward_key(&key("alt-right")));
+}
+
+// The view switchers.
+
+struct Tabs {
+    active: usize,
+    width: f32,
+}
+
+impl Render for Tabs {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        let view = cx.entity().downgrade();
+        let items = [
+            ViewSwitcherItem::new("library", "Library").icon("library"),
+            ViewSwitcherItem::new("store", "Store").icon("store"),
+            ViewSwitcherItem::new("shelf", "Shelf").disabled(true),
+            ViewSwitcherItem::new("friends", "Friends")
+                .icon("people")
+                .badge(3),
+        ];
+        let activate = move |index: &usize, _: &mut Window, cx: &mut skaera::App| {
+            let index = *index;
+            view.update(cx, |tabs, cx| {
+                tabs.active = index;
+                cx.notify();
+            })
+            .ok();
+        };
+        let at_foot = breakpoints::switcher_at_foot(self.width);
+        let debug = |prefix: &'static str| {
+            move |index: usize, tab: skaera::Stateful<skaera::Div>| {
+                tab.debug_selector(move || format!("{prefix}-{index}"))
+            }
+        };
+        let header = items
+            .iter()
+            .cloned()
+            .fold(
+                ViewSwitcher::new("header-switcher").label("Views"),
+                |s, item| s.item(item),
+            )
+            .active(self.active)
+            .on_activate(activate.clone());
+        let bar = items
+            .iter()
+            .cloned()
+            .fold(
+                ViewSwitcherBar::new("bar-switcher").label("Views"),
+                |s, item| s.item(item),
+            )
+            .active(self.active)
+            .reveal(at_foot)
+            .on_activate(activate.clone());
+        let inline = items
+            .iter()
+            .cloned()
+            .fold(
+                InlineViewSwitcher::new("inline-switcher").label("Shown"),
+                |s, item| s.item(item),
+            )
+            .active(self.active)
+            .on_activate(activate);
+        ToolbarView::new("tabs-view")
+            .when(!at_foot, |view| {
+                view.top_bar(header.build_with(&style, debug("header")))
+            })
+            .content(div().child(inline.build_with(&style, debug("inline"))))
+            .bottom_bar(bar.build_with(&style, debug("bar")))
+            .build(&style)
+    }
+}
+
+#[skaera::test]
+fn a_view_switchers_tabs_fill_in_place_as_theyre_chosen(cx: &mut TestAppContext) {
+    let (view, window) = open(cx, 900., |_, _| Tabs {
+        active: 0,
+        width: 900.,
+    });
+    let library = window.debug_bounds("header-0").unwrap();
+    let store = window.debug_bounds("header-1").unwrap();
+    assert!(store.left() >= library.right());
+    click(window, "header-1");
+    view.read_with(window, |tabs, _| assert_eq!(tabs.active, 1));
+    // Nothing moved: the choice filled where it is.
+    assert_eq!(window.debug_bounds("header-1").unwrap(), store);
+    // A disabled tab takes no click.
+    click(window, "header-2");
+    view.read_with(window, |tabs, _| assert_eq!(tabs.active, 1));
+    click(window, "inline-3");
+    view.read_with(window, |tabs, _| assert_eq!(tabs.active, 3));
+    // Wide, the bar at the foot isn't shown.
+    assert!(window.debug_bounds("bar-0").is_none());
+}
+
+#[skaera::test]
+fn a_narrow_window_has_its_switcher_along_the_foot(cx: &mut TestAppContext) {
+    let (view, window) = open(cx, 380., |_, _| Tabs {
+        active: 0,
+        width: 380.,
+    });
+    assert!(window.debug_bounds("header-0").is_none());
+    let first = window.debug_bounds("bar-0").unwrap();
+    let last = window.debug_bounds("bar-3").unwrap();
+    // The tabs share the bar's width, at the window's foot.
+    assert_eq!(first.size.width, last.size.width);
+    assert!(first.bottom() > px(640.), "{first:?}");
+    assert!(last.right() <= px(380.));
+    click(window, "bar-1");
+    view.read_with(window, |tabs, _| assert_eq!(tabs.active, 1));
+}
+
+#[skaera::test]
+fn screen_readers_hear_a_view_switchers_tabs(cx: &mut TestAppContext) {
+    let (_, window) = open(cx, 900., |_, _| Tabs {
+        active: 1,
+        width: 900.,
+    });
+    let nodes = window.a11y_tree();
+    let lists = all(&nodes, Role::TabList);
+    assert_eq!(lists.len(), 2);
+    find(&nodes, Role::TabList, "Views");
+    find(&nodes, Role::TabList, "Shown");
+    let tabs: Vec<_> = all(&nodes, Role::Tab)
+        .into_iter()
+        .filter(|tab| tab.label() == Some("Store"))
+        .collect();
+    assert!(tabs.iter().all(|tab| tab.is_selected() == Some(true)));
+    let friends = find(&nodes, Role::Tab, "Friends");
+    assert_eq!(friends.description(), Some("3"));
+    assert_eq!(
+        (friends.position_in_set(), friends.size_of_set()),
+        (Some(4), Some(4))
+    );
+    assert!(find(&nodes, Role::Tab, "Shelf").is_disabled());
+}
+
+#[skaera::test]
+fn arrows_move_along_a_view_switcher_passing_disabled_tabs(cx: &mut TestAppContext) {
+    let (view, window) = open(cx, 900., |_, _| Tabs {
+        active: 0,
+        width: 900.,
+    });
+    let active = |window: &mut VisualTestContext| view.read_with(window, |tabs, _| tabs.active);
+    window.update(|window, _| window.focus_next());
+    assert_eq!(focused(window), Some((Role::Tab, "Library".into())));
+    window.simulate_keystrokes("right");
+    assert_eq!(active(window), 1);
+    window.simulate_keystrokes("right");
+    assert_eq!(active(window), 3);
+    assert_eq!(focused(window), Some((Role::Tab, "Friends".into())));
+    window.simulate_keystrokes("right");
+    assert_eq!(active(window), 0);
+    window.simulate_keystrokes("end");
+    assert_eq!(active(window), 3);
+    window.simulate_keystrokes("home");
+    assert_eq!(active(window), 0);
+    window.update(|window, _| window.focus_next());
+    window.simulate_keystrokes("space");
+    assert_eq!(active(window), 1);
+}
+
+// The toolbar view.
+
+struct Scrolled {
+    scroll: ScrollHandle,
+    frosted: bool,
+}
+
+impl Render for Scrolled {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        ToolbarView::new("view")
+            .top_bar(div().debug_selector(|| "top".into()).h(px(56.)))
+            .bottom_bar(div().debug_selector(|| "bottom".into()).h(px(56.)))
+            .scroll(&self.scroll)
+            .frosted(self.frosted)
+            .content(
+                div()
+                    .id("scrolled")
+                    .size_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .child(div().debug_selector(|| "long".into()).h(px(2000.))),
+            )
+            .build(&style)
+    }
+}
+
+#[skaera::test]
+fn a_toolbar_views_bars_frame_its_content(cx: &mut TestAppContext) {
+    let (_, window) = open(cx, 600., |_, _| Scrolled {
+        scroll: ScrollHandle::new(),
+        frosted: false,
+    });
+    let top = window.debug_bounds("top").unwrap();
+    let content = window.debug_bounds("view-content").unwrap();
+    let bottom = window.debug_bounds("bottom").unwrap();
+    assert_eq!(top.top(), px(0.));
+    assert_eq!(content.top(), top.bottom());
+    assert_eq!(bottom.top(), content.bottom());
+    assert_eq!(bottom.bottom(), px(700.));
+}
+
+#[skaera::test]
+fn a_frosted_toolbar_views_content_runs_under_its_top_bar(cx: &mut TestAppContext) {
+    let (_, window) = open(cx, 600., |_, _| Scrolled {
+        scroll: ScrollHandle::new(),
+        frosted: true,
+    });
+    let top = window.debug_bounds("top").unwrap();
+    let content = window.debug_bounds("view-content").unwrap();
+    assert_eq!(content.top(), px(0.));
+    assert_eq!(top.top(), px(0.));
+    assert_eq!(window.debug_bounds("view-top").unwrap().top(), px(0.));
+}
+
+// The clamp.
+
+#[test]
+fn a_clamp_tightens_as_libadwaitas() {
+    let clamp = Clamp::new();
+    assert_eq!(clamp.width_in(320.), 320.);
+    assert_eq!(clamp.width_in(400.), 400.);
+    let between = clamp.width_in(500.);
+    assert!(between > 400. && between < 500., "{between}");
+    assert_eq!(clamp.width_in(1200.), 600.);
+    // It never grows past its room or its maximum.
+    for room in (300..1400).step_by(50) {
+        let width = clamp.width_in(room as f32);
+        assert!(width <= room as f32 && width <= 600.);
+    }
+}
+
+struct Column;
+
+impl Render for Column {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .w(px(1000.))
+            .child(Clamp::new().child(div().debug_selector(|| "column".into()).h(px(10.))))
+    }
+}
+
+#[skaera::test]
+fn a_clamp_centres_its_column(cx: &mut TestAppContext) {
+    let (_, window) = open(cx, 1000., |_, _| Column);
+    let column = window.debug_bounds("column").unwrap();
+    assert_eq!(column.size.width, px(600.));
+    assert_eq!(column.left(), px(200.));
+}
+
+// The path bar.
+
+struct Path {
+    opened: Option<usize>,
+    edits: usize,
+    target: Option<usize>,
+    field: Option<skaera::Entity<crate::TextInput>>,
+}
+
+impl Render for Path {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        let view = cx.entity().downgrade();
+        let edit = view.clone();
+        div()
+            .id("window")
+            .key_context("PathWindow")
+            .on_action(cx.listener(|path, _: &path_bar::EditLocation, _, cx| {
+                path.edits += 1;
+                cx.notify();
+            }))
+            .w(px(500.))
+            .flex()
+            .child(
+                PathBar::new("path")
+                    .segment(PathSegment::new("Home").icon("user-home"))
+                    .segment(PathSegment::new("Pictures"))
+                    .segment(PathSegment::new("Lofoten trip"))
+                    .drop_target(self.target)
+                    .editing(self.field.clone())
+                    .on_activate(move |&index, _, cx| {
+                        view.update(cx, |path, cx| {
+                            path.opened = Some(index);
+                            cx.notify();
+                        })
+                        .ok();
+                    })
+                    .on_edit(move |_, cx| {
+                        edit.update(cx, |path, cx| {
+                            path.edits += 1;
+                            cx.notify();
+                        })
+                        .ok();
+                    })
+                    .build(&style),
+            )
+    }
+}
+
+fn path(cx: &mut TestAppContext) -> (skaera::Entity<Path>, &mut VisualTestContext) {
+    cx.update(|cx| path_bar::bind_keys(cx, "PathWindow"));
+    open(cx, 800., |_, _| Path {
+        opened: None,
+        edits: 0,
+        target: None,
+        field: None,
+    })
+}
+
+#[skaera::test]
+fn a_path_bars_folders_open_and_the_last_edits_the_location(cx: &mut TestAppContext) {
+    let (view, window) = path(cx);
+    let home = window.debug_bounds("path-0").unwrap();
+    let track = window.debug_bounds("path").unwrap();
+    assert!(home.left() > track.left() && home.left() < track.left() + px(8.));
+    click(window, "path-1");
+    view.read_with(window, |path, _| assert_eq!(path.opened, Some(1)));
+    click(window, "path-2");
+    view.read_with(window, |path, _| assert_eq!(path.edits, 1));
+    // So does the track beside the folders.
+    window.simulate_click(
+        skaera::point(track.right() - px(20.), track.center().y),
+        Modifiers::default(),
+    );
+    window.run_until_parked();
+    view.read_with(window, |path, _| assert_eq!(path.edits, 2));
+}
+
+#[skaera::test]
+fn a_path_bar_is_heard_and_used_from_the_keyboard(cx: &mut TestAppContext) {
+    let (view, window) = path(cx);
+    let nodes = window.a11y_tree();
+    find(&nodes, Role::Navigation, "Location");
+    let current = find(&nodes, Role::Button, "Lofoten trip");
+    assert!(current.description().is_some());
+    window.update(|window, _| window.focus_next());
+    assert_eq!(focused(window), Some((Role::Button, "Home".into())));
+    window.simulate_keystrokes("enter");
+    view.read_with(window, |path, _| assert_eq!(path.opened, Some(0)));
+    // Ctrl+L, bound in the window's context, asks for the location.
+    window.simulate_keystrokes("ctrl-l");
+    view.read_with(window, |path, _| assert_eq!(path.edits, 1));
+}
+
+#[skaera::test]
+fn a_path_bar_holds_the_location_field_while_editing(cx: &mut TestAppContext) {
+    let (view, window) = path(cx);
+    view.update(window, |path, cx| {
+        let field =
+            cx.new(|cx| crate::TextInput::new("~/Pictures/Lofoten trip", "", cx).label("Location"));
+        path.field = Some(field);
+        path.target = Some(1);
+        cx.notify();
+    });
+    window.run_until_parked();
+    assert!(window.debug_bounds("path-0").is_none());
+    let nodes = window.a11y_tree();
+    let field = find(&nodes, Role::TextInput, "Location");
+    assert_eq!(field.value(), Some("~/Pictures/Lofoten trip"));
+}
+
+// The focus ring, following a window's plain Tab stops.
+
+struct Plain {
+    ring: crate::focus::Ring,
+}
+
+impl Render for Plain {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        self.ring.begin();
+        self.ring.follow_focus(true);
+        div()
+            .size_full()
+            .p(px(40.))
+            .child(
+                div()
+                    .id("plain")
+                    .debug_selector(|| "plain".into())
+                    .tab_index(0)
+                    .role(Role::Button)
+                    .aria_label("Plain")
+                    .w(px(120.))
+                    .h(px(36.))
+                    .rounded(px(18.)),
+            )
+            .child(self.ring.overlay(true, false))
+    }
+}
+
+#[skaera::test]
+fn the_ring_follows_a_plain_tab_stop_when_asked(cx: &mut TestAppContext) {
+    let ring = crate::focus::Ring::default();
+    let held = ring.clone();
+    let (_, window) = open(cx, 600., move |_, _| Plain { ring: held });
+    assert!(ring.trajectory().is_none());
+    window.update(|window, _| window.focus_next());
+    window.run_until_parked();
+    let plain = window.debug_bounds("plain").unwrap();
+    let (_, settled) = ring.trajectory().expect("a ring");
+    assert_eq!(settled, plain);
+}
+
+/// Seven tabs with icons along a phone's foot.
+struct ManyTabs;
+
+impl Render for ManyTabs {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        let names = [
+            "Overview",
+            "Settings",
+            "Saves",
+            "Add-ons",
+            "Achievements",
+            "News",
+            "Workshop",
+        ];
+        let bar = names.iter().fold(
+            ViewSwitcherBar::new("many").label("Game page"),
+            |bar, name| bar.item(ViewSwitcherItem::new(*name, *name).icon("library")),
+        );
+        ToolbarView::new("many-view")
+            .content(div())
+            .bottom_bar(bar.build_with(&style, |index, tab| {
+                tab.debug_selector(move || format!("many-{index}"))
+            }))
+            .build(&style)
+    }
+}
+
+#[skaera::test]
+fn a_bars_tabs_with_icons_stack_them_over_their_labels_to_share_a_phone(cx: &mut TestAppContext) {
+    let (_, window) = open(cx, 360., |_, _| ManyTabs);
+    let first = window.debug_bounds("many-0").unwrap();
+    let last = window.debug_bounds("many-6").unwrap();
+    assert!(last.right() <= px(360.), "{last:?}");
+    assert_eq!(first.size.width, last.size.width);
+    // Icon over label: each tab is a column, about as tall as the bar.
+    assert!(first.size.height >= px(32.), "{first:?}");
+}

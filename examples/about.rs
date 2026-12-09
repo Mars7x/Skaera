@@ -2,12 +2,12 @@
 //! new read from a changelog, System details to copy, and Credits. It opens
 //! again from the button behind it once closed.
 //!
-//! `cargo run -p skaero-examples --example about`
+//! `cargo run -p skaera-examples --example about`
 
-use skaero::widgets::about::{self, CreditGroup};
-use skaero::widgets::motion::{self, Presence};
-use skaero::widgets::{AboutDialog, Button, Style};
-use skaero::{
+use skaera::widgets::about::{self, CreditGroup};
+use skaera::widgets::motion::{self, Presence};
+use skaera::widgets::{AboutDialog, Button, Style};
+use skaera::{
     App, Application, Bounds, Context, Window, WindowBounds, WindowOptions, div, prelude::*, px,
     size,
 };
@@ -63,7 +63,7 @@ impl Render for Example {
                 .credits([
                     CreditGroup::new(
                         "Interface and graphics",
-                        ["Skaero, started from Zed's GPUI, and blade"],
+                        ["Skaera, started from Zed's GPUI, and blade"],
                     ),
                     CreditGroup::new("Icons and typography", ["Lucide icons and Inter"]),
                 ])
@@ -101,9 +101,9 @@ impl Render for Example {
 
 fn main() {
     Application::new()
-        .with_assets(skaero::widgets::icons::Assets)
+        .with_assets(skaera::widgets::icons::Assets)
         .run(|cx: &mut App| {
-            skaero::widgets::init(cx, skaero::widgets::Desktop::read());
+            skaera::widgets::init(cx, skaera::widgets::Desktop::read());
             let bounds = Bounds::centered(None, size(px(720.), px(560.)), cx);
             cx.open_window(
                 WindowOptions {

@@ -1,4 +1,4 @@
-# Skaero
+# Skaera
 
 A UI toolkit for Linux Wayland, with the widget set Skiff and Aera share.
 It started as a fork of Zed's GPUI 0.2.2 and is now its own project: it no
@@ -8,14 +8,14 @@ The crates:
 
 | Crate | Directory | What it is |
 | --- | --- | --- |
-| `skaero` | `crates/skaero/` | What apps depend on: the core at `skaero::...`, the widgets at `skaero::widgets::...`, and `skaero::Application`, which runs the app on the Wayland platform |
-| `skaero-core` | `crates/skaero-core/` | The toolkit: app, windows, elements, layout, text, the scene a frame paints into, and the seam a platform and renderer plug into, `skaero::platform` (was `gpui`), with Zed's helpers as modules (`collections`, `sum_tree`, `Refineable`, and `util`'s `ArcCow` and logging) |
-| `skaero-wayland` | `crates/skaero-wayland/` | The platform: Wayland windows, input, clipboard, drag and drop and colour management, the desktop portal, and a headless fallback, behind the core's platform traits |
-| `skaero-render` | `crates/skaero-render/` | The renderer: draws a scene with Vulkan through Blade into frames handed to the compositor as dma-bufs, in SDR or HDR, with the backdrop blur and the texture atlas |
-| `skaero-macros` | `crates/skaero-macros/` | The procedural macros (was `gpui_macros`), with `#[derive(Refineable)]` |
-| `skaero-decode` | `crates/skaero-decode/` | Picture decoding with no UI dependencies, and the sandboxed worker processes it runs in (`skaero::sandbox`; `docs/sandboxing.md`) |
-| `skaero-widgets` | `crates/skaero-widgets/` | The widget set (was `widgets`), with the text field |
-| `skaero-examples` | `examples/` | One window per example, built on `skaero` as an app is |
+| `skaera` | `crates/skaera/` | What apps depend on: the core at `skaera::...`, the widgets at `skaera::widgets::...`, and `skaera::Application`, which runs the app on the Wayland platform |
+| `skaera-core` | `crates/skaera-core/` | The toolkit: app, windows, elements, layout, text, the scene a frame paints into, and the seam a platform and renderer plug into, `skaera::platform` (was `gpui`), with Zed's helpers as modules (`collections`, `sum_tree`, `Refineable`, and `util`'s `ArcCow` and logging) |
+| `skaera-wayland` | `crates/skaera-wayland/` | The platform: Wayland windows, input, clipboard, drag and drop and colour management, the desktop portal, and a headless fallback, behind the core's platform traits |
+| `skaera-render` | `crates/skaera-render/` | The renderer: draws a scene with Vulkan through Blade into frames handed to the compositor as dma-bufs, in SDR or HDR, with the backdrop blur and the texture atlas |
+| `skaera-macros` | `crates/skaera-macros/` | The procedural macros (was `gpui_macros`), with `#[derive(Refineable)]` |
+| `skaera-decode` | `crates/skaera-decode/` | Picture decoding with no UI dependencies, and the sandboxed worker processes it runs in (`skaera::sandbox`; `docs/sandboxing.md`) |
+| `skaera-widgets` | `crates/skaera-widgets/` | The widget set (was `widgets`), with the text field |
+| `skaera-examples` | `examples/` | One window per example, built on `skaera` as an app is |
 | `blade-graphics`, `blade-util`, `blade-macros`, `kbvm`, `taffy` | `vendor/` | Third-party crates we carry, each with a `PATCHES.md` of our changes |
 
 The layout:
@@ -23,14 +23,14 @@ The layout:
 ```
 Cargo.toml        the workspace, its shared lints
 crates/
-  skaero/         the facade apps depend on
-  skaero-core/    the toolkit, and the platform seam (skaero::platform)
-  skaero-wayland/ the Wayland platform
-  skaero-render/  the Blade (Vulkan) renderer
-  skaero-macros/  the procedural macros
-  skaero-decode/  picture decoders and their sandboxed workers
-  skaero-widgets/ the widget set
-examples/         skaero-examples: cargo run -p skaero-examples --example <name>
+  skaera/         the facade apps depend on
+  skaera-core/    the toolkit, and the platform seam (skaera::platform)
+  skaera-wayland/ the Wayland platform
+  skaera-render/  the Blade (Vulkan) renderer
+  skaera-macros/  the procedural macros
+  skaera-decode/  picture decoders and their sandboxed workers
+  skaera-widgets/ the widget set
+examples/         skaera-examples: cargo run -p skaera-examples --example <name>
 vendor/           blade-graphics (Vulkan only), blade-util, blade-macros, kbvm, taffy
 docs/             architecture.md: how the core is laid out and how a frame is made;
                   images.md, sandboxing.md, hdr.md, widgets.md
@@ -65,7 +65,7 @@ and character palette, restarting (`App::restart`, `on_app_restart`), URL
 scheme registration, the keyring (`write_credentials` and its kin, with
 `oo7`), `path_for_auxiliary_executable`, a display's UUID and
 `ElementId::Uuid` (with `uuid`). The inspector and its `inspector` feature
-(with `#[derive_inspector_reflection]` and `skaero::inspector_reflection`),
+(with `#[derive_inspector_reflection]` and `skaera::inspector_reflection`),
 and the `debug`/`debug_below` outlines, with `Element::source_location`
 and the `InspectorElementId` `Element`'s methods took. Actions lose their
 JSON schemas (`schemars` and every `JsonSchema` derive), deprecated aliases and documentation; key bindings
@@ -104,8 +104,8 @@ libgit2's C, for a Zed-only `TempTree`).
 **Everything in one place**: the crates gpui pulled from crates.io that
 came with it, Zed's helpers and blade's, are here, so nothing comes from
 Zed or blade on crates.io. Zed's are part of our crates: `gpui_macros` is
-`skaero-macros`, with `derive_refineable`; `collections`, `refineable`,
-`sum_tree` and `util` are in `skaero-core`'s `util/`. Blade's `blade-util` and
+`skaera-macros`, with `derive_refineable`; `collections`, `refineable`,
+`sum_tree` and `util` are in `skaera-core`'s `util/`. Blade's `blade-util` and
 `blade-macros` are in `vendor/`. Each is cut to what gpui uses. `util` keeps `ArcCow`,
 `ResultExt`, `TryFutureExt::log_tracked_err`, `defer`, `post_inc`, `measure`
 and `debug_panic!`; Zed's paths, shell, archive, markdown, JSON-merging and
@@ -203,7 +203,7 @@ the elements' area (tens of microseconds for a screen of badges; nothing on
 frames without backdrops). The blur works in half floats and its result is
 dithered by half a level as it's written to the 8-bit frame, so a blur of a
 smooth backdrop doesn't band.
-`cargo run -p skaero-examples --example backdrop_blur` shows it.
+`cargo run -p skaera-examples --example backdrop_blur` shows it.
 
 **Glass and the desktop's blur**: `.glass(tint)` is frosted glass with
 sensible defaults: a 48px backdrop blur, the tint covering half of it when
@@ -215,7 +215,7 @@ blur too). A `Blurred` window's blurred area takes the corners of the first
 visible quad covering it, its background; `Window::set_background_corner_radius`
 overrides them.
 
-**A text field** (`skaero::widgets::TextInput`, in `skaero-widgets`'
+**A text field** (`skaera::widgets::TextInput`, in `skaera-widgets`'
 `text_input.rs`, on the core's public input API): one line, complete
 enough to use as it is, behaving as GTK's entries do: moving and deleting by
 character and word, Shift to select, Home and End, undo and redo, the
@@ -264,7 +264,7 @@ plane layout and only the memory types the buffer allows
 (`vendor/blade-graphics/src/vulkan/dma_buf.rs`). Its `PATCHES.md` lists every
 change.
 
-**kbvm**: its X11 and RMLVO registry modules, which only features Skaero
+**kbvm**: its X11 and RMLVO registry modules, which only features Skaera
 never enables built, are gone (`vendor/kbvm/PATCHES.md`).
 
 **Images** (`docs/images.md`): `img()` loads paths, embedded assets and
@@ -274,10 +274,10 @@ leave the screen before decoding, and cached by source and size with a
 memory budget. JPEG XL (jxl-rs) and APNG join PNG, JPEG, WebP, GIF and SVG;
 WebP, GIF, APNG and JPEG XL animate; ICC profiles are converted to sRGB
 (moxcms) and JPEG's EXIF orientation applied. `decode_image` is public.
-The decoders live in `skaero-decode`, and everything but pictures compiled
+The decoders live in `skaera-decode`, and everything but pictures compiled
 into the app decodes in sandboxed worker processes (`docs/sandboxing.md`):
-apps call `skaero::sandbox::dispatch()` first in `main`.
-`crates/skaero-decode/tests/fixtures/animated.jxl` is from jxl-rs's test data
+apps call `skaera::sandbox::dispatch()` first in `main`.
+`crates/skaera-decode/tests/fixtures/animated.jxl` is from jxl-rs's test data
 (BSD-3-Clause, the JPEG XL Project Authors).
 
 **HDR** (`docs/hdr.md`): on a display the desktop runs in HDR, windows are
@@ -288,53 +288,53 @@ at their true brightness, tone mapped to the display's peak.
 `Window::display_colour` says what a window is drawn in.
 
 **Firmer seams**: the platform and renderer traits are a documented public
-module, `skaero::platform` (`Platform`, `PlatformWindow`, `PlatformDisplay`,
+module, `skaera::platform` (`Platform`, `PlatformWindow`, `PlatformDisplay`,
 `PlatformTextSystem`, `PlatformAtlas`, the `Scene` and its primitives), and
 the Wayland platform and the Blade renderer are crates of their own,
-`skaero-wayland` and `skaero-render`, so `skaero-core` depends on neither
+`skaera-wayland` and `skaera-render`, so `skaera-core` depends on neither
 Wayland nor Blade. The core's `Application::with_platform` takes the
-platform; `skaero::Application::new` passes the Wayland one, so apps are
+platform; `skaera::Application::new` passes the Wayland one, so apps are
 unchanged. The core's `wayland` feature is gone.
 
-Environment variables and metadata names carry a `SKAERO_` or `skaero:`
-prefix: `SKAERO_SHM_FRAMES`, `SKAERO_LINEAR_FRAMES`, `SKAERO_HEADLESS`,
-`SKAERO_DEVICE_ID`, `SKAERO_PATH_SAMPLE_COUNT`, `SKAERO_FONTS_GAMMA`,
-`SKAERO_FONTS_GRAYSCALE_ENHANCED_CONTRAST`, `SKAERO_MEASUREMENTS`,
-`SKAERO_NO_SANDBOX`, `SKAERO_HDR` (`docs/hdr.md`), and the
-`skaero:files:*` and `skaero:clipboard:html` clipboard metadata.
+Environment variables and metadata names carry a `SKAERA_` or `skaera:`
+prefix: `SKAERA_SHM_FRAMES`, `SKAERA_LINEAR_FRAMES`, `SKAERA_HEADLESS`,
+`SKAERA_DEVICE_ID`, `SKAERA_PATH_SAMPLE_COUNT`, `SKAERA_FONTS_GAMMA`,
+`SKAERA_FONTS_GRAYSCALE_ENHANCED_CONTRAST`, `SKAERA_MEASUREMENTS`,
+`SKAERA_NO_SANDBOX`, `SKAERA_HDR` (`docs/hdr.md`), and the
+`skaera:files:*` and `skaera:clipboard:html` clipboard metadata.
 
 ## Crates and licenses
 
 | Directory | Upstream | License |
 | --- | --- | --- |
-| `crates/skaero-core/` | crates.io `gpui` 0.2.2 (zed-industries/zed `69e2130`, `crates/gpui`) | Apache-2.0 (`crates/skaero-core/LICENSE-APACHE`, `LICENSE-APACHE`) |
-| `crates/skaero-wayland/`, `crates/skaero-render/` | moved out of `skaero-core` (gpui's `platform/linux/` and `platform/blade/`) | Apache-2.0 (each crate's `LICENSE-APACHE`), as `skaero-core` |
+| `crates/skaera-core/` | crates.io `gpui` 0.2.2 (zed-industries/zed `69e2130`, `crates/gpui`) | Apache-2.0 (`crates/skaera-core/LICENSE-APACHE`, `LICENSE-APACHE`) |
+| `crates/skaera-wayland/`, `crates/skaera-render/` | moved out of `skaera-core` (gpui's `platform/linux/` and `platform/blade/`) | Apache-2.0 (each crate's `LICENSE-APACHE`), as `skaera-core` |
 | `vendor/blade-graphics/` | crates.io `blade-graphics` 0.7.0 (kvark/blade `896b1cc`) | MIT (`LICENSE-MIT`) |
 | `vendor/kbvm/` | crates.io `kbvm` 0.2.0 (mahkoh/kbvm `c590a12`) | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) |
 | `vendor/taffy/` | crates.io `taffy` 0.9.0 (DioxusLabs/taffy `599b1b7`) | MIT (`vendor/taffy/LICENSE.md`) |
-| `crates/skaero-macros/`, and in `crates/skaero-core/src/util/` `collections.rs`, `refineable.rs`, `sum_tree/`, `helpers.rs` and `arc_cow.rs` | crates.io `gpui-macros`, `gpui_collections`, `gpui_derive_refineable`, `gpui_refineable`, `gpui_sum_tree`, `gpui_util` 0.2.2 (zed-industries/zed) | Apache-2.0 (`crates/skaero-macros/LICENSE-APACHE`, `crates/skaero-core/LICENSE-APACHE`) |
+| `crates/skaera-macros/`, and in `crates/skaera-core/src/util/` `collections.rs`, `refineable.rs`, `sum_tree/`, `helpers.rs` and `arc_cow.rs` | crates.io `gpui-macros`, `gpui_collections`, `gpui_derive_refineable`, `gpui_refineable`, `gpui_sum_tree`, `gpui_util` 0.2.2 (zed-industries/zed) | Apache-2.0 (`crates/skaera-macros/LICENSE-APACHE`, `crates/skaera-core/LICENSE-APACHE`) |
 | `vendor/blade-util/`, `vendor/blade-macros/` | crates.io `blade-util` 0.3.0, `blade-macros` 0.3.0 (kvark/blade) | MIT (`LICENSE-MIT`) |
-| `crates/skaero/` | None: new | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) |
-| `crates/skaero-decode/` | None: new (the decoders moved out of `skaero-core`'s `images/`) | Apache-2.0 (`LICENSE-APACHE`), as `skaero-core` |
-| `crates/skaero-widgets/` | None: moved in from Skiff and Aera; `src/text_input.rs` started from gpui 0.2.2's `examples/input.rs` | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`), but `src/text_input.rs` Apache-2.0 as gpui's; its Inter fonts are OFL (`assets/fonts/LICENSE-OFL.txt`), and eight of its icons Lucide's, ISC (`assets/icons/LICENSE-Lucide.txt`) |
+| `crates/skaera/` | None: new | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) |
+| `crates/skaera-decode/` | None: new (the decoders moved out of `skaera-core`'s `images/`) | Apache-2.0 (`LICENSE-APACHE`), as `skaera-core` |
+| `crates/skaera-widgets/` | None: moved in from Skiff and Aera; `src/text_input.rs` started from gpui 0.2.2's `examples/input.rs` | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`), but `src/text_input.rs` Apache-2.0 as gpui's; its Inter fonts are OFL (`assets/fonts/LICENSE-OFL.txt`), and eight of its icons Lucide's, ISC (`assets/icons/LICENSE-Lucide.txt`) |
 | `examples/` | `window_shadow.rs` is gpui 0.2.2's; the rest are new | Apache-2.0 (`LICENSE-APACHE`) |
 
 Changes to each crate are offered under that crate's license.
 
 ## Widgets
 
-`crates/skaero-widgets` holds the ready-made pieces Skiff and Aera share,
-built on `skaero-core`: so far the foundations, `Style` (the design tokens as a global,
+`crates/skaera-widgets` holds the ready-made pieces Skiff and Aera share,
+built on `skaera-core`: so far the foundations, `Style` (the design tokens as a global,
 following the desktop's colour scheme and accent), motion, press and hover
 fills, the focus ring, shared icons and the Inter typeface; then the window's
-frame (`skaero::widgets::window`: the shadow's room, the outline, resize edges,
+frame (`skaera::widgets::window`: the shadow's room, the outline, resize edges,
 GNOME's window buttons and title bar double click) and `HeaderBar`. An app
-calls `skaero::widgets::init` before its first window. Its tests: `cargo
-test -p skaero-widgets`; to see the header bar, `cargo run -p
-skaero-examples --example header_bar`, the preference groups, rows and
-dialog (`skaero::widgets::preferences`), `cargo run -p skaero-examples
+calls `skaera::widgets::init` before its first window. Its tests: `cargo
+test -p skaera-widgets`; to see the header bar, `cargo run -p
+skaera-examples --example header_bar`, the preference groups, rows and
+dialog (`skaera::widgets::preferences`), `cargo run -p skaera-examples
 --example preferences`, and an app's About dialog
-(`skaero::widgets::about`), `cargo run -p skaero-examples --example about`.
+(`skaera::widgets::about`), `cargo run -p skaera-examples --example about`.
 `controls`, `dialogs` and `text_input` show the rest.
 
 The core gained `Hitbox::is_topmost` for it: a header's backdrop tells a press
@@ -343,25 +343,25 @@ click on a button never maximizes the window.
 
 ## Using it
 
-Depend on the `skaero` crate by path or git; nothing needs patching:
+Depend on the `skaera` crate by path or git; nothing needs patching:
 
 ```toml
-skaero = { path = "../skaero/crates/skaero" }
+skaera = { path = "../skaera/crates/skaera" }
 # or
-skaero = { git = "https://github.com/Mars7x/skaero", rev = "<commit>" }
+skaera = { git = "https://github.com/Mars7x/skaera", rev = "<commit>" }
 ```
 
 Its features: `test-support` (test contexts,
-`#[skaero::test]` and the widgets' test helpers) and `frozen-clock`
+`#[skaera::test]` and the widgets' test helpers) and `frozen-clock`
 (motion's clock stands still until a test moves it on; for tests only).
 
 ## Building and testing
 
 ```sh
-cargo build -p skaero
+cargo build -p skaera
 cargo test --workspace
 cargo check --workspace --examples
-cargo run -p skaero-examples --example controls
+cargo run -p skaera-examples --example controls
 ```
 
 `rust-toolchain.toml` pins Rust 1.100.0. The workspace members are the

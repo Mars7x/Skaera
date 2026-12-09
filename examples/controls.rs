@@ -3,13 +3,13 @@
 //! from the keyboard (Tab and Shift+Tab, Enter and Space, the arrow keys in
 //! the toggle group) with the focus ring, or with a screen reader.
 //!
-//! `cargo run -p skaero-examples --example controls`
+//! `cargo run -p skaera-examples --example controls`
 
-use skaero::widgets::{
+use skaera::widgets::{
     Button, ButtonRole, ButtonSize, ProgressBar, Spinner, Style, Switch, Toggle, ToggleGroup,
     focus::Ring,
 };
-use skaero::{
+use skaera::{
     App, Application, Bounds, Context, FontWeight, SharedString, Window, WindowBounds,
     WindowOptions, div, prelude::*, px, size,
 };
@@ -40,7 +40,7 @@ fn heading(text: &'static str) -> impl IntoElement {
         .child(text)
 }
 
-fn row() -> skaero::Div {
+fn row() -> skaera::Div {
     div().flex().flex_wrap().items_center().gap(px(12.))
 }
 
@@ -52,7 +52,7 @@ impl Render for Controls {
         let view = cx.entity().downgrade();
         let click = |what: &'static str, _: &mut Context<Self>| {
             let view = view.clone();
-            move |_: &skaero::ClickEvent, _: &mut Window, cx: &mut App| {
+            move |_: &skaera::ClickEvent, _: &mut Window, cx: &mut App| {
                 view.update(cx, |this, cx| this.said(what, cx)).ok();
             }
         };
@@ -223,7 +223,7 @@ impl Render for Controls {
             .child(div().text_color(style.muted).child(self.clicked.clone()))
             // Tab and Shift+Tab move the focus, and show the ring; a press
             // hides it.
-            .on_key_down(cx.listener(|this, event: &skaero::KeyDownEvent, window, cx| {
+            .on_key_down(cx.listener(|this, event: &skaera::KeyDownEvent, window, cx| {
                 let stroke = &event.keystroke;
                 if stroke.key == "tab" && !stroke.modifiers.control && !stroke.modifiers.alt {
                     if stroke.modifiers.shift {
@@ -238,7 +238,7 @@ impl Render for Controls {
                 }
             }))
             .on_mouse_down(
-                skaero::MouseButton::Left,
+                skaera::MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
                     this.keyboard = false;
                     cx.notify();
@@ -250,9 +250,9 @@ impl Render for Controls {
 
 fn main() {
     Application::new()
-        .with_assets(skaero::widgets::icons::Assets)
+        .with_assets(skaera::widgets::icons::Assets)
         .run(|cx: &mut App| {
-            skaero::widgets::init(cx, skaero::widgets::Desktop::read());
+            skaera::widgets::init(cx, skaera::widgets::Desktop::read());
             let bounds = Bounds::centered(None, size(px(720.), px(760.)), cx);
             cx.open_window(
                 WindowOptions {

@@ -1,8 +1,8 @@
 [package]
-name = "skaero-examples"
+name = "skaera-examples"
 version = "0.1.0"
 edition = "2024"
-description = "Skaero's examples, one window each: `cargo run -p skaero-examples --example <name>`"
+description = "Skaera's examples, one window each: `cargo run -p skaera-examples --example <name>`"
 license = "Apache-2.0"
 publish = false
 autoexamples = false
@@ -17,7 +17,7 @@ workspace = true
 # Only the examples use these; the library target is empty, so they're
 # dev-dependencies (as plain dependencies Cargo warns they're unused).
 [dev-dependencies]
-skaero = { path = "../crates/skaero" }
+skaera = { path = "../crates/skaera" }
 env_logger = "0.11"
 image = { version = "0.25.1", default-features = false, features = ["jpeg", "png", "webp"] }
 

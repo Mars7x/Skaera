@@ -9,16 +9,16 @@
 //! everywhere, with the focus ring. Turn off animations in GNOME's
 //! settings and the search bar and expander open and close at once.
 //!
-//! `cargo run -p skaero-examples --example inputs`
+//! `cargo run -p skaera-examples --example inputs`
 
-use skaero::widgets::input::search;
-use skaero::widgets::navigation::breakpoints::{self, Layout};
-use skaero::widgets::{
+use skaera::widgets::input::search;
+use skaera::widgets::navigation::breakpoints::{self, Layout};
+use skaera::widgets::{
     Adjustment, Button, ButtonSize, CheckButton, CheckRow, CheckState, Clamp, Entry, EntryRow,
     ExpanderRow, LinkButton, PasswordEntry, PasswordEntryRow, PreferencesGroup, RadioRow, Scale,
     SearchBar, SearchEntry, SpinButton, SpinRow, Style, TextInput, TextInputEvent, focus::Ring,
 };
-use skaero::{
+use skaera::{
     App, Application, Bounds, Context, Entity, FocusHandle, Focusable, FontWeight, KeyBinding,
     SharedString, Subscription, Window, WindowBounds, WindowOptions, actions, div, prelude::*, px,
     size,
@@ -348,7 +348,7 @@ impl Render for Gallery {
 
         let said = |text: &'static str| {
             let entity = cx.entity().downgrade();
-            move |_: &skaero::ClickEvent, _: &mut Window, cx: &mut App| {
+            move |_: &skaera::ClickEvent, _: &mut Window, cx: &mut App| {
                 let _ = entity.update(cx, |this, cx| {
                     this.said = text.into();
                     cx.notify();
@@ -480,7 +480,7 @@ impl Render for Gallery {
                 ),
             )
             .on_key_down(
-                cx.listener(|this, event: &skaero::KeyDownEvent, window, cx| {
+                cx.listener(|this, event: &skaera::KeyDownEvent, window, cx| {
                     let stroke = &event.keystroke;
                     if stroke.key == "tab" && !stroke.modifiers.control && !stroke.modifiers.alt {
                         if stroke.modifiers.shift {
@@ -503,7 +503,7 @@ impl Render for Gallery {
                 }),
             )
             .on_mouse_down(
-                skaero::MouseButton::Left,
+                skaera::MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
                     this.keyboard = false;
                     cx.notify();
@@ -515,9 +515,9 @@ impl Render for Gallery {
 
 fn main() {
     Application::new()
-        .with_assets(skaero::widgets::icons::Assets)
+        .with_assets(skaera::widgets::icons::Assets)
         .run(|cx: &mut App| {
-            skaero::widgets::init(cx, skaero::widgets::Desktop::read());
+            skaera::widgets::init(cx, skaera::widgets::Desktop::read());
             cx.bind_keys([KeyBinding::new("ctrl-f", Find, None)]);
             let bounds = Bounds::centered(None, size(px(900.), px(760.)), cx);
             cx.open_window(

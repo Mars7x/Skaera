@@ -16,15 +16,15 @@
 //! window to a phone's width, where the grid holds fewer across and the
 //! column view keeps only its name and type.
 //!
-//! `cargo run -p skaero-examples --example collections`
+//! `cargo run -p skaera-examples --example collections`
 
-use skaero::widgets::navigation::breakpoints::{self, Layout};
-use skaero::widgets::{
+use skaera::widgets::navigation::breakpoints::{self, Layout};
+use skaera::widgets::{
     Column, ColumnView, DragIcon, DropZone, GridLayout, GridView, Item, LazyRows, ListView,
     ScrollBar, ScrolledWindow, Selection, SelectionChange, SelectionMode, SortOrder, Style, Toggle,
     ToggleGroup, Windowing, collections::lift, focus::Ring,
 };
-use skaero::{
+use skaera::{
     App, Application, Bounds, Context, DragMoveEvent, FocusHandle, FontWeight, Hsla, Render,
     ScrollHandle, SharedString, UniformListScrollHandle, Window, WindowBounds, WindowOptions, div,
     hsla, prelude::*, px, size,
@@ -252,7 +252,7 @@ impl Gallery {
                     .apply(&SelectionChange::Toggle(at), &this.keys);
                 cx.notify();
             });
-            skaero::widgets::CheckButton::new(SharedString::from(format!("pick-{key}")), selected)
+            skaera::widgets::CheckButton::new(SharedString::from(format!("pick-{key}")), selected)
                 .over_picture(true)
                 .size(if self.shown == Shown::Grid { 22. } else { 18. })
                 .label(format!("Select {}", file.name))
@@ -500,7 +500,7 @@ impl Render for Gallery {
                 cx.notify();
             }))
             .build(&style);
-        let select = skaero::widgets::Button::new("select")
+        let select = skaera::widgets::Button::new("select")
             .label(if self.select_mode { "Done" } else { "Select" })
             .chosen(self.select_mode)
             .on_click(cx.listener(|this, _, _, cx| {
@@ -535,14 +535,14 @@ impl Render for Gallery {
                     ))),
             )
             .child(div().flex_1().min_h_0().relative().child(body))
-            .on_key_down(cx.listener(|this, _: &skaero::KeyDownEvent, _, cx| {
+            .on_key_down(cx.listener(|this, _: &skaera::KeyDownEvent, _, cx| {
                 if !this.keyboard {
                     this.keyboard = true;
                     cx.notify();
                 }
             }))
             .on_mouse_down(
-                skaero::MouseButton::Left,
+                skaera::MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
                     this.keyboard = false;
                     cx.notify();
@@ -554,9 +554,9 @@ impl Render for Gallery {
 
 fn main() {
     Application::new()
-        .with_assets(skaero::widgets::icons::Assets)
+        .with_assets(skaera::widgets::icons::Assets)
         .run(|cx: &mut App| {
-            skaero::widgets::init(cx, skaero::widgets::Desktop::read());
+            skaera::widgets::init(cx, skaera::widgets::Desktop::read());
             let bounds = Bounds::centered(None, size(px(1000.), px(760.)), cx);
             cx.open_window(
                 WindowOptions {

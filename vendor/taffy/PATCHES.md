@@ -8,8 +8,8 @@
 - License: MIT (`LICENSE.md`, from that commit; the published crate ships
   none).
 
-Skaero's core lays out with it. It is excluded from the workspace, as
-`kbvm` is, and built as `skaero-core`'s dependency. The published crate's
+Skaera's core lays out with it. It is excluded from the workspace, as
+`kbvm` is, and built as `skaera-core`'s dependency. The published crate's
 `Cargo.toml.orig` and `.cargo_vcs_info.json` are left out.
 
 ## Changes
@@ -25,5 +25,5 @@ Skaero's core lays out with it. It is excluded from the workspace, as
   `w_full` field came out at its least width and stayed so in the final
   layout. Measurements (`RunMode::ComputeSize`) keep upstream's rule, as
   they return only a size. taffy 0.10.1's cache still has upstream's rule.
-  Skaero's test:
+  Skaera's test:
   `layout::taffy::tests::a_full_width_child_keeps_its_width_in_a_block_under_a_flex_column`.

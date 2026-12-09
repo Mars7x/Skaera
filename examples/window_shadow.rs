@@ -1,9 +1,9 @@
 //! A client-side decorated window: its shadow, rounded corners, and resizing
 //! from its edges and corners.
 //!
-//! `cargo run -p skaero-examples --example window_shadow`
+//! `cargo run -p skaera-examples --example window_shadow`
 
-use skaero::{
+use skaera::{
     App, Application, Bounds, Context, CursorStyle, Decorations, HitboxBehavior, Hsla, MouseButton,
     Pixels, Point, ResizeEdge, Size, Window, WindowBackgroundAppearance, WindowBounds,
     WindowDecorations, WindowOptions, black, canvas, div, green, point, prelude::*, px, rgb, size,
@@ -33,7 +33,7 @@ impl Render for WindowShadow {
             .map(|div| match decorations {
                 Decorations::Server => div,
                 Decorations::Client { tiling, .. } => div
-                    .bg(skaero::transparent_black())
+                    .bg(skaera::transparent_black())
                     .child(
                         canvas(
                             |_bounds, window, _cx| {
@@ -109,7 +109,7 @@ impl Render for WindowShadow {
                             .when(!tiling.left, |div| div.border_l(border_size))
                             .when(!tiling.right, |div| div.border_r(border_size))
                             .when(!tiling.is_tiled(), |div| {
-                                div.shadow(vec![skaero::BoxShadow {
+                                div.shadow(vec![skaera::BoxShadow {
                                     color: Hsla {
                                         h: 0.,
                                         s: 0.,
@@ -125,7 +125,7 @@ impl Render for WindowShadow {
                     .on_mouse_move(|_e, _, cx| {
                         cx.stop_propagation();
                     })
-                    .bg(skaero::rgb(0xCCCCFF))
+                    .bg(skaera::rgb(0xCCCCFF))
                     .size_full()
                     .flex()
                     .flex_col()
@@ -149,7 +149,7 @@ impl Render for WindowShadow {
                                         .w(px(200.0))
                                         .h(px(100.0))
                                         .bg(green())
-                                        .shadow(vec![skaero::BoxShadow {
+                                        .shadow(vec![skaera::BoxShadow {
                                             color: Hsla {
                                                 h: 0.,
                                                 s: 0.,

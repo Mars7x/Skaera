@@ -1,0 +1,34 @@
+[package]
+name = "skaera-widgets"
+version = "0.1.0"
+edition = "2024"
+description = "Ready-made pieces built on skaera-core: design tokens, motion, press and hover fills, the focus ring, icons and fonts"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+name = "skaera_widgets"
+path = "src/lib.rs"
+doctest = false
+
+[lints]
+workspace = true
+
+[features]
+# Helpers tests reach for: where the focus ring travels, how many frames
+# motion has asked for.
+test-support = []
+# Motion's clock stands still on every thread until a test moves it on
+# (`motion::advance`), so what tests see doesn't hang on how fast they run.
+# For an app's tests only; never for a build that runs.
+frozen-clock = []
+
+[dependencies]
+skaera-core = { path = "../skaera-core" }
+ashpd = { version = "0.11", default-features = false, features = ["async-std"] }
+futures-lite = "2"
+async-io = "2"
+unicode-segmentation = "1.10"
+
+[dev-dependencies]
+skaera-core = { path = "../skaera-core", features = ["test-support"] }

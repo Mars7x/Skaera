@@ -5,10 +5,10 @@
 //! to the bottom a screen a frame, waits for that screen, and prints the
 //! totals and the process's memory, and quits.
 //!
-//! `cargo run --release -p skaero-examples --example image_grid [-- --full] [--count N] [--workers N]`
+//! `cargo run --release -p skaera-examples --example image_grid [-- --full] [--count N] [--workers N]`
 //!
 //! Pictures are decoded in sandboxed workers (`--workers` of them;
-//! `SKAERO_NO_SANDBOX=1` decodes in-process instead).
+//! `SKAERA_NO_SANDBOX=1` decodes in-process instead).
 //!
 //! `--full` loads through an image cache (`retain_all`) instead, which is
 //! how every picture loaded before the shared loader: decoded at full size
@@ -16,7 +16,7 @@
 //! in the temporary folder, and reused.
 
 use image::{ImageEncoder, Rgba, RgbaImage};
-use skaero::{
+use skaera::{
     App, Application, Bounds, Context, Entity, ObjectFit, RetainAllImageCache, ScrollHandle,
     Window, WindowBounds, WindowOptions, div, img, point, prelude::*, px, size,
 };
@@ -80,11 +80,11 @@ const SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="120" height
 
 /// The grid's pictures, made on first run.
 fn pictures(count: usize) -> Vec<PathBuf> {
-    let folder = std::env::temp_dir().join("skaero-image-grid");
+    let folder = std::env::temp_dir().join("skaera-image-grid");
     std::fs::create_dir_all(&folder).unwrap();
     let jxl = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../crates/skaero-core/tests/fixtures/still.jxl"
+        "/../crates/skaera-core/tests/fixtures/still.jxl"
     );
     let extension = |index: usize| match index % 20 {
         18 => "svg",
@@ -184,7 +184,7 @@ impl Grid {
             Some(cache) => {
                 // The cache decodes everything laid out: wait for all.
                 self.pictures.iter().all(|path| {
-                    let resource = skaero::Resource::Path(path.as_path().into());
+                    let resource = skaera::Resource::Path(path.as_path().into());
                     cache
                         .update(cx, |cache, cx| cache.load(&resource, window, cx))
                         .is_some()
@@ -257,7 +257,7 @@ impl Render for Grid {
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .bg(skaero::rgb(0x1e1e22))
+            .bg(skaera::rgb(0x1e1e22))
             .child(
                 div()
                     .flex()
@@ -271,8 +271,8 @@ impl Render for Grid {
 
 fn main() {
     // First: the pictures are decoded in sandboxed workers, which are this
-    // program started again. `SKAERO_NO_SANDBOX=1` decodes in-process.
-    skaero::sandbox::dispatch();
+    // program started again. `SKAERA_NO_SANDBOX=1` decodes in-process.
+    skaera::sandbox::dispatch();
     env_logger::init();
     let args: Vec<String> = std::env::args().collect();
     let full = args.iter().any(|arg| arg == "--full");
@@ -288,7 +288,7 @@ fn main() {
         .and_then(|index| args.get(index + 1))
         .and_then(|workers| workers.parse().ok())
     {
-        skaero::sandbox::set_limits(skaero::sandbox::Limits {
+        skaera::sandbox::set_limits(skaera::sandbox::Limits {
             workers,
             ..Default::default()
         });

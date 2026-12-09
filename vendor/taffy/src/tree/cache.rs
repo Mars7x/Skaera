@@ -118,7 +118,7 @@ impl Cache {
             RunMode::PerformLayout => self
                 .final_layout_entry
                 .filter(|entry| {
-                    // Skaero: only the same known size is the same final
+                    // Skaera: only the same known size is the same final
                     // layout. Upstream also took a layout made with a size
                     // unknown for one made with that size known, when the size
                     // came out the same; but a child's percentages resolve

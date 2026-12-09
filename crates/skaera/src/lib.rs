@@ -1,0 +1,95 @@
+//! Skaera: what apps depend on.
+//!
+//! Everything in `skaera-core` is here at the same paths (`skaera::Window`,
+//! `skaera::div`, `actions!`, `#[derive(IntoElement)]`, `#[skaera::test]`),
+//! so the `skaera::...` paths the macros generate resolve in an app just as
+//! they do inside the core. The widget set is at `skaera::widgets`.
+//!
+//! This crate also wires the core to the platform it runs on: an app starts
+//! with [`Application::new`], which runs on `skaera-wayland`'s Wayland
+//! platform (drawing with `skaera-render`). The seam between them is
+//! [`skaera::platform`](platform).
+
+use std::sync::Arc;
+
+pub use skaera_core::*;
+pub use skaera_wayland::{background_executor, guess_compositor};
+pub use skaera_widgets as widgets;
+
+/// A Skaera app before it starts: the core's
+/// [`Application`](skaera_core::Application) on Skaera's Wayland platform,
+/// configured in `main` and started with [`run`](Self::run).
+pub struct Application(skaera_core::Application);
+
+impl Application {
+    /// An app on Wayland, or headless where there's no compositor (or with
+    /// `SKAERA_HEADLESS` set).
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        Self(skaera_core::Application::with_platform(
+            skaera_wayland::current_platform(false),
+        ))
+    }
+
+    /// An app that opens no windows, to run where there's no desktop.
+    pub fn headless() -> Self {
+        Self(skaera_core::Application::with_platform(
+            skaera_wayland::current_platform(true),
+        ))
+    }
+
+    /// Turns accessibility off: [`skaera_core::Application::inaccessible`].
+    pub fn inaccessible(self) -> Self {
+        Self(self.0.inaccessible())
+    }
+
+    /// Where the app's assets come from:
+    /// [`skaera_core::Application::with_assets`].
+    pub fn with_assets(self, asset_source: impl AssetSource) -> Self {
+        Self(self.0.with_assets(asset_source))
+    }
+
+    /// Starts the app, calling `on_finish_launching` once it's running:
+    /// [`skaera_core::Application::run`].
+    pub fn run<F>(self, on_finish_launching: F)
+    where
+        F: 'static + FnOnce(&mut App),
+    {
+        self.0.run(on_finish_launching)
+    }
+
+    /// Called with links the app is asked to open:
+    /// [`skaera_core::Application::on_open_urls`].
+    pub fn on_open_urls<F>(&self, callback: F) -> &Self
+    where
+        F: 'static + FnMut(Vec<String>),
+    {
+        self.0.on_open_urls(callback);
+        self
+    }
+
+    /// Called when the app is started again while it runs:
+    /// [`skaera_core::Application::on_reopen`].
+    pub fn on_reopen<F>(&self, callback: F) -> &Self
+    where
+        F: 'static + FnMut(&mut App),
+    {
+        self.0.on_reopen(callback);
+        self
+    }
+
+    /// The executor for work off the main thread.
+    pub fn background_executor(&self) -> BackgroundExecutor {
+        self.0.background_executor()
+    }
+
+    /// The executor for work on the main thread.
+    pub fn foreground_executor(&self) -> ForegroundExecutor {
+        self.0.foreground_executor()
+    }
+
+    /// The app's text system.
+    pub fn text_system(&self) -> Arc<TextSystem> {
+        self.0.text_system()
+    }
+}

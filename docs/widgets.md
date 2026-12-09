@@ -1,8 +1,8 @@
 # Widgets
 
-`skaero-widgets` (`skaero::widgets` to apps) is the widget set Skiff and
+`skaera-widgets` (`skaera::widgets` to apps) is the widget set Skiff and
 Aera share. Widgets are named as libadwaita and GTK name theirs, drawn in
-Skaero's own look. Each one is reachable by screen readers, through the
+Skaera's own look. Each one is reachable by screen readers, through the
 AccessKit tree the core builds (`docs/architecture.md`), and works from the
 keyboard.
 
@@ -80,16 +80,16 @@ The `Style` palette is a global (`cx.global::<Style>()`). A view's helpers
 that only draw, with no `cx`, read the same palette with `Style::current()`
 (or `Style::with_current(|style| ...)`, without a copy), on the thread the
 windows draw on. It follows the global from the first `Style::install`,
-which `skaero::widgets::init` makes; an app that builds its palette itself
+which `skaera::widgets::init` makes; an app that builds its palette itself
 installs it with `style.install(cx)` rather than `cx.set_global(style)`.
 
 ## Structure and navigation
 
-`skaero::widgets::navigation` holds group a: the widgets a window is laid
+`skaera::widgets::navigation` holds group a: the widgets a window is laid
 out with and moved about in. `examples/navigation.rs` builds a window from
 all of them, and narrows to a phone's width.
 
-- **Breakpoints** (`navigation::breakpoints`). Skaero lays out in one pass,
+- **Breakpoints** (`navigation::breakpoints`). Skaera lays out in one pass,
   so a widget can't see its own width before it's drawn: the app reads the
   room it has (`breakpoints::available_width(window)`, the window less a
   floating frame's shadow) and tells each widget how to lay out.
@@ -153,7 +153,7 @@ all of them, and narrows to a phone's width.
   folder a drag would drop into shows an accent ring and tint
   (`drop_target`). Too long, the path keeps its end in view and fades out
   where it's cut.
-- **`ActionBar`**: GTK's action bar, in Skaero's look a floating pill on
+- **`ActionBar`**: GTK's action bar, in Skaera's look a floating pill on
   the raised surface with its edge and a soft shadow, holding the actions
   on what's chosen (Aera's Copy, Cut and Trash in selection mode). The app
   places it near the window's foot and times its coming and going.
@@ -170,7 +170,7 @@ at its corners.
 
 ## Menus and popovers
 
-`skaero::widgets::menu` holds group b: what opens from a widget, or at
+`skaera::widgets::menu` holds group b: what opens from a widget, or at
 the pointer. `examples/menus.rs` has every one of them.
 
 - **The model** (`Menu`, `MenuItem`), as GTK's `GMenu`: items, each with
@@ -245,7 +245,7 @@ while it's open. With animations off it comes and goes at once.
 
 ## Feedback and identity
 
-`skaero::widgets::feedback` holds group c: what says how things stand,
+`skaera::widgets::feedback` holds group c: what says how things stand,
 and who someone is. `examples/feedback.rs` has every one of them.
 
 - **`StatusPage`**: a large plain icon (muted), a title that's a name
@@ -328,7 +328,7 @@ without ids) that describes it, dropped while that isn't drawn, and
 
 ## Inputs
 
-`skaero::widgets::input` holds group d: what's typed, chosen and set.
+`skaera::widgets::input` holds group d: what's typed, chosen and set.
 `examples/inputs.rs` has every one of them, and narrows to a phone's width.
 
 - **Fields** (`Entry`, `PasswordEntry`, `SearchEntry`, and the rows
@@ -383,7 +383,7 @@ rows take the width they're given, so they work at a phone's width.
 
 ## Collections
 
-`skaero::widgets::collections` holds group e: what shows many things.
+`skaera::widgets::collections` holds group e: what shows many things.
 `examples/collections.rs` has 800 files as a grid, a list and a column
 view, 300 covers in a page that scrolls as a whole, and drag and drop.
 
@@ -502,7 +502,7 @@ and `aria_sort` say the rest.
 
 ## Dialogs
 
-`skaero::widgets::dialog` holds group f: what asks, and what's shown over
+`skaera::widgets::dialog` holds group f: what asks, and what's shown over
 the window. `examples/dialogs.rs` has a form, a destructive alert, a file
 conflict and the shortcuts dialog, and narrows to a phone's width.
 
@@ -605,7 +605,7 @@ press. `examples/controls.rs` does all of this.
   more), chosen fills are stronger, controls on a fill get an outline, and
   nothing is translucent.
 
-`SKAERO_NO_A11Y` stays the switch for testing without the accessibility
+`SKAERA_NO_A11Y` stays the switch for testing without the accessibility
 tree: an app that sees it builds its `Application` with `.inaccessible()`.
 
 ## Testing
@@ -613,6 +613,6 @@ tree: an app that sees it builds its `Application` with `.inaccessible()`.
 `VisualTestContext::a11y_tree()` gives a test window's whole tree as a screen
 reader has it, and `a11y_focused()` the node with the keyboard focus. Each
 widget's tests check its nodes (role, name, value, states, place in its set)
-and its keyboard path. Skaero's tests send only the press of a key
+and its keyboard path. Skaera's tests send only the press of a key
 (`simulate_keystrokes`), while a focused control acts on Enter or Space as
 it's let go: the widgets' tests use `a11y_tests::press`, which sends both.

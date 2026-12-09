@@ -1,12 +1,12 @@
 [workspace]
 members = [
-    "crates/skaero",
-    "crates/skaero-core",
-    "crates/skaero-decode",
-    "crates/skaero-macros",
-    "crates/skaero-render",
-    "crates/skaero-wayland",
-    "crates/skaero-widgets",
+    "crates/skaera",
+    "crates/skaera-core",
+    "crates/skaera-decode",
+    "crates/skaera-macros",
+    "crates/skaera-render",
+    "crates/skaera-wayland",
+    "crates/skaera-widgets",
     "examples",
     "vendor/blade-graphics",
     "vendor/blade-macros",
@@ -14,7 +14,7 @@ members = [
 ]
 # kbvm and taffy are not members: kbvm's tests read data files the
 # published crate doesn't ship, and neither is ours to test. They are still
-# built as skaero-wayland's and skaero-core's dependencies.
+# built as skaera-wayland's and skaera-core's dependencies.
 exclude = ["vendor/kbvm", "vendor/taffy"]
 resolver = "2"
 

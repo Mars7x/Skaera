@@ -1,0 +1,71 @@
+[package]
+name = "skaera-core"
+version = "0.1.0"
+edition = "2024"
+description = "Skaera's core: app, windows, elements, layout, text, the scene a frame paints into, and the platform and renderer seam (skaera::platform)"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "skaera_core"
+path = "src/lib.rs"
+doctest = false
+
+[lints]
+workspace = true
+
+[features]
+leak-detection = ["backtrace"]
+test-support = [
+    "leak-detection",
+    "rand",
+]
+
+[dependencies]
+accesskit = "0.24.0"
+anyhow = "1.0.86"
+arrayvec = "0.7.1"
+async-channel = "2"
+async-task = "4.7"
+backtrace = { version = "0.3", optional = true }
+ctor = "0.4.0"
+derive_more = "0.99.17"
+etagere = "0.2"
+futures = "0.3"
+skaera-macros = { path = "../skaera-macros" }
+# The picture decoders, and the sandboxed workers they run in.
+skaera-decode = { path = "../skaera-decode" }
+image = { version = "0.25.1", default-features = false }
+inventory = "0.3.19"
+itertools = "0.14.0"
+log = "0.4.16"
+lyon = "1.0"
+num_cpus = "1.13"
+parking = "2.0.0"
+parking_lot = "0.12.1"
+pin-project = "1.1.10"
+profiling = "1"
+rand = { version = "0.9", optional = true }
+raw-window-handle = "0.6"
+resvg = { version = "0.45.0", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
+rustc-hash = "2.1.0"
+serde = { version = "1.0.221", features = ["derive", "rc"] }
+serde_json = { version = "1.0.144", features = ["preserve_order", "raw_value"] }
+slotmap = "1.0.6"
+smallvec = { version = "1.6", features = ["union"] }
+smol = "2.0"
+strum = { version = "0.27.2", features = ["derive"] }
+# Our copy, with a fix to its layout cache (vendor/taffy/PATCHES.md).
+taffy = { path = "../../vendor/taffy" }
+thiserror = "2.0.12"
+usvg = { version = "0.45.0", default-features = false }
+waker-fn = "1.2.0"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+cosmic-text = "0.14.0"
+pathfinder_geometry = "0.5"
+
+[dev-dependencies]
+backtrace = "0.3"
+lyon = { version = "1.0", features = ["extra"] }
+rand = "0.9"

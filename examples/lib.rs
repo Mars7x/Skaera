@@ -1,5 +1,5 @@
-//! Skaero's examples, one window each, built on the `skaero` crate as an app
-//! would be. Run one with `cargo run -p skaero-examples --example <name>`:
+//! Skaera's examples, one window each, built on the `skaera` crate as an app
+//! would be. Run one with `cargo run -p skaera-examples --example <name>`:
 //!
 //! - `about`: an app's About dialog.
 //! - `backdrop_blur`: frosted glass over busy art.

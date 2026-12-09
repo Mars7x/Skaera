@@ -1,0 +1,434 @@
+use super::*;
+use crate::text_input::TextInput;
+use skaera::{
+    Bounds, Context, Entity, Focusable, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent,
+    Pixels, Point, Render, TestAppContext, VisualTestContext, point,
+};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+/// What the rows were told.
+#[derive(Default)]
+struct Heard {
+    toggled: Vec<bool>,
+    opened: Vec<Bounds<Pixels>>,
+    clicks: usize,
+    cleared: usize,
+}
+
+struct Page {
+    heard: Rc<RefCell<Heard>>,
+    on: bool,
+    input: Entity<TextInput>,
+}
+
+impl Render for Page {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        let (toggled, opened, clicked) = (self.heard.clone(), self.heard.clone(), self.heard.clone());
+        let cleared = self.heard.clone();
+        let view = cx.entity().downgrade();
+        div().w(px(600.)).p(px(20.)).child(
+            PreferencesGroup::new()
+                .heading("Rows")
+                .row(
+                    SwitchRow::new("wifi", "Wi-Fi", self.on)
+                        .subtitle("Join networks you know")
+                        .on_toggle(move |&on, _, cx| {
+                            toggled.borrow_mut().toggled.push(on);
+                            view.update(cx, |page, cx| {
+                                page.on = on;
+                                cx.notify();
+                            })
+                            .ok();
+                        })
+                        .build(&style),
+                )
+                .row(
+                    ComboRow::new("speed", "Download speed", "No limit")
+                        .on_open(move |bounds, _, _| opened.borrow_mut().opened.push(*bounds))
+                        .build(&style),
+                )
+                .row(
+                    ActionRow::new("Store page")
+                        .on_click(move |_, _, _| clicked.borrow_mut().clicks += 1)
+                        .build(&style),
+                )
+                .row(
+                    EntryRow::new("arguments", self.input.clone())
+                        .subtitle("Added to the command line")
+                        .build(&style, cx),
+                )
+                .row(ActionRow::new("Version").value("1.2").build(&style))
+                .row(
+                    ButtonRow::new("clear", "Shader cache", "Clear")
+                        .subtitle("2 GB")
+                        .on_click(move |_, _, _| cleared.borrow_mut().cleared += 1)
+                        .build(&style),
+                )
+                .build(&style),
+        )
+    }
+}
+
+fn open(cx: &mut TestAppContext) -> (Rc<RefCell<Heard>>, Entity<Page>, &mut VisualTestContext) {
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme(
+            "Inter".into(),
+            false,
+            crate::style::DEFAULT_ACCENT,
+        ))
+    });
+    let heard = Rc::new(RefCell::new(Heard::default()));
+    let kept = heard.clone();
+    let (page, window) = cx.add_window_view(move |_, cx| Page {
+        heard: kept,
+        on: false,
+        input: cx.new(|cx| TextInput::new("", "", cx)),
+    });
+    window.run_until_parked();
+    (heard, page, window)
+}
+
+fn press(window: &mut VisualTestContext, at: Point<Pixels>) {
+    window.simulate_event(MouseDownEvent {
+        button: MouseButton::Left,
+        position: at,
+        modifiers: Modifiers::default(),
+        click_count: 1,
+        first_mouse: false,
+    });
+    window.simulate_event(MouseUpEvent {
+        button: MouseButton::Left,
+        position: at,
+        modifiers: Modifiers::default(),
+        click_count: 1,
+    });
+    window.run_until_parked();
+}
+
+/// A point near a row's start, on its title, away from what it holds.
+fn on_title(window: &mut VisualTestContext, selector: &'static str) -> Point<Pixels> {
+    let row = window.debug_bounds(selector).unwrap();
+    point(row.left() + px(10.), row.center().y)
+}
+
+#[skaera::test]
+fn a_switch_row_toggles_from_a_press_anywhere_on_it(cx: &mut TestAppContext) {
+    let (heard, page, window) = open(cx);
+    let row = window.debug_bounds("wifi").unwrap();
+    assert!(row.size.height >= px(ROW_HEIGHT));
+    let title = on_title(window, "wifi");
+    press(window, title);
+    press(window, point(row.center().x, row.top() + px(4.)));
+    assert_eq!(heard.borrow().toggled, [true, false]);
+    page.read_with(window, |page, _| assert!(!page.on));
+}
+
+#[skaera::test]
+fn a_combo_row_opens_at_its_chooser(cx: &mut TestAppContext) {
+    let (heard, _, window) = open(cx);
+    let chooser = window.debug_bounds("speed-button").unwrap();
+    // A press on the title opens the menu, at the chooser.
+    let title = on_title(window, "speed");
+    press(window, title);
+    press(window, chooser.center());
+    assert_eq!(heard.borrow().opened, [chooser, chooser]);
+}
+
+#[skaera::test]
+fn an_action_row_clicks(cx: &mut TestAppContext) {
+    let (heard, _, window) = open(cx);
+    let title = on_title(window, "Store page");
+    press(window, title);
+    assert_eq!(heard.borrow().clicks, 1);
+}
+
+#[skaera::test]
+fn an_entry_rows_field_takes_the_focus_on_a_press(cx: &mut TestAppContext) {
+    let (_, page, window) = open(cx);
+    let field = window.debug_bounds("arguments-field").unwrap();
+    // At its very edge, past the text input inside it.
+    press(window, point(field.left() + px(4.), field.center().y));
+    let input = page.read_with(window, |page, _| page.input.clone());
+    window.update(|window, cx| {
+        assert!(input.read(cx).focus_handle(cx).is_focused(window));
+    });
+}
+
+#[skaera::test]
+fn a_groups_rows_are_parted_by_hairlines_on_its_card(cx: &mut TestAppContext) {
+    let (_, _, window) = open(cx);
+    let card = window.debug_bounds("group-Rows").unwrap();
+    let (first, second) = (
+        window.debug_bounds("wifi").unwrap(),
+        window.debug_bounds("speed").unwrap(),
+    );
+    assert_eq!(first.left() - card.left(), px(CARD_PADDING));
+    // The second row starts a hairline below the first.
+    assert_eq!(second.top() - first.bottom(), px(1.));
+}
+
+#[test]
+fn a_page_column_keeps_to_its_widest() {
+    assert_eq!(column_width(400.), 360.);
+    assert_eq!(column_width(800.), 736.);
+    assert_eq!(column_width(3000.), CONTENT_MAX);
+    assert_eq!(column_inset(3000.), (3000. - CONTENT_MAX) / 2.);
+}
+
+struct Long;
+
+impl Render for Long {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        div().w(px(440.)).child(
+            PreferencesGroup::new()
+                .row(
+                    ComboRow::new("order", "Default sort order", "Automatic")
+                        .subtitle("Automatic sorts Downloads by date and other folders by name")
+                        .build(&style),
+                )
+                .row(
+                    ActionRow::new("Custom folder orders")
+                        .subtitle("6 folders use their own sort order")
+                        .build(&style),
+                )
+                .build(&style),
+        )
+    }
+}
+
+#[skaera::test]
+fn a_long_subtitle_wraps_and_keeps_the_chooser_on_its_row(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme(
+            "Inter".into(),
+            false,
+            crate::style::DEFAULT_ACCENT,
+        ))
+    });
+    let (_, window) = cx.add_window_view(|_, _| Long);
+    window.run_until_parked();
+    let row = window.debug_bounds("order").unwrap();
+    let chooser = window.debug_bounds("order-button").unwrap();
+    let next = window.debug_bounds("Custom folder orders").unwrap();
+    assert!(chooser.top() >= row.top() && chooser.bottom() <= row.bottom(), "{chooser:?} out of {row:?}");
+    assert!(row.bottom() <= next.top(), "{row:?} over {next:?}");
+    // On the row's own line, beside the title, not under it.
+    assert!((chooser.center().y - row.center().y).abs() < px(1.));
+}
+
+#[skaera::test]
+fn screen_readers_hear_each_row_for_what_it_is(cx: &mut TestAppContext) {
+    use crate::a11y_tests::find;
+    use skaera::{HasPopup, Role, Toggled};
+    let (_, _, window) = open(cx);
+    let nodes = window.a11y_tree();
+    find(&nodes, Role::List, "Rows");
+    assert_eq!(find(&nodes, Role::Heading, "Rows").level(), Some(2));
+    let wifi = find(&nodes, Role::Switch, "Wi-Fi");
+    assert_eq!(wifi.toggled(), Some(Toggled::False));
+    assert_eq!(wifi.description(), Some("Join networks you know"));
+    let speed = find(&nodes, Role::ComboBox, "Download speed");
+    assert_eq!(speed.value(), Some("No limit"));
+    assert_eq!(speed.is_expanded(), Some(false));
+    assert_eq!(speed.has_popup(), Some(HasPopup::Listbox));
+    find(&nodes, Role::Button, "Store page");
+    assert_eq!(find(&nodes, Role::ListItem, "Version").value(), Some("1.2"));
+    find(&nodes, Role::Group, "Added to the command line");
+    find(&nodes, Role::ListItem, "Shader cache");
+    assert_eq!(
+        find(&nodes, Role::Button, "Clear").description(),
+        Some("Shader cache, 2 GB")
+    );
+}
+
+#[skaera::test]
+fn the_keyboard_works_each_row(cx: &mut TestAppContext) {
+    use crate::a11y_tests::focused;
+    use skaera::Role;
+    let (heard, _, window) = open(cx);
+    let next = |window: &mut VisualTestContext| {
+        window.update(|window, _| window.focus_next());
+        focused(window)
+    };
+    assert_eq!(next(window), Some((Role::Switch, "Wi-Fi".into())));
+    window.simulate_keystrokes("space");
+    assert_eq!(heard.borrow().toggled, [true]);
+    assert_eq!(
+        next(window),
+        Some((Role::ComboBox, "Download speed".into()))
+    );
+    window.simulate_keystrokes("enter");
+    assert_eq!(heard.borrow().opened.len(), 1);
+    assert_eq!(next(window), Some((Role::Button, "Store page".into())));
+    window.simulate_keystrokes("enter");
+    assert_eq!(heard.borrow().clicks, 1);
+    // The entry row's field is a Tab stop, named by the row.
+    assert_eq!(
+        next(window),
+        Some((Role::TextInput, "Added to the command line".into()))
+    );
+    // The value row has nothing to do, so isn't a stop.
+    assert_eq!(next(window), Some((Role::Button, "Clear".into())));
+    window.simulate_keystrokes("space");
+    assert_eq!(heard.borrow().cleared, 1);
+}
+
+struct Dialogue {
+    shown: usize,
+    closes: usize,
+}
+
+impl Render for Dialogue {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = cx.entity().downgrade();
+        let closing = view.clone();
+        div().size_full().child(
+            PreferencesDialog::new("settings", "Settings")
+                .pages([
+                    PageTab::new("general", "General", "preferences-system"),
+                    PageTab::new("display", "Display", "video-display"),
+                    PageTab::new("sorting", "Sorting", "view-sort-ascending"),
+                ])
+                .shown(self.shown)
+                .content(div().child("Page"))
+                .on_page(move |&index, _, cx| {
+                    view.update(cx, |dialogue, cx| {
+                        dialogue.shown = index;
+                        cx.notify();
+                    })
+                    .ok();
+                })
+                .on_close(move |_, cx| {
+                    closing
+                        .update(cx, |dialogue, cx| {
+                            dialogue.closes += 1;
+                            cx.notify();
+                        })
+                        .ok();
+                }),
+        )
+    }
+}
+
+#[skaera::test]
+fn a_preferences_dialogs_pages_are_tabs_the_arrows_move_between(cx: &mut TestAppContext) {
+    use crate::a11y_tests::{all, find, focused};
+    use skaera::Role;
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme(
+            "Inter".into(),
+            false,
+            crate::style::DEFAULT_ACCENT,
+        ));
+        cx.set_animations_enabled(false);
+    });
+    let (view, window) = cx.add_window_view(|_, _| Dialogue {
+        shown: 0,
+        closes: 0,
+    });
+    window.run_until_parked();
+    let nodes = window.a11y_tree();
+    assert!(find(&nodes, Role::Dialog, "Settings").is_modal());
+    find(&nodes, Role::TabList, "Settings");
+    assert_eq!(all(&nodes, Role::Tab).len(), 3);
+    let general = find(&nodes, Role::Tab, "General");
+    assert_eq!(general.is_selected(), Some(true));
+    assert_eq!(
+        (general.position_in_set(), general.size_of_set()),
+        (Some(1), Some(3))
+    );
+    assert_eq!(
+        find(&nodes, Role::Tab, "Display").is_selected(),
+        Some(false)
+    );
+    find(&nodes, Role::Button, "Close");
+
+    // Tab reaches the pages; the arrows move down the list and show each.
+    window.simulate_keystrokes("tab");
+    assert_eq!(focused(window), Some((Role::Tab, "General".into())));
+    window.simulate_keystrokes("down");
+    assert_eq!(view.read_with(window, |d, _| d.shown), 1);
+    assert_eq!(focused(window), Some((Role::Tab, "Display".into())));
+    window.simulate_keystrokes("end");
+    assert_eq!(view.read_with(window, |d, _| d.shown), 2);
+    window.simulate_keystrokes("up");
+    assert_eq!(view.read_with(window, |d, _| d.shown), 1);
+    window.simulate_keystrokes("home");
+    assert_eq!(view.read_with(window, |d, _| d.shown), 0);
+    let nodes = window.a11y_tree();
+    assert_eq!(find(&nodes, Role::Tab, "General").is_selected(), Some(true));
+    window.simulate_keystrokes("escape");
+    assert_eq!(view.read_with(window, |d, _| d.closes), 1);
+}
+
+/// A narrow column of an entry row whose subtitle wraps, and a list's
+/// chosen row.
+struct Narrow {
+    input: Entity<TextInput>,
+}
+
+impl Render for Narrow {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        div().w(px(280.)).child(
+            PreferencesGroup::new()
+                .row(
+                    EntryRow::new("narrow-arguments", self.input.clone())
+                        .subtitle("Added to the game's command line when it starts.")
+                        .build(&style, cx),
+                )
+                .row(
+                    ActionRow::new("Wren")
+                        .selected(true)
+                        .on_click(|_, _, _| {})
+                        .build(&style),
+                )
+                .row(ActionRow::new("Fen").on_click(|_, _, _| {}).build(&style))
+                .build(&style),
+        )
+    }
+}
+
+#[skaera::test]
+fn a_narrow_entry_rows_field_spans_its_row_under_a_wrapped_subtitle(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme(
+            "Inter".into(),
+            false,
+            crate::style::DEFAULT_ACCENT,
+        ))
+    });
+    let (_, window) = cx.add_window_view(|_, cx| Narrow {
+        input: cx.new(|cx| TextInput::new("", "", cx)),
+    });
+    window.run_until_parked();
+    let row = window.debug_bounds("narrow-arguments").unwrap();
+    let field = window.debug_bounds("narrow-arguments-field").unwrap();
+    assert!(
+        field.size.width > row.size.width - px(1.),
+        "the field is squeezed: {field:?} in {row:?}"
+    );
+}
+
+#[skaera::test]
+fn a_selected_row_is_heard_as_selected(cx: &mut TestAppContext) {
+    use crate::a11y_tests::find;
+    use skaera::Role;
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme(
+            "Inter".into(),
+            false,
+            crate::style::DEFAULT_ACCENT,
+        ))
+    });
+    let (_, window) = cx.add_window_view(|_, cx| Narrow {
+        input: cx.new(|cx| TextInput::new("", "", cx)),
+    });
+    window.run_until_parked();
+    let nodes = window.a11y_tree();
+    assert_eq!(find(&nodes, Role::Button, "Wren").is_selected(), Some(true));
+    assert_eq!(find(&nodes, Role::Button, "Fen").is_selected(), None);
+}

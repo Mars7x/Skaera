@@ -1,16 +1,16 @@
 # Sandboxing
 
-Skaero decodes every picture that doesn't come from inside the app in a
+Skaera decodes every picture that doesn't come from inside the app in a
 locked-down worker process. This page covers why, how, what a worker may
 do, what the toolkit needs from Flatpak, and how to test it. The code is
-`crates/skaero-decode/src/sandbox/`; the decoders themselves are described
+`crates/skaera-decode/src/sandbox/`; the decoders themselves are described
 in `docs/images.md`.
 
 ## Threat model
 
 **What's attacked.** Image decoders parse whatever bytes they're handed,
 and are where most memory-safety bugs in image handling have been found.
-Skaero's are pure Rust (`png`, `zune-jpeg`, `image-webp`, `gif`, jxl-rs,
+Skaera's are pure Rust (`png`, `zune-jpeg`, `image-webp`, `gif`, jxl-rs,
 resvg and usvg, moxcms for ICC profiles, `fast_image_resize`), which rules
 out most of those bugs, but not all: several use `unsafe` SIMD, and any can
 be made to allocate without bound, loop for a long time, or panic. An SVG
@@ -49,12 +49,12 @@ channels, and an app that's already compromised.
 
 ## How it works
 
-1. **`skaero::sandbox::dispatch()`** is the first call in each app's `main`
+1. **`skaera::sandbox::dispatch()`** is the first call in each app's `main`
    (Skiff, Aera, the `image_grid` example, the sandbox test). In a worker it
    runs the worker and exits; in the app it returns at once and lets
    workers start.
 2. **Workers are the app itself**, started again from `/proc/self/exe` with
-   `--skaero-decode-worker-v1 <memory limit> <app's pid>`. That's always the
+   `--skaera-decode-worker-v1 <memory limit> <app's pid>`. That's always the
    running executable, even after an update replaced it on disk, so a
    worker speaks the same protocol as its app. Its standard input is its end
    of a `SOCK_SEQPACKET` socket pair; standard output and error are
@@ -116,9 +116,9 @@ channels, and an app that's already compromised.
 | `img(path)`, `ImageSource::Image` (in-memory bytes, the clipboard) | worker |
 | `image_cache(...)`'s loading (`ImageAssetLoader`) for paths | worker |
 | `Image::to_image_data` (clipboard images) | worker |
-| `skaero::decode_image`, `skaero::probe_image` (apps' own calls) | worker |
+| `skaera::decode_image`, `skaera::probe_image` (apps' own calls) | worker |
 | Embedded assets (`Resource::Embedded`, compiled into the app) | in-process |
-| `skaero::decode_trusted_image` | in-process |
+| `skaera::decode_trusted_image` | in-process |
 | SVG icons (`svg()`), which come from the app's asset source | in-process |
 
 SVG and ICC handling go with the picture: both are parsed in the worker.
@@ -127,16 +127,16 @@ SVG and ICC handling go with the picture: both are parsed in the worker.
 
 - **`dispatch()` wasn't called** (a tool, or an app that hasn't added it):
   pictures decode in-process, and a warning says so once.
-- **`SKAERO_NO_SANDBOX=1`**: pictures decode in-process (logged at info).
+- **`SKAERA_NO_SANDBOX=1`**: pictures decode in-process (logged at info).
   For debugging a decoder, and for comparing speed.
 - **Tests**: test binaries don't call `dispatch()`, so they decode
   in-process, as do Skiff's and Aera's UI tests. The sandbox's own test
   (`tests/sandbox.rs`) runs its own `main` that does.
 - **The kernel refuses seccomp** (none built in): workers refuse to start
   and pictures from outside the app fail, rather than decode unconfined.
-  `SKAERO_NO_SANDBOX=1` is the way out.
+  `SKAERA_NO_SANDBOX=1` is the way out.
 
-Limits are set with `skaero::sandbox::set_limits(Limits { .. })` before the
+Limits are set with `skaera::sandbox::set_limits(Limits { .. })` before the
 first picture:
 
 | Limit | Default |
@@ -193,7 +193,7 @@ worker's ruleset handles every right its ABI knows and grants none:
 
 Only the fields of the kernel's ABI are passed, as older kernels refuse
 fields they don't know. On this machine (Linux 7.3) the ABI is 11, so all
-of the above apply. `RUST_LOG=skaero_decode=info` shows which is in force:
+of the above apply. `RUST_LOG=skaera_decode=info` shows which is in force:
 `Image decoders are sandboxed (seccomp, and Landlock ABI 11)`.
 
 ## Flatpak
@@ -214,14 +214,14 @@ Nothing in them needs a host path or a permission:
   `/run/host/fonts`, before locking down, as the app reads them.
 
 **Still to check against the Flatpak build** (not done yet): build and
-install it, run it with `RUST_LOG=skaero_decode=info`, and see the line
-above; `ps -ef | grep skaero-decode-worker` inside
+install it, run it with `RUST_LOG=skaera_decode=info`, and see the line
+above; `ps -ef | grep skaera-decode-worker` inside
 `flatpak enter io.github.Mars7x.Skiff` shows the workers, and
 `/proc/<pid>/status` shows `Seccomp: 2`, `NoNewPrivs: 1`.
 
 ### What the toolkit needs from `finish-args`
 
-Skaero itself needs only:
+Skaera itself needs only:
 
 | Permission | Why |
 | --- | --- |
@@ -257,7 +257,7 @@ file access of its own.
 
 ## Testing
 
-- `cargo test -p skaero-decode` runs:
+- `cargo test -p skaera-decode` runs:
   - `tests/sandbox.rs`, through real workers (this test binary is its own
     worker): a worker can't open a file, run a program (`execve`), make an
     internet socket or a socket pair, start a thread, map runnable memory or
@@ -278,9 +278,9 @@ file access of its own.
     or inconsistent replies are refused; the filter compiles for the
     machine; Landlock's rights per ABI; the restart delays.
 - The workers' state by hand: run an app or
-  `cargo run --release -p skaero-examples --example image_grid`, then
-  `grep -E 'Seccomp|NoNewPrivs' /proc/$(pgrep -f skaero-decode-worker | head -1)/status`.
-- `SKAERO_NO_SANDBOX=1` runs the same app in-process, to compare.
+  `cargo run --release -p skaera-examples --example image_grid`, then
+  `grep -E 'Seccomp|NoNewPrivs' /proc/$(pgrep -f skaera-decode-worker | head -1)/status`.
+- `SKAERA_NO_SANDBOX=1` runs the same app in-process, to compare.
 
 ### Benchmark
 
@@ -320,9 +320,9 @@ workers' figure counts pages they share (the program and fonts) in each.
 - **Outside the toolkit, still in-process:** Skiff's game page art
   (`crates/skiff/src/view/key_art.rs`) opens cover files with the `image`
   crate directly, and `skiffd`'s `exe_icon.rs` decodes icons from Windows
-  executables in the daemon. Both should go through `skaero::decode_image`
+  executables in the daemon. Both should go through `skaera::decode_image`
   (the daemon would need `dispatch()` too).
 - **Aera keeps its own sandbox** (one process per file, seccomp, stdin to
-  stdout) for its previews. It uses `skaero-decode`'s decoders inside it for
+  stdout) for its previews. It uses `skaera-decode`'s decoders inside it for
   PNG, JPEG, WebP, GIF and JPEG XL; HEIC, AVIF, video, camera raws,
   executables' icons and its own SVG previews stay its own.

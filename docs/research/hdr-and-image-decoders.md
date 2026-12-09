@@ -1,7 +1,7 @@
 # HDR output on GNOME/Wayland, and pure-Rust image decoding (December 2026)
 
-These notes are for Skaero (the Wayland-only GPUI fork, with blade-graphics vendored at
-`/var/home/andrew/Projects/skaero/vendor/blade-graphics`).
+These notes are for Skaera (the Wayland-only GPUI fork, with blade-graphics vendored at
+`/var/home/andrew/Projects/skaera/vendor/blade-graphics`).
 
 Releases checked: Mutter 51.2 (2026-12-01), Mesa main (Dec 2026), wayland-protocols 1.50 (2026-10-29), GTK 4.24.2 / 4.25.1.
 
@@ -116,14 +116,14 @@ Source: [Mesa `src/vulkan/wsi/wsi_common_wayland.c`](https://gitlab.freedesktop.
 - **Firefox:** implements it directly behind `gfx.wayland.hdr`. It still has gaps around metadata and formats ([bug 2057751](https://bugzilla.mozilla.org/show_bug.cgi?id=2057751)).
 - **KWin:** supports `extended_target_volume`, scRGB and HLG, so it is more permissive than Mutter ([Xaver's blog series](https://planet.kde.org/xavers-blog-2024-11-05-hdr-and-color-management-in-kwin-part-5-hdr-on-sdr-laptops)).
 
-**Recommendation for Skaero: the GTK model.** Use a `PASS_THROUGH` swapchain and speak `wp_color_manager_v1` directly.
+**Recommendation for Skaera: the GTK model.** Use a `PASS_THROUGH` swapchain and speak `wp_color_manager_v1` directly.
 
 Why this path:
-- Skaero has to bind the protocol anyway, just to learn whether the output is HDR and what `reference_lum` is. Vulkan has no query for that.
-- With Mesa's colour spaces, Mesa owns the surface's `wp_color_management_surface_v1`. Skaero then cannot set luminances, and a second `get_surface` would be a protocol error.
-- PASS_THROUGH is always exposed by Mesa. It keeps one code path for SDR and HDR, and lets Skaero tag SDR frames as sRGB explicitly too.
+- Skaera has to bind the protocol anyway, just to learn whether the output is HDR and what `reference_lum` is. Vulkan has no query for that.
+- With Mesa's colour spaces, Mesa owns the surface's `wp_color_management_surface_v1`. Skaera then cannot set luminances, and a second `get_surface` would be a protocol error.
+- PASS_THROUGH is always exposed by Mesa. It keeps one code path for SDR and HDR, and lets Skaera tag SDR frames as sRGB explicitly too.
 
-The protocol bindings are available: `wayland-protocols` **0.32.x** has `wp::color_management::v1` under the `staging` feature. That copy carries the version-3 XML. Skaero is still on **0.31.2**, which does not have it ([crates.io](https://crates.io/crates/wayland-protocols)).
+The protocol bindings are available: `wayland-protocols` **0.32.x** has `wp::color_management::v1` under the `staging` feature. That copy carries the version-3 XML. Skaera is still on **0.31.2**, which does not have it ([crates.io](https://crates.io/crates/wayland-protocols)).
 
 The simplest working alternative, if speed of shipping matters more than control: request `HDR10_ST2084` plus `A2B10G10R10_UNORM_PACK32` and PQ-encode in the final shader, with UI white at PQ(203 cd/m²). Mutter anchors 203 to the output's reference white. You still need a feedback object to decide when to switch. The costs are that you depend on each driver's WSI, NVIDIA is shaky, and you get no luminance control.
 
@@ -140,10 +140,10 @@ The simplest working alternative, if speed of shipping matters more than control
    - Fall back cleanly, without just logging an error, when the pair is not in `supported_formats`.
    - The existing `Linear` path asks for `B8G8R8A8_UNORM` with `EXTENDED_SRGB_LINEAR_EXT`. Mesa never exposes that on Mutter, and it is meaningless for 8-bit, so it always falls back to `B8G8R8A8_SRGB`. Remove it or repurpose it.
 3. `VK_EXT_swapchain_colorspace` is already enabled when present (init.rs:381). VK_EXT_hdr_metadata is not needed on the PASS_THROUGH path.
-4. **Skaero renderer** (`crates/skaero-core/src/render/blade/renderer.rs:516`, which hard-codes `ColorSpace::Srgb`):
+4. **Skaera renderer** (`crates/skaera-core/src/render/blade/renderer.rs:516`, which hard-codes `ColorSpace::Srgb`):
    - Pipelines must be rebuilt when `surface.info().format` changes.
    - The final pass must write either linear fp16 (HDR) or sRGB-encoded 8-bit (SDR).
-   - Skaero's Wayland layer must create the `wp_color_management_surface_v1` and set the image description before the first commit with the new format. In HDR the description is `primaries bt2020 or srgb`, `tf ext_linear`, `set_luminances(min, max_lum, ref_lum)` taken from the preferred description. In SDR it is sRGB/gamma22, or none.
+   - Skaera's Wayland layer must create the `wp_color_management_surface_v1` and set the image description before the first commit with the new format. In HDR the description is `primaries bt2020 or srgb`, `tf ext_linear`, `set_luminances(min, max_lum, ref_lum)` taken from the preferred description. In SDR it is sRGB/gamma22, or none.
 
 ### A4. Keeping UI at SDR reference white, and blending in linear light
 
@@ -152,7 +152,7 @@ The simplest working alternative, if speed of shipping matters more than control
   - **PQ:** UI white is PQ(203) with the default luminances, or PQ(ref) if you set luminances.
 - **GTK:** does not set luminances. It converts sRGB to rec2100 with SDR white at the PQ 203 cd/m² reference. It still **blends in the non-linear sRGB space by default**; linear blending is only on with `GDK_DEBUG=linear` (`gdk_color_state_get_no_srgb_tf` in [gdkcolorstate.c](https://gitlab.gnome.org/GNOME/gtk/-/blob/main/gdk/gdkcolorstate.c); background in [The colors of GTK](https://blog.gtk.org/2024/08/11/the-colors-of-gtk/)).
 - **KWin:** blended in linear in 6.0. It moved to **gamma 2.2 blending** in 6.2 for speed and because people expect sRGB-style blending ([part 4: nonlinear blending](https://planet.kde.org/xavers-blog-2024-11-01-hdr-and-color-management-in-kwin-part-4-nonlinear-blending)). SDR content maps to the user's "SDR brightness" reference ([part 5](https://planet.kde.org/xavers-blog-2024-11-05-hdr-and-color-management-in-kwin-part-5-hdr-on-sdr-laptops)). Mutter also blends in gamma 2.2 by default.
-- **Implication for Skaero:** linear blending is correct and easy in an fp16 target. Gradients, shadows, blur and image scaling improve. But **text antialiasing and thin strokes look lighter or thinner in linear**, and translucent UI colours tuned in sRGB will shift. GPUI's text shader applies its own gamma/contrast correction to glyph coverage, so keep coverage blending perceptual (or keep that correction) while blending colours linearly. Check that SDR and HDR modes look the same on an SDR monitor.
+- **Implication for Skaera:** linear blending is correct and easy in an fp16 target. Gradients, shadows, blur and image scaling improve. But **text antialiasing and thin strokes look lighter or thinner in linear**, and translucent UI colours tuned in sRGB will shift. GPUI's text shader applies its own gamma/contrast correction to glyph coverage, so keep coverage blending perceptual (or keep that correction) while blending colours linearly. Check that SDR and HDR modes look the same on an SDR monitor.
 
 ---
 
@@ -227,4 +227,4 @@ The simplest working alternative, if speed of shipping matters more than control
 - **WebP:** `image-webp`.
 - **SVG:** `resvg` 0.51.
 - **Resize:** `fast_image_resize`. Resize in linear light: convert u8 sRGB to f32 or u16 linear, resize, then convert back.
-- **Colour:** `moxcms` for ICC to display-space conversion, sharing the same CMS as jxl-rs. Convert everything into Skaero's render space (linear sRGB/BT.2020 in fp16 when HDR) at upload time.
+- **Colour:** `moxcms` for ICC to display-space conversion, sharing the same CMS as jxl-rs. Convert everything into Skaera's render space (linear sRGB/BT.2020 in fp16 when HDR) at upload time.

@@ -10,15 +10,15 @@
 //! Escape hides it. Turn off animations in GNOME's settings and the banner
 //! and tooltips come and go at once, the indeterminate bar standing still.
 //!
-//! `cargo run -p skaero-examples --example feedback`
+//! `cargo run -p skaera-examples --example feedback`
 
-use skaero::widgets::navigation::breakpoints::{self, Layout};
-use skaero::widgets::{
+use skaera::widgets::navigation::breakpoints::{self, Layout};
+use skaera::widgets::{
     Avatar, Badge, Banner, Button, ButtonSize, Clamp, LevelBar, LevelSegment, LevelTone,
     PreferencesGroup, Presence, ProgressRow, ProgressState, StatusIndicator, StatusPage, Style,
     Tag, TagTone, Tooltip, focus::Ring,
 };
-use skaero::{
+use skaera::{
     App, Application, Bounds, Context, FontWeight, SharedString, Window, WindowBounds,
     WindowOptions, div, prelude::*, px, size,
 };
@@ -43,7 +43,7 @@ impl Gallery {
     fn set(
         cx: &Context<Self>,
         change: impl Fn(&mut Gallery) + 'static,
-    ) -> impl Fn(&skaero::ClickEvent, &mut Window, &mut App) + 'static {
+    ) -> impl Fn(&skaera::ClickEvent, &mut Window, &mut App) + 'static {
         let this = cx.entity().downgrade();
         move |_, _, cx| {
             let _ = this.update(cx, |this, cx| {
@@ -332,7 +332,7 @@ impl Render for Gallery {
                 ),
             )
             .on_key_down(
-                cx.listener(|this, event: &skaero::KeyDownEvent, window, cx| {
+                cx.listener(|this, event: &skaera::KeyDownEvent, window, cx| {
                     let stroke = &event.keystroke;
                     if stroke.key == "tab" && !stroke.modifiers.control && !stroke.modifiers.alt {
                         if stroke.modifiers.shift {
@@ -348,7 +348,7 @@ impl Render for Gallery {
                 }),
             )
             .on_mouse_down(
-                skaero::MouseButton::Left,
+                skaera::MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
                     this.keyboard = false;
                     cx.notify();
@@ -360,9 +360,9 @@ impl Render for Gallery {
 
 fn main() {
     Application::new()
-        .with_assets(skaero::widgets::icons::Assets)
+        .with_assets(skaera::widgets::icons::Assets)
         .run(|cx: &mut App| {
-            skaero::widgets::init(cx, skaero::widgets::Desktop::read());
+            skaera::widgets::init(cx, skaera::widgets::Desktop::read());
             let bounds = Bounds::centered(None, size(px(900.), px(720.)), cx);
             cx.open_window(
                 WindowOptions {

@@ -1,6 +1,6 @@
 # HDR
 
-On a display the desktop runs in HDR, Skaero draws windows in HDR: 16 bits a
+On a display the desktop runs in HDR, Skaera draws windows in HDR: 16 bits a
 channel in linear light, described to the compositor through Wayland's
 colour-management protocol. The interface stays at SDR reference white and
 looks as it does in SDR; only HDR pictures go brighter, up to the display's
@@ -27,21 +27,21 @@ The research behind this is `docs/research/hdr-and-image-decoders.md`
 
 ## Switches
 
-| `SKAERO_HDR` | |
+| `SKAERA_HDR` | |
 | --- | --- |
 | unset | HDR on HDR displays, where the compositor, GPU and driver allow it |
 | `off` | always SDR |
 | `on` | HDR wherever the compositor and GPU can draw it: on NVIDIA's proprietary driver too, and on an SDR display (with no headroom, where everything should look exactly as with `off`: a check of the HDR path) |
 
-`RUST_LOG=skaero_wayland=info` logs the policy (what the compositor
+`RUST_LOG=skaera_wayland=info` logs the policy (what the compositor
 offers, whether the frames can be HDR, the driver), what the compositor says
 about each window's display, and what each window is drawn in.
 
 ## How it works
 
-### Finding out what the display is (`skaero-wayland`: `display_colour.rs`, `wayland/colour.rs`)
+### Finding out what the display is (`skaera-wayland`: `display_colour.rs`, `wayland/colour.rs`)
 
-1. At start, Skaero binds `wp_color_manager_v1` (version 2 at most:
+1. At start, Skaera binds `wp_color_manager_v1` (version 2 at most:
    Mutter 51's) and notes what it offers: parametric descriptions,
    `set_luminances`, the extended linear transfer function, BT.2020
    primaries and the perceptual intent. All five are needed for HDR.
@@ -59,18 +59,18 @@ about each window's display, and what each window is drawn in.
    goes when Mutter reports panels' real peaks.
 5. `decide` makes that the window's `DisplayColour`, under the policy:
    the compositor's support, whether the window's frames can be 16-bit float
-   (below), the driver, and `SKAERO_HDR`.
+   (below), the driver, and `SKAERA_HDR`.
 
 All of this is pure logic, tested in `display_colour.rs`.
 
-### Drawing HDR frames (`skaero-render`)
+### Drawing HDR frames (`skaera-render`)
 
-Skaero's windows don't use a Vulkan swapchain: frames are images the
+Skaera's windows don't use a Vulkan swapchain: frames are images the
 renderer draws into and hands to the compositor as dma-bufs (or copies into
 shared memory) (`frames.rs`). So the research's
 `PASS_THROUGH` swapchain becomes, here, frames in DRM's
 **ABGR16161616F** (with alpha) and **XBGR16161616F** (without), which is
-Vulkan's `R16G16B16A16_SFLOAT`, with Skaero describing them itself: the
+Vulkan's `R16G16B16A16_SFLOAT`, with Skaera describing them itself: the
 same model as GTK's, with no driver colour space involved.
 
 - **Can the frames be HDR?** For dma-bufs, the compositor must take both
@@ -119,7 +119,7 @@ same model as GTK's, with no driver colour space involved.
 - The backdrop blur's dither, there to hide 8-bit banding, is left out in
   HDR, whose target is 16-bit.
 
-`skaero-render`'s `colour.rs` mirrors the encoding and the output pass and tests them:
+`skaera-render`'s `colour.rs` mirrors the encoding and the output pass and tests them:
 any interface colour comes out as the light an SDR frame shows, at any
 alpha; HDR values past white and outside sRGB come back exactly.
 
@@ -134,7 +134,7 @@ Reference white came out at 1.000 of `white`, the sunset's card at 0.998, and
 its 2000 cd/m² sun at 4.0 times reference white (tone mapped to the assumed
 1000 cd/m² peak).
 
-### Tone mapping (`skaero_decode::hdr`, mirrored in `shaders.wgsl`)
+### Tone mapping (`skaera_decode::hdr`, mirrored in `shaders.wgsl`)
 
 On its brightest channel, keeping the hue: values below 60% of the
 display's headroom pass untouched; above, an extended-Reinhard shoulder,
@@ -143,7 +143,7 @@ display's. A picture that fits is left alone. For SDR (headroom 1), the
 same curve makes an HDR picture's 8-bit frames: its reference white comes
 out at about 80% linear (sRGB 230), its highlights brighter, never clipped.
 
-### HDR pictures (`skaero-decode`)
+### HDR pictures (`skaera-decode`)
 
 `ImageColorSpace` says what a picture came in: `Srgb`, `Pq`, `Hlg` or
 `LinearExtended`. Every picture's `DecodedImage::frames` are 8-bit sRGB (an
@@ -175,8 +175,8 @@ frosted backdrop's blur. `docs/sandboxing.md`.
   (`display_colour::driver_allows_hdr`). Its Wayland HDR has been unreliable
   (610.43.02 passes invalid HDR metadata through, and the compositor kills
   the client), and 16-bit float dma-buf frames haven't been tried on it.
-  Skaero bypasses the driver's colour spaces, so this may be overcautious:
-  it goes once HDR is checked on NVIDIA hardware with `SKAERO_HDR=on`. NVK
+  Skaera bypasses the driver's colour spaces, so this may be overcautious:
+  it goes once HDR is checked on NVIDIA hardware with `SKAERA_HDR=on`. NVK
   isn't affected.
 - **Idle HDR windows don't commit** (`wayland/window.rs`,
   `completed_frame`). Mutter 51 repaints a surface with an image description
@@ -218,13 +218,13 @@ frosted backdrop's blur. `docs/sandboxing.md`.
 
 ## Checking on an HDR display
 
-`cargo run -p skaero-examples --example hdr`, with the desktop in HDR:
+`cargo run -p skaera-examples --example hdr`, with the desktop in HDR:
 
 1. **The top line** says "HDR on", with your SDR brightness as reference
    white. Turning HDR off in Settings (or dragging the window to an SDR
    monitor) switches it to "SDR" within a moment, and back.
 2. **The interface** (the swatches, the two text cards, the tint rows)
-   looks the same as with `SKAERO_HDR=off`: same greys, same text weight,
+   looks the same as with `SKAERA_HDR=off`: same greys, same text weight,
    same shadows, same glass. Compare by running both side by side: any
    difference at all is worth a note.
 3. **The PQ gradient** brightens past the white "UI white" card from the
@@ -239,5 +239,5 @@ frosted backdrop's blur. `docs/sandboxing.md`.
    worker, which takes the 8-bit frames (an HDR JPEG XL's preview is now
    tone mapped rather than clipped). Pictures shown through `img()` with a
    path are the ones drawn in HDR.
-6. With `SKAERO_HDR=on` on an SDR monitor, everything looks exactly as with
-   `SKAERO_HDR=off`.
+6. With `SKAERA_HDR=on` on an SDR monitor, everything looks exactly as with
+   `SKAERA_HDR=off`.

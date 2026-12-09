@@ -3,17 +3,17 @@
 //!
 //! The top line says what the window is drawn in, and follows the display
 //! as it changes (move the window to another monitor, or turn HDR on or
-//! off in Settings). `SKAERO_HDR=on` draws the HDR path on an SDR display
+//! off in Settings). `SKAERA_HDR=on` draws the HDR path on an SDR display
 //! too, where everything should look exactly as it does with
-//! `SKAERO_HDR=off`; `RUST_LOG=skaero_wayland=info` logs what the compositor
+//! `SKAERA_HDR=off`; `RUST_LOG=skaera_wayland=info` logs what the compositor
 //! said about the display.
 //!
-//! `cargo run -p skaero-examples --example hdr`
+//! `cargo run -p skaera-examples --example hdr`
 
 use std::sync::Arc;
 
 use image::{Frame, RgbaImage};
-use skaero::{
+use skaera::{
     App, Application, Bounds, Context, DecodeTarget, DecodedImage, DisplayColour, HdrFrame,
     HdrFrames, Hsla, ImageColorSpace, ImageInfo, RenderImage, SharedString, Window, WindowBounds,
     WindowOptions, div, f16, hdr, hsla, img, prelude::*, px, rgb, size,
@@ -68,7 +68,7 @@ fn pq_gradient() -> Arc<RenderImage> {
 struct HdrGallery {
     gradient: Arc<RenderImage>,
     sunset: Option<Arc<RenderImage>>,
-    _display: skaero::Subscription,
+    _display: skaera::Subscription,
 }
 
 fn heading(text: &'static str) -> impl IntoElement {
@@ -218,7 +218,7 @@ impl Render for HdrGallery {
                                 img(self.gradient.clone())
                                     .w(px(GRADIENT_WIDTH as f32 * 0.75))
                                     .h(px(GRADIENT_HEIGHT as f32))
-                                    .object_fit(skaero::ObjectFit::Fill),
+                                    .object_fit(skaera::ObjectFit::Fill),
                             )
                             .child(swatch(white, "UI white", black)),
                     )
@@ -241,7 +241,7 @@ impl Render for HdrGallery {
 }
 
 fn main() {
-    skaero::sandbox::dispatch();
+    skaera::sandbox::dispatch();
     env_logger::init();
     Application::new().run(|cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(1180.), px(820.)), cx);
@@ -253,7 +253,7 @@ fn main() {
             |window, cx| {
                 cx.new(|cx| {
                     // Compiled into the app, so decoded in-process.
-                    let sunset = skaero::decode_trusted_image(SUNSET, DecodeTarget::ORIGINAL)
+                    let sunset = skaera::decode_trusted_image(SUNSET, DecodeTarget::ORIGINAL)
                         .map(|decoded| Arc::new(RenderImage::from(decoded)))
                         .inspect_err(|error| eprintln!("the sunset didn't decode: {error}"))
                         .ok();

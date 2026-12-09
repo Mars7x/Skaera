@@ -1,63 +1,63 @@
 # Architecture
 
-Skaero is six crates and a facade: `skaero-core` (the toolkit),
-`skaero-macros` (its procedural macros), `skaero-wayland` (the platform it
-runs on), `skaero-render` (the renderer that platform draws with),
-`skaero-decode` (picture decoding with no UI dependencies, and the
+Skaera is six crates and a facade: `skaera-core` (the toolkit),
+`skaera-macros` (its procedural macros), `skaera-wayland` (the platform it
+runs on), `skaera-render` (the renderer that platform draws with),
+`skaera-decode` (picture decoding with no UI dependencies, and the
 sandboxed worker processes it runs in: `docs/sandboxing.md`),
-`skaero-widgets` (the widget set) and `skaero`, which apps depend on. This
+`skaera-widgets` (the widget set) and `skaera`, which apps depend on. This
 page is about the core, and the seam between it and the platform and
 renderer.
 
 ```
-skaero (facade) ──> skaero-widgets ──> skaero-core <── skaero-render
+skaera (facade) ──> skaera-widgets ──> skaera-core <── skaera-render
        │                                   ^               ^
-       └──────────> skaero-wayland ────────┴───────────────┘
+       └──────────> skaera-wayland ────────┴───────────────┘
 ```
 
-The core depends on neither Wayland nor the GPU; `skaero-wayland` depends
-on the core and on `skaero-render`, which depends only on the core (and
+The core depends on neither Wayland nor the GPU; `skaera-wayland` depends
+on the core and on `skaera-render`, which depends only on the core (and
 Blade).
 
 ## The core's folders
 
-`crates/skaero-core/src/` is grouped by purpose:
+`crates/skaera-core/src/` is grouped by purpose:
 
 | Folder | What's in it |
 | --- | --- |
 | `app/` | `App`, entities and their contexts (`Context`, `AsyncApp`, `TestAppContext`), globals, subscriptions, and assets with their cache |
 | `window/` | `Window`: the frame cycle, focus, hit testing, painting calls, prompts and the accessibility tree (`a11y.rs`) |
 | `element/` | The `Element` trait, views (`view.rs`), the element arena, and the elements: `div`, `img`, `svg`, `canvas`, text, lists, `anchored`, `deferred`, animation, scroll shadows and the mouse-wheel glide and touchpad fling (`wheel_motion.rs`) |
-| `style/` | `Style` and the `Styled` builder methods, colours, and the default colours (`skaero::colors`) |
+| `style/` | `Style` and the `Styled` builder methods, colours, and the default colours (`skaera::colors`) |
 | `layout/` | Geometry (`Pixels`, `Point`, `Bounds` and the rest) and the taffy layout engine |
 | `text/` | The text system: fonts, shaping, line layout and wrapping, `SharedString`, and the cosmic-text backend (`cosmic.rs`) |
 | `render/` | The `Scene` a frame paints into and its primitives, its bounds tree, path building and SVG rasterizing |
 | `input/` | Actions, keymaps and key dispatch, keystrokes, input events, the text-input handler and tab stops |
-| `platform/` | The seam, public as `skaero::platform` (`mod.rs`): the platform and renderer traits and the types they pass; keyboard layouts, what a window's display can show (`display_colour.rs`: `DisplayColour`), and the test platform (`test/`) that `TestAppContext` runs on |
-| `images/` | The shared loader `img()` uses: decoding at the size shown, off the main thread and in sandboxed workers (the decoders are `skaero-decode`'s, re-exported here with `skaero::sandbox`), and a cache with a memory budget (`docs/images.md`) |
+| `platform/` | The seam, public as `skaera::platform` (`mod.rs`): the platform and renderer traits and the types they pass; keyboard layouts, what a window's display can show (`display_colour.rs`: `DisplayColour`), and the test platform (`test/`) that `TestAppContext` runs on |
+| `images/` | The shared loader `img()` uses: decoding at the size shown, off the main thread and in sandboxed workers (the decoders are `skaera-decode`'s, re-exported here with `skaera::sandbox`), and a cache with a memory budget (`docs/images.md`) |
 | `executor/` | The foreground and background executors (a platform's `PlatformDispatcher` runs their tasks) |
 | `util/` | Helpers carried from Zed: `collections`, `sum_tree`, `Refineable`, `ArcCow` and logging |
 
 `lib.rs` declares these and re-exports their public items at the crate
-root, so everything is `skaero::Window`, `skaero::div`, `skaero::Bounds`
+root, so everything is `skaera::Window`, `skaera::div`, `skaera::Bounds`
 and so on, whatever folder it lives in. The modules apps reach by path are
-`skaero::prelude`, `skaero::sandbox`, `skaero::colors`, `skaero::collections`,
-`skaero::sum_tree` and, with
-`test-support`, `skaero::test`. `skaero::platform` is for platform and
+`skaera::prelude`, `skaera::sandbox`, `skaera::colors`, `skaera::collections`,
+`skaera::sum_tree` and, with
+`test-support`, `skaera::test`. `skaera::platform` is for platform and
 renderer crates rather than apps; its app-facing types (window options,
 cursors, the clipboard's items) are at the root as well, and the rest only
 there. Inside the core, code names items the same
 way (`crate::Window`), so a file can move between folders without its users
 changing.
 
-Apps call `skaero::sandbox::dispatch()` first in `main`: the image
+Apps call `skaera::sandbox::dispatch()` first in `main`: the image
 decoders' workers are the app's own executable, started again, and that
 call is where they branch off (`docs/sandboxing.md`).
 
-## The seam: `skaero::platform`
+## The seam: `skaera::platform`
 
 The core drives an app through traits a platform implements, all in
-`skaero::platform` (the core's `platform/mod.rs`, whose module docs list
+`skaera::platform` (the core's `platform/mod.rs`, whose module docs list
 them):
 
 - `Platform`: the event loop and executors (`PlatformDispatcher`),
@@ -78,20 +78,20 @@ them):
   glyphs, icons and pictures into (`AtlasKey` to `AtlasTile`) and the
   renderer samples.
 
-`skaero::Application` (in the facade) is the core's `Application` built
-with `Application::with_platform(skaero_wayland::current_platform(..))`:
+`skaera::Application` (in the facade) is the core's `Application` built
+with `Application::with_platform(skaera_wayland::current_platform(..))`:
 Wayland where there's a compositor, headless otherwise. That call is the
 one place a platform is chosen; tests use the core's test platform
 through `TestAppContext` instead.
 
-`skaero-wayland` and `skaero-render` meet without a trait: each Wayland
-window owns a `skaero_render::BladeRenderer`, hands it the scene, and
+`skaera-wayland` and `skaera-render` meet without a trait: each Wayland
+window owns a `skaera_render::BladeRenderer`, hands it the scene, and
 attaches the frame it returns to its surface (as a dma-buf, or a shared
 memory copy), with the colour description the window's `DisplayColour`
 calls for. There is one renderer, and the frames it hands over are
 Wayland's dma-buf formats, so a trait there would only add a layer.
 
-| `skaero-wayland/src/` | What's in it |
+| `skaera-wayland/src/` | What's in it |
 | --- | --- |
 | `lib.rs` | `current_platform`: Wayland, or headless |
 | `linux/` | What Wayland and headless share: `LinuxPlatform` (the `Platform` on a `LinuxClient`), the calloop dispatcher, xkb and the desktop portal |
@@ -99,7 +99,7 @@ Wayland's dma-buf formats, so a trait there would only add a layer.
 | `display_colour.rs` | The HDR decisions: the compositor's description of a display, and the `DisplayColour` it makes, under the policy (`docs/hdr.md`) |
 | `headless/` | The platform with no compositor, which opens no windows |
 
-| `skaero-render/src/` | What's in it |
+| `skaera-render/src/` | What's in it |
 | --- | --- |
 | `renderer.rs` | `BladeRenderer`: draws a scene, in 8-bit sRGB or, on an HDR display, 16-bit linear light (`docs/hdr.md`) |
 | `shaders.wgsl` | The shaders, checked at build time (`build.rs`); `colour.rs` mirrors their HDR output pass for tests |
@@ -120,15 +120,15 @@ Wayland's dma-buf formats, so a trait there would only add a layer.
    out. Elements then prepaint (hitboxes, scroll offsets, focus) and paint,
    pushing quads, shadows, sprites, paths, backdrops and surfaces into the
    `Scene`.
-4. The window passes the scene to `skaero-render`'s Blade renderer, which
+4. The window passes the scene to `skaera-render`'s Blade renderer, which
    draws it with Vulkan into one of three images per window, handed to the
    compositor as a dma-buf (or copied into shared memory where that isn't
-   possible). `skaero-render`'s `frames.rs` has the details. The images are 8-bit sRGB, or on a display the desktop runs in
+   possible). `skaera-render`'s `frames.rs` has the details. The images are 8-bit sRGB, or on a display the desktop runs in
    HDR, 16-bit float in linear light, which the window describes to the
    compositor itself through Wayland's colour management: the interface
    stays at SDR reference white and only HDR pictures go brighter
    (`Window::display_colour`; `docs/hdr.md`).
-5. Input comes back the other way: `skaero-wayland`'s client turns events
+5. Input comes back the other way: `skaera-wayland`'s client turns events
    into `PlatformInput`, the window hit-tests mouse events against the frame's
    hitboxes and dispatches keys through the key-dispatch tree.
 

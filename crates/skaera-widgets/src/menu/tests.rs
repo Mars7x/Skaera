@@ -1,0 +1,770 @@
+//! The menus and popovers tests: layout and placement, callbacks, keys,
+//! what screen readers hear, and phone widths.
+
+use super::*;
+use crate::a11y_tests::{find, focused};
+use crate::style::Style;
+use skaera::prelude::*;
+use skaera::{
+    Context, HasPopup, Modifiers, MouseButton, Render, Role, TestAppContext, Toggled,
+    VisualTestContext, Window, div, point, px, size,
+};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+fn style(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme(
+            "Inter".into(),
+            false,
+            crate::style::DEFAULT_ACCENT,
+        ));
+        // Menus come and go at once unless a test says otherwise.
+        cx.set_animations_enabled(false);
+    });
+}
+
+/// A window `width` by `height` holding `view`.
+fn open<V: Render + 'static>(
+    cx: &mut TestAppContext,
+    width: f32,
+    height: f32,
+    view: impl FnOnce(&mut Window, &mut Context<V>) -> V,
+) -> (skaera::Entity<V>, &mut VisualTestContext) {
+    style(cx);
+    let (view, window) = cx.add_window_view(view);
+    window.simulate_resize(size(px(width), px(height)));
+    window.run_until_parked();
+    (view, window)
+}
+
+fn click(window: &mut VisualTestContext, selector: &'static str) {
+    let at = window
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("no {selector}"))
+        .center();
+    window.simulate_click(at, Modifiers::default());
+    window.run_until_parked();
+}
+
+fn click_at(window: &mut VisualTestContext, at: skaera::Point<skaera::Pixels>) {
+    window.simulate_click(at, Modifiers::default());
+    window.run_until_parked();
+}
+
+/// Moves the keyboard focus on, Tab by Tab, to the node with `role` called
+/// `label`.
+fn focus_on(window: &mut VisualTestContext, role: Role, label: &str) {
+    for _ in 0..30 {
+        if focused(window) == Some((role, label.to_owned())) {
+            return;
+        }
+        window.update(|window, _| window.focus_next());
+        window.run_until_parked();
+    }
+    panic!("no {role:?} called {label:?} to focus");
+}
+
+/// What's been chosen, in order.
+type Log = Rc<RefCell<Vec<String>>>;
+
+fn chosen(log: &Log, id: &'static str) -> impl Fn(&mut Window, &mut skaera::App) + 'static {
+    let log = log.clone();
+    move |_, _| log.borrow_mut().push(id.to_owned())
+}
+
+/// The gallery's main menu: plain items with shortcuts, a check, radios
+/// under a heading, a submenu, and a disabled item.
+fn main_menu(log: &Log) -> Menu {
+    Menu::new()
+        .item(
+            MenuItem::new("new-window", "New Window")
+                .shortcut("ctrl-n")
+                .on_activate(chosen(log, "new-window")),
+        )
+        .item(
+            MenuItem::new("new-tab", "New Tab")
+                .shortcut("Ctrl+T")
+                .on_activate(chosen(log, "new-tab")),
+        )
+        .section(
+            None::<&str>,
+            Menu::new().item(
+                MenuItem::check("hidden", "Show Hidden Files", true)
+                    .on_activate(chosen(log, "hidden")),
+            ),
+        )
+        .section(
+            Some("Sort by"),
+            Menu::new()
+                .item(MenuItem::radio("name", "Name", true).on_activate(chosen(log, "name")))
+                .item(MenuItem::radio("size", "Size", false).on_activate(chosen(log, "size"))),
+        )
+        .submenu(
+            MenuItem::new("icon-size", "Icon Size"),
+            Menu::new()
+                .item(MenuItem::radio("small", "Small", false).on_activate(chosen(log, "small")))
+                .item(MenuItem::radio("large", "Large", true).on_activate(chosen(log, "large"))),
+        )
+        .item(
+            MenuItem::new("undo", "Undo Move")
+                .disabled(true)
+                .on_activate(chosen(log, "undo")),
+        )
+}
+
+/// A header with a main menu button at its end, `top` down, and a button
+/// elsewhere that counts presses.
+struct Header {
+    log: Log,
+    top: f32,
+    pressed: usize,
+}
+
+impl Render for Header {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let count = cx.listener(|header: &mut Header, _, _, cx| {
+            header.pressed += 1;
+            cx.notify();
+        });
+        div()
+            .size_full()
+            .relative()
+            .child(
+                div()
+                    .id("other")
+                    .debug_selector(|| "other".into())
+                    .absolute()
+                    .left(px(20.))
+                    .top(px(300.))
+                    .size(px(40.))
+                    .on_click(count),
+            )
+            .child(
+                div().absolute().right(px(20.)).top(px(self.top)).child(
+                    MenuButton::new("main")
+                        .icon("open-menu")
+                        .label("Main menu")
+                        .menu(main_menu(&self.log)),
+                ),
+            )
+    }
+}
+
+fn header(
+    cx: &mut TestAppContext,
+    width: f32,
+    top: f32,
+) -> (skaera::Entity<Header>, Log, &mut VisualTestContext) {
+    let log = Log::default();
+    let kept = log.clone();
+    let (view, window) = open(cx, width, 600., move |_, _| Header {
+        log: kept,
+        top,
+        pressed: 0,
+    });
+    (view, log, window)
+}
+
+#[skaera::test]
+fn a_menu_button_drops_its_menu_just_below_end_edges_aligned(cx: &mut TestAppContext) {
+    let (_, _, window) = header(cx, 800., 20.);
+    assert!(window.debug_bounds("main-menu").is_none(), "closed");
+    click(window, "main");
+    let button = window.debug_bounds("main").unwrap();
+    let menu = window.debug_bounds("main-menu").expect("the menu opened");
+    assert_eq!(menu.top(), button.bottom() + px(placement::GAP));
+    assert_eq!(menu.right(), button.right());
+    // Rows one below another, a section set apart.
+    let first = window.debug_bounds("main-menu-new-window").unwrap();
+    let second = window.debug_bounds("main-menu-new-tab").unwrap();
+    assert_eq!(first.size.height, px(34.));
+    assert_eq!(second.top(), first.bottom());
+    assert!(window.debug_bounds("main-menu-hidden").unwrap().top() > second.bottom());
+}
+
+#[skaera::test]
+fn a_menu_flips_above_its_button_at_the_windows_foot(cx: &mut TestAppContext) {
+    let (_, _, window) = header(cx, 800., 540.);
+    click(window, "main");
+    let button = window.debug_bounds("main").unwrap();
+    let menu = window.debug_bounds("main-menu").unwrap();
+    assert_eq!(menu.bottom(), button.top() - px(placement::GAP));
+}
+
+#[skaera::test]
+fn at_a_phones_width_a_menu_fits_the_window(cx: &mut TestAppContext) {
+    let (_, _, window) = header(cx, 240., 20.);
+    click(window, "main");
+    let menu = window.debug_bounds("main-menu").unwrap();
+    assert!(menu.left() >= px(placement::MARGIN), "{menu:?}");
+    assert!(menu.right() <= px(240. - placement::MARGIN), "{menu:?}");
+}
+
+#[skaera::test]
+fn choosing_an_item_closes_the_menu_and_does_it(cx: &mut TestAppContext) {
+    let (_, log, window) = header(cx, 800., 20.);
+    click(window, "main");
+    click(window, "main-menu-size");
+    assert_eq!(*log.borrow(), ["size"]);
+    assert!(window.debug_bounds("main-menu").is_none(), "closed");
+    // A disabled item does nothing, and the menu stays.
+    click(window, "main");
+    click(window, "main-menu-undo");
+    assert_eq!(*log.borrow(), ["size"]);
+    assert!(window.debug_bounds("main-menu").is_some());
+}
+
+#[skaera::test]
+fn a_press_outside_only_closes_the_menu(cx: &mut TestAppContext) {
+    let (view, _, window) = header(cx, 800., 20.);
+    click(window, "main");
+    click(window, "other");
+    assert!(window.debug_bounds("main-menu").is_none(), "closed");
+    view.read_with(window, |header, _| {
+        assert_eq!(header.pressed, 0, "the press went nowhere else")
+    });
+    click(window, "other");
+    view.read_with(window, |header, _| assert_eq!(header.pressed, 1));
+    // The button pressed again while its menu is open closes it.
+    click(window, "main");
+    click(window, "main");
+    assert!(window.debug_bounds("main-menu").is_none());
+}
+
+#[skaera::test]
+fn screen_readers_hear_the_button_the_menu_and_its_items(cx: &mut TestAppContext) {
+    let (_, _, window) = header(cx, 800., 20.);
+    let nodes = window.a11y_tree();
+    let button = find(&nodes, Role::Button, "Main menu");
+    assert_eq!(button.has_popup(), Some(HasPopup::Menu));
+    assert_eq!(button.is_expanded(), Some(false));
+    assert!(button.toggled().is_none(), "not a toggle button");
+    click(window, "main");
+    let nodes = window.a11y_tree();
+    assert_eq!(
+        find(&nodes, Role::Button, "Main menu").is_expanded(),
+        Some(true)
+    );
+    find(&nodes, Role::Menu, "Main menu");
+    let new = find(&nodes, Role::MenuItem, "New Window");
+    assert_eq!(new.keyboard_shortcut(), Some("Ctrl+N"));
+    assert_eq!(
+        (new.position_in_set(), new.size_of_set()),
+        (Some(1), Some(7))
+    );
+    assert_eq!(
+        find(&nodes, Role::MenuItem, "New Tab").keyboard_shortcut(),
+        Some("Ctrl+T")
+    );
+    let hidden = find(&nodes, Role::MenuItemCheckBox, "Show Hidden Files");
+    assert_eq!(hidden.toggled(), Some(Toggled::True));
+    assert_eq!(
+        find(&nodes, Role::MenuItemRadio, "Name").toggled(),
+        Some(Toggled::True)
+    );
+    assert_eq!(
+        find(&nodes, Role::MenuItemRadio, "Size").toggled(),
+        Some(Toggled::False)
+    );
+    let submenu = find(&nodes, Role::MenuItem, "Icon Size");
+    assert_eq!(submenu.has_popup(), Some(HasPopup::Menu));
+    assert_eq!(submenu.is_expanded(), Some(false));
+    assert!(find(&nodes, Role::MenuItem, "Undo Move").is_disabled());
+    find(&nodes, Role::Label, "Sort by");
+}
+
+#[skaera::test]
+fn the_keyboard_opens_walks_and_closes_a_menu(cx: &mut TestAppContext) {
+    let (_, log, window) = header(cx, 800., 20.);
+    focus_on(window, Role::Button, "Main menu");
+    window.simulate_keystrokes("enter");
+    // Opened from the keyboard, its first item has the focus.
+    assert_eq!(focused(window), Some((Role::MenuItem, "New Window".into())));
+    window.simulate_keystrokes("down");
+    assert_eq!(focused(window), Some((Role::MenuItem, "New Tab".into())));
+    // Past the separator.
+    window.simulate_keystrokes("down");
+    assert_eq!(
+        focused(window),
+        Some((Role::MenuItemCheckBox, "Show Hidden Files".into()))
+    );
+    // End passes the disabled item; Down goes round.
+    window.simulate_keystrokes("end");
+    assert_eq!(focused(window), Some((Role::MenuItem, "Icon Size".into())));
+    window.simulate_keystrokes("down");
+    assert_eq!(focused(window), Some((Role::MenuItem, "New Window".into())));
+    window.simulate_keystrokes("up");
+    assert_eq!(focused(window), Some((Role::MenuItem, "Icon Size".into())));
+    window.simulate_keystrokes("home");
+    assert_eq!(focused(window), Some((Role::MenuItem, "New Window".into())));
+    // Typing goes to the item it starts.
+    window.simulate_keystrokes("s");
+    assert_eq!(
+        focused(window),
+        Some((Role::MenuItemCheckBox, "Show Hidden Files".into()))
+    );
+    window.simulate_keystrokes("s");
+    assert_eq!(focused(window), Some((Role::MenuItemRadio, "Size".into())));
+    // Escape closes it, choosing nothing, and the button has the focus.
+    window.simulate_keystrokes("escape");
+    assert!(window.debug_bounds("main-menu").is_none());
+    assert_eq!(focused(window), Some((Role::Button, "Main menu".into())));
+    assert!(log.borrow().is_empty());
+    // Enter chooses.
+    window.simulate_keystrokes("space");
+    window.simulate_keystrokes("down");
+    window.simulate_keystrokes("enter");
+    assert_eq!(*log.borrow(), ["new-tab"]);
+    assert!(window.debug_bounds("main-menu").is_none());
+    assert_eq!(focused(window), Some((Role::Button, "Main menu".into())));
+}
+
+#[skaera::test]
+fn a_submenu_slides_in_in_place_with_a_back_row(cx: &mut TestAppContext) {
+    let (_, log, window) = header(cx, 800., 20.);
+    focus_on(window, Role::Button, "Main menu");
+    window.simulate_keystrokes("enter");
+    window.simulate_keystrokes("end");
+    let menu = window.debug_bounds("main-menu").unwrap();
+    // Right opens it, in the menu's place, on its first item.
+    window.simulate_keystrokes("right");
+    assert_eq!(focused(window), Some((Role::MenuItemRadio, "Small".into())));
+    let nodes = window.a11y_tree();
+    find(&nodes, Role::Menu, "Icon Size");
+    let back = find(&nodes, Role::MenuItem, "Back");
+    assert_eq!(back.description(), Some("Icon Size"));
+    assert!(window.debug_bounds("main-menu-new-window").is_none());
+    let sub = window.debug_bounds("main-menu").unwrap();
+    assert_eq!(sub.top(), menu.top());
+    assert_eq!(sub.right(), menu.right());
+    assert!(sub.size.height < menu.size.height);
+    // Left goes back, onto the item that opened it.
+    window.simulate_keystrokes("left");
+    assert_eq!(focused(window), Some((Role::MenuItem, "Icon Size".into())));
+    // By pointer: the item opens it, Back goes back, and an item in it is
+    // chosen.
+    click(window, "main-menu-icon-size");
+    click(window, "main-menu-back");
+    assert!(window.debug_bounds("main-menu-new-window").is_some());
+    click(window, "main-menu-icon-size");
+    click(window, "main-menu-small");
+    assert_eq!(*log.borrow(), ["small"]);
+    // Opened again, it's at its top.
+    click(window, "main");
+    assert!(window.debug_bounds("main-menu-new-window").is_some());
+}
+
+#[skaera::test]
+fn rows_light_only_once_the_pointer_moves(cx: &mut TestAppContext) {
+    let (_, _, window) = header(cx, 800., 20.);
+    click(window, "main");
+    let row = window.debug_bounds("main-menu-new-tab").unwrap().center();
+    // Under a still pointer, nothing lights: the focus stays on the menu.
+    window.simulate_mouse_move(row, None, Modifiers::default());
+    window.run_until_parked();
+    assert_eq!(focused(window), Some((Role::Menu, "Main menu".into())));
+    window.simulate_mouse_move(row + point(px(0.), px(6.)), None, Modifiers::default());
+    window.run_until_parked();
+    assert_eq!(focused(window), Some((Role::MenuItem, "New Tab".into())));
+}
+
+// Context menus.
+
+struct Files {
+    log: Log,
+    at: Option<context::ContextRequest>,
+}
+
+impl Render for Files {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let request = cx.listener(
+            |files: &mut Files, request: &context::ContextRequest, _, cx| {
+                files.at = Some(*request);
+                cx.notify();
+            },
+        );
+        let entity = cx.entity().downgrade();
+        let menu = Menu::new()
+            .item(
+                MenuItem::new("open", "Open")
+                    .default(true)
+                    .shortcut("enter")
+                    .on_activate(chosen(&self.log, "open")),
+            )
+            .item(
+                MenuItem::new("trash", "Move to Trash")
+                    .icon("user-trash")
+                    .destructive(true)
+                    .on_activate(chosen(&self.log, "trash")),
+            );
+        div()
+            .size_full()
+            .child(
+                ContextMenuArea::new("files")
+                    .size_full()
+                    .on_request(request)
+                    .child(
+                        div()
+                            .id("file")
+                            .debug_selector(|| "file".into())
+                            .tab_index(0)
+                            .role(Role::ListItem)
+                            .aria_label("harbour.jpg")
+                            .size(px(100.)),
+                    ),
+            )
+            .child(
+                PopoverMenu::new("file-menu", menu)
+                    .label("File")
+                    .at(self.at.map_or(skaera::Point::default(), |at| at.position))
+                    .keyboard(self.at.is_some_and(|at| at.keyboard))
+                    .open(self.at.is_some())
+                    .on_close(move |_, cx| {
+                        let _ = entity.update(cx, |files, cx| {
+                            files.at = None;
+                            cx.notify();
+                        });
+                    }),
+            )
+    }
+}
+
+#[skaera::test]
+fn a_right_click_opens_a_context_menu_at_the_pointer(cx: &mut TestAppContext) {
+    let log = Log::default();
+    let kept = log.clone();
+    let (view, window) = open(cx, 800., 600., move |_, _| Files {
+        log: kept,
+        at: None,
+    });
+    let at = point(px(300.), px(200.));
+    window.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
+    window.simulate_mouse_up(at, MouseButton::Right, Modifiers::default());
+    window.run_until_parked();
+    view.read_with(window, |files, _| {
+        assert_eq!(
+            files.at.map(|at| (at.position, at.keyboard)),
+            Some((at, false))
+        )
+    });
+    let menu = window.debug_bounds("file-menu").expect("open");
+    assert_eq!(menu.origin, at);
+    find(&window.a11y_tree(), Role::Menu, "File");
+    click(window, "file-menu-trash");
+    assert_eq!(*log.borrow(), ["trash"]);
+    view.read_with(window, |files, _| assert!(files.at.is_none()));
+    // Near the window's corner, it opens back and up from the pointer.
+    let corner = point(px(790.), px(590.));
+    window.simulate_mouse_down(corner, MouseButton::Right, Modifiers::default());
+    window.run_until_parked();
+    let menu = window.debug_bounds("file-menu").unwrap();
+    assert_eq!(menu.bottom_right(), corner);
+}
+
+#[skaera::test]
+fn the_menu_key_and_shift_f10_open_a_context_menu(cx: &mut TestAppContext) {
+    let (view, window) = open(cx, 800., 600., |_, _| Files {
+        log: Log::default(),
+        at: None,
+    });
+    focus_on(window, Role::ListItem, "harbour.jpg");
+    window.simulate_keystrokes("menu");
+    window.run_until_parked();
+    view.read_with(window, |files, _| {
+        assert!(files.at.is_some_and(|at| at.keyboard))
+    });
+    // From the keyboard, its first item has the focus.
+    assert_eq!(focused(window), Some((Role::MenuItem, "Open".into())));
+    // The release of a key pressed before the menu opened (an app that
+    // opens it on Enter's press) chooses nothing.
+    let keystroke = skaera::Keystroke::parse("enter").unwrap();
+    window.simulate_event(skaera::KeyUpEvent {
+        keystroke,
+        keycode: None,
+    });
+    window.run_until_parked();
+    view.read_with(window, |files, _| assert!(files.at.is_some(), "still open"));
+    window.simulate_keystrokes("escape");
+    view.read_with(window, |files, _| assert!(files.at.is_none()));
+    assert_eq!(
+        focused(window),
+        Some((Role::ListItem, "harbour.jpg".into()))
+    );
+    window.simulate_keystrokes("shift-f10");
+    window.run_until_parked();
+    view.read_with(window, |files, _| assert!(files.at.is_some()));
+}
+
+#[test]
+fn menu_keys_are_the_menu_key_and_shift_f10() {
+    let key = |source: &str| context::is_menu_key(&skaera::Keystroke::parse(source).unwrap());
+    assert!(key("menu"));
+    assert!(key("shift-f10"));
+    assert!(!key("f10"));
+    assert!(!key("ctrl-menu"));
+}
+
+// The split button.
+
+struct Install {
+    log: Log,
+}
+
+impl Render for Install {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let log = self.log.clone();
+        div().p(px(40.)).child(
+            SplitButton::new("install")
+                .label("Install")
+                .menu_label("Install options")
+                .on_click(move |_, _, _| log.borrow_mut().push("install".into()))
+                .menu(
+                    Menu::new().section(
+                        Some("Install to"),
+                        Menu::new()
+                            .item(
+                                MenuItem::radio("games", "Games drive", true)
+                                    .detail("412 GB free")
+                                    .on_activate(chosen(&self.log, "games")),
+                            )
+                            .item(
+                                MenuItem::radio("home", "Home", false)
+                                    .detail("88 GB free")
+                                    .on_activate(chosen(&self.log, "home")),
+                            ),
+                    ),
+                ),
+        )
+    }
+}
+
+#[skaera::test]
+fn a_split_buttons_halves_act_and_open_its_menu(cx: &mut TestAppContext) {
+    let log = Log::default();
+    let kept = log.clone();
+    let (_, window) = open(cx, 800., 600., move |_, _| Install { log: kept });
+    let main = window.debug_bounds("install-main").unwrap();
+    let arrow = window.debug_bounds("install-arrow").unwrap();
+    // One pill: the halves meet.
+    assert_eq!(main.right(), arrow.left());
+    assert_eq!(main.size.height, arrow.size.height);
+    let nodes = window.a11y_tree();
+    find(&nodes, Role::Button, "Install");
+    let options = find(&nodes, Role::Button, "Install options");
+    assert_eq!(options.has_popup(), Some(HasPopup::Menu));
+    assert_eq!(options.is_expanded(), Some(false));
+    click(window, "install-main");
+    assert_eq!(*log.borrow(), ["install"]);
+    click(window, "install-arrow");
+    let nodes = window.a11y_tree();
+    assert_eq!(
+        find(&nodes, Role::Button, "Install options").is_expanded(),
+        Some(true)
+    );
+    assert_eq!(
+        find(&nodes, Role::MenuItemRadio, "Games drive").description(),
+        Some("412 GB free")
+    );
+    let menu = window.debug_bounds("install-menu").unwrap();
+    assert_eq!(menu.top(), arrow.bottom() + px(placement::GAP));
+    click(window, "install-menu-home");
+    assert_eq!(*log.borrow(), ["install", "home"]);
+    // From the keyboard: the arrow opens it on its chosen item, and Escape
+    // gives the arrow back the focus.
+    focus_on(window, Role::Button, "Install options");
+    window.simulate_keystrokes("enter");
+    assert_eq!(
+        focused(window),
+        Some((Role::MenuItemRadio, "Games drive".into()))
+    );
+    window.simulate_keystrokes("escape");
+    assert_eq!(
+        focused(window),
+        Some((Role::Button, "Install options".into()))
+    );
+}
+
+// The popover card.
+
+struct Account {
+    open: bool,
+}
+
+impl Render for Account {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let toggle = cx.listener(|account: &mut Account, open: &bool, _, cx| {
+            account.open = *open;
+            cx.notify();
+        });
+        div().size_full().child(
+            div().absolute().right(px(16.)).top(px(10.)).child(
+                MenuButton::new("account")
+                    .icon("system-users")
+                    .label("Your profile")
+                    .open(self.open)
+                    .on_toggle(toggle)
+                    .popover(
+                        Popover::new("account-card")
+                            .label("Account")
+                            .width(280.)
+                            .child(
+                                div()
+                                    .id("status")
+                                    .tab_index(0)
+                                    .role(Role::Button)
+                                    .aria_label("Online")
+                                    .h(px(36.)),
+                            )
+                            .child(
+                                div()
+                                    .id("sign-out")
+                                    .tab_index(0)
+                                    .role(Role::Button)
+                                    .aria_label("Sign Out of All")
+                                    .h(px(36.)),
+                            ),
+                    ),
+            ),
+        )
+    }
+}
+
+#[skaera::test]
+fn a_popover_card_opens_below_its_button_and_keeps_the_keyboard(cx: &mut TestAppContext) {
+    let (view, window) = open(cx, 800., 600., |_, _| Account { open: false });
+    assert_eq!(
+        find(&window.a11y_tree(), Role::Button, "Your profile").has_popup(),
+        Some(HasPopup::Dialog)
+    );
+    click(window, "account");
+    view.read_with(window, |account, _| assert!(account.open));
+    let button = window.debug_bounds("account").unwrap();
+    let card = window.debug_bounds("account-card").expect("open");
+    assert_eq!(card.top(), button.bottom() + px(placement::GAP));
+    assert_eq!(card.right(), button.right());
+    assert_eq!(card.size.width, px(280.));
+    find(&window.a11y_tree(), Role::Dialog, "Account");
+    // It has the focus; Tab goes round inside it.
+    assert_eq!(focused(window), Some((Role::Dialog, "Account".into())));
+    window.simulate_keystrokes("tab");
+    assert_eq!(focused(window), Some((Role::Button, "Online".into())));
+    window.simulate_keystrokes("tab");
+    window.simulate_keystrokes("tab");
+    assert_eq!(focused(window), Some((Role::Button, "Online".into())));
+    // Escape closes it, and its button has the focus back.
+    window.simulate_keystrokes("escape");
+    view.read_with(window, |account, _| assert!(!account.open));
+    assert!(window.debug_bounds("account-card").is_none());
+    assert_eq!(focused(window), Some((Role::Button, "Your profile".into())));
+    // A press outside closes it too.
+    click(window, "account");
+    view.read_with(window, |account, _| assert!(account.open));
+    click_at(window, point(px(100.), px(400.)));
+    view.read_with(window, |account, _| assert!(!account.open));
+}
+
+#[skaera::test]
+fn with_animations_on_a_menu_fades_out_as_it_closes(cx: &mut TestAppContext) {
+    let (_, _, window) = header(cx, 800., 20.);
+    window.update(|_, cx| cx.set_animations_enabled(true));
+    crate::motion::freeze_clock(Some(crate::motion::now()));
+    click(window, "main");
+    crate::motion::advance(std::time::Duration::from_millis(400));
+    window.update(|window, _| window.refresh());
+    window.run_until_parked();
+    window.simulate_keystrokes("escape");
+    // Still drawn as it fades.
+    assert!(window.debug_bounds("main-menu").is_some());
+    crate::motion::advance(std::time::Duration::from_millis(400));
+    window.update(|window, _| window.refresh());
+    window.run_until_parked();
+    assert!(window.debug_bounds("main-menu").is_none());
+    crate::motion::freeze_clock(None);
+}
+
+#[skaera::test]
+fn a_context_menu_opens_as_a_native_popup_and_acts_in_its_window(cx: &mut TestAppContext) {
+    let log = Log::default();
+    let kept = log.clone();
+    let (view, window) = open(cx, 800., 600., move |_, _| Files {
+        log: kept,
+        at: None,
+    });
+    let closed = Rc::new(std::cell::Cell::new(0));
+    let open_popup = |window: &mut VisualTestContext, closed: &Rc<std::cell::Cell<u32>>| {
+        let menu = Menu::new()
+            .item(MenuItem::new("open", "Open").on_activate(chosen(&log, "open")))
+            .submenu(
+                MenuItem::new("open-with", "Open With"),
+                Menu::new().item(
+                    MenuItem::new("viewer", "Image Viewer").on_activate(chosen(&log, "viewer")),
+                ),
+            );
+        let closed = closed.clone();
+        window.update(|window, cx| {
+            PopoverMenu::new("popup", menu)
+                .label("File")
+                .at(point(px(200.), px(150.)))
+                .on_close(move |_, _| closed.set(closed.get() + 1))
+                .open_popup(window, cx)
+                .expect("a popup");
+        });
+        window.run_until_parked();
+    };
+    open_popup(window, &closed);
+    let popup = window.update(|_, cx| MenuPopup::find(cx)).expect("open");
+    // A submenu opens in it, and its item acts in the window the menu was
+    // for, the popup gone first.
+    window.update(|_, cx| {
+        popup
+            .update(cx, |popup, window, cx| {
+                popup.choose("open-with", window, cx);
+                popup.choose("viewer", window, cx);
+            })
+            .unwrap()
+    });
+    window.run_until_parked();
+    assert_eq!(*log.borrow(), ["viewer"]);
+    assert_eq!(closed.get(), 1);
+    assert!(window.update(|_, cx| MenuPopup::find(cx)).is_none());
+    // Dismissed, it chooses nothing.
+    open_popup(window, &closed);
+    let popup = window.update(|_, cx| MenuPopup::find(cx)).expect("open");
+    window.update(|_, cx| {
+        popup
+            .update(cx, |popup, window, cx| popup.dismiss(window, cx))
+            .unwrap()
+    });
+    window.run_until_parked();
+    assert_eq!(closed.get(), 2);
+    assert_eq!(*log.borrow(), ["viewer"]);
+    let _ = view;
+}
+
+// A native popup's size. The test platform opens no popups
+// (`PopoverMenu::open_popup` fails there), so what's tested is the size
+// its window is given for each level: the level shown's, not the tallest.
+
+#[test]
+fn a_native_popup_is_sized_to_the_level_shown() {
+    let menu = Menu::new()
+        .items((0..6).map(|n| MenuItem::new(format!("item-{n}"), format!("Item {n}"))))
+        .submenu(
+            MenuItem::new("more", "More"),
+            Menu::new().item(MenuItem::new("one", "Only one")),
+        );
+    let config = popover_menu::Config {
+        id: "menu".into(),
+        label: None,
+        menu: Rc::new(menu),
+        touch: false,
+        min_width: 200.,
+    };
+    let root = popover_menu::height(&config, &[]);
+    let sub = popover_menu::height(&config, &[6]);
+    // The submenu (its Back row and one item) is shorter than the menu
+    // it opens from, so its popup shrinks with it.
+    assert!(sub < root, "{sub} {root}");
+    assert!(sub > 0.);
+}
