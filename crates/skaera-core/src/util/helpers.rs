@@ -27,15 +27,30 @@ pub fn post_inc<T: From<u8> + AddAssign<T> + Copy>(value: &mut T) -> T {
     prev
 }
 
-pub fn measure<R>(label: &str, f: impl FnOnce() -> R) -> R {
+/// Whether `SKAERA_MEASUREMENTS` is set (`1` or `true`): frame times and
+/// startup steps are then printed to standard error.
+pub fn measurements_enabled() -> bool {
     static SKAERA_MEASUREMENTS: OnceLock<bool> = OnceLock::new();
-    let measurements = SKAERA_MEASUREMENTS.get_or_init(|| {
+    *SKAERA_MEASUREMENTS.get_or_init(|| {
         env::var("SKAERA_MEASUREMENTS")
             .map(|measurements| measurements == "1" || measurements == "true")
             .unwrap_or(false)
-    });
+    })
+}
 
-    if *measurements {
+/// With `SKAERA_MEASUREMENTS` set, prints how long after the first mark
+/// (the app being made) a startup step finished: `startup: <step> at 12.3 ms`.
+pub fn mark_startup(step: &str) {
+    static FIRST: OnceLock<Instant> = OnceLock::new();
+    let first = *FIRST.get_or_init(Instant::now);
+    if measurements_enabled() {
+        let at = first.elapsed().as_secs_f64() * 1000.;
+        eprintln!("startup: {step} at {at:.1} ms");
+    }
+}
+
+pub fn measure<R>(label: &str, f: impl FnOnce() -> R) -> R {
+    if measurements_enabled() {
         let start = Instant::now();
         let result = f();
         let elapsed = start.elapsed();

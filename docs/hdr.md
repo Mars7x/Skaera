@@ -88,8 +88,17 @@ same model as GTK's, with no driver colour space involved.
   perceptual intent) in the same commit as the first 16-bit frame; unset
   with the first 8-bit frame on the way back.
 - **Switching.** `BladeRenderer::set_output` changes the frames' format,
-  rebuilding the images, the pipelines, the path textures and the backdrop
-  blur's copy. A change of luminances alone only changes a uniform.
+  rebuilding the images, the path textures and the backdrop blur's copy,
+  and taking the pipelines for that format from the context's cache (made
+  the first time any window needs them). A change of luminances alone only
+  changes a uniform.
+- **The first frame waits for the display** (`wayland/window.rs`,
+  `hold_first_frame`). The display's description arrives a few round trips
+  after the window is made, after its first configure; a first frame drawn
+  before it was drawn in SDR and at once again in HDR, making the frames'
+  images and the pipelines twice (about 13 ms in a release build). Where the
+  window could be HDR, its first frame waits for the answer (and the HDR
+  description, when it goes HDR), at most 100 ms.
 - **Drawing and blending.** The scene is drawn exactly as in SDR, by the
   same shaders with the same sRGB-encoded colours, blended by the GPU as
   sRGB values, as Mutter, KWin and GTK all blend: only into a 16-bit float

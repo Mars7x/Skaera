@@ -158,6 +158,12 @@ impl Feedback {
         (feedback, FeedbackRequest::GetPreferred(0))
     }
 
+    /// Whether the display as last asked for has been read (or the
+    /// compositor couldn't say).
+    pub fn settled(&self) -> bool {
+        self.state == FeedbackState::Settled
+    }
+
     /// The display as last read, if it has been.
     pub fn preferred(&self) -> Option<Preferred> {
         self.preferred
@@ -243,6 +249,16 @@ pub(crate) struct HdrPolicy {
 }
 
 impl HdrPolicy {
+    /// Whether a window could be drawn in HDR, on some display.
+    pub fn may_be_hdr(&self) -> bool {
+        self.compositor_describes
+            && self.frames
+            && match self.forced {
+                Some(forced) => forced,
+                None => self.driver_allows,
+            }
+    }
+
     /// `SKAERA_HDR`, read once.
     pub fn forced_from_env() -> Option<bool> {
         static FORCED: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();

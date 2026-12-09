@@ -84,7 +84,7 @@ fn pictures(count: usize) -> Vec<PathBuf> {
     std::fs::create_dir_all(&folder).unwrap();
     let jxl = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../crates/skaera-core/tests/fixtures/still.jxl"
+        "/../crates/skaera-decode/tests/fixtures/still.jxl"
     );
     let extension = |index: usize| match index % 20 {
         18 => "svg",

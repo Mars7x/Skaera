@@ -14,6 +14,7 @@ use skaera_core::platform::{
 use skaera_core::{
     Background, Bounds, ContentMask, DevicePixels, GpuSpecs, Path, Point, ScaledPixels, Size,
 };
+use std::rc::Rc;
 use std::sync::Arc;
 
 const MAX_FRAME_TIME_MS: u32 = 10000;
@@ -228,6 +229,49 @@ struct PathRasterizationVertex {
     gradient_bounds: Bounds<ScaledPixels>,
     /// The content mask, for its rounded corners.
     content_mask: ContentMask<ScaledPixels>,
+}
+
+/// Every window's pipelines, made once per context for each kind of frame
+/// (format, alpha and path samples) and shared: a second window, or a
+/// popup menu, opening draws at once instead of compiling the shaders
+/// again (14 ms in a release build, about 95 ms in a debug one).
+#[derive(Default)]
+pub(super) struct PipelineCache {
+    pipelines: std::cell::RefCell<
+        std::collections::HashMap<(gpu::TextureFormat, gpu::AlphaMode, u32), Rc<BladePipelines>>,
+    >,
+    gpu: std::cell::OnceCell<Arc<gpu::Context>>,
+}
+
+impl PipelineCache {
+    fn get(
+        &self,
+        gpu: &Arc<gpu::Context>,
+        surface_info: gpu::SurfaceInfo,
+        path_sample_count: u32,
+    ) -> Rc<BladePipelines> {
+        self.gpu.get_or_init(|| gpu.clone());
+        self.pipelines
+            .borrow_mut()
+            .entry((surface_info.format, surface_info.alpha, path_sample_count))
+            .or_insert_with(|| Rc::new(BladePipelines::new(gpu, surface_info, path_sample_count)))
+            .clone()
+    }
+}
+
+impl Drop for PipelineCache {
+    fn drop(&mut self) {
+        // Every renderer holds the cache, so the pipelines are the cache's
+        // alone by now.
+        let Some(gpu) = self.gpu.get() else {
+            return;
+        };
+        for (_, pipelines) in self.pipelines.get_mut().drain() {
+            if let Ok(mut pipelines) = Rc::try_unwrap(pipelines) {
+                pipelines.destroy(gpu);
+            }
+        }
+    }
 }
 
 struct BladePipelines {
@@ -520,10 +564,6 @@ pub struct BladeSurfaceConfig {
     pub transparent: bool,
 }
 
-//Note: we could see some of these fields moved into `BladeContext`
-// so that they are shared between windows. E.g. `pipelines`.
-// But that is complicated by the fact that pipelines depend on
-// the format and alpha mode.
 pub struct BladeRenderer {
     gpu: Arc<gpu::Context>,
     /// On Linux, images handed to the compositor, not a Vulkan surface.
@@ -531,7 +571,12 @@ pub struct BladeRenderer {
     surface_config: gpu::SurfaceConfig,
     command_encoder: gpu::CommandEncoder,
     last_sync_point: Option<gpu::SyncPoint>,
-    pipelines: BladePipelines,
+    /// The pipelines for the frames' format and alpha, from the context's
+    /// cache; taken at the first frame drawn after they change rather than
+    /// when they do, so a window that's set up in steps (made see-through,
+    /// then opaque) before its first frame takes one set.
+    pipelines: Option<Rc<BladePipelines>>,
+    pipeline_cache: Rc<PipelineCache>,
     instance_belt: BufferBelt,
     atlas: Arc<BladeAtlas>,
     atlas_sampler: gpu::Sampler,
@@ -592,11 +637,6 @@ impl BladeRenderer {
             buffer_count: 2,
         });
         let rendering_parameters = RenderingParameters::from_env(context);
-        let pipelines = BladePipelines::new(
-            &context.gpu,
-            surface.info(),
-            rendering_parameters.path_sample_count,
-        );
         let instance_belt = BufferBelt::new(BufferBeltDescriptor {
             memory: gpu::Memory::Shared,
             min_chunk_size: 0x1000,
@@ -634,7 +674,8 @@ impl BladeRenderer {
             surface_config,
             command_encoder,
             last_sync_point: None,
-            pipelines,
+            pipelines: None,
+            pipeline_cache: context.pipelines.clone(),
             instance_belt,
             atlas,
             atlas_sampler,
@@ -649,6 +690,19 @@ impl BladeRenderer {
             output: OutputColour::Sdr,
             hdr_scene: None,
         })
+    }
+
+    /// The pipelines for the frames as they are now.
+    fn pipelines(&mut self) -> Rc<BladePipelines> {
+        self.pipelines
+            .get_or_insert_with(|| {
+                self.pipeline_cache.get(
+                    &self.gpu,
+                    self.surface.info(),
+                    self.rendering_parameters.path_sample_count,
+                )
+            })
+            .clone()
     }
 
     /// The shaders' globals for this frame.
@@ -700,12 +754,7 @@ impl BladeRenderer {
     /// Everything made in the frames' format: the pipelines, the path
     /// textures and the backdrop blur's copy of the frame.
     fn recreate_format_dependents(&mut self) {
-        self.pipelines.destroy(&self.gpu);
-        self.pipelines = BladePipelines::new(
-            &self.gpu,
-            self.surface.info(),
-            self.rendering_parameters.path_sample_count,
-        );
+        self.pipelines = None;
         self.backdrop_textures.destroy(&self.gpu);
         self.backdrop_textures = BackdropTextures::new(self.surface.info().format);
         self.recreate_path_textures();
@@ -823,12 +872,7 @@ impl BladeRenderer {
             self.wait_for_gpu();
             self.surface_config.transparent = transparent;
             self.reconfigure();
-            self.pipelines.destroy(&self.gpu);
-            self.pipelines = BladePipelines::new(
-                &self.gpu,
-                self.surface.info(),
-                self.rendering_parameters.path_sample_count,
-            );
+            self.pipelines = None;
         }
     }
 
@@ -858,6 +902,7 @@ impl BladeRenderer {
         width: f32,
         height: f32,
     ) {
+        let pipelines = self.pipelines();
         self.command_encoder
             .init_texture(self.path_intermediate_texture);
         if let Some(msaa_texture) = self.path_intermediate_msaa_texture {
@@ -890,7 +935,7 @@ impl BladeRenderer {
                 depth_stencil: None,
             },
         ) {
-            let mut encoder = pass.with(&self.pipelines.path_rasterization);
+            let mut encoder = pass.with(&pipelines.path_rasterization);
 
             let mut vertices = Vec::new();
             for path in paths {
@@ -978,7 +1023,6 @@ impl BladeRenderer {
         self.gpu.destroy_sampler(self.atlas_sampler);
         self.instance_belt.destroy(&self.gpu);
         self.gpu.destroy_command_encoder(&mut self.command_encoder);
-        self.pipelines.destroy(&self.gpu);
         self.surface.destroy();
         self.gpu.destroy_texture(self.path_intermediate_texture);
         self.gpu
@@ -1015,6 +1059,7 @@ impl BladeRenderer {
         let Some(plan) = plan else {
             return (consumed, None);
         };
+        let pipelines = self.pipelines();
         self.backdrop_textures
             .prepare(&self.gpu, &mut self.command_encoder, &plan);
 
@@ -1100,7 +1145,7 @@ impl BladeRenderer {
         for level in 1..=plan.levels {
             blur_pass(
                 &mut self.command_encoder,
-                &self.pipelines.blur_down,
+                &pipelines.blur_down,
                 at(textures.down(level - 1), level - 1),
                 at(textures.down(level), level),
                 [0.0; 2],
@@ -1111,14 +1156,14 @@ impl BladeRenderer {
         let blurred = at(textures.blurred(plan.levels), plan.levels);
         blur_pass(
             &mut self.command_encoder,
-            &self.pipelines.blur_gaussian,
+            &pipelines.blur_gaussian,
             smallest,
             horizontal,
             [1.0, 0.0],
         );
         blur_pass(
             &mut self.command_encoder,
-            &self.pipelines.blur_gaussian,
+            &pipelines.blur_gaussian,
             horizontal,
             blurred,
             [0.0, 1.0],
@@ -1200,6 +1245,7 @@ impl BladeRenderer {
         };
 
         let globals = self.globals();
+        let pipelines = self.pipelines();
 
         let mut pass = self.command_encoder.render(
             "main",
@@ -1218,7 +1264,7 @@ impl BladeRenderer {
             match batch {
                 PrimitiveBatch::Quads(quads) => {
                     let instance_buf = unsafe { self.instance_belt.alloc_typed(quads, &self.gpu) };
-                    let mut encoder = pass.with(&self.pipelines.quads);
+                    let mut encoder = pass.with(&pipelines.quads);
                     encoder.bind(
                         0,
                         &ShaderQuadsData {
@@ -1231,7 +1277,7 @@ impl BladeRenderer {
                 PrimitiveBatch::Shadows(shadows) => {
                     let instance_buf =
                         unsafe { self.instance_belt.alloc_typed(shadows, &self.gpu) };
-                    let mut encoder = pass.with(&self.pipelines.shadows);
+                    let mut encoder = pass.with(&pipelines.shadows);
                     encoder.bind(
                         0,
                         &ShaderShadowsData {
@@ -1262,7 +1308,7 @@ impl BladeRenderer {
                             depth_stencil: None,
                         },
                     );
-                    let mut encoder = pass.with(&self.pipelines.paths);
+                    let mut encoder = pass.with(&pipelines.paths);
                     // When copying paths from the intermediate texture to the drawable,
                     // each pixel must only be copied once, in case of transparent paths.
                     //
@@ -1300,7 +1346,7 @@ impl BladeRenderer {
                 PrimitiveBatch::Underlines(underlines) => {
                     let instance_buf =
                         unsafe { self.instance_belt.alloc_typed(underlines, &self.gpu) };
-                    let mut encoder = pass.with(&self.pipelines.underlines);
+                    let mut encoder = pass.with(&pipelines.underlines);
                     encoder.bind(
                         0,
                         &ShaderUnderlinesData {
@@ -1317,7 +1363,7 @@ impl BladeRenderer {
                     let tex_info = self.atlas.get_texture_info(texture_id);
                     let instance_buf =
                         unsafe { self.instance_belt.alloc_typed(sprites, &self.gpu) };
-                    let mut encoder = pass.with(&self.pipelines.mono_sprites);
+                    let mut encoder = pass.with(&pipelines.mono_sprites);
                     encoder.bind(
                         0,
                         &ShaderMonoSpritesData {
@@ -1340,7 +1386,7 @@ impl BladeRenderer {
                     let tex_info = self.atlas.get_texture_info(texture_id);
                     let instance_buf =
                         unsafe { self.instance_belt.alloc_typed(sprites, &self.gpu) };
-                    let mut encoder = pass.with(&self.pipelines.poly_sprites);
+                    let mut encoder = pass.with(&pipelines.poly_sprites);
                     encoder.bind(
                         0,
                         &ShaderPolySpritesData {
@@ -1353,7 +1399,7 @@ impl BladeRenderer {
                     encoder.draw(0, 4, 0, sprites.len() as u32);
                 }
                 PrimitiveBatch::Surfaces(surfaces) => {
-                    let mut encoder = pass.with(&self.pipelines.rgba_surfaces);
+                    let mut encoder = pass.with(&pipelines.rgba_surfaces);
                     for surface in surfaces {
                         let Some(import) = self.dma_bufs.get_mut(&surface.dma_buf.key)
                         else {
@@ -1404,7 +1450,7 @@ impl BladeRenderer {
                         let (_, copy) = self.backdrop_textures.copy();
                         let instance_buf =
                             unsafe { self.instance_belt.alloc_typed(&instances, &self.gpu) };
-                        let mut encoder = pass.with(&self.pipelines.backdrops);
+                        let mut encoder = pass.with(&pipelines.backdrops);
                         encoder.bind(
                             0,
                             &ShaderBackdropsData {
@@ -1439,7 +1485,7 @@ impl BladeRenderer {
                     depth_stencil: None,
                 },
             ) {
-                let mut encoder = pass.with(&self.pipelines.output);
+                let mut encoder = pass.with(&pipelines.output);
                 encoder.bind(
                     0,
                     &ShaderOutputData {

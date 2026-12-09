@@ -26,9 +26,10 @@ impl Application {
     /// `SKAERA_HEADLESS` set).
     #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
-        Self(skaera_core::Application::with_platform(
-            skaera_wayland::current_platform(false),
-        ))
+        skaera_core::mark_startup("making the app");
+        let platform = skaera_wayland::current_platform(false);
+        skaera_core::mark_startup("platform ready");
+        Self(skaera_core::Application::with_platform(platform))
     }
 
     /// An app that opens no windows, to run where there's no desktop.

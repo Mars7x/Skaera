@@ -98,10 +98,14 @@ pub(crate) struct LinuxCommon {
 }
 
 impl LinuxCommon {
-    pub fn new(signal: LoopSignal) -> (Self, Channel<Runnable>) {
+    /// The common parts, with the text system (and so the system's fonts)
+    /// loaded already: `CosmicTextSystem::new`.
+    pub fn new(
+        signal: LoopSignal,
+        text_system: Arc<dyn PlatformTextSystem>,
+    ) -> (Self, Channel<Runnable>) {
         let (main_sender, main_receiver) = calloop::channel::channel::<Runnable>();
 
-        let text_system = Arc::new(skaera_core::platform::CosmicTextSystem::new());
         let callbacks = PlatformHandlers::default();
 
         let dispatcher = Arc::new(LinuxDispatcher::new(main_sender));

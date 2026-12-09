@@ -32,3 +32,6 @@ unicode-segmentation = "1.10"
 
 [dev-dependencies]
 skaera-core = { path = "../skaera-core", features = ["test-support"] }
+# The integration tests (`tests/`) use the test helpers, which the library
+# builds only with this feature.
+skaera-widgets = { path = ".", features = ["test-support"] }

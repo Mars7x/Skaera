@@ -783,6 +783,18 @@ fn wl_output_version(version: u32) -> u32 {
 
 impl WaylandClient {
     pub(crate) fn new() -> Self {
+        // Loading the system's fonts and asking the portal for the
+        // desktop's settings need nothing from Wayland or the GPU, and take
+        // milliseconds each (about 15 and 3 in a release build), so they
+        // run on threads of their own while the GPU starts (about 26).
+        let fonts = std::thread::Builder::new()
+            .name("skaera fonts".into())
+            .spawn(skaera_core::platform::CosmicTextSystem::new)
+            .expect("starting the font loading thread");
+        let settings = std::thread::Builder::new()
+            .name("skaera portal".into())
+            .spawn(xdg_desktop_portal::initial_settings)
+            .expect("starting the portal thread");
         let conn = Connection::connect_to_env().unwrap();
 
         let (globals, event_queue) = registry_queue_init::<WaylandClientStatePtr>(&conn).unwrap();
@@ -818,8 +830,12 @@ impl WaylandClient {
 
         let event_loop = EventLoop::<WaylandClientStatePtr>::try_new().unwrap();
 
-        let (mut common, main_receiver) = LinuxCommon::new(event_loop.get_signal());
-        let settings = xdg_desktop_portal::initial_settings();
+        let gpu_context = BladeContext::new().expect("Unable to init GPU context");
+
+        let fonts = fonts.join().expect("loading the system's fonts");
+        let (mut common, main_receiver) =
+            LinuxCommon::new(event_loop.get_signal(), std::sync::Arc::new(fonts));
+        let settings = settings.join().expect("reading the desktop's settings");
         if let Some(appearance) = settings.appearance {
             common.appearance = appearance;
         }
@@ -840,8 +856,6 @@ impl WaylandClient {
                 }
             })
             .unwrap();
-
-        let gpu_context = BladeContext::new().expect("Unable to init GPU context");
 
         let seat = seat.unwrap();
         let globals = Globals::new(

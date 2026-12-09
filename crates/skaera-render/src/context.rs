@@ -5,6 +5,8 @@ use std::sync::Arc;
 
 pub struct BladeContext {
     pub(super) gpu: Arc<gpu::Context>,
+    /// The pipelines, shared by every window drawn with this context.
+    pub(super) pipelines: std::rc::Rc<super::renderer::PipelineCache>,
 }
 
 impl BladeContext {
@@ -33,7 +35,10 @@ impl BladeContext {
             }
             .map_err(|e| anyhow::anyhow!("{e:?}"))?,
         );
-        Ok(Self { gpu })
+        Ok(Self {
+            gpu,
+            pipelines: Default::default(),
+        })
     }
 
     /// Whether frames can be exported as dma-bufs.

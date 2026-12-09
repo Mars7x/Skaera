@@ -383,6 +383,13 @@ impl TestAppContext {
         }
     }
 
+    /// Turns accessibility off for windows opened from now on, as
+    /// `Application::inaccessible` does: their frames build no AccessKit
+    /// tree, as when no screen reader is listening.
+    pub fn disable_accessibility(&mut self) {
+        self.app.borrow_mut().accessibility_force_disabled = true;
+    }
+
     /// Wait until there are no more pending tasks.
     pub fn run_until_parked(&mut self) {
         self.background_executor.run_until_parked()

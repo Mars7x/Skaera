@@ -74,6 +74,10 @@ name = "preferences"
 path = "preferences.rs"
 
 [[example]]
+name = "scroll_bench"
+path = "scroll_bench.rs"
+
+[[example]]
 name = "text_input"
 path = "text_input.rs"
 

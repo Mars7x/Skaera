@@ -342,12 +342,16 @@ impl DerefMut for Stateful<Img> {
 }
 
 /// The image state between frames
+#[derive(Default)]
 struct ImgState {
     frame_index: usize,
     last_frame_time: Option<Instant>,
     started_loading: Option<(Instant, Task<()>)>,
     /// When it arrived after loading, while it fades in.
     revealed_at: Option<Instant>,
+    /// An animation's next frame: when it's due, and the timer that redraws
+    /// its view then.
+    next_frame: Option<(Instant, Task<()>)>,
 }
 
 /// The image layout state between frames
@@ -356,6 +360,44 @@ pub struct ImgLayoutState {
     replacement: Option<AnyElement>,
     /// How opaque it's drawn while fading in.
     fade: Option<f32>,
+    /// For an animation, when its next frame is due.
+    next_frame_at: Option<Instant>,
+}
+
+impl Img {
+    /// Redraws an animation's view when its next frame is `due`, while it
+    /// can be seen. A timer stands in for asking for every frame of the
+    /// display, which redrew the whole window at the display's refresh rate
+    /// for as long as an animation showed (its frames change every 100 ms
+    /// or so: the decoders show shorter delays at 100 ms, as browsers do),
+    /// and kept on while it was scrolled out of view.
+    fn schedule_next_frame(
+        global_id: Option<&GlobalElementId>,
+        bounds: Bounds<Pixels>,
+        due: Instant,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let Some(global_id) = global_id else {
+            return;
+        };
+        if !window.content_mask().bounds.intersects(&bounds) {
+            return;
+        }
+        window.with_element_state(global_id, |state: Option<ImgState>, window| {
+            let mut state = state.unwrap_or_default();
+            if state.next_frame.as_ref().is_none_or(|(at, _)| *at != due) {
+                let current_view = window.current_view();
+                let wait = due.saturating_duration_since(Instant::now());
+                let task = window.spawn(cx, async move |cx| {
+                    cx.background_executor().timer(wait).await;
+                    cx.update(move |_, cx| cx.notify(current_view)).ok();
+                });
+                state.next_frame = Some((due, task));
+            }
+            ((), state)
+        });
+    }
 }
 
 impl Element for Img {
@@ -376,17 +418,11 @@ impl Element for Img {
             frame_index: 0,
             replacement: None,
             fade: None,
+            next_frame_at: None,
         };
 
         window.with_optional_element_state(global_id, |state, window| {
-            let mut state = state.map(|state| {
-                state.unwrap_or(ImgState {
-                    frame_index: 0,
-                    last_frame_time: None,
-                    started_loading: None,
-                    revealed_at: None,
-                })
-            });
+            let mut state: Option<ImgState> = state.map(Option::unwrap_or_default);
 
             let frame_index = state.as_ref().map(|state| state.frame_index).unwrap_or(0);
             let loader_source = self.loader_source(window);
@@ -448,6 +484,15 @@ impl Element for Img {
                                     } else {
                                         state.last_frame_time = Some(current_time);
                                     }
+                                    if global_id.is_some() {
+                                        // Shown for its delay from when it
+                                        // was shown.
+                                        let delay = Duration::from(
+                                            data.delay(state.frame_index % frame_count),
+                                        );
+                                        layout_state.next_frame_at =
+                                            state.last_frame_time.map(|shown| shown + delay);
+                                    }
                                 }
                                 // Arrived after loading: it fades in.
                                 if state.started_loading.take().is_some()
@@ -472,10 +517,6 @@ impl Element for Img {
 
                             let frame = frame_index % data.frame_count();
                             size_from_image(&mut style, data.render_size(frame), window);
-
-                            if global_id.is_some() && data.frame_count() > 1 {
-                                window.request_animation_frame();
-                            }
                         }
                         Some(_err) => {
                             if let Some(fallback) = self.style.fallback.as_ref() {
@@ -539,6 +580,9 @@ impl Element for Img {
             |_, _, hitbox, window, cx| {
                 if let Some(replacement) = &mut request_layout.replacement {
                     replacement.prepaint(window, cx);
+                }
+                if let Some(due) = request_layout.next_frame_at {
+                    Self::schedule_next_frame(global_id, bounds, due, window, cx);
                 }
 
                 hitbox
@@ -791,5 +835,77 @@ impl From<usvg::Error> for ImageCacheError {
 impl From<image::ImageError> for ImageCacheError {
     fn from(value: image::ImageError) -> Self {
         Self::Image(Arc::new(value))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        self as skaera, Context, InteractiveElement, IntoElement, ParentElement, Render,
+        RenderImage, Styled, TestAppContext, Window, div, img, px,
+    };
+    use image::{Delay, Frame, RgbaImage};
+    use std::{cell::Cell, rc::Rc, sync::Arc, time::Duration};
+
+    /// A two-frame animation, each frame shown 100 ms, in a box scrolled
+    /// `offset` down.
+    struct Animated {
+        image: Arc<RenderImage>,
+        offset: f32,
+        renders: Rc<Cell<u32>>,
+    }
+
+    impl Render for Animated {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            self.renders.set(self.renders.get() + 1);
+            div().size(px(200.)).overflow_hidden().child(
+                div()
+                    .relative()
+                    .top(px(-self.offset))
+                    .child(img(self.image.clone()).id("animated").size(px(50.))),
+            )
+        }
+    }
+
+    #[skaera::test]
+    fn an_animation_redraws_when_its_frame_is_due_and_only_in_view(cx: &mut TestAppContext) {
+        let frame = || {
+            Frame::from_parts(
+                RgbaImage::new(4, 4),
+                0,
+                0,
+                Delay::from_numer_denom_ms(100, 1),
+            )
+        };
+        let renders = Rc::new(Cell::new(0));
+        let (view, cx) = cx.add_window_view({
+            let renders = renders.clone();
+            |_, _| Animated {
+                image: Arc::new(RenderImage::new(vec![frame(), frame()])),
+                offset: 0.,
+                renders,
+            }
+        });
+        cx.run_until_parked();
+        let drawn = renders.get();
+        // Not before its frame is due...
+        cx.executor().advance_clock(Duration::from_millis(60));
+        cx.run_until_parked();
+        assert_eq!(renders.get(), drawn);
+        // ...and then once.
+        cx.executor().advance_clock(Duration::from_millis(60));
+        cx.run_until_parked();
+        assert_eq!(renders.get(), drawn + 1);
+
+        // Scrolled out of view, it asks for nothing.
+        view.update(cx, |view, cx| {
+            view.offset = 400.;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let drawn = renders.get();
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+        assert_eq!(renders.get(), drawn);
     }
 }

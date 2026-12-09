@@ -24,7 +24,10 @@ impl HeadlessClient {
     pub(crate) fn new() -> Self {
         let event_loop = EventLoop::try_new().unwrap();
 
-        let (common, main_receiver) = LinuxCommon::new(event_loop.get_signal());
+        let (common, main_receiver) = LinuxCommon::new(
+            event_loop.get_signal(),
+            std::sync::Arc::new(skaera_core::platform::CosmicTextSystem::new()),
+        );
 
         let handle = event_loop.handle();
 

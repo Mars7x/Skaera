@@ -184,6 +184,13 @@ impl WindowColour {
         self.applied
     }
 
+    /// Whether the window's colour may yet change from SDR as it's worked
+    /// out: it could be HDR, and its display hasn't been read, or its HDR
+    /// description isn't ready.
+    pub fn deciding(&self) -> bool {
+        self.policy.may_be_hdr() && (!self.feedback.settled() || self.building.is_some())
+    }
+
     /// Whether the surface carries an image description.
     pub fn described(&self) -> bool {
         self.described
@@ -309,6 +316,7 @@ impl WaylandWindowStatePtr {
                 colour.pending = Some(SurfaceChange::Describe(description.clone()));
                 drop(state);
                 self.apply_colour(wanted);
+                self.colour_decided();
             }
         }
     }
@@ -335,6 +343,8 @@ impl WaylandWindowStatePtr {
                 }
             }
         }
+        drop(state);
+        self.colour_decided();
     }
 
     fn colour_info(&self, generation: u64, event: InfoEvent) {
@@ -354,6 +364,21 @@ impl WaylandWindowStatePtr {
         if let Some(preferred) = preferred {
             log::info!("Display for this window: {preferred:?}");
             self.reconsider_colour();
+            self.colour_decided();
+        }
+    }
+
+    /// Draws the window's first frame if it was held for its colour
+    /// (`hold_first_frame`) and that's now known.
+    fn colour_decided(&self) {
+        let deciding = self
+            .state
+            .borrow()
+            .colour
+            .as_ref()
+            .is_some_and(|colour| colour.deciding());
+        if !deciding {
+            self.release_first_frame();
         }
     }
 

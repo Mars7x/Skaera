@@ -2833,6 +2833,7 @@ dependencies = [
  "async-io",
  "futures-lite",
  "skaera-core",
+ "skaera-widgets",
  "unicode-segmentation",
 ]
 

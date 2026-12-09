@@ -118,7 +118,8 @@ struct AnimationState {
 }
 
 impl<E: IntoElement + 'static> Element for AnimationElement<E> {
-    type RequestLayoutState = AnyElement;
+    /// The animated element, and whether the animation is still under way.
+    type RequestLayoutState = (AnyElement, bool);
     type PrepaintState = ();
 
     fn id(&self) -> Option<ElementId> {
@@ -165,22 +166,28 @@ impl<E: IntoElement + 'static> Element for AnimationElement<E> {
             let element = self.element.take().expect("should only be called once");
             let mut element = (self.animator)(element, animation_ix, delta).into_any_element();
 
-            if !done {
-                window.request_animation_frame();
-            }
-
-            ((element.request_layout(window, cx), element), state)
+            (
+                (element.request_layout(window, cx), (element, !done)),
+                state,
+            )
         })
     }
 
     fn prepaint(
         &mut self,
         _id: Option<&GlobalElementId>,
-        _bounds: crate::Bounds<crate::Pixels>,
-        element: &mut Self::RequestLayoutState,
+        bounds: crate::Bounds<crate::Pixels>,
+        (element, running): &mut Self::RequestLayoutState,
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
+        // Frames only while it can be seen: a spinner scrolled out of view
+        // or clipped away kept the window drawing every frame. Its timing
+        // is the clock's, so it's where it should be when it shows again
+        // (whatever brings it back into view draws a frame).
+        if *running && window.content_mask().bounds.intersects(&bounds) {
+            window.request_animation_frame();
+        }
         element.prepaint(window, cx);
     }
 
@@ -188,7 +195,7 @@ impl<E: IntoElement + 'static> Element for AnimationElement<E> {
         &mut self,
         _id: Option<&GlobalElementId>,
         _bounds: crate::Bounds<crate::Pixels>,
-        element: &mut Self::RequestLayoutState,
+        (element, _): &mut Self::RequestLayoutState,
         _: &mut Self::PrepaintState,
         window: &mut Window,
         cx: &mut App,

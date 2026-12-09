@@ -134,6 +134,17 @@ pub fn next_frame(window: &Window) {
     window.request_animation_frame();
 }
 
+/// Asks for another frame for something that moves for as long as it's
+/// shown (a sweep for work of unknown length), only while `bounds` can be
+/// seen: scrolled out of view or clipped away, it would keep the window
+/// drawing every frame for nothing. Its timing is the clock's, so it's
+/// where it should be when it shows again.
+pub fn next_frame_while_shown(window: &Window, bounds: Bounds<Pixels>) {
+    if window.content_mask().bounds.intersects(&bounds) {
+        next_frame(window);
+    }
+}
+
 /// How many frames motion has asked for on this thread, for tests checking
 /// that settled motion stops asking.
 #[cfg(any(test, feature = "test-support"))]

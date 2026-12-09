@@ -57,12 +57,17 @@ pub(crate) struct Pacing {
     /// An idle frame (nothing drawn) wasn't committed, so its request for
     /// the next frame callback waits to be (see `completed_frame`).
     held_commit: Cell<bool>,
+    /// The first frame waits for the window's colour to be known
+    /// (`hold_first_frame`).
+    first_frame_held: Cell<bool>,
 }
 /// How long without a frame before the compositor counts as holding them
 /// back; it asks every refresh while the window shows.
 const FRAMES_WITHHELD: Duration = Duration::from_millis(50);
 /// The pace of frames drawn while the compositor holds them back.
 const WITHHELD_FRAME: Duration = Duration::from_millis(33);
+/// The longest a window's first frame waits for its colour to be known.
+const FIRST_FRAME_WAIT: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
 pub(crate) struct Callbacks {
@@ -586,6 +591,7 @@ impl WaylandWindow {
                 loop_handle,
                 presented: Cell::new(false),
                 held_commit: Cell::new(false),
+                first_frame_held: Cell::new(false),
             }),
         });
 
@@ -666,6 +672,43 @@ impl WaylandWindowStatePtr {
         let mut cb = self.callbacks.borrow_mut();
         if let Some(fun) = cb.request_frame.as_mut() {
             fun(Default::default());
+        }
+    }
+
+    /// Holds the first frame until the window's colour is known (at most
+    /// `FIRST_FRAME_WAIT`): on an HDR display the answer comes a few round
+    /// trips after the window is made, and a first frame drawn before it
+    /// was drawn in SDR and then again in HDR, with the frames' images and
+    /// the pipelines made twice (about 13 ms in a release build).
+    fn hold_first_frame(&self) {
+        self.pacing.first_frame_held.set(true);
+        let (state, callbacks, pacing) = (
+            Rc::downgrade(&self.state),
+            Rc::downgrade(&self.callbacks),
+            Rc::downgrade(&self.pacing),
+        );
+        let _ = self.pacing.loop_handle.insert_source(
+            Timer::from_duration(FIRST_FRAME_WAIT),
+            move |_, _, _| {
+                if let (Some(state), Some(callbacks), Some(pacing)) =
+                    (state.upgrade(), callbacks.upgrade(), pacing.upgrade())
+                {
+                    WaylandWindowStatePtr {
+                        state,
+                        callbacks,
+                        pacing,
+                    }
+                    .release_first_frame();
+                }
+                TimeoutAction::Drop
+            },
+        );
+    }
+
+    /// Draws the first frame, if it's held.
+    pub(super) fn release_first_frame(&self) {
+        if self.pacing.first_frame_held.take() {
+            self.frame();
         }
     }
 
@@ -803,11 +846,19 @@ impl WaylandWindowStatePtr {
             let request_frame_callback = !state.acknowledged_first_configure;
             if request_frame_callback {
                 state.acknowledged_first_configure = true;
+                let deciding = state
+                    .colour
+                    .as_ref()
+                    .is_some_and(|colour| colour.deciding());
                 drop(state);
                 // Before the first buffer, as GTK does, so the shell maps the
                 // window already activated instead of activating it afterwards.
                 self.complete_startup();
-                self.frame();
+                if deciding {
+                    self.hold_first_frame();
+                } else {
+                    self.frame();
+                }
             }
         }
     }

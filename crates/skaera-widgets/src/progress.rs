@@ -170,7 +170,7 @@ pub fn sweep_fill(id: ElementId, colour: Hsla) -> skaera::Canvas<()> {
                         (start, start)
                     })
                 });
-                motion::next_frame(window);
+                motion::next_frame_while_shown(window, bounds);
                 sweep_at(motion::elapsed(start).as_secs_f32())
             } else {
                 (SWEEP_STILL, SWEEP_STILL + SWEEP_WIDTH)

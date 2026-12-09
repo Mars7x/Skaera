@@ -235,6 +235,23 @@ asked before the first window opens (waiting at most 250 ms), so
 `window_appearance()` and `cursor_blink()` are right from the start rather
 than defaults until its answer arrives.
 
+**Startup and frames that cost less**: the system's fonts load and the
+portal is read on threads of their own while the GPU starts, rather than
+one after another (an example's first frame came about 85 ms after start
+in a release build, now about 57; 555 ms in a debug build, now 433). Every window shares its context's render
+pipelines, made once for each kind of frame and only when a frame is first
+drawn: a window made see-through and then opaque before its first frame
+compiled the shaders twice, and every popup menu compiled them again (14
+ms in a release build, 95 in a debug one). Animations (`with_animation`,
+so the spinner) and the widgets' sweep ask for frames only while they can
+be seen, and an animated picture redraws when its next frame is due rather
+than at every frame of the display. `SKAERA_MEASUREMENTS=1` prints startup
+steps (`startup: first frame drawn at 61.4 ms`) as well as each frame's
+time. `examples/scroll_bench.rs` times frames while scrolling a library of
+600 covers and a list of 50,000 files, and `skaera-widgets`'
+`tests/frame_budget.rs` keeps allocations a frame within budgets and checks
+that a still window asks for no frames.
+
 **Text shadows** (CSS `text-shadow`): `.text_shadow(color, offset, blur)` on
 any `Styled` element (and `text_shadow_none`) draws a soft shadow under its
 text's glyphs, following the letters rather than their box: each glyph's

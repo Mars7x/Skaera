@@ -173,6 +173,7 @@ impl Application {
         let this = self.0.clone();
         let platform = self.0.borrow().platform.clone();
         platform.run(Box::new(move || {
+            crate::mark_startup("launched");
             let cx = &mut *this.borrow_mut();
             on_finish_launching(cx);
         }));

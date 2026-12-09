@@ -2345,6 +2345,11 @@ impl Window {
     fn present(&self) {
         self.platform_window.draw(&self.rendered_frame.scene);
         self.needs_present.set(false);
+        // The app's first frame, for `SKAERA_MEASUREMENTS`' startup times.
+        static PRESENTED: AtomicBool = AtomicBool::new(false);
+        if !PRESENTED.swap(true, SeqCst) {
+            crate::mark_startup("first frame drawn");
+        }
         profiling::finish_frame!();
     }
 
