@@ -17,6 +17,7 @@ in sandboxed worker processes (`docs/sandboxing.md`).
 | GIF | `image` (`gif`) | yes | | |
 | JPEG XL | `jxl` (jxl-rs) 0.8 | yes | ICC or its own encoding | orientation applied by jxl-rs; HDR (PQ, HLG, linear) in float |
 | SVG | resvg | | | drawn at the size shown |
+| ICO, BMP | `image` | | | Windows icons, the largest image of an `.ico`; for apps that show programs' own icons (Skiff's daemon) |
 
 Everything is pure Rust. The `image` crate stays for PNG, JPEG, WebP and
 GIF rather than calling `png`, `zune-jpeg` and `image-webp` directly: it
