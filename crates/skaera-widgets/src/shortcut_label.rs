@@ -231,13 +231,22 @@ impl ShortcutLabel {
                 .justify_center()
                 .rounded(px(if self.compact { 6. } else { 8. }))
                 .bg(style.fill)
-                // The cap's lower edge, a shade darker, as a key's.
+                // An edge all round, deeper along the foot as a key's, so
+                // the cap reads on any row: in a menu, a lit row's fill is
+                // the cap's own.
+                .border_1()
                 .border_b_2()
-                .border_color(style.window_button_pressed)
+                .border_color(style.control_edge)
                 .text_size(text::CAPTION.px())
                 .line_height(text::CAPTION.line_px())
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(if self.muted { style.muted } else { style.text })
+                // Its key in full strength, muted only a little beside a
+                // menu item's label: muted on the cap's fill didn't read.
+                .text_color(if self.muted {
+                    style.text.opacity(0.8)
+                } else {
+                    style.text
+                })
                 .whitespace_nowrap()
                 .child(key)
         });
