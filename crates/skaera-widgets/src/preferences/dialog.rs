@@ -594,10 +594,8 @@ impl RenderOnce for PreferencesDialog {
                 close(window, cx)
             }
         });
-        let close_button = match &ring {
-            Some(ring) => ring.control(close_button, close_id.into(), radius::PILL, cx),
-            None => close_button,
-        };
+        // Never focused (`window::round_button`): no ring.
+        let _ = close_id;
         let ids: Vec<SharedString> = self.pages.iter().map(|page| page.id.clone()).collect();
         let body = self
             .build_body_with(&style, |index, entry| match &ring {

@@ -1248,15 +1248,7 @@ impl RenderOnce for AboutDialog {
                 close(window, cx)
             }
         });
-        let close_button = match &ring {
-            Some(ring) => ring.control(
-                close_button,
-                SharedString::from(format!("{id}-close")).into(),
-                radius::PILL,
-                cx,
-            ),
-            None => close_button,
-        };
+        // Never focused (`window::round_button`): no ring.
         let body = self
             .build_body_with(&style, window, cx, |id, element, radius, cx| match &ring {
                 Some(ring) => ring.control(

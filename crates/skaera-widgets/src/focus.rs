@@ -245,8 +245,15 @@ impl Ring {
                     .then(|| w.focused_tab_stop())
                     .flatten()
                     .map(|stop| {
-                        let radius = stop
-                            .radius
+                        // A control with no corners of its own is still
+                        // ringed round, never as a box: Skaera's controls
+                        // are pills and discs.
+                        let radius = if stop.radius > px(0.) {
+                            stop.radius
+                        } else {
+                            px(crate::style::radius::PILL)
+                        };
+                        let radius = radius
                             .min(stop.bounds.size.height / 2.)
                             .min(stop.bounds.size.width / 2.);
                         (

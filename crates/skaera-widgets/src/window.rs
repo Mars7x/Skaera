@@ -402,7 +402,9 @@ pub fn round_button(
     div()
         .id(id.clone())
         .debug_selector(move || selector.to_string())
-        .tab_index(0)
+        // Never a Tab stop: the window's buttons, close above all, are for
+        // the pointer; the keyboard closes with Escape (a dialog) or the
+        // desktop's own keys (a window), so focus never lands on them.
         // Named for screen readers, as its glyph alone says nothing.
         .role(skaera::Role::Button)
         .aria_label(label.into())

@@ -671,7 +671,7 @@ impl Dialog {
             let selector = close_id.clone();
             let close = self.on_close.clone();
             let button = close_button(
-                close_id.clone(),
+                close_id,
                 Look {
                     touch,
                     lit: true,
@@ -685,7 +685,8 @@ impl Dialog {
                     close(window, cx);
                 }
             });
-            end.push(wrap(button, close_id, cx).into_any_element());
+            // Never focused (`window::round_button`): no ring.
+            end.push(button.into_any_element());
         }
         let side = |children: Vec<AnyElement>| {
             div()
