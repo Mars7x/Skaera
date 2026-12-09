@@ -21,8 +21,11 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-/// Rows built or left out together.
-const CHUNK: usize = 8;
+/// Rows built or left out together. Small, so scrolling into new rows
+/// builds a few at a time: a grid's row holds several items, and 8 rows of
+/// six covers built in one frame took 10 ms, a dropped frame each time a
+/// chunk came in (`examples/scroll_bench.rs`).
+const CHUNK: usize = 2;
 
 /// What's known of each lazy list on screen, by its key: kept by the view
 /// between frames.

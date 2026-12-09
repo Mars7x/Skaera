@@ -2,8 +2,9 @@
 //! game covers that scrolls as a page (as Skiff's) and a folder of 50,000
 //! files in a list (as Aera's).
 //!
-//! Each view scrolls a mouse-wheel notch (40 points) a frame from top to
-//! bottom, then the window stays still for a second. It prints, for each
+//! Each view scrolls a mouse-wheel notch (40 points) a frame from the top,
+//! to the bottom or for 600 frames, whichever comes first, then the window
+//! stays still for a second. It prints, for each
 //! view, how long building, laying out and painting a frame took (the
 //! median, the 90th percentile and the slowest; with `SKAERA_MEASUREMENTS=1`
 //! Skaera also prints each whole frame, the renderer's part included), how
@@ -31,6 +32,10 @@ const COVERS: usize = 600;
 const FILES: usize = 50_000;
 /// A mouse-wheel notch.
 const NOTCH: f32 = 40.;
+/// The most frames each view scrolls for: about ten seconds at 60 Hz. The
+/// 50,000 files would take ten minutes a notch a frame; this many frames
+/// is plenty to time.
+const MOST_FRAMES: usize = 600;
 /// How long the window stays still after each view, counting frames.
 const STILL: Duration = Duration::from_secs(1);
 
@@ -188,7 +193,8 @@ impl Render for Bench {
                 let scroll = self.scroll();
                 let offset = scroll.offset();
                 let bottom = -scroll.max_offset().height;
-                if offset.y <= bottom && !self.frames.borrow().is_empty() {
+                let timed = self.frames.borrow().len();
+                if (offset.y <= bottom && timed > 0) || timed >= MOST_FRAMES {
                     self.phase = Phase::Still(Instant::now(), 0);
                 } else {
                     scroll.set_offset(point(offset.x, (offset.y - px(NOTCH)).max(bottom)));
