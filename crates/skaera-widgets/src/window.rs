@@ -415,11 +415,13 @@ pub fn round_button(
         .items_center()
         .justify_center()
         .child(disc(id, Disc::of(style), look.still))
-        .child(Glyph {
+        // On whole device pixels wherever the button lands, so the glyph's
+        // thin strokes stay sharp rather than spread over two pixels.
+        .child(crate::pixels::snapped(Glyph {
             glyph,
             active: style.text,
             inactive: if look.lit { style.text } else { style.muted },
-        })
+        }))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
 }
 
