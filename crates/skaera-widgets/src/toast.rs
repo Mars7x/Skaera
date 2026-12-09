@@ -564,9 +564,19 @@ impl RenderOnce for ToastOverlay {
             .flex()
             .flex_col()
             .items_center()
-            .gap(px(space::S))
-            .children(live)
-            .children(timed)
+            .child(
+                // As wide as the room it's given, up to MAX_WIDTH: a long
+                // message wraps rather than running off a phone's sides.
+                div()
+                    .w_full()
+                    .max_w(px(MAX_WIDTH))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(space::S))
+                    .children(live)
+                    .children(timed),
+            )
     }
 }
 
@@ -680,7 +690,7 @@ impl Strip {
             })
             .occlude()
             .relative()
-            .max_w(px(MAX_WIDTH))
+            .max_w_full()
             .when(toast.progress.is_some(), |strip| strip.w(px(PROGRESS_WIDTH)))
             .pl(px(if leading.is_some() { 10. } else { 18. }))
             .pr(px(6.))
@@ -978,4 +988,19 @@ mod tests {
             Some(Live::Assertive)
         );
     }
+
+    #[skaera::test]
+    fn a_long_toast_wraps_inside_a_phones_width(cx: &mut TestAppContext) {
+        let (toasts, _, window) = open(cx);
+        window.simulate_resize(skaera::size(px(360.), px(700.)));
+        let long = "To add and play Flatpak games, let Skiff start other Flatpaks: turn on \
+                    org.freedesktop.Flatpak under Session Bus in Flatseal, or run one command";
+        window.update(|_, cx| toasts.update(cx, |toasts, cx| toasts.push(Toast::new(long), cx)));
+        window.run_until_parked();
+        let toast = window.debug_bounds("toast").unwrap();
+        assert!(toast.left() >= px(0.) && toast.right() <= px(360.), "{toast:?}");
+        // Wrapped onto more than one line.
+        assert!(toast.size.height > px(42.), "{toast:?}");
+    }
+
 }
