@@ -22,6 +22,11 @@ const EDGE_INSET: f32 = 6.;
 /// them.
 const SIDE_GAP: f32 = 6.;
 
+/// The room at a header bar's either end, as GNOME's: its window buttons
+/// and Back sit this far from the window's edge in every header of every
+/// app, so Close is always in the same place.
+pub const PADDING: f32 = 6.;
+
 /// What a header's Close does instead of closing the window.
 type OnClose = Rc<dyn Fn(&mut Window, &mut App)>;
 
@@ -79,6 +84,7 @@ impl HeaderBar {
                 .relative()
                 .flex_none()
                 .h(px(size::header_height(false)))
+                .px(px(PADDING))
                 .flex()
                 .items_center(),
             id,

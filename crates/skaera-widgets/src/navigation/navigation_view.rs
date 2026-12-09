@@ -212,7 +212,6 @@ impl NavigationPage {
                         .touch(look.touch)
                         .start_buttons(buttons.0)
                         .end_buttons(buttons.1)
-                        .px(px(6.))
                         .gap(px(4.))
                         .when_some(back, |bar, back| bar.back(back))
                         .children_start(start)
