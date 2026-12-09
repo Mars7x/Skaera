@@ -184,6 +184,22 @@ fn a_menu_button_drops_its_menu_just_below_end_edges_aligned(cx: &mut TestAppCon
 }
 
 #[skaera::test]
+fn a_menus_shortcuts_fit_inside_it(cx: &mut TestAppContext) {
+    let (_, _, window) = header(cx, 800., 20.);
+    click(window, "main");
+    let menu = window.debug_bounds("main-menu").unwrap();
+    for caps in [
+        "main-menu-new-window-shortcut",
+        "main-menu-new-tab-shortcut",
+    ] {
+        let at = window.debug_bounds(caps).expect("its shortcut");
+        // Inside the menu, the row's padding short of its edge.
+        let edge = menu.right() - px(popover_menu::ROW_PADDING);
+        assert!(at.right() <= edge, "{caps}: {at:?} in {menu:?}");
+    }
+}
+
+#[skaera::test]
 fn a_menu_flips_above_its_button_at_the_windows_foot(cx: &mut TestAppContext) {
     let (_, _, window) = header(cx, 800., 540.);
     click(window, "main");

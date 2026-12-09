@@ -155,12 +155,16 @@ pub(crate) fn metrics(compact: bool) -> (f32, f32) {
 
 /// How wide the caps of `shortcut` are, given how wide each key's text is
 /// laid out (`measure`).
+/// A cap's edge, each side.
+const EDGE: f32 = 1.;
+
 pub(crate) fn width(shortcut: &str, compact: bool, measure: impl Fn(&str) -> f32) -> f32 {
     let (height, padding) = metrics(compact);
     let caps = keys(shortcut);
     let caps_width: f32 = caps
         .iter()
-        .map(|key| (measure(key) + 2. * padding).ceil().max(height))
+        // Its edge either side, as drawn (`build`), with its padding.
+        .map(|key| (measure(key) + 2. * (padding + EDGE)).ceil().max(height))
         .sum();
     caps_width + GAP * caps.len().saturating_sub(1) as f32
 }
@@ -326,12 +330,13 @@ mod tests {
 
     #[test]
     fn caps_are_at_least_square() {
-        // Each cap's text and room, at least as wide as it's tall, with a
-        // gap between.
+        // Each cap's text, room and edge, at least as wide as it's tall,
+        // with a gap between.
         let each = |_: &str| 6.;
         assert_eq!(width("n", false, each), HEIGHT);
         assert_eq!(width("ctrl-n", true, each), 2. * COMPACT_HEIGHT + GAP);
         let wide = |key: &str| key.len() as f32 * 7.;
-        assert_eq!(width("Delete", true, wide), 42. + 2. * COMPACT_PADDING);
+        // Its text, its padding and its edge either side.
+        assert_eq!(width("Delete", true, wide), 42. + 2. * (COMPACT_PADDING + EDGE));
     }
 }

@@ -58,7 +58,7 @@ fn heading_height() -> f32 {
     text::CAPTION.line_px().to_f64() as f32 + 10.
 }
 /// A row's padding at either side, and the gap between its parts.
-const ROW_PADDING: f32 = 12.;
+pub(super) const ROW_PADDING: f32 = 12.;
 const ROW_GAP: f32 = 10.;
 /// The column for icons, ticks and dots.
 const INDICATOR: f32 = 16.;
@@ -474,11 +474,14 @@ pub(crate) fn width(config: &Config, style: &Style, window: &Window) -> f32 {
                             } else {
                                 FontWeight::MEDIUM
                             };
+                            // The detail's box is always there, empty or
+                            // not, pushing what follows to the end: the gap
+                            // before it counts either way.
                             start
                                 + measure(&item.label, body, weight, style, window)
+                                + ROW_GAP
                                 + item.detail.as_ref().map_or(0., |detail| {
-                                    ROW_GAP
-                                        + measure(
+                                    measure(
                                             detail,
                                             text::SECONDARY.px(),
                                             FontWeight::NORMAL,
@@ -710,6 +713,7 @@ fn draw_row(
                 format!("{}-{}", config.id, item.id)
             };
             let selector = key.clone();
+            let shortcut_selector = format!("{key}-shortcut");
             let mut el = div()
                 .id(SharedString::from(key))
                 .debug_selector(move || selector)
@@ -796,7 +800,8 @@ fn draw_row(
                             ShortcutLabel::new(shortcut)
                                 .compact(true)
                                 .muted(true)
-                                .build(style),
+                                .build(style)
+                                .debug_selector(move || shortcut_selector),
                         )
                     }))
                     .when(submenu, |row| {
