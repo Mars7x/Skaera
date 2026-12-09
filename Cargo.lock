@@ -3169,6 +3169,7 @@ name = "skaero"
 version = "0.1.0"
 dependencies = [
  "skaero-core",
+ "skaero-wayland",
  "skaero-widgets",
 ]
 
@@ -3177,37 +3178,23 @@ name = "skaero-core"
 version = "0.1.0"
 dependencies = [
  "accesskit",
- "accesskit_unix",
  "anyhow",
  "arrayvec",
- "ashpd 0.11.0",
  "async-channel",
  "async-task",
  "backtrace",
- "blade-graphics",
- "blade-macros",
- "blade-util",
- "bytemuck",
- "calloop",
- "calloop-wayland-source",
  "cosmic-text",
  "ctor",
  "derive_more",
  "env_logger",
  "etagere",
- "filedescriptor",
- "flume",
  "futures",
  "image",
  "inventory",
  "itertools",
- "kbvm",
- "libc",
  "log",
  "lyon",
- "naga",
  "num_cpus",
- "oo7",
  "parking",
  "parking_lot",
  "pathfinder_geometry",
@@ -3220,7 +3207,6 @@ dependencies = [
  "raw-window-handle",
  "resvg",
  "rustc-hash 2.1.1",
- "rustix 1.1.2",
  "schemars",
  "seahash",
  "serde",
@@ -3233,15 +3219,9 @@ dependencies = [
  "strum 0.27.2",
  "taffy",
  "thiserror 2.0.21",
- "url",
  "usvg",
  "uuid",
  "waker-fn",
- "wayland-backend",
- "wayland-client",
- "wayland-cursor",
- "wayland-protocols",
- "wayland-protocols-plasma",
 ]
 
 [[package]]
@@ -3285,6 +3265,59 @@ dependencies = [
  "quote",
  "skaero",
  "syn 2.0.106",
+]
+
+[[package]]
+name = "skaero-render"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "blade-graphics",
+ "blade-macros",
+ "blade-util",
+ "bytemuck",
+ "etagere",
+ "libc",
+ "log",
+ "naga",
+ "parking_lot",
+ "profiling",
+ "skaero-core",
+ "skaero-decode",
+]
+
+[[package]]
+name = "skaero-wayland"
+version = "0.1.0"
+dependencies = [
+ "accesskit",
+ "accesskit_unix",
+ "anyhow",
+ "ashpd 0.11.0",
+ "async-task",
+ "calloop",
+ "calloop-wayland-source",
+ "filedescriptor",
+ "flume",
+ "futures",
+ "kbvm",
+ "libc",
+ "log",
+ "oo7",
+ "parking_lot",
+ "raw-window-handle",
+ "rustix 1.1.2",
+ "skaero-core",
+ "skaero-render",
+ "smol",
+ "strum 0.27.2",
+ "url",
+ "uuid",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-cursor",
+ "wayland-protocols",
+ "wayland-protocols-plasma",
 ]
 
 [[package]]

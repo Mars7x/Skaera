@@ -18,10 +18,13 @@ use std::{
 #[allow(non_camel_case_types, unused)]
 pub(crate) type PathVertex_ScaledPixels = PathVertex<ScaledPixels>;
 
-pub(crate) type DrawOrder = u32;
+/// A primitive's place in the order a frame is drawn: later is on top.
+pub type DrawOrder = u32;
 
+/// What a window paints in a frame, for the renderer to draw: its
+/// primitives, which [`Scene::batches`] gives in drawing order.
 #[derive(Default)]
-pub(crate) struct Scene {
+pub struct Scene {
     pub(crate) paint_operations: Vec<PaintOperation>,
     primitive_bounds: BoundsTree<ScaledPixels>,
     layer_stack: Vec<DrawOrder>,
@@ -36,7 +39,7 @@ pub(crate) struct Scene {
 }
 
 impl Scene {
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.paint_operations.clear();
         self.primitive_bounds.clear();
         self.layer_stack.clear();
@@ -50,23 +53,23 @@ impl Scene {
         self.backdrops.clear();
     }
 
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.paint_operations.len()
     }
 
-    pub fn push_layer(&mut self, bounds: Bounds<ScaledPixels>) {
+    pub(crate) fn push_layer(&mut self, bounds: Bounds<ScaledPixels>) {
         let order = self.primitive_bounds.insert(bounds);
         self.layer_stack.push(order);
         self.paint_operations
             .push(PaintOperation::StartLayer(bounds));
     }
 
-    pub fn pop_layer(&mut self) {
+    pub(crate) fn pop_layer(&mut self) {
         self.layer_stack.pop();
         self.paint_operations.push(PaintOperation::EndLayer);
     }
 
-    pub fn insert_primitive(&mut self, primitive: impl Into<Primitive>) {
+    pub(crate) fn insert_primitive(&mut self, primitive: impl Into<Primitive>) {
         let mut primitive = primitive.into();
         let clipped_bounds = primitive
             .bounds()
@@ -120,7 +123,7 @@ impl Scene {
             .push(PaintOperation::Primitive(primitive));
     }
 
-    pub fn replay(&mut self, range: Range<usize>, prev_scene: &Scene) {
+    pub(crate) fn replay(&mut self, range: Range<usize>, prev_scene: &Scene) {
         for operation in &prev_scene.paint_operations[range] {
             match operation {
                 PaintOperation::Primitive(primitive) => self.insert_primitive(primitive.clone()),
@@ -130,7 +133,7 @@ impl Scene {
         }
     }
 
-    pub fn finish(&mut self) {
+    pub(crate) fn finish(&mut self) {
         self.shadows.sort_by_key(|shadow| shadow.order);
         self.quads.sort_by_key(|quad| quad.order);
         self.paths.sort_by_key(|path| path.order);
@@ -143,8 +146,15 @@ impl Scene {
         self.backdrops.sort_by_key(|backdrop| backdrop.order);
     }
 
-    #[cfg_attr(not(feature = "wayland"), allow(dead_code))]
-    pub(crate) fn batches(&self) -> impl Iterator<Item = PrimitiveBatch<'_>> {
+    /// Other processes' GPU frames painted this frame, for the renderer to
+    /// import before drawing.
+    pub fn surfaces(&self) -> &[PaintSurface] {
+        &self.surfaces
+    }
+
+    /// The frame's primitives in batches of one kind (and one atlas
+    /// texture, for sprites), in the order they're drawn.
+    pub fn batches(&self) -> impl Iterator<Item = PrimitiveBatch<'_>> {
         BatchIterator {
             shadows: &self.shadows,
             shadows_start: 0,
@@ -175,7 +185,6 @@ impl Scene {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Default)]
-#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
 pub(crate) enum PrimitiveKind {
     Shadow,
     #[default]
@@ -234,7 +243,6 @@ impl Primitive {
     }
 }
 
-#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
 struct BatchIterator<'a> {
     shadows: &'a [Shadow],
     shadows_start: usize,
@@ -453,21 +461,32 @@ impl<'a> Iterator for BatchIterator<'a> {
     }
 }
 
+/// A run of a scene's primitives of one kind, drawn together.
 #[derive(Debug)]
-#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
-pub(crate) enum PrimitiveBatch<'a> {
+pub enum PrimitiveBatch<'a> {
+    /// Box shadows.
     Shadows(&'a [Shadow]),
+    /// Rectangles: backgrounds and borders.
     Quads(&'a [Quad]),
+    /// Vector paths, rasterized with antialiasing.
     Paths(&'a [Path<ScaledPixels>]),
+    /// Underlines and strikethroughs, straight or wavy.
     Underlines(&'a [Underline]),
+    /// Glyphs and icons, tinted, from one atlas texture.
     MonochromeSprites {
+        /// The atlas texture they're all in.
         texture_id: AtlasTextureId,
+        /// The sprites.
         sprites: &'a [MonochromeSprite],
     },
+    /// Pictures and emoji, from one atlas texture.
     PolychromeSprites {
+        /// The atlas texture they're all in.
         texture_id: AtlasTextureId,
+        /// The sprites.
         sprites: &'a [PolychromeSprite],
     },
+    /// Other processes' GPU frames.
     Surfaces(&'a [PaintSurface]),
     /// Backdrop blurs sharing one blur radius. A renderer draws them over
     /// everything painted before them: the batch iterator never lets a
@@ -475,16 +494,27 @@ pub(crate) enum PrimitiveBatch<'a> {
     Backdrops(&'a [Backdrop]),
 }
 
+/// A rectangle with rounded corners, a background and a border. Like
+/// every primitive, laid out as the shaders' struct of the same name, in
+/// device pixels, clipped to its content mask.
 #[derive(Default, Debug, Clone)]
 #[repr(C)]
-pub(crate) struct Quad {
+pub struct Quad {
+    /// Its place in drawing order.
     pub order: DrawOrder,
+    /// Solid or dashed.
     pub border_style: BorderStyle,
+    /// Where it is.
     pub bounds: Bounds<ScaledPixels>,
+    /// What it's clipped to.
     pub content_mask: ContentMask<ScaledPixels>,
+    /// Its fill: a colour, a gradient or a pattern.
     pub background: Background,
+    /// The border's colour.
     pub border_color: Hsla,
+    /// The corners' radii.
     pub corner_radii: Corners<ScaledPixels>,
+    /// The border's width on each side.
     pub border_widths: Edges<ScaledPixels>,
 }
 
@@ -494,15 +524,23 @@ impl From<Quad> for Primitive {
     }
 }
 
+/// An underline or strikethrough.
 #[derive(Debug, Clone)]
 #[repr(C)]
-pub(crate) struct Underline {
+pub struct Underline {
+    /// Its place in drawing order.
     pub order: DrawOrder,
-    pub pad: u32, // align to 8 bytes
+    /// Aligns what follows to 8 bytes, as the shaders expect.
+    pub pad: u32,
+    /// Where it is.
     pub bounds: Bounds<ScaledPixels>,
+    /// What it's clipped to.
     pub content_mask: ContentMask<ScaledPixels>,
+    /// Its colour.
     pub color: Hsla,
+    /// How thick its line is.
     pub thickness: ScaledPixels,
+    /// 1 for a wavy line, 0 for a straight one.
     pub wavy: u32,
 }
 
@@ -512,14 +550,21 @@ impl From<Underline> for Primitive {
     }
 }
 
+/// A box shadow.
 #[derive(Debug, Clone)]
 #[repr(C)]
-pub(crate) struct Shadow {
+pub struct Shadow {
+    /// Its place in drawing order.
     pub order: DrawOrder,
+    /// How far it's blurred.
     pub blur_radius: ScaledPixels,
+    /// The shadow's own rectangle, before blurring.
     pub bounds: Bounds<ScaledPixels>,
+    /// The corners' radii.
     pub corner_radii: Corners<ScaledPixels>,
+    /// What it's clipped to.
     pub content_mask: ContentMask<ScaledPixels>,
+    /// Its colour.
     pub color: Hsla,
     /// The casting element's border box, rounded by `corner_radii`. As in
     /// CSS, a box shadow is drawn only outside it, so a translucent element
@@ -647,15 +692,23 @@ impl Default for TransformationMatrix {
     }
 }
 
+/// A glyph or icon: an alpha mask from the atlas, tinted.
 #[derive(Clone, Debug)]
 #[repr(C)]
-pub(crate) struct MonochromeSprite {
+pub struct MonochromeSprite {
+    /// Its place in drawing order.
     pub order: DrawOrder,
-    pub pad: u32, // align to 8 bytes
+    /// Aligns what follows to 8 bytes, as the shaders expect.
+    pub pad: u32,
+    /// Where it is.
     pub bounds: Bounds<ScaledPixels>,
+    /// What it's clipped to.
     pub content_mask: ContentMask<ScaledPixels>,
+    /// Its tint.
     pub color: Hsla,
+    /// Where its mask is in the atlas.
     pub tile: AtlasTile,
+    /// A rotation and scale about its bounds' origin.
     pub transformation: TransformationMatrix,
 }
 
@@ -665,19 +718,27 @@ impl From<MonochromeSprite> for Primitive {
     }
 }
 
+/// A picture or emoji from the atlas.
 #[derive(Clone, Debug)]
 #[repr(C)]
-pub(crate) struct PolychromeSprite {
+pub struct PolychromeSprite {
+    /// Its place in drawing order.
     pub order: DrawOrder,
     /// For an HDR picture's frame (linear light, 16-bit float), its peak
     /// over reference white; 0 for an 8-bit sRGB one. Also aligns to 8
     /// bytes.
     pub hdr_peak: f32,
+    /// Whether it's drawn in grey.
     pub grayscale: bool,
+    /// Its opacity, 0 to 1.
     pub opacity: f32,
+    /// Where it is.
     pub bounds: Bounds<ScaledPixels>,
+    /// What it's clipped to.
     pub content_mask: ContentMask<ScaledPixels>,
+    /// The corners' radii.
     pub corner_radii: Corners<ScaledPixels>,
+    /// Where it is in the atlas.
     pub tile: AtlasTile,
 }
 
@@ -687,10 +748,15 @@ impl From<PolychromeSprite> for Primitive {
     }
 }
 
+/// Another process's GPU frame, painted with
+/// [`Window::paint_dma_buf`](crate::Window::paint_dma_buf).
 #[derive(Clone, Debug)]
-pub(crate) struct PaintSurface {
+pub struct PaintSurface {
+    /// Its place in drawing order.
     pub order: DrawOrder,
+    /// Where it is.
     pub bounds: Bounds<ScaledPixels>,
+    /// What it's clipped to.
     pub content_mask: ContentMask<ScaledPixels>,
     /// Another process's GPU frame, drawn without copying.
     pub dma_buf: DmaBufFrame,
@@ -733,11 +799,16 @@ impl From<PaintSurface> for Primitive {
 /// same as CSS `blur(<radius>)`. Painted before an element's background, so
 /// a translucent background tints the frosted glass.
 #[derive(Clone, Debug)]
-pub(crate) struct Backdrop {
+pub struct Backdrop {
+    /// Its place in drawing order.
     pub order: DrawOrder,
+    /// The blur's standard deviation.
     pub blur_radius: ScaledPixels,
+    /// Where it is.
     pub bounds: Bounds<ScaledPixels>,
+    /// What it's clipped to.
     pub content_mask: ContentMask<ScaledPixels>,
+    /// The corners' radii.
     pub corner_radii: Corners<ScaledPixels>,
     /// The element's opacity: the blurred copy fades into the unblurred
     /// backdrop as it falls.
@@ -750,8 +821,9 @@ impl From<Backdrop> for Primitive {
     }
 }
 
+/// A path's identity within a frame.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct PathId(pub(crate) usize);
+pub struct PathId(pub(crate) usize);
 
 /// A line made up of a series of vertices and control points.
 #[derive(Clone, Debug)]
@@ -884,9 +956,36 @@ impl<T> Path<T>
 where
     T: Clone + Debug + Default + PartialEq + PartialOrd + Add<T, Output = T> + Sub<Output = T>,
 {
-    #[allow(unused)]
-    pub(crate) fn clipped_bounds(&self) -> Bounds<T> {
+    /// The part of its bounds its content mask leaves.
+    pub fn clipped_bounds(&self) -> Bounds<T> {
         self.bounds.intersect(&self.content_mask.bounds)
+    }
+}
+
+impl<P: Clone + Debug + Default + PartialEq> Path<P> {
+    /// Its place in drawing order.
+    pub fn order(&self) -> DrawOrder {
+        self.order
+    }
+
+    /// The rectangle around it, which a gradient fill spans.
+    pub fn bounds(&self) -> &Bounds<P> {
+        &self.bounds
+    }
+
+    /// What it's clipped to.
+    pub fn content_mask(&self) -> &ContentMask<P> {
+        &self.content_mask
+    }
+
+    /// Its triangles' vertices, three to a triangle.
+    pub fn vertices(&self) -> &[PathVertex<P>] {
+        &self.vertices
+    }
+
+    /// Its fill.
+    pub fn color(&self) -> &Background {
+        &self.color
     }
 }
 
@@ -896,16 +995,21 @@ impl From<Path<ScaledPixels>> for Primitive {
     }
 }
 
+/// A vertex of a path's triangles.
 #[derive(Clone, Debug)]
 #[repr(C)]
-pub(crate) struct PathVertex<P: Clone + Debug + Default + PartialEq> {
-    pub(crate) xy_position: Point<P>,
-    pub(crate) st_position: Point<f32>,
-    pub(crate) content_mask: ContentMask<P>,
+pub struct PathVertex<P: Clone + Debug + Default + PartialEq> {
+    /// Where it is.
+    pub xy_position: Point<P>,
+    /// Its position for the curve test (Loop and Blinn): a point on a
+    /// quadratic curve's triangle is inside when `s² - t < 0`.
+    pub st_position: Point<f32>,
+    /// What it's clipped to.
+    pub content_mask: ContentMask<P>,
 }
 
 impl PathVertex<Pixels> {
-    pub fn scale(&self, factor: f32) -> PathVertex<ScaledPixels> {
+    pub(crate) fn scale(&self, factor: f32) -> PathVertex<ScaledPixels> {
         PathVertex {
             xy_position: self.xy_position.scale(factor),
             st_position: self.st_position,

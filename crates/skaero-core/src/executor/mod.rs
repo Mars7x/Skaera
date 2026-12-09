@@ -22,10 +22,6 @@ use std::{
 };
 use waker_fn::waker_fn;
 
-mod dispatcher;
-
-pub(crate) use dispatcher::*;
-
 #[cfg(any(test, feature = "test-support"))]
 use rand::rngs::StdRng;
 

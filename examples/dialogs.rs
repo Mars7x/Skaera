@@ -116,7 +116,7 @@ impl Render for Example {
             let closing = view.clone();
             match open {
                 Open::Rename => {
-                    let renaming = view.clone();
+                    let renaming = view;
                     let field = Entry::new("rename-name", self.name.clone())
                         .error(taken.then_some("A file with this name is already here"))
                         .build(&style, cx);

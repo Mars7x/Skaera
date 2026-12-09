@@ -8,8 +8,10 @@ The crates:
 
 | Crate | Directory | What it is |
 | --- | --- | --- |
-| `skaero` | `crates/skaero/` | What apps depend on: the core at `skaero::...`, the widgets at `skaero::widgets::...` |
-| `skaero-core` | `crates/skaero-core/` | The toolkit: app, windows, elements, layout, text, rendering and the Wayland platform (was `gpui`), with Zed's helpers as modules (`collections`, `sum_tree`, `Refineable`, and `util`'s `ArcCow` and logging) |
+| `skaero` | `crates/skaero/` | What apps depend on: the core at `skaero::...`, the widgets at `skaero::widgets::...`, and `skaero::Application`, which runs the app on the Wayland platform |
+| `skaero-core` | `crates/skaero-core/` | The toolkit: app, windows, elements, layout, text, the scene a frame paints into, and the seam a platform and renderer plug into, `skaero::platform` (was `gpui`), with Zed's helpers as modules (`collections`, `sum_tree`, `Refineable`, and `util`'s `ArcCow` and logging) |
+| `skaero-wayland` | `crates/skaero-wayland/` | The platform: Wayland windows, input, clipboard, drag and drop and colour management, the desktop portal and keyring, and a headless fallback, behind the core's platform traits |
+| `skaero-render` | `crates/skaero-render/` | The renderer: draws a scene with Vulkan through Blade into frames handed to the compositor as dma-bufs, in SDR or HDR, with the backdrop blur and the texture atlas |
 | `skaero-macros` | `crates/skaero-macros/` | The procedural macros (was `gpui_macros`), with `#[derive(Refineable)]` |
 | `skaero-decode` | `crates/skaero-decode/` | Picture decoding with no UI dependencies, and the sandboxed worker processes it runs in (`skaero::sandbox`; `docs/sandboxing.md`) |
 | `skaero-widgets` | `crates/skaero-widgets/` | The widget set (was `widgets`), with the text field |
@@ -22,7 +24,9 @@ The layout:
 Cargo.toml        the workspace, its shared lints
 crates/
   skaero/         the facade apps depend on
-  skaero-core/    the toolkit
+  skaero-core/    the toolkit, and the platform seam (skaero::platform)
+  skaero-wayland/ the Wayland platform
+  skaero-render/  the Blade (Vulkan) renderer
   skaero-macros/  the procedural macros
   skaero-decode/  picture decoders and their sandboxed workers
   skaero-widgets/ the widget set
@@ -34,7 +38,8 @@ docs/             architecture.md: how the core is laid out and how a frame is m
 
 [`docs/architecture.md`](docs/architecture.md) describes the core's folders
 (`app/`, `window/`, `element/`, `layout/`, `text/`, `render/`, `input/`,
-`platform/`, `executor/`) and how they fit together.
+`platform/`, `executor/`), the seam between the core and the platform and
+renderer crates, and how they fit together.
 
 ## Changes
 
@@ -245,6 +250,15 @@ stays at SDR reference white, and HDR JPEG XLs and PNGs (PQ, HLG) are drawn
 at their true brightness, tone mapped to the display's peak.
 `Window::display_colour` says what a window is drawn in.
 
+**Firmer seams**: the platform and renderer traits are a documented public
+module, `skaero::platform` (`Platform`, `PlatformWindow`, `PlatformDisplay`,
+`PlatformTextSystem`, `PlatformAtlas`, the `Scene` and its primitives), and
+the Wayland platform and the Blade renderer are crates of their own,
+`skaero-wayland` and `skaero-render`, so `skaero-core` depends on neither
+Wayland nor Blade. The core's `Application::with_platform` takes the
+platform; `skaero::Application::new` passes the Wayland one, so apps are
+unchanged. The core's `wayland` feature is gone.
+
 Environment variables and metadata names carry a `SKAERO_` or `skaero:`
 prefix: `SKAERO_SHM_FRAMES`, `SKAERO_LINEAR_FRAMES`, `SKAERO_HEADLESS`,
 `SKAERO_DEVICE_ID`, `SKAERO_PATH_SAMPLE_COUNT`, `SKAERO_FONTS_GAMMA`,
@@ -257,6 +271,7 @@ prefix: `SKAERO_SHM_FRAMES`, `SKAERO_LINEAR_FRAMES`, `SKAERO_HEADLESS`,
 | Directory | Upstream | License |
 | --- | --- | --- |
 | `crates/skaero-core/` | crates.io `gpui` 0.2.2 (zed-industries/zed `69e2130`, `crates/gpui`) | Apache-2.0 (`crates/skaero-core/LICENSE-APACHE`, `LICENSE-APACHE`) |
+| `crates/skaero-wayland/`, `crates/skaero-render/` | moved out of `skaero-core` (gpui's `platform/linux/` and `platform/blade/`) | Apache-2.0 (each crate's `LICENSE-APACHE`), as `skaero-core` |
 | `vendor/blade-graphics/` | crates.io `blade-graphics` 0.7.0 (kvark/blade `896b1cc`) | MIT (`LICENSE-MIT`) |
 | `vendor/kbvm/` | crates.io `kbvm` 0.2.0 (mahkoh/kbvm `c590a12`) | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) |
 | `crates/skaero-macros/`, and in `crates/skaero-core/src/util/` `collections.rs`, `refineable.rs`, `sum_tree/`, `helpers.rs` and `arc_cow.rs` | crates.io `gpui-macros`, `gpui_collections`, `gpui_derive_refineable`, `gpui_refineable`, `gpui_sum_tree`, `gpui_util` 0.2.2 (zed-industries/zed) | Apache-2.0 (`crates/skaero-macros/LICENSE-APACHE`, `crates/skaero-core/LICENSE-APACHE`) |
@@ -298,7 +313,7 @@ skaero = { path = "../skaero/crates/skaero" }
 skaero = { git = "https://github.com/Mars7x/skaero", rev = "<commit>" }
 ```
 
-Its features: `wayland` (the default), `test-support` (test contexts,
+Its features: `test-support` (test contexts,
 `#[skaero::test]` and the widgets' test helpers), `frozen-clock` (motion's
 clock stands still until a test moves it on; for tests only) and
 `inspector`.

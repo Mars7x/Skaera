@@ -14,8 +14,6 @@ doctest = false
 workspace = true
 
 [features]
-default = ["wayland"]
-wayland = ["skaero-core/wayland"]
 inspector = ["skaero-core/inspector"]
 # Test contexts, the test platform and `#[skaero::test]`'s helpers, plus the
 # widgets' test helpers.
@@ -26,4 +24,7 @@ frozen-clock = ["skaero-widgets/frozen-clock"]
 
 [dependencies]
 skaero-core = { path = "../skaero-core" }
+# The platform apps run on, and the renderer it draws with: wired in by
+# `skaero::Application`.
+skaero-wayland = { path = "../skaero-wayland" }
 skaero-widgets = { path = "../skaero-widgets" }

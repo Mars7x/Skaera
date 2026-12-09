@@ -486,6 +486,12 @@ impl Deref for MouseExitEvent {
 #[derive(Debug, Clone, Default)]
 pub struct ExternalPaths(pub(crate) SmallVec<[PathBuf; 2]>);
 
+impl FromIterator<PathBuf> for ExternalPaths {
+    fn from_iter<I: IntoIterator<Item = PathBuf>>(paths: I) -> Self {
+        Self(paths.into_iter().collect())
+    }
+}
+
 impl ExternalPaths {
     /// Convert this collection of paths into a slice.
     pub fn paths(&self) -> &[PathBuf] {

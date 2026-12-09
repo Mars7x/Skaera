@@ -5,7 +5,6 @@ use std::{
     rc::Rc,
     sync::Arc,
 };
-#[cfg(feature = "wayland")]
 use std::{
     fs::File,
     io::Read as _,
@@ -13,32 +12,30 @@ use std::{
     time::Duration,
 };
 
-#[cfg(feature = "wayland")]
 use super::xkb::{self, Keycode, Keysym, State, syms};
-use crate::util::ResultExt as _;
 use anyhow::{Context as _, anyhow};
 use async_task::Runnable;
 use calloop::{LoopSignal, channel::Channel};
 use futures::channel::oneshot;
+use skaero_core::platform::ResultExt as _;
 
-use crate::{
-    Action, AnyWindowHandle, BackgroundExecutor, ClipboardItem, CursorStyle, DisplayId,
-    ForegroundExecutor, Keymap, LinuxDispatcher, Menu, MenuItem, OwnedMenu, PathPromptOptions,
-    Pixels, Platform, PlatformDisplay, PlatformKeyboardLayout, PlatformKeyboardMapper,
-    PlatformTextSystem, PlatformWindow, Point, Result, Task, WindowAppearance, WindowParams, px,
+use crate::LinuxDispatcher;
+use skaero_core::platform::{Platform, PlatformTextSystem, PlatformWindow, WindowParams};
+use skaero_core::{
+    Action, AnyWindowHandle, BackgroundExecutor, Capslock, ClipboardItem, CursorStyle, DisplayId,
+    ForegroundExecutor, Keymap, Keystroke, Menu, MenuItem, Modifiers, OwnedMenu, PathPromptOptions,
+    Pixels, PlatformDisplay, PlatformKeyboardLayout, PlatformKeyboardMapper, Point, Result, Task,
+    WindowAppearance, px,
 };
 
-#[cfg(feature = "wayland")]
 pub(crate) const SCROLL_LINES: f32 = 3.0;
 
 // Values match the defaults on GTK.
 // Taken from https://github.com/GNOME/gtk/blob/main/gtk/gtksettings.c#L320
-#[cfg(feature = "wayland")]
 pub(crate) const DOUBLE_CLICK_INTERVAL: Duration = Duration::from_millis(400);
 pub(crate) const DOUBLE_CLICK_DISTANCE: Pixels = px(5.0);
 pub(crate) const KEYRING_LABEL: &str = "zed-github-account";
 
-#[cfg(feature = "wayland")]
 /// The startup notification token a launcher passed in `var`
 /// (`XDG_ACTIVATION_TOKEN`). Handed out once, so only
 /// the first window completes the launch; until one does, the shell keeps
@@ -51,7 +48,6 @@ pub(crate) fn take_startup_token(var: &str) -> Option<String> {
     env::var(var).ok().filter(|token| !token.is_empty())
 }
 
-#[cfg(feature = "wayland")]
 const FILE_PICKER_PORTAL_MISSING: &str =
     "Couldn't open file picker due to missing xdg-desktop-portal implementation.";
 
@@ -80,7 +76,6 @@ pub trait LinuxClient {
     fn window_stack(&self) -> Option<Vec<AnyWindowHandle>>;
     fn run(&self);
 
-    #[cfg(feature = "wayland")]
     fn window_identifier(
         &self,
     ) -> impl Future<Output = Option<ashpd::WindowIdentifier>> + Send + 'static {
@@ -105,7 +100,7 @@ pub(crate) struct LinuxCommon {
     pub(crate) text_system: Arc<dyn PlatformTextSystem>,
     pub(crate) appearance: WindowAppearance,
     /// How the desktop blinks a text caret.
-    pub(crate) cursor_blink: crate::CursorBlink,
+    pub(crate) cursor_blink: skaero_core::CursorBlink,
     pub(crate) auto_hide_scrollbars: bool,
     pub(crate) callbacks: PlatformHandlers,
     pub(crate) signal: LoopSignal,
@@ -116,11 +111,7 @@ impl LinuxCommon {
     pub fn new(signal: LoopSignal) -> (Self, Channel<Runnable>) {
         let (main_sender, main_receiver) = calloop::channel::channel::<Runnable>();
 
-        #[cfg(feature = "wayland")]
-        let text_system = Arc::new(crate::CosmicTextSystem::new());
-        #[cfg(not(feature = "wayland"))]
-        let text_system = Arc::new(crate::NoopTextSystem::new());
-
+        let text_system = Arc::new(skaero_core::platform::CosmicTextSystem::new());
         let callbacks = PlatformHandlers::default();
 
         let dispatcher = Arc::new(LinuxDispatcher::new(main_sender));
@@ -132,7 +123,7 @@ impl LinuxCommon {
             foreground_executor: ForegroundExecutor::new(dispatcher),
             text_system,
             appearance: WindowAppearance::Light,
-            cursor_blink: crate::CursorBlink::default(),
+            cursor_blink: skaero_core::CursorBlink::default(),
             auto_hide_scrollbars: false,
             callbacks,
             signal,
@@ -143,48 +134,55 @@ impl LinuxCommon {
     }
 }
 
-impl<P: LinuxClient + 'static> Platform for P {
+/// The platform on a [`LinuxClient`]: what the Wayland and headless clients
+/// share, from the event loop and executors to the desktop portal.
+pub(crate) struct LinuxPlatform<C>(pub C);
+
+impl<C: LinuxClient + 'static> Platform for LinuxPlatform<C> {
     fn background_executor(&self) -> BackgroundExecutor {
-        self.with_common(|common| common.background_executor.clone())
+        self.0
+            .with_common(|common| common.background_executor.clone())
     }
 
     fn foreground_executor(&self) -> ForegroundExecutor {
-        self.with_common(|common| common.foreground_executor.clone())
+        self.0
+            .with_common(|common| common.foreground_executor.clone())
     }
 
     fn text_system(&self) -> Arc<dyn PlatformTextSystem> {
-        self.with_common(|common| common.text_system.clone())
+        self.0.with_common(|common| common.text_system.clone())
     }
 
     fn keyboard_layout(&self) -> Box<dyn PlatformKeyboardLayout> {
-        self.keyboard_layout()
+        self.0.keyboard_layout()
     }
 
     fn keyboard_mapper(&self) -> Rc<dyn PlatformKeyboardMapper> {
-        Rc::new(crate::DummyKeyboardMapper)
+        Rc::new(skaero_core::DummyKeyboardMapper)
     }
 
     fn on_keyboard_layout_change(&self, callback: Box<dyn FnMut()>) {
-        self.with_common(|common| common.callbacks.keyboard_layout_change = Some(callback));
+        self.0
+            .with_common(|common| common.callbacks.keyboard_layout_change = Some(callback));
     }
 
     fn run(&self, on_finish_launching: Box<dyn FnOnce()>) {
         on_finish_launching();
 
-        LinuxClient::run(self);
+        self.0.run();
 
-        let quit = self.with_common(|common| common.callbacks.quit.take());
+        let quit = self.0.with_common(|common| common.callbacks.quit.take());
         if let Some(mut fun) = quit {
             fun();
         }
     }
 
     fn quit(&self) {
-        self.with_common(|common| common.signal.stop());
+        self.0.with_common(|common| common.signal.stop());
     }
 
     fn compositor_name(&self) -> &'static str {
-        self.compositor_name()
+        self.0.compositor_name()
     }
 
     fn restart(&self, binary_path: Option<PathBuf>) {
@@ -254,19 +252,19 @@ impl<P: LinuxClient + 'static> Platform for P {
     }
 
     fn primary_display(&self) -> Option<Rc<dyn PlatformDisplay>> {
-        self.primary_display()
+        self.0.primary_display()
     }
 
     fn displays(&self) -> Vec<Rc<dyn PlatformDisplay>> {
-        self.displays()
+        self.0.displays()
     }
 
     fn active_window(&self) -> Option<AnyWindowHandle> {
-        self.active_window()
+        self.0.active_window()
     }
 
     fn window_stack(&self) -> Option<Vec<AnyWindowHandle>> {
-        self.window_stack()
+        self.0.window_stack()
     }
 
     fn open_window(
@@ -274,15 +272,16 @@ impl<P: LinuxClient + 'static> Platform for P {
         handle: AnyWindowHandle,
         options: WindowParams,
     ) -> anyhow::Result<Box<dyn PlatformWindow>> {
-        self.open_window(handle, options)
+        self.0.open_window(handle, options)
     }
 
     fn open_url(&self, url: &str) {
-        self.open_uri(url);
+        self.0.open_uri(url);
     }
 
     fn on_open_urls(&self, callback: Box<dyn FnMut(Vec<String>)>) {
-        self.with_common(|common| common.callbacks.open_urls = Some(callback));
+        self.0
+            .with_common(|common| common.callbacks.open_urls = Some(callback));
     }
 
     fn prompt_for_paths(
@@ -291,13 +290,8 @@ impl<P: LinuxClient + 'static> Platform for P {
     ) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>> {
         let (done_tx, done_rx) = oneshot::channel();
 
-        #[cfg(not(feature = "wayland"))]
-        let _ = (done_tx.send(Ok(None)), options);
+        let identifier = self.0.window_identifier();
 
-        #[cfg(feature = "wayland")]
-        let identifier = self.window_identifier();
-
-        #[cfg(feature = "wayland")]
         self.foreground_executor()
             .spawn(async move {
                 let title = if options.directories {
@@ -310,7 +304,12 @@ impl<P: LinuxClient + 'static> Platform for P {
                     .identifier(identifier.await)
                     .modal(true)
                     .title(title)
-                    .accept_label(options.prompt.as_ref().map(crate::SharedString::as_str))
+                    .accept_label(
+                        options
+                            .prompt
+                            .as_ref()
+                            .map(skaero_core::SharedString::as_str),
+                    )
                     .multiple(options.multiple)
                     .directory(options.directories)
                     .send()
@@ -351,13 +350,8 @@ impl<P: LinuxClient + 'static> Platform for P {
     ) -> oneshot::Receiver<Result<Option<PathBuf>>> {
         let (done_tx, done_rx) = oneshot::channel();
 
-        #[cfg(not(feature = "wayland"))]
-        let _ = (done_tx.send(Ok(None)), directory, suggested_name);
+        let identifier = self.0.window_identifier();
 
-        #[cfg(feature = "wayland")]
-        let identifier = self.window_identifier();
-
-        #[cfg(feature = "wayland")]
         self.foreground_executor()
             .spawn({
                 let directory = directory.to_owned();
@@ -412,7 +406,7 @@ impl<P: LinuxClient + 'static> Platform for P {
     }
 
     fn reveal_path(&self, path: &Path) {
-        self.reveal_path(path.to_owned());
+        self.0.reveal_path(path.to_owned());
     }
 
     fn open_with_system(&self, path: &Path) {
@@ -434,31 +428,31 @@ impl<P: LinuxClient + 'static> Platform for P {
     }
 
     fn on_quit(&self, callback: Box<dyn FnMut()>) {
-        self.with_common(|common| {
+        self.0.with_common(|common| {
             common.callbacks.quit = Some(callback);
         });
     }
 
     fn on_reopen(&self, callback: Box<dyn FnMut()>) {
-        self.with_common(|common| {
+        self.0.with_common(|common| {
             common.callbacks.reopen = Some(callback);
         });
     }
 
     fn on_app_menu_action(&self, callback: Box<dyn FnMut(&dyn Action)>) {
-        self.with_common(|common| {
+        self.0.with_common(|common| {
             common.callbacks.app_menu_action = Some(callback);
         });
     }
 
     fn on_will_open_app_menu(&self, callback: Box<dyn FnMut()>) {
-        self.with_common(|common| {
+        self.0.with_common(|common| {
             common.callbacks.will_open_app_menu = Some(callback);
         });
     }
 
     fn on_validate_app_menu_command(&self, callback: Box<dyn FnMut(&dyn Action) -> bool>) {
-        self.with_common(|common| {
+        self.0.with_common(|common| {
             common.callbacks.validate_app_menu_command = Some(callback);
         });
     }
@@ -470,13 +464,13 @@ impl<P: LinuxClient + 'static> Platform for P {
     }
 
     fn set_menus(&self, menus: Vec<Menu>, _keymap: &Keymap) {
-        self.with_common(|common| {
+        self.0.with_common(|common| {
             common.menus = menus.into_iter().map(|menu| menu.owned()).collect();
         })
     }
 
     fn get_menus(&self) -> Option<Vec<OwnedMenu>> {
-        self.with_common(|common| Some(common.menus.clone()))
+        self.0.with_common(|common| Some(common.menus.clone()))
     }
 
     fn set_dock_menu(&self, _menu: Vec<MenuItem>, _keymap: &Keymap) {
@@ -490,11 +484,11 @@ impl<P: LinuxClient + 'static> Platform for P {
     }
 
     fn set_cursor_style(&self, style: CursorStyle) {
-        self.set_cursor_style(style)
+        self.0.set_cursor_style(style)
     }
 
     fn should_auto_hide_scrollbars(&self) -> bool {
-        self.with_common(|common| common.auto_hide_scrollbars)
+        self.0.with_common(|common| common.auto_hide_scrollbars)
     }
 
     fn write_credentials(&self, url: &str, username: &str, password: &[u8]) -> Task<Result<()>> {
@@ -564,11 +558,11 @@ impl<P: LinuxClient + 'static> Platform for P {
     }
 
     fn window_appearance(&self) -> WindowAppearance {
-        self.with_common(|common| common.appearance)
+        self.0.with_common(|common| common.appearance)
     }
 
-    fn cursor_blink(&self) -> crate::CursorBlink {
-        self.with_common(|common| common.cursor_blink)
+    fn cursor_blink(&self) -> skaero_core::CursorBlink {
+        self.0.with_common(|common| common.cursor_blink)
     }
 
     fn register_url_scheme(&self, _: &str) -> Task<anyhow::Result<()>> {
@@ -576,25 +570,24 @@ impl<P: LinuxClient + 'static> Platform for P {
     }
 
     fn write_to_primary(&self, item: ClipboardItem) {
-        self.write_to_primary(item)
+        self.0.write_to_primary(item)
     }
 
     fn write_to_clipboard(&self, item: ClipboardItem) {
-        self.write_to_clipboard(item)
+        self.0.write_to_clipboard(item)
     }
 
     fn read_from_primary(&self) -> Option<ClipboardItem> {
-        self.read_from_primary()
+        self.0.read_from_primary()
     }
 
     fn read_from_clipboard(&self) -> Option<ClipboardItem> {
-        self.read_from_clipboard()
+        self.0.read_from_clipboard()
     }
 
     fn add_recent_document(&self, _path: &Path) {}
 }
 
-#[cfg(feature = "wayland")]
 pub(crate) fn open_uri_internal(
     executor: BackgroundExecutor,
     uri: &str,
@@ -617,7 +610,6 @@ pub(crate) fn open_uri_internal(
     }
 }
 
-#[cfg(feature = "wayland")]
 pub(crate) fn reveal_path_internal(
     executor: BackgroundExecutor,
     path: PathBuf,
@@ -648,12 +640,10 @@ pub(crate) fn is_within_click_distance(a: Point<Pixels>, b: Point<Pixels>) -> bo
     diff.x.abs() <= DOUBLE_CLICK_DISTANCE && diff.y.abs() <= DOUBLE_CLICK_DISTANCE
 }
 
-#[cfg(feature = "wayland")]
 pub(crate) fn get_xkb_compose_state() -> Option<xkb::Compose> {
     xkb::Compose::from_locale()
 }
 
-#[cfg(feature = "wayland")]
 pub(crate) unsafe fn read_fd(fd: filedescriptor::FileDescriptor) -> Result<Vec<u8>> {
     // Duplicate rather than making two owning wrappers for the same fd.
     let raw = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 0) };
@@ -696,47 +686,43 @@ pub(crate) unsafe fn read_fd(fd: filedescriptor::FileDescriptor) -> Result<Vec<u
     }
 }
 
-#[cfg(feature = "wayland")]
 pub(crate) const DEFAULT_CURSOR_ICON_NAME: &str = "left_ptr";
 
-impl CursorStyle {
-    #[cfg(feature = "wayland")]
-    pub(crate) fn to_icon_names(self) -> &'static [&'static str] {
-        // Based on cursor names from chromium:
-        // https://github.com/chromium/chromium/blob/d3069cf9c973dc3627fa75f64085c6a86c8f41bf/ui/base/cursor/cursor_factory.cc#L113
-        match self {
-            CursorStyle::Arrow => &[DEFAULT_CURSOR_ICON_NAME],
-            CursorStyle::IBeam => &["text", "xterm"],
-            CursorStyle::Crosshair => &["crosshair", "cross"],
-            CursorStyle::ClosedHand => &["closedhand", "grabbing", "hand2"],
-            CursorStyle::OpenHand => &["openhand", "grab", "hand1"],
-            CursorStyle::PointingHand => &["pointer", "hand", "hand2"],
-            CursorStyle::ResizeLeft => &["w-resize", "left_side"],
-            CursorStyle::ResizeRight => &["e-resize", "right_side"],
-            CursorStyle::ResizeLeftRight => &["ew-resize", "sb_h_double_arrow"],
-            CursorStyle::ResizeUp => &["n-resize", "top_side"],
-            CursorStyle::ResizeDown => &["s-resize", "bottom_side"],
-            CursorStyle::ResizeUpDown => &["sb_v_double_arrow", "ns-resize"],
-            CursorStyle::ResizeUpLeftDownRight => &["size_fdiag", "bd_double_arrow", "nwse-resize"],
-            CursorStyle::ResizeUpRightDownLeft => &["size_bdiag", "nesw-resize", "fd_double_arrow"],
-            CursorStyle::ResizeColumn => &["col-resize", "sb_h_double_arrow"],
-            CursorStyle::ResizeRow => &["row-resize", "sb_v_double_arrow"],
-            CursorStyle::IBeamCursorForVerticalLayout => &["vertical-text"],
-            CursorStyle::OperationNotAllowed => &["not-allowed", "crossed_circle"],
-            CursorStyle::DragLink => &["alias"],
-            CursorStyle::DragCopy => &["copy"],
-            CursorStyle::ContextualMenu => &["context-menu"],
-            CursorStyle::None => {
-                #[cfg(debug_assertions)]
-                panic!("CursorStyle::None should be handled separately in the client");
-                #[cfg(not(debug_assertions))]
-                &[DEFAULT_CURSOR_ICON_NAME]
-            }
+/// The cursor theme's names for a cursor, most wanted first.
+pub(crate) fn cursor_icon_names(style: CursorStyle) -> &'static [&'static str] {
+    // Based on cursor names from chromium:
+    // https://github.com/chromium/chromium/blob/d3069cf9c973dc3627fa75f64085c6a86c8f41bf/ui/base/cursor/cursor_factory.cc#L113
+    match style {
+        CursorStyle::Arrow => &[DEFAULT_CURSOR_ICON_NAME],
+        CursorStyle::IBeam => &["text", "xterm"],
+        CursorStyle::Crosshair => &["crosshair", "cross"],
+        CursorStyle::ClosedHand => &["closedhand", "grabbing", "hand2"],
+        CursorStyle::OpenHand => &["openhand", "grab", "hand1"],
+        CursorStyle::PointingHand => &["pointer", "hand", "hand2"],
+        CursorStyle::ResizeLeft => &["w-resize", "left_side"],
+        CursorStyle::ResizeRight => &["e-resize", "right_side"],
+        CursorStyle::ResizeLeftRight => &["ew-resize", "sb_h_double_arrow"],
+        CursorStyle::ResizeUp => &["n-resize", "top_side"],
+        CursorStyle::ResizeDown => &["s-resize", "bottom_side"],
+        CursorStyle::ResizeUpDown => &["sb_v_double_arrow", "ns-resize"],
+        CursorStyle::ResizeUpLeftDownRight => &["size_fdiag", "bd_double_arrow", "nwse-resize"],
+        CursorStyle::ResizeUpRightDownLeft => &["size_bdiag", "nesw-resize", "fd_double_arrow"],
+        CursorStyle::ResizeColumn => &["col-resize", "sb_h_double_arrow"],
+        CursorStyle::ResizeRow => &["row-resize", "sb_v_double_arrow"],
+        CursorStyle::IBeamCursorForVerticalLayout => &["vertical-text"],
+        CursorStyle::OperationNotAllowed => &["not-allowed", "crossed_circle"],
+        CursorStyle::DragLink => &["alias"],
+        CursorStyle::DragCopy => &["copy"],
+        CursorStyle::ContextualMenu => &["context-menu"],
+        CursorStyle::None => {
+            #[cfg(debug_assertions)]
+            panic!("CursorStyle::None should be handled separately in the client");
+            #[cfg(not(debug_assertions))]
+            &[DEFAULT_CURSOR_ICON_NAME]
         }
     }
 }
 
-#[cfg(feature = "wayland")]
 pub(crate) fn log_cursor_icon_warning(message: impl std::fmt::Display) {
     if let Ok(xcursor_path) = env::var("XCURSOR_PATH") {
         log::warn!(
@@ -750,7 +736,6 @@ pub(crate) fn log_cursor_icon_warning(message: impl std::fmt::Display) {
     }
 }
 
-#[cfg(feature = "wayland")]
 fn guess_ascii(keycode: Keycode, shift: bool) -> Option<char> {
     let c = match (keycode.raw(), shift) {
         (24, _) => 'q',
@@ -804,221 +789,215 @@ fn guess_ascii(keycode: Keycode, shift: bool) -> Option<char> {
     Some(c)
 }
 
-#[cfg(feature = "wayland")]
-impl crate::Keystroke {
-    pub(crate) fn from_xkb(
-        state: &State,
-        mut modifiers: crate::Modifiers,
-        keycode: Keycode,
-    ) -> Self {
-        let key_utf32 = state.key_get_utf32(keycode);
-        let key_utf8 = state.key_get_utf8(keycode);
-        let key_sym = state.key_get_one_sym(keycode);
+/// The keystroke a key makes in the keymap's state.
+pub(crate) fn keystroke_from_xkb(
+    state: &State,
+    mut modifiers: skaero_core::Modifiers,
+    keycode: Keycode,
+) -> Keystroke {
+    let key_utf32 = state.key_get_utf32(keycode);
+    let key_utf8 = state.key_get_utf8(keycode);
+    let key_sym = state.key_get_one_sym(keycode);
 
-        let key = match key_sym {
-            syms::Return => "enter".to_owned(),
-            syms::Prior => "pageup".to_owned(),
-            syms::Next => "pagedown".to_owned(),
-            syms::ISO_Left_Tab => "tab".to_owned(),
-            syms::KP_Prior => "pageup".to_owned(),
-            syms::KP_Next => "pagedown".to_owned(),
-            syms::XF86Back => "back".to_owned(),
-            syms::XF86Forward => "forward".to_owned(),
-            syms::XF86Cut => "cut".to_owned(),
-            syms::XF86Copy => "copy".to_owned(),
-            syms::XF86Paste => "paste".to_owned(),
-            syms::XF86New => "new".to_owned(),
-            syms::XF86Open => "open".to_owned(),
-            syms::XF86Save => "save".to_owned(),
+    let key = match key_sym {
+        syms::Return => "enter".to_owned(),
+        syms::Prior => "pageup".to_owned(),
+        syms::Next => "pagedown".to_owned(),
+        syms::ISO_Left_Tab => "tab".to_owned(),
+        syms::KP_Prior => "pageup".to_owned(),
+        syms::KP_Next => "pagedown".to_owned(),
+        syms::XF86Back => "back".to_owned(),
+        syms::XF86Forward => "forward".to_owned(),
+        syms::XF86Cut => "cut".to_owned(),
+        syms::XF86Copy => "copy".to_owned(),
+        syms::XF86Paste => "paste".to_owned(),
+        syms::XF86New => "new".to_owned(),
+        syms::XF86Open => "open".to_owned(),
+        syms::XF86Save => "save".to_owned(),
 
-            syms::comma => ",".to_owned(),
-            syms::period => ".".to_owned(),
-            syms::less => "<".to_owned(),
-            syms::greater => ">".to_owned(),
-            syms::slash => "/".to_owned(),
-            syms::question => "?".to_owned(),
+        syms::comma => ",".to_owned(),
+        syms::period => ".".to_owned(),
+        syms::less => "<".to_owned(),
+        syms::greater => ">".to_owned(),
+        syms::slash => "/".to_owned(),
+        syms::question => "?".to_owned(),
 
-            syms::semicolon => ";".to_owned(),
-            syms::colon => ":".to_owned(),
-            syms::apostrophe => "'".to_owned(),
-            syms::quotedbl => "\"".to_owned(),
+        syms::semicolon => ";".to_owned(),
+        syms::colon => ":".to_owned(),
+        syms::apostrophe => "'".to_owned(),
+        syms::quotedbl => "\"".to_owned(),
 
-            syms::bracketleft => "[".to_owned(),
-            syms::braceleft => "{".to_owned(),
-            syms::bracketright => "]".to_owned(),
-            syms::braceright => "}".to_owned(),
-            syms::backslash => "\\".to_owned(),
-            syms::bar => "|".to_owned(),
+        syms::bracketleft => "[".to_owned(),
+        syms::braceleft => "{".to_owned(),
+        syms::bracketright => "]".to_owned(),
+        syms::braceright => "}".to_owned(),
+        syms::backslash => "\\".to_owned(),
+        syms::bar => "|".to_owned(),
 
-            syms::grave => "`".to_owned(),
-            syms::asciitilde => "~".to_owned(),
-            syms::exclam => "!".to_owned(),
-            syms::at => "@".to_owned(),
-            syms::numbersign => "#".to_owned(),
-            syms::dollar => "$".to_owned(),
-            syms::percent => "%".to_owned(),
-            syms::asciicircum => "^".to_owned(),
-            syms::ampersand => "&".to_owned(),
-            syms::asterisk => "*".to_owned(),
-            syms::parenleft => "(".to_owned(),
-            syms::parenright => ")".to_owned(),
-            syms::minus => "-".to_owned(),
-            syms::underscore => "_".to_owned(),
-            syms::equal => "=".to_owned(),
-            syms::plus => "+".to_owned(),
-            syms::space => "space".to_owned(),
-            syms::BackSpace => "backspace".to_owned(),
-            syms::Tab => "tab".to_owned(),
-            syms::Delete => "delete".to_owned(),
-            syms::Escape => "escape".to_owned(),
+        syms::grave => "`".to_owned(),
+        syms::asciitilde => "~".to_owned(),
+        syms::exclam => "!".to_owned(),
+        syms::at => "@".to_owned(),
+        syms::numbersign => "#".to_owned(),
+        syms::dollar => "$".to_owned(),
+        syms::percent => "%".to_owned(),
+        syms::asciicircum => "^".to_owned(),
+        syms::ampersand => "&".to_owned(),
+        syms::asterisk => "*".to_owned(),
+        syms::parenleft => "(".to_owned(),
+        syms::parenright => ")".to_owned(),
+        syms::minus => "-".to_owned(),
+        syms::underscore => "_".to_owned(),
+        syms::equal => "=".to_owned(),
+        syms::plus => "+".to_owned(),
+        syms::space => "space".to_owned(),
+        syms::BackSpace => "backspace".to_owned(),
+        syms::Tab => "tab".to_owned(),
+        syms::Delete => "delete".to_owned(),
+        syms::Escape => "escape".to_owned(),
 
-            syms::Left => "left".to_owned(),
-            syms::Right => "right".to_owned(),
-            syms::Up => "up".to_owned(),
-            syms::Down => "down".to_owned(),
-            syms::Home => "home".to_owned(),
-            syms::End => "end".to_owned(),
-            syms::Insert => "insert".to_owned(),
+        syms::Left => "left".to_owned(),
+        syms::Right => "right".to_owned(),
+        syms::Up => "up".to_owned(),
+        syms::Down => "down".to_owned(),
+        syms::Home => "home".to_owned(),
+        syms::End => "end".to_owned(),
+        syms::Insert => "insert".to_owned(),
 
-            _ => {
-                let name = xkb::keysym_get_name(key_sym).to_lowercase();
-                if key_sym.is_keypad() {
-                    name.replace("kp_", "")
-                } else if let Some(key) = key_utf8.chars().next()
-                    && key_utf8.len() == 1
-                    && key.is_ascii()
+        _ => {
+            let name = xkb::keysym_get_name(key_sym).to_lowercase();
+            if key_sym.is_keypad() {
+                name.replace("kp_", "")
+            } else if let Some(key) = key_utf8.chars().next()
+                && key_utf8.len() == 1
+                && key.is_ascii()
+            {
+                if key.is_ascii_graphic() {
+                    key_utf8.to_lowercase()
+                // map ctrl-a to `a`
+                // ctrl-0..9 may emit control codes like ctrl-[, but
+                // we don't want to map them to `[`
+                } else if key_utf32 <= 0x1f
+                    && !name.chars().next().is_some_and(|c| c.is_ascii_digit())
                 {
-                    if key.is_ascii_graphic() {
-                        key_utf8.to_lowercase()
-                    // map ctrl-a to `a`
-                    // ctrl-0..9 may emit control codes like ctrl-[, but
-                    // we don't want to map them to `[`
-                    } else if key_utf32 <= 0x1f
-                        && !name.chars().next().is_some_and(|c| c.is_ascii_digit())
-                    {
-                        ((key_utf32 as u8 + 0x40) as char)
-                            .to_ascii_lowercase()
-                            .to_string()
-                    } else {
-                        name
-                    }
-                } else if let Some(key_en) = guess_ascii(keycode, modifiers.shift) {
-                    String::from(key_en)
+                    ((key_utf32 as u8 + 0x40) as char)
+                        .to_ascii_lowercase()
+                        .to_string()
                 } else {
                     name
                 }
-            }
-        };
-
-        if modifiers.shift {
-            // we only include the shift for upper-case letters by convention,
-            // so don't include for numbers and symbols, but do include for
-            // tab/enter, etc.
-            if key.chars().count() == 1 && key.to_lowercase() == key.to_uppercase() {
-                modifiers.shift = false;
+            } else if let Some(key_en) = guess_ascii(keycode, modifiers.shift) {
+                String::from(key_en)
+            } else {
+                name
             }
         }
+    };
 
-        // Ignore control characters (and DEL) for the purposes of key_char
-        let key_char =
-            (key_utf32 >= 32 && key_utf32 != 127 && !key_utf8.is_empty()).then_some(key_utf8);
-
-        Self {
-            modifiers,
-            key,
-            key_char,
+    if modifiers.shift {
+        // we only include the shift for upper-case letters by convention,
+        // so don't include for numbers and symbols, but do include for
+        // tab/enter, etc.
+        if key.chars().count() == 1 && key.to_lowercase() == key.to_uppercase() {
+            modifiers.shift = false;
         }
     }
 
-    /**
-     * Returns which symbol the dead key represents
-     * <https://developer.mozilla.org/en-US/docs/Web/API/UI_Events/Keyboard_event_key_values#dead_keycodes_for_linux>
-     */
-    pub fn underlying_dead_key(keysym: Keysym) -> Option<String> {
-        match keysym {
-            syms::dead_grave => Some("`".to_owned()),
-            syms::dead_acute => Some("´".to_owned()),
-            syms::dead_circumflex => Some("^".to_owned()),
-            syms::dead_tilde => Some("~".to_owned()),
-            syms::dead_macron => Some("¯".to_owned()),
-            syms::dead_breve => Some("˘".to_owned()),
-            syms::dead_abovedot => Some("˙".to_owned()),
-            syms::dead_diaeresis => Some("¨".to_owned()),
-            syms::dead_abovering => Some("˚".to_owned()),
-            syms::dead_doubleacute => Some("˝".to_owned()),
-            syms::dead_caron => Some("ˇ".to_owned()),
-            syms::dead_cedilla => Some("¸".to_owned()),
-            syms::dead_ogonek => Some("˛".to_owned()),
-            syms::dead_iota => Some("ͅ".to_owned()),
-            syms::dead_voiced_sound => Some("゙".to_owned()),
-            syms::dead_semivoiced_sound => Some("゚".to_owned()),
-            syms::dead_belowdot => Some("̣̣".to_owned()),
-            syms::dead_hook => Some("̡".to_owned()),
-            syms::dead_horn => Some("̛".to_owned()),
-            syms::dead_stroke => Some("̶̶".to_owned()),
-            syms::dead_abovecomma => Some("̓̓".to_owned()),
-            syms::dead_abovereversedcomma => Some("ʽ".to_owned()),
-            syms::dead_doublegrave => Some("̏".to_owned()),
-            syms::dead_belowring => Some("˳".to_owned()),
-            syms::dead_belowmacron => Some("̱".to_owned()),
-            syms::dead_belowcircumflex => Some("ꞈ".to_owned()),
-            syms::dead_belowtilde => Some("̰".to_owned()),
-            syms::dead_belowbreve => Some("̮".to_owned()),
-            syms::dead_belowdiaeresis => Some("̤".to_owned()),
-            syms::dead_invertedbreve => Some("̯".to_owned()),
-            syms::dead_belowcomma => Some("̦".to_owned()),
-            syms::dead_currency => None,
-            syms::dead_lowline => None,
-            syms::dead_aboveverticalline => None,
-            syms::dead_belowverticalline => None,
-            syms::dead_longsolidusoverlay => None,
-            syms::dead_a => None,
-            syms::dead_A => None,
-            syms::dead_e => None,
-            syms::dead_E => None,
-            syms::dead_i => None,
-            syms::dead_I => None,
-            syms::dead_o => None,
-            syms::dead_O => None,
-            syms::dead_u => None,
-            syms::dead_U => None,
-            syms::dead_small_schwa => Some("ə".to_owned()),
-            syms::dead_capital_schwa => Some("Ə".to_owned()),
-            syms::dead_greek => None,
-            _ => None,
-        }
+    // Ignore control characters (and DEL) for the purposes of key_char
+    let key_char =
+        (key_utf32 >= 32 && key_utf32 != 127 && !key_utf8.is_empty()).then_some(key_utf8);
+
+    Keystroke {
+        modifiers,
+        key,
+        key_char,
     }
 }
 
-#[cfg(feature = "wayland")]
-impl crate::Modifiers {
-    pub(crate) fn from_xkb(keymap_state: &State) -> Self {
-        let shift = keymap_state.shift();
-        let alt = keymap_state.alt();
-        let control = keymap_state.control();
-        let platform = keymap_state.logo();
-        Self {
-            shift,
-            alt,
-            control,
-            platform,
-            function: false,
-        }
+/**
+ * Returns which symbol the dead key represents
+ * <https://developer.mozilla.org/en-US/docs/Web/API/UI_Events/Keyboard_event_key_values#dead_keycodes_for_linux>
+ */
+pub(crate) fn underlying_dead_key(keysym: Keysym) -> Option<String> {
+    match keysym {
+        syms::dead_grave => Some("`".to_owned()),
+        syms::dead_acute => Some("´".to_owned()),
+        syms::dead_circumflex => Some("^".to_owned()),
+        syms::dead_tilde => Some("~".to_owned()),
+        syms::dead_macron => Some("¯".to_owned()),
+        syms::dead_breve => Some("˘".to_owned()),
+        syms::dead_abovedot => Some("˙".to_owned()),
+        syms::dead_diaeresis => Some("¨".to_owned()),
+        syms::dead_abovering => Some("˚".to_owned()),
+        syms::dead_doubleacute => Some("˝".to_owned()),
+        syms::dead_caron => Some("ˇ".to_owned()),
+        syms::dead_cedilla => Some("¸".to_owned()),
+        syms::dead_ogonek => Some("˛".to_owned()),
+        syms::dead_iota => Some("ͅ".to_owned()),
+        syms::dead_voiced_sound => Some("゙".to_owned()),
+        syms::dead_semivoiced_sound => Some("゚".to_owned()),
+        syms::dead_belowdot => Some("̣̣".to_owned()),
+        syms::dead_hook => Some("̡".to_owned()),
+        syms::dead_horn => Some("̛".to_owned()),
+        syms::dead_stroke => Some("̶̶".to_owned()),
+        syms::dead_abovecomma => Some("̓̓".to_owned()),
+        syms::dead_abovereversedcomma => Some("ʽ".to_owned()),
+        syms::dead_doublegrave => Some("̏".to_owned()),
+        syms::dead_belowring => Some("˳".to_owned()),
+        syms::dead_belowmacron => Some("̱".to_owned()),
+        syms::dead_belowcircumflex => Some("ꞈ".to_owned()),
+        syms::dead_belowtilde => Some("̰".to_owned()),
+        syms::dead_belowbreve => Some("̮".to_owned()),
+        syms::dead_belowdiaeresis => Some("̤".to_owned()),
+        syms::dead_invertedbreve => Some("̯".to_owned()),
+        syms::dead_belowcomma => Some("̦".to_owned()),
+        syms::dead_currency => None,
+        syms::dead_lowline => None,
+        syms::dead_aboveverticalline => None,
+        syms::dead_belowverticalline => None,
+        syms::dead_longsolidusoverlay => None,
+        syms::dead_a => None,
+        syms::dead_A => None,
+        syms::dead_e => None,
+        syms::dead_E => None,
+        syms::dead_i => None,
+        syms::dead_I => None,
+        syms::dead_o => None,
+        syms::dead_O => None,
+        syms::dead_u => None,
+        syms::dead_U => None,
+        syms::dead_small_schwa => Some("ə".to_owned()),
+        syms::dead_capital_schwa => Some("Ə".to_owned()),
+        syms::dead_greek => None,
+        _ => None,
     }
 }
 
-#[cfg(feature = "wayland")]
-impl crate::Capslock {
-    pub(crate) fn from_xkb(keymap_state: &State) -> Self {
-        let on = keymap_state.caps_lock();
-        Self { on }
+/// The modifiers held in the keymap's state.
+pub(crate) fn modifiers_from_xkb(keymap_state: &State) -> Modifiers {
+    let shift = keymap_state.shift();
+    let alt = keymap_state.alt();
+    let control = keymap_state.control();
+    let platform = keymap_state.logo();
+    Modifiers {
+        shift,
+        alt,
+        control,
+        platform,
+        function: false,
     }
+}
+
+/// Whether Caps Lock is on in the keymap's state.
+pub(crate) fn capslock_from_xkb(keymap_state: &State) -> Capslock {
+    let on = keymap_state.caps_lock();
+    Capslock { on }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Point, px};
+    use skaero_core::{Point, px};
 
     #[test]
     fn test_is_within_click_distance() {

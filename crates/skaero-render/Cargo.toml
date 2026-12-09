@@ -1,0 +1,37 @@
+[package]
+name = "skaero-render"
+version = "0.1.0"
+edition = "2024"
+description = "Skaero's renderer: draws a skaero-core Scene with Vulkan through Blade, into frames handed to the compositor as dma-bufs, in SDR or HDR"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "skaero_render"
+path = "src/lib.rs"
+doctest = false
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1.0.86"
+blade-graphics = { path = "../../vendor/blade-graphics" }
+blade-macros = { path = "../../vendor/blade-macros" }
+blade-util = { path = "../../vendor/blade-util" }
+bytemuck = "1"
+etagere = "0.2"
+libc = "0.2"
+log = "0.4.16"
+parking_lot = "0.12.1"
+profiling = "1"
+skaero-core = { path = "../skaero-core" }
+
+[build-dependencies]
+naga = { version = "25.0", features = ["wgsl-in"] }
+
+[dev-dependencies]
+# The shaders' struct layouts, checked against the Rust structs they mirror.
+naga = { version = "25.0", features = ["wgsl-in"] }
+# The HDR output pass's mirror tests against the decoder's colour maths.
+skaero-decode = { path = "../skaero-decode" }

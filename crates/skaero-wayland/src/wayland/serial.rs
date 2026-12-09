@@ -1,4 +1,4 @@
-use crate::collections::HashMap;
+use skaero_core::collections::HashMap;
 
 #[derive(Debug, Hash, PartialEq, Eq)]
 pub(crate) enum SerialKind {

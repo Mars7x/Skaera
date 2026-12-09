@@ -28,9 +28,10 @@
 //! scratch textures are released after a while without them.
 
 use super::renderer::{PodBounds, PodContentMask};
-use crate::{Backdrop, Bounds, ScaledPixels};
 use blade_graphics as gpu;
 use bytemuck::{Pod, Zeroable};
+use skaero_core::platform::Backdrop;
+use skaero_core::{Bounds, ScaledPixels};
 
 /// Downsample at most 2^5 = 32 times; wider blurs widen the Gaussian.
 pub(crate) const MAX_LEVELS: u32 = 5;
@@ -130,7 +131,7 @@ pub(crate) fn blur_levels(blur_radius: f32) -> u32 {
 fn backdrop_box(backdrop: &Backdrop, frame_width: u32, frame_height: u32) -> Option<Rect> {
     let frame = Bounds {
         origin: Default::default(),
-        size: crate::size(
+        size: skaero_core::size(
             ScaledPixels(frame_width as f32),
             ScaledPixels(frame_height as f32),
         ),
@@ -469,7 +470,7 @@ impl BackdropTextures {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ContentMask, Corners, point, size};
+    use skaero_core::{ContentMask, Corners, point, size};
 
     fn backdrop(x: f32, y: f32, w: f32, h: f32, blur_radius: f32) -> Backdrop {
         Backdrop {

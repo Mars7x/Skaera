@@ -1,4 +1,4 @@
-use crate::{PlatformKeyboardLayout, SharedString};
+use skaero_core::{PlatformKeyboardLayout, SharedString};
 
 #[derive(Clone)]
 pub(crate) struct LinuxKeyboardLayout {

@@ -11,11 +11,11 @@ use blade_graphics as gpu;
 use std::sync::Arc;
 
 /// How many images a window rotates through.
-pub(crate) const FRAMES: usize = 3;
+pub const FRAMES: usize = 3;
 
 /// How frames reach the compositor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Sharing {
+pub enum Sharing {
     /// The images themselves, as dma-bufs.
     DmaBuf,
     /// A copy of each frame, in shared memory.
@@ -26,7 +26,7 @@ pub(crate) enum Sharing {
 /// for each dma-buf format, and whether its shared memory takes 16-bit
 /// float.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Layouts {
+pub struct Layouts {
     /// ARGB8888 and XRGB8888: tiled layouts (linear is always taken).
     pub argb: Vec<u64>,
     pub xrgb: Vec<u64>,
@@ -43,7 +43,7 @@ const LINEAR: u64 = 0;
 
 /// The formats a window's frames come in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum FrameFormat {
+pub enum FrameFormat {
     /// 8 bits a channel, blue first in memory (Wayland's ARGB8888 and
     /// XRGB8888), holding sRGB-encoded values: SDR. Plain UNORM, as the
     /// swapchain's was: Skaero's shaders write sRGB values themselves.
@@ -55,14 +55,14 @@ pub(crate) enum FrameFormat {
 }
 
 impl FrameFormat {
-    pub(crate) fn texture_format(self) -> gpu::TextureFormat {
+    pub fn texture_format(self) -> gpu::TextureFormat {
         match self {
             FrameFormat::Bgra8 => gpu::TextureFormat::Bgra8Unorm,
             FrameFormat::Rgba16Float => gpu::TextureFormat::Rgba16Float,
         }
     }
 
-    pub(crate) fn bytes_per_pixel(self) -> u32 {
+    pub fn bytes_per_pixel(self) -> u32 {
         match self {
             FrameFormat::Bgra8 => 4,
             FrameFormat::Rgba16Float => 8,
@@ -71,7 +71,7 @@ impl FrameFormat {
 
     /// The DRM fourcc (and `wl_shm` format, past the first two) of a frame
     /// with alpha (`transparent`) or without.
-    pub(crate) fn drm_format(self, transparent: bool) -> u32 {
+    pub fn drm_format(self, transparent: bool) -> u32 {
         match (self, transparent) {
             (FrameFormat::Bgra8, true) => ARGB8888,
             (FrameFormat::Bgra8, false) => XRGB8888,
@@ -82,16 +82,16 @@ impl FrameFormat {
 }
 
 /// DRM fourccs.
-pub(crate) const ARGB8888: u32 = 0x3432_5241;
-pub(crate) const XRGB8888: u32 = 0x3432_5258;
-pub(crate) const ABGR16161616F: u32 = 0x4834_4241;
-pub(crate) const XBGR16161616F: u32 = 0x4834_4258;
+pub const ARGB8888: u32 = 0x3432_5241;
+pub const XRGB8888: u32 = 0x3432_5258;
+pub const ABGR16161616F: u32 = 0x4834_4241;
+pub const XBGR16161616F: u32 = 0x4834_4258;
 
 /// Whether HDR (16-bit float) frames can be shared, as `sharing` shares
 /// them: the compositor takes the format both with and without alpha, in a
 /// layout the GPU can draw and export (one of `gpu_tiled`, or linear where
 /// `gpu_linear`).
-pub(crate) fn half_float_frames(
+pub fn half_float_frames(
     sharing: Sharing,
     compositor: &Layouts,
     gpu_tiled: &[u64],
@@ -115,7 +115,7 @@ pub(crate) fn half_float_frames(
 
 /// One image to draw a frame into: handles, copied freely.
 #[derive(Clone, Copy)]
-pub(crate) struct Frame {
+pub struct Frame {
     texture: gpu::Texture,
     view: gpu::TextureView,
     /// Where an shm frame is copied out to.
@@ -123,17 +123,17 @@ pub(crate) struct Frame {
 }
 
 impl Frame {
-    pub(crate) fn texture(&self) -> gpu::Texture {
+    pub fn texture(&self) -> gpu::Texture {
         self.texture
     }
-    pub(crate) fn texture_view(&self) -> gpu::TextureView {
+    pub fn texture_view(&self) -> gpu::TextureView {
         self.view
     }
 }
 
 /// A frame drawn and ready to show: which image, from which set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Drawn {
+pub struct Drawn {
     pub index: usize,
     pub generation: u64,
 }
@@ -141,7 +141,7 @@ pub(crate) struct Drawn {
 /// Which images are free: the compositor holds those it was given until it
 /// lets them go, and the one drawn last waits to be shown.
 #[derive(Debug, Default)]
-pub(crate) struct Rotation {
+pub struct Rotation {
     /// Images the compositor holds.
     held: [bool; FRAMES],
     /// The image drawn last, not yet shown.
@@ -155,7 +155,7 @@ pub(crate) struct Rotation {
 
 impl Rotation {
     /// A new set of images, all free.
-    pub(crate) fn renew(&mut self) {
+    pub fn renew(&mut self) {
         self.held = [false; FRAMES];
         self.drawn = None;
         self.generation += 1;
@@ -163,19 +163,19 @@ impl Rotation {
 
     /// An image free to draw into, or None while the compositor holds all
     /// (noted, so the frame is drawn once one comes back).
-    pub(crate) fn acquire(&mut self) -> Option<usize> {
+    pub fn acquire(&mut self) -> Option<usize> {
         let free = (0..FRAMES).find(|&i| !self.held[i] && self.drawn != Some(i));
         self.skipped = free.is_none();
         free
     }
 
     /// Notes that `index` is drawn, the GPU done with it.
-    pub(crate) fn finish(&mut self, index: usize) {
+    pub fn finish(&mut self, index: usize) {
         self.drawn = Some(index);
     }
 
     /// The frame drawn last, to show; from here the compositor holds it.
-    pub(crate) fn take_drawn(&mut self) -> Option<Drawn> {
+    pub fn take_drawn(&mut self) -> Option<Drawn> {
         let index = self.drawn.take()?;
         self.held[index] = true;
         Some(Drawn {
@@ -186,7 +186,7 @@ impl Rotation {
 
     /// The compositor let go of an image. True when a frame was skipped
     /// for want of one, and should be drawn now.
-    pub(crate) fn release(&mut self, index: usize, generation: u64) -> bool {
+    pub fn release(&mut self, index: usize, generation: u64) -> bool {
         if generation == self.generation && index < FRAMES {
             self.held[index] = false;
         }
@@ -200,7 +200,7 @@ impl Rotation {
 }
 
 /// A window's images.
-pub(crate) struct Frames {
+pub struct Frames {
     gpu: Arc<gpu::Context>,
     config: gpu::SurfaceConfig,
     sharing: Sharing,
@@ -215,7 +215,7 @@ pub(crate) struct Frames {
 }
 
 impl Frames {
-    pub(crate) fn new(
+    pub fn new(
         gpu: &Arc<gpu::Context>,
         config: gpu::SurfaceConfig,
         sharing: Sharing,
@@ -270,17 +270,17 @@ impl Frames {
     }
 
     /// Whether HDR (16-bit float) frames can be made and shared here.
-    pub(crate) fn half_float_supported(&self) -> bool {
+    pub fn half_float_supported(&self) -> bool {
         self.half_float
     }
 
-    pub(crate) fn format(&self) -> FrameFormat {
+    pub fn format(&self) -> FrameFormat {
         self.format
     }
 
     /// New images in `format`, if it's not the current one. Returns
     /// whether it changed.
-    pub(crate) fn set_format(&mut self, format: FrameFormat) -> bool {
+    pub fn set_format(&mut self, format: FrameFormat) -> bool {
         if format == self.format || (format == FrameFormat::Rgba16Float && !self.half_float) {
             return false;
         }
@@ -366,7 +366,7 @@ impl Frames {
     }
 
     /// The images' format and how their alpha is meant.
-    pub(crate) fn info(&self) -> gpu::SurfaceInfo {
+    pub fn info(&self) -> gpu::SurfaceInfo {
         gpu::SurfaceInfo {
             format: self.format.texture_format(),
             alpha: if self.config.transparent {
@@ -378,23 +378,23 @@ impl Frames {
     }
 
     /// New images for a new size or transparency.
-    pub(crate) fn reconfigure(&mut self, config: gpu::SurfaceConfig) {
+    pub fn reconfigure(&mut self, config: gpu::SurfaceConfig) {
         self.config = config;
         self.destroy_frames();
         self.create();
     }
 
     /// An image free to draw into (see `Rotation::acquire`).
-    pub(crate) fn acquire(&mut self) -> Option<usize> {
+    pub fn acquire(&mut self) -> Option<usize> {
         self.rotation.acquire()
     }
 
-    pub(crate) fn frame(&self, index: usize) -> Frame {
+    pub fn frame(&self, index: usize) -> Frame {
         self.frames[index]
     }
 
     /// Records copying an shm frame out to memory, after it's drawn.
-    pub(crate) fn record_readback(&self, encoder: &mut gpu::CommandEncoder, index: usize) {
+    pub fn record_readback(&self, encoder: &mut gpu::CommandEncoder, index: usize) {
         let frame = &self.frames[index];
         let Some(buffer) = frame.readback else {
             return;
@@ -414,41 +414,41 @@ impl Frames {
     }
 
     /// Notes that `index` is drawn, the GPU done with it.
-    pub(crate) fn finish(&mut self, index: usize) {
+    pub fn finish(&mut self, index: usize) {
         self.rotation.finish(index);
     }
 
     /// The frame drawn last, to show (see `Rotation::take_drawn`).
-    pub(crate) fn take_drawn(&mut self) -> Option<Drawn> {
+    pub fn take_drawn(&mut self) -> Option<Drawn> {
         self.rotation.take_drawn()
     }
 
     /// The compositor let go of an image (see `Rotation::release`).
-    pub(crate) fn release(&mut self, index: usize, generation: u64) -> bool {
+    pub fn release(&mut self, index: usize, generation: u64) -> bool {
         self.rotation.release(index, generation)
     }
 
-    pub(crate) fn sharing(&self) -> Sharing {
+    pub fn sharing(&self) -> Sharing {
         self.sharing
     }
 
     /// The images' size in pixels.
-    pub(crate) fn size(&self) -> (u32, u32) {
+    pub fn size(&self) -> (u32, u32) {
         (self.config.size.width.max(1), self.config.size.height.max(1))
     }
 
-    pub(crate) fn transparent(&self) -> bool {
+    pub fn transparent(&self) -> bool {
         self.config.transparent
     }
 
     /// A dma-buf image's layout: its DRM format modifier, 0 for linear.
-    pub(crate) fn modifier(&self, index: usize) -> u64 {
+    pub fn modifier(&self, index: usize) -> u64 {
         self.gpu.dma_buf_modifier(self.frames[index].texture)
     }
 
     /// A dma-buf image's descriptor, the offset of its pixels and its row
     /// pitch in bytes.
-    pub(crate) fn dma_buf(&self, index: usize) -> Option<(std::os::fd::BorrowedFd<'_>, u32, u32)> {
+    pub fn dma_buf(&self, index: usize) -> Option<(std::os::fd::BorrowedFd<'_>, u32, u32)> {
         let (fd, offset, stride) = self.gpu.dma_buf_layout(self.frames[index].texture)?;
         // The descriptor lives as long as the image.
         let fd = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) };
@@ -459,7 +459,7 @@ impl Frames {
     /// image's dma-buf, so whoever reads it waits for the GPU to finish,
     /// as a Vulkan swapchain image's reader would. False where the kernel
     /// can't (before Linux 6.0), when the CPU has to wait instead.
-    pub(crate) fn attach_fence(&self, index: usize, fence: std::os::fd::OwnedFd) -> bool {
+    pub fn attach_fence(&self, index: usize, fence: std::os::fd::OwnedFd) -> bool {
         use std::os::fd::AsRawFd;
         let Some((dma_buf, ..)) = self.dma_buf(index) else {
             return false;
@@ -481,7 +481,7 @@ impl Frames {
     }
 
     /// An shm frame's pixels, rows packed tightly, once drawn.
-    pub(crate) fn pixels(&self, index: usize) -> Option<&[u8]> {
+    pub fn pixels(&self, index: usize) -> Option<&[u8]> {
         let buffer = self.frames[index].readback?;
         let (width, height) = self.size();
         let len = width as usize * height as usize * self.format.bytes_per_pixel() as usize;
@@ -489,7 +489,7 @@ impl Frames {
         Some(unsafe { std::slice::from_raw_parts(buffer.data(), len) })
     }
 
-    pub(crate) fn destroy(&mut self) {
+    pub fn destroy(&mut self) {
         self.destroy_frames();
     }
 }

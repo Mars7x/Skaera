@@ -1,14 +1,11 @@
+pub(crate) mod cosmic;
 mod font_fallbacks;
 mod font_features;
 mod line;
 mod line_layout;
 mod line_wrapper;
 mod shared_string;
-#[cfg(feature = "wayland")]
-mod cosmic;
 
-#[cfg(feature = "wayland")]
-pub(crate) use cosmic::*;
 pub use font_fallbacks::*;
 pub use font_features::*;
 pub use line::*;
@@ -844,14 +841,22 @@ pub struct TextRun {
 #[repr(C)]
 pub struct GlyphId(pub(crate) u32);
 
+/// A glyph to rasterize, for the text system to draw into the atlas.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct RenderGlyphParams {
-    pub(crate) font_id: FontId,
-    pub(crate) glyph_id: GlyphId,
-    pub(crate) font_size: Pixels,
-    pub(crate) subpixel_variant: Point<u8>,
-    pub(crate) scale_factor: f32,
-    pub(crate) is_emoji: bool,
+pub struct RenderGlyphParams {
+    /// Its font.
+    pub font_id: FontId,
+    /// The glyph in that font.
+    pub glyph_id: GlyphId,
+    /// The font's size, in logical pixels.
+    pub font_size: Pixels,
+    /// Where within a device pixel it starts: in quarters of a pixel
+    /// across, 0 down.
+    pub subpixel_variant: Point<u8>,
+    /// Device pixels per logical pixel.
+    pub scale_factor: f32,
+    /// Whether it's a colour emoji (drawn in colour rather than as a mask).
+    pub is_emoji: bool,
 }
 
 impl Eq for RenderGlyphParams {}

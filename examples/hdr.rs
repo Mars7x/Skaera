@@ -5,7 +5,7 @@
 //! as it changes (move the window to another monitor, or turn HDR on or
 //! off in Settings). `SKAERO_HDR=on` draws the HDR path on an SDR display
 //! too, where everything should look exactly as it does with
-//! `SKAERO_HDR=off`; `RUST_LOG=skaero_core=info` logs what the compositor
+//! `SKAERO_HDR=off`; `RUST_LOG=skaero_wayland=info` logs what the compositor
 //! said about the display.
 //!
 //! `cargo run -p skaero-examples --example hdr`

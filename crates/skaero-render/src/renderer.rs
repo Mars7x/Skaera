@@ -5,13 +5,15 @@ use super::backdrop::{
     self, BackdropInstance, BackdropParams, BackdropTextures, BlurParams, BlurRegion,
 };
 use super::{BladeAtlas, BladeContext, FrameFormat};
-use crate::{
-    Backdrop, Background, Bounds, ContentMask, DevicePixels, GpuSpecs, MonochromeSprite, Path, Point,
-    PolychromeSprite, PrimitiveBatch, Quad, ScaledPixels, Scene, Shadow, Size, Underline,
-};
 use blade_graphics as gpu;
 use blade_util::{BufferBelt, BufferBeltDescriptor};
 use bytemuck::{Pod, Zeroable};
+use skaero_core::platform::{
+    Backdrop, MonochromeSprite, PolychromeSprite, PrimitiveBatch, Quad, Scene, Shadow, Underline,
+};
+use skaero_core::{
+    Background, Bounds, ContentMask, DevicePixels, GpuSpecs, Path, Point, ScaledPixels, Size,
+};
 use std::sync::Arc;
 
 const MAX_FRAME_TIME_MS: u32 = 10000;
@@ -32,7 +34,7 @@ struct GlobalParams {
 
 /// What a window's frames hold.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum OutputColour {
+pub enum OutputColour {
     /// 8-bit sRGB-encoded values, blended as they are: SDR, as always.
     Sdr,
     /// 16-bit float, linear light with BT.2020 primaries: HDR. The scene is
@@ -53,7 +55,7 @@ pub(crate) enum OutputColour {
 // it doesn't implement Pod + Zeroable
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
-pub(crate) struct PodBounds {
+pub struct PodBounds {
     origin: [f32; 2],
     size: [f32; 2],
 }
@@ -70,7 +72,7 @@ impl From<Bounds<ScaledPixels>> for PodBounds {
 /// A content mask, as the shaders take it: its bounds and corner radii.
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
-pub(crate) struct PodContentMask {
+pub struct PodContentMask {
     bounds: PodBounds,
     corner_radii: [f32; 4],
     corner_bounds: PodBounds,
@@ -673,14 +675,14 @@ impl BladeRenderer {
 
     /// Whether this window's frames can be HDR (16-bit float): the GPU
     /// can draw and share them, and the compositor takes them.
-    pub(crate) fn hdr_frames_supported(&self) -> bool {
+    pub fn hdr_frames_supported(&self) -> bool {
         self.surface.half_float_supported()
     }
 
     /// Draws HDR or SDR frames from the next one on, with new images and
     /// pipelines when that changes their format. HDR where the frames
     /// can't be HDR stays SDR. Returns what the frames now hold.
-    pub(crate) fn set_output(&mut self, output: OutputColour) -> OutputColour {
+    pub fn set_output(&mut self, output: OutputColour) -> OutputColour {
         let format = match output {
             OutputColour::Sdr => FrameFormat::Bgra8,
             OutputColour::Hdr { .. } if self.hdr_frames_supported() => FrameFormat::Rgba16Float,
@@ -820,7 +822,7 @@ impl BladeRenderer {
     }
 
     /// The frames, to make the compositor's buffers from.
-    pub(crate) fn frames(&self) -> &super::frames::Frames {
+    pub fn frames(&self) -> &super::frames::Frames {
         &self.surface
     }
 
@@ -901,13 +903,13 @@ impl BladeRenderer {
 
             let mut vertices = Vec::new();
             for path in paths {
-                vertices.extend(path.vertices.iter().map(|v| PathRasterizationVertex {
+                vertices.extend(path.vertices().iter().map(|v| PathRasterizationVertex {
                     xy_position: v.xy_position,
                     st_position: v.st_position,
-                    color: path.color,
+                    color: *path.color(),
                     bounds: path.clipped_bounds(),
-                    gradient_bounds: path.bounds,
-                    content_mask: path.content_mask.clone(),
+                    gradient_bounds: *path.bounds(),
+                    content_mask: path.content_mask().clone(),
                 }));
             }
             let vertex_buf = unsafe { self.instance_belt.alloc_typed(&vertices, &self.gpu) };
@@ -928,7 +930,7 @@ impl BladeRenderer {
         gpu: &gpu::Context,
         imports: &mut std::collections::HashMap<u64, DmaBufImport>,
         frame_count: u64,
-        frame: &crate::DmaBufFrame,
+        frame: &skaero_core::DmaBufFrame,
     ) -> Option<gpu::Texture> {
         use std::os::fd::{AsFd as _, IntoRawFd as _};
         let desc = gpu::TextureDesc {
@@ -1185,7 +1187,7 @@ impl BladeRenderer {
         self.atlas.before_frame(&mut self.command_encoder);
         // Dma-bufs new this frame are imported before any drawing,
         // so their textures can be readied for sampling.
-        for surface in &scene.surfaces {
+        for surface in scene.surfaces() {
             if !self.dma_bufs.contains_key(&surface.dma_buf.key)
                 && let Some(texture) =
                     Self::import_dma_buf(&self.gpu, &mut self.dma_bufs, self.frame_count, &surface.dma_buf)
@@ -1277,7 +1279,7 @@ impl BladeRenderer {
                     // disjoint, so we can copy each path's bounds individually. If this
                     // batch combines different draw orders, we perform a single copy
                     // for a minimal spanning rect.
-                    let sprites = if paths.last().unwrap().order == first_path.order {
+                    let sprites = if paths.last().unwrap().order() == first_path.order() {
                         paths
                             .iter()
                             .map(|path| PathSprite {
@@ -1641,7 +1643,7 @@ impl RenderingParameters {
 #[cfg(test)]
 mod tests {
     use super::GlobalParams;
-    use crate::PolychromeSprite;
+    use skaero_core::platform::PolychromeSprite;
 
     /// The shader structs this change touched are the size their Rust
     /// mirrors are (Blade checks every one when a window opens; this

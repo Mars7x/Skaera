@@ -1,4 +1,4 @@
-//! The Rust mirror of the shaders' HDR output (`blade/shaders.wgsl`, the
+//! The Rust mirror of the shaders' HDR output (`shaders.wgsl`, the
 //! "output" sections), for testing what the GPU does. In HDR the scene is
 //! drawn and blended in sRGB-encoded values exactly as in SDR, into a
 //! 16-bit target; HDR pictures reach it encoded through the same curve,

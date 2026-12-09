@@ -7,7 +7,7 @@ use calloop::channel::Channel;
 use calloop::{EventSource, Poll, PostAction, Readiness, Token, TokenFactory};
 use smol::stream::StreamExt;
 
-use crate::{BackgroundExecutor, CursorBlink, WindowAppearance};
+use skaero_core::{BackgroundExecutor, CursorBlink, WindowAppearance};
 
 pub enum Event {
     WindowAppearance(WindowAppearance),
@@ -32,7 +32,7 @@ impl XDPEventSource {
                 let settings = Settings::new().await?;
 
                 if let Ok(initial_appearance) = settings.color_scheme().await {
-                    sender.send(Event::WindowAppearance(WindowAppearance::from_native(
+                    sender.send(Event::WindowAppearance(appearance_from_native(
                         initial_appearance,
                     )))?;
                 }
@@ -121,9 +121,7 @@ impl XDPEventSource {
 
                 let mut appearance_changed = settings.receive_color_scheme_changed().await?;
                 while let Some(scheme) = appearance_changed.next().await {
-                    sender.send(Event::WindowAppearance(WindowAppearance::from_native(
-                        scheme,
-                    )))?;
+                    sender.send(Event::WindowAppearance(appearance_from_native(scheme)))?;
                 }
 
                 anyhow::Ok(())
@@ -154,7 +152,7 @@ pub fn initial_settings() -> InitialSettings {
             .color_scheme()
             .await
             .ok()
-            .map(WindowAppearance::from_native);
+            .map(appearance_from_native);
         let cursor_blink = read_cursor_blink(&settings).await;
         Some(InitialSettings {
             appearance,
@@ -247,17 +245,10 @@ impl EventSource for XDPEventSource {
     }
 }
 
-impl WindowAppearance {
-    fn from_native(cs: ColorScheme) -> WindowAppearance {
-        match cs {
-            ColorScheme::PreferDark => WindowAppearance::Dark,
-            ColorScheme::PreferLight => WindowAppearance::Light,
-            ColorScheme::NoPreference => WindowAppearance::Light,
-        }
-    }
-
-    #[allow(dead_code)]
-    fn set_native(&mut self, cs: ColorScheme) {
-        *self = Self::from_native(cs);
+fn appearance_from_native(cs: ColorScheme) -> WindowAppearance {
+    match cs {
+        ColorScheme::PreferDark => WindowAppearance::Dark,
+        ColorScheme::PreferLight => WindowAppearance::Light,
+        ColorScheme::NoPreference => WindowAppearance::Light,
     }
 }

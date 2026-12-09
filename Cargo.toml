@@ -4,6 +4,8 @@ members = [
     "crates/skaero-core",
     "crates/skaero-decode",
     "crates/skaero-macros",
+    "crates/skaero-render",
+    "crates/skaero-wayland",
     "crates/skaero-widgets",
     "examples",
     "vendor/blade-graphics",
@@ -11,7 +13,7 @@ members = [
     "vendor/blade-util",
 ]
 # kbvm is not a member: its tests read data files the published crate
-# doesn't ship. It is still built as skaero-core's dependency.
+# doesn't ship. It is still built as skaero-wayland's dependency.
 exclude = ["vendor/kbvm"]
 resolver = "2"
 

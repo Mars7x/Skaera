@@ -19,7 +19,10 @@ use pathfinder_geometry::{
 use smallvec::SmallVec;
 use std::{borrow::Cow, sync::Arc};
 
-pub(crate) struct CosmicTextSystem(RwLock<CosmicTextSystemState>);
+/// A [`PlatformTextSystem`](crate::platform::PlatformTextSystem) on
+/// cosmic-text: the system's fonts, shaped with rustybuzz and rasterized
+/// with swash. Skaero's Wayland platform uses it.
+pub struct CosmicTextSystem(RwLock<CosmicTextSystemState>);
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct FontKey {
@@ -51,7 +54,8 @@ struct LoadedFont {
 }
 
 impl CosmicTextSystem {
-    pub(crate) fn new() -> Self {
+    /// A text system with the system's fonts loaded.
+    pub fn new() -> Self {
         // todo(linux) make font loading non-blocking
         let mut font_system = FontSystem::new();
 

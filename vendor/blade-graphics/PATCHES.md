@@ -58,7 +58,7 @@ a copy and drawing other processes' frames (commits `b7dd584`, `510b151`,
 docs and images (when the crate moved to `vendor/`).
 
 **Surface formats follow the colour space, and can change** (phase 7, HDR).
-Skaero's windows don't use Vulkan surfaces (`render/blade/frames.rs`), but
+Skaero's windows don't use Vulkan surfaces (`skaero-render`'s `frames.rs`), but
 the swapchain path stays sound for anything that does:
 - `ColorSpace` (`src/lib.rs`) gains `ExtendedLinear` (scRGB: 16-bit float
   with `EXTENDED_SRGB_LINEAR_EXT`) and `PassThroughFloat` (16-bit float with

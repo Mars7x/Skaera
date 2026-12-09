@@ -42,7 +42,7 @@ use crate::{
     SharedString, SvgRenderer, Task, TextSystem, Window, WindowAppearance, WindowHandle, WindowId,
     WindowInvalidator,
     colors::{Colors, GlobalColors},
-    current_platform, init_app_menus,
+    init_app_menus,
 };
 
 mod asset_cache;
@@ -137,26 +137,14 @@ pub struct Application(Rc<AppCell>);
 /// Represents an application before it is fully launched. Once your app is
 /// configured, you'll start the app with `App::run`.
 impl Application {
-    /// Builds an app with the given asset source.
-    #[allow(clippy::new_without_default)]
-    pub fn new() -> Self {
+    /// Builds an app on the given platform. Apps call `skaero::Application::new`,
+    /// which passes Skaero's Wayland platform; this is the seam another
+    /// platform plugs into ([`crate::platform`]).
+    pub fn with_platform(platform: Rc<dyn Platform>) -> Self {
         #[cfg(any(test, feature = "test-support"))]
         log::info!("Skaero was compiled in test mode");
 
-        Self(App::new_app(
-            current_platform(false),
-            Arc::new(()),
-        ))
-    }
-
-    /// Build an app in headless mode. This prevents opening windows,
-    /// but makes it possible to run an application in an context like
-    /// SSH, where GUI applications are not allowed.
-    pub fn headless() -> Self {
-        Self(App::new_app(
-            current_platform(true),
-            Arc::new(()),
-        ))
+        Self(App::new_app(platform, Arc::new(())))
     }
 
     /// Turns accessibility (AccessKit) integration off for this app.

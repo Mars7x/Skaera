@@ -10,9 +10,9 @@ use calloop::{
     timer::{TimeoutAction, Timer},
 };
 
-use crate::collections::HashMap;
-use blade_graphics as gpu;
 use futures::channel::oneshot::Receiver;
+use skaero_core::collections::HashMap;
+use skaero_render::gpu;
 
 use wayland_backend::client::ObjectId;
 use wayland_client::WEnum;
@@ -30,18 +30,19 @@ use wayland_protocols::xdg::shell::client::{xdg_popup, xdg_positioner, xdg_surfa
 use wayland_protocols_plasma::blur::client::org_kde_kwin_blur;
 
 use super::{display::WaylandDisplay, serial::SerialKind};
-use crate::render::blade::{ARGB8888, BladeContext, BladeRenderer, BladeSurfaceConfig, XRGB8888};
-use crate::{
-    AnyWindowHandle, Bounds, Decorations, Globals, GpuSpecs, Modifiers, Output, Pixels,
-    PlatformDisplay, PlatformInput, Point, PromptButton, PromptLevel, RequestFrameOptions,
-    ResizeEdge, Size, Tiling, WaylandClientStatePtr, WindowAppearance, WindowBackgroundAppearance,
-    WindowBounds, WindowControlArea, WindowControls, WindowDecorations, WindowParams, px, size,
+use crate::{Globals, Output, WaylandClientStatePtr};
+use skaero_core::Capslock;
+use skaero_core::WindowKind;
+use skaero_core::platform::Scene;
+use skaero_core::platform::{PlatformAtlas, PlatformInputHandler, PlatformWindow};
+use skaero_core::platform::{RequestFrameOptions, WindowParams};
+use skaero_core::{
+    AnyWindowHandle, Bounds, Decorations, GpuSpecs, Modifiers, Pixels, PlatformDisplay,
+    PlatformInput, Point, PromptButton, PromptLevel, ResizeEdge, Size, Tiling, WindowAppearance,
+    WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowControls, WindowDecorations,
+    px, size,
 };
-use crate::{
-    Capslock,
-    platform::{PlatformAtlas, PlatformInputHandler, PlatformWindow},
-};
-use crate::{Scene, WindowKind};
+use skaero_render::{ARGB8888, BladeContext, BladeRenderer, BladeSurfaceConfig, XRGB8888};
 
 /// Frames come when the compositor asks for them, and it stops asking while
 /// it considers the window hidden: covered, on another workspace, or only
@@ -66,7 +67,7 @@ const WITHHELD_FRAME: Duration = Duration::from_millis(33);
 #[derive(Default)]
 pub(crate) struct Callbacks {
     request_frame: Option<Box<dyn FnMut(RequestFrameOptions)>>,
-    input: Option<Box<dyn FnMut(crate::PlatformInput) -> crate::DispatchEventResult>>,
+    input: Option<Box<dyn FnMut(skaero_core::PlatformInput) -> skaero_core::DispatchEventResult>>,
     active_status_change: Option<Box<dyn FnMut(bool)>>,
     hover_status_change: Option<Box<dyn FnMut(bool)>>,
     resize: Option<Box<dyn FnMut(Size<Pixels>, f32)>>,
@@ -100,8 +101,8 @@ pub struct WaylandWindowState {
     /// elements painted with a backdrop blur.
     background_effect: Option<ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1>,
     background_radius: Option<f32>,
-    background_corners: Option<crate::Corners<Pixels>>,
-    blur_panels: Vec<crate::BlurShape>,
+    background_corners: Option<skaero_core::Corners<Pixels>>,
+    blur_panels: Vec<skaero_core::platform::BlurShape>,
     toplevel: Option<xdg_toplevel::XdgToplevel>,
     popup: Option<xdg_popup::XdgPopup>,
     /// Where a popup is placed against its parent, to place it again at a
@@ -114,7 +115,7 @@ pub struct WaylandWindowState {
     pub(super) renderer: BladeRenderer,
     /// The compositor's buffer for each of the renderer's frames,
     /// with the set of frames it was made for.
-    frame_buffers: [Option<(u64, wl_buffer::WlBuffer)>; crate::render::blade::FRAMES],
+    frame_buffers: [Option<(u64, wl_buffer::WlBuffer)>; skaero_render::FRAMES],
     /// Shared memory holding shm frames, for one set of frames.
     shm_frames: Option<(u64, std::fs::File)>,
     bounds: Bounds<Pixels>,
@@ -152,7 +153,7 @@ pub struct WaylandWindowStatePtr {
 /// frees that frame to draw into again.
 pub(crate) struct FrameBuffer {
     pub surface: ObjectId,
-    pub drawn: crate::render::blade::Drawn,
+    pub drawn: skaero_render::Drawn,
 }
 
 impl WaylandWindowState {
@@ -184,8 +185,8 @@ impl WaylandWindowState {
 
     /// The compositor's buffer for `drawn`, made once for each set of
     /// frames; an shm frame is copied into its shared memory first.
-    fn frame_buffer(&mut self, drawn: crate::render::blade::Drawn) -> Option<wl_buffer::WlBuffer> {
-        use crate::render::blade::{FRAMES, Sharing};
+    fn frame_buffer(&mut self, drawn: skaero_render::Drawn) -> Option<wl_buffer::WlBuffer> {
+        use skaero_render::{FRAMES, Sharing};
         let frames = self.renderer.frames();
         let (width, height) = frames.size();
         let format = frames.format().drm_format(frames.transparent());
@@ -274,7 +275,7 @@ impl WaylandWindowState {
 
     /// The compositor let go of a frame; true when a skipped frame should
     /// be drawn now.
-    pub(crate) fn release_frame(&mut self, drawn: crate::render::blade::Drawn) -> bool {
+    pub(crate) fn release_frame(&mut self, drawn: skaero_render::Drawn) -> bool {
         self.renderer.release(drawn)
     }
 }
@@ -301,15 +302,15 @@ impl WaylandWindowState {
             && gpu_context.supports_dma_buf()
             && std::env::var_os("SKAERO_SHM_FRAMES").is_none()
         {
-            crate::render::blade::Sharing::DmaBuf
+            skaero_render::Sharing::DmaBuf
         } else {
-            crate::render::blade::Sharing::Shm
+            skaero_render::Sharing::Shm
         };
         let renderer = {
             let config = BladeSurfaceConfig {
                 size: gpu::Extent {
-                    width: options.bounds.size.width.0 as u32,
-                    height: options.bounds.size.height.0 as u32,
+                    width: options.bounds.size.width.as_f32() as u32,
+                    height: options.bounds.size.height.as_f32() as u32,
                     depth: 1,
                 },
                 transparent: true,
@@ -494,18 +495,18 @@ impl WaylandWindow {
                 // it above only when it would leave the screen.
                 PopupPlacement {
                     anchor_rect: (
-                        (anchor.origin.x.0 - parent.inset().0).max(0.) as i32,
-                        (anchor.origin.y.0 - parent.inset().0).max(0.) as i32,
-                        anchor.size.width.0.max(1.) as i32,
-                        anchor.size.height.0.max(1.) as i32,
+                        (anchor.origin.x.as_f32() - parent.inset().as_f32()).max(0.) as i32,
+                        (anchor.origin.y.as_f32() - parent.inset().as_f32()).max(0.) as i32,
+                        anchor.size.width.as_f32().max(1.) as i32,
+                        anchor.size.height.as_f32().max(1.) as i32,
                     ),
                     gravity: xdg_positioner::Gravity::BottomLeft,
                 }
             } else {
                 PopupPlacement {
                     anchor_rect: (
-                        (params.bounds.origin.x.0 - parent.inset().0).max(0.) as i32,
-                        (params.bounds.origin.y.0 - parent.inset().0).max(0.) as i32,
+                        (params.bounds.origin.x.as_f32() - parent.inset().as_f32()).max(0.) as i32,
+                        (params.bounds.origin.y.as_f32() - parent.inset().as_f32()).max(0.) as i32,
                         1,
                         1,
                     ),
@@ -532,7 +533,7 @@ impl WaylandWindow {
                 toplevel.set_parent(parent.as_ref());
             }
             if let Some(size) = params.window_min_size {
-                toplevel.set_min_size(size.width.0 as i32, size.height.0 as i32);
+                toplevel.set_min_size(size.width.as_f32() as i32, size.height.as_f32() as i32);
             }
             // In the same flush as `get_toplevel`: GNOME Shell matches a window to
             // its app when the window is created, and the renderer set-up below
@@ -610,7 +611,10 @@ impl PopupPlacement {
     /// the compositor to stay on screen, and shortened if it must be.
     fn positioner(&self, globals: &Globals, size: Size<Pixels>) -> xdg_positioner::XdgPositioner {
         let positioner = globals.wm_base.create_positioner(&globals.qh, ());
-        positioner.set_size(size.width.0.max(1.) as i32, size.height.0.max(1.) as i32);
+        positioner.set_size(
+            size.width.as_f32().max(1.) as i32,
+            size.height.as_f32().max(1.) as i32,
+        );
         let (x, y, width, height) = self.anchor_rect;
         positioner.set_anchor_rect(x, y, width, height);
         positioner.set_anchor(xdg_positioner::Anchor::BottomRight);
@@ -628,7 +632,7 @@ impl PopupPlacement {
 
 impl WaylandWindowStatePtr {
     /// The compositor let go of one of this window's frames.
-    pub(crate) fn release_frame(&self, drawn: crate::render::blade::Drawn) {
+    pub(crate) fn release_frame(&self, drawn: skaero_render::Drawn) {
         let skipped = self.state.borrow_mut().release_frame(drawn);
         if skipped {
             // The frame skipped while every image was held, drawn now.
@@ -786,7 +790,7 @@ impl WaylandWindowStatePtr {
                 state.inset(),
                 state.tiling,
             )
-            .map(|v| v.0 as i32)
+            .map(|v| v.as_f32() as i32)
             .map_size(|v| if v <= 0 { 1 } else { v });
 
             state.xdg_surface.set_window_geometry(
@@ -816,7 +820,7 @@ impl WaylandWindowStatePtr {
             return;
         }
         if let Some(activation) = &state.globals.activation
-            && let Some(token) = crate::platform::take_startup_token("XDG_ACTIVATION_TOKEN")
+            && let Some(token) = crate::take_startup_token("XDG_ACTIVATION_TOKEN")
         {
             activation.activate(token, &state.surface);
         }
@@ -827,7 +831,7 @@ impl WaylandWindowStatePtr {
             match mode {
                 WEnum::Value(zxdg_toplevel_decoration_v1::Mode::ServerSide) => {
                     self.state.borrow_mut().decorations = WindowDecorations::Server;
-                    if let Some(mut appearance_changed) =
+                    if let Some(appearance_changed) =
                         self.callbacks.borrow_mut().appearance_changed.as_mut()
                     {
                         appearance_changed();
@@ -836,7 +840,7 @@ impl WaylandWindowStatePtr {
                 WEnum::Value(zxdg_toplevel_decoration_v1::Mode::ClientSide) => {
                     self.state.borrow_mut().decorations = WindowDecorations::Client;
                     // Update background to be transparent
-                    if let Some(mut appearance_changed) =
+                    if let Some(appearance_changed) =
                         self.callbacks.borrow_mut().appearance_changed.as_mut()
                     {
                         appearance_changed();
@@ -882,7 +886,7 @@ impl WaylandWindowStatePtr {
                 height,
                 states,
             } => {
-                let mut size = if width == 0 || height == 0 {
+                let size = if width == 0 || height == 0 {
                     None
                 } else {
                     Some(size(px(width as f32), px(height as f32)))
@@ -1096,7 +1100,7 @@ impl WaylandWindowStatePtr {
         {
             let state = self.state.borrow();
             if let Some(viewport) = &state.viewport {
-                viewport.set_destination(size.width.0 as i32, size.height.0 as i32);
+                viewport.set_destination(size.width.as_f32() as i32, size.height.as_f32() as i32);
             }
         }
         // The input region follows the window's new size.
@@ -1253,8 +1257,8 @@ impl PlatformWindow for WaylandWindow {
         }
 
         state.xdg_surface.set_window_geometry(
-            state.bounds.origin.x.0 as i32,
-            state.bounds.origin.y.0 as i32,
+            state.bounds.origin.x.as_f32() as i32,
+            state.bounds.origin.y.as_f32() as i32,
             dp_size.width.0,
             dp_size.height.0,
         );
@@ -1384,14 +1388,14 @@ impl PlatformWindow for WaylandWindow {
 
     fn set_background_corner_radius(&self, radius: Pixels) {
         let mut state = self.borrow_mut();
-        state.background_radius = Some(radius.0.max(0.0));
+        state.background_radius = Some(radius.as_f32().max(0.0));
         update_window(state);
     }
 
     fn set_blur_shapes(
         &self,
-        background: Option<crate::Corners<Pixels>>,
-        panels: Vec<crate::BlurShape>,
+        background: Option<skaero_core::Corners<Pixels>>,
+        panels: Vec<skaero_core::platform::BlurShape>,
     ) {
         let mut state = self.borrow_mut();
         state.background_corners = background;
@@ -1418,7 +1422,7 @@ impl PlatformWindow for WaylandWindow {
     }
 
     fn toggle_fullscreen(&self) {
-        let mut state = self.borrow_mut();
+        let state = self.borrow_mut();
         let Some(toplevel) = &state.toplevel else {
             return;
         };
@@ -1437,7 +1441,10 @@ impl PlatformWindow for WaylandWindow {
         self.0.callbacks.borrow_mut().request_frame = Some(callback);
     }
 
-    fn on_input(&self, callback: Box<dyn FnMut(PlatformInput) -> crate::DispatchEventResult>) {
+    fn on_input(
+        &self,
+        callback: Box<dyn FnMut(PlatformInput) -> skaero_core::DispatchEventResult>,
+    ) {
         self.0.callbacks.borrow_mut().input = Some(callback);
     }
 
@@ -1472,11 +1479,11 @@ impl PlatformWindow for WaylandWindow {
         self.0.callbacks.borrow_mut().appearance_changed = Some(callback);
     }
 
-    fn display_colour(&self) -> crate::DisplayColour {
+    fn display_colour(&self) -> skaero_core::DisplayColour {
         self.borrow()
             .colour
             .as_ref()
-            .map_or(crate::DisplayColour::SDR, |colour| colour.applied())
+            .map_or(skaero_core::DisplayColour::SDR, |colour| colour.applied())
     }
 
     fn on_display_colour_changed(&self, callback: Box<dyn FnMut()>) {
@@ -1544,15 +1551,15 @@ impl PlatformWindow for WaylandWindow {
         toplevel.show_window_menu(
             &state.globals.seat,
             serial,
-            position.x.0 as i32,
-            position.y.0 as i32,
+            position.x.as_f32() as i32,
+            position.y.as_f32() as i32,
         );
     }
 
     fn start_file_drag(
         &self,
         paths: &[std::path::PathBuf],
-        image: Option<Arc<crate::RenderImage>>,
+        image: Option<Arc<skaero_core::RenderImage>>,
         finished: Box<dyn FnOnce(bool)>,
     ) -> bool {
         let state = self.borrow();
@@ -1571,7 +1578,7 @@ impl PlatformWindow for WaylandWindow {
         toplevel._move(&state.globals.seat, serial);
     }
 
-    fn start_window_resize(&self, edge: crate::ResizeEdge) {
+    fn start_window_resize(&self, edge: skaero_core::ResizeEdge) {
         let state = self.borrow();
         let Some(toplevel) = &state.toplevel else {
             return;
@@ -1579,7 +1586,7 @@ impl PlatformWindow for WaylandWindow {
         toplevel.resize(
             &state.globals.seat,
             state.client.get_serial(SerialKind::MousePress),
-            edge.to_xdg(),
+            xdg_resize_edge(edge),
         )
     }
 
@@ -1597,7 +1604,7 @@ impl PlatformWindow for WaylandWindow {
         let mut state = self.borrow_mut();
         state.decorations = decorations;
         if let Some(decoration) = state.decoration.as_ref() {
-            decoration.set_mode(decorations.to_xdg());
+            decoration.set_mode(decoration_mode(decorations));
             update_window(state);
         }
     }
@@ -1623,7 +1630,7 @@ impl PlatformWindow for WaylandWindow {
         self.borrow().renderer.gpu_specs().into()
     }
 
-    fn a11y_init(&self, callbacks: crate::A11yCallbacks) {
+    fn a11y_init(&self, callbacks: skaero_core::A11yCallbacks) {
         let activation_handler = TrivialActivationHandler {
             callback: callbacks.activation,
         };
@@ -1650,8 +1657,8 @@ fn update_window(mut state: RefMut<WaylandWindowState>) {
     let opaque = !state.is_transparent();
 
     state.renderer.update_transparency(!opaque);
-    let mut opaque_area = state.window_bounds.map(|v| v.0 as i32);
-    opaque_area.inset(state.inset().0 as i32);
+    let opaque_area = state.window_bounds.map(|v| v.as_f32() as i32);
+    opaque_area.inset(state.inset().as_f32() as i32);
 
     let region = state
         .globals
@@ -1695,7 +1702,7 @@ fn update_window(mut state: RefMut<WaylandWindowState>) {
     }
     if !opaque {
         for panel in &state.blur_panels {
-            let area = panel.bounds.map(|v| v.0.round() as i32);
+            let area = panel.bounds.map(|v| v.as_f32().round() as i32);
             blurred.extend(rounded_area(area, corner_array(&panel.corner_radii)));
         }
     }
@@ -1748,13 +1755,13 @@ fn update_window(mut state: RefMut<WaylandWindowState>) {
 
     // Presses reach the window and a band just outside its edge, to
     // resize it; the rest of its shadow lets them through to what's behind.
-    let inset = state.inset().0;
+    let inset = state.inset().as_f32();
     let input = if inset > 0.0 {
         let area = state
             .bounds
             .map_origin(|_| px(0.0))
-            .map(|v| v.0 as i32)
-            .inset((inset - crate::CLIENT_RESIZE_REACH).max(0.0) as i32);
+            .map(|v| v.as_f32() as i32)
+            .inset((inset - skaero_core::CLIENT_RESIZE_REACH).max(0.0) as i32);
         let input = state
             .globals
             .compositor
@@ -1773,12 +1780,12 @@ fn update_window(mut state: RefMut<WaylandWindowState>) {
 }
 
 /// `corners` as `[top left, top right, bottom right, bottom left]`.
-fn corner_array(corners: &crate::Corners<Pixels>) -> [f32; 4] {
+fn corner_array(corners: &skaero_core::Corners<Pixels>) -> [f32; 4] {
     [
-        corners.top_left.0,
-        corners.top_right.0,
-        corners.bottom_right.0,
-        corners.bottom_left.0,
+        corners.top_left.as_f32(),
+        corners.top_right.as_f32(),
+        corners.bottom_right.as_f32(),
+        corners.bottom_left.as_f32(),
     ]
 }
 
@@ -1823,12 +1830,10 @@ fn rounded_area(area: Bounds<i32>, corners: [f32; 4]) -> Vec<(i32, i32, i32, i32
     rects
 }
 
-impl WindowDecorations {
-    fn to_xdg(self) -> zxdg_toplevel_decoration_v1::Mode {
-        match self {
-            WindowDecorations::Client => zxdg_toplevel_decoration_v1::Mode::ClientSide,
-            WindowDecorations::Server => zxdg_toplevel_decoration_v1::Mode::ServerSide,
-        }
+fn decoration_mode(decorations: WindowDecorations) -> zxdg_toplevel_decoration_v1::Mode {
+    match decorations {
+        WindowDecorations::Client => zxdg_toplevel_decoration_v1::Mode::ClientSide,
+        WindowDecorations::Server => zxdg_toplevel_decoration_v1::Mode::ServerSide,
     }
 }
 
@@ -1860,18 +1865,16 @@ impl accesskit::DeactivationHandler for TrivialDeactivationHandler {
     }
 }
 
-impl ResizeEdge {
-    fn to_xdg(self) -> xdg_toplevel::ResizeEdge {
-        match self {
-            ResizeEdge::Top => xdg_toplevel::ResizeEdge::Top,
-            ResizeEdge::TopRight => xdg_toplevel::ResizeEdge::TopRight,
-            ResizeEdge::Right => xdg_toplevel::ResizeEdge::Right,
-            ResizeEdge::BottomRight => xdg_toplevel::ResizeEdge::BottomRight,
-            ResizeEdge::Bottom => xdg_toplevel::ResizeEdge::Bottom,
-            ResizeEdge::BottomLeft => xdg_toplevel::ResizeEdge::BottomLeft,
-            ResizeEdge::Left => xdg_toplevel::ResizeEdge::Left,
-            ResizeEdge::TopLeft => xdg_toplevel::ResizeEdge::TopLeft,
-        }
+fn xdg_resize_edge(edge: ResizeEdge) -> xdg_toplevel::ResizeEdge {
+    match edge {
+        ResizeEdge::Top => xdg_toplevel::ResizeEdge::Top,
+        ResizeEdge::TopRight => xdg_toplevel::ResizeEdge::TopRight,
+        ResizeEdge::Right => xdg_toplevel::ResizeEdge::Right,
+        ResizeEdge::BottomRight => xdg_toplevel::ResizeEdge::BottomRight,
+        ResizeEdge::Bottom => xdg_toplevel::ResizeEdge::Bottom,
+        ResizeEdge::BottomLeft => xdg_toplevel::ResizeEdge::BottomLeft,
+        ResizeEdge::Left => xdg_toplevel::ResizeEdge::Left,
+        ResizeEdge::TopLeft => xdg_toplevel::ResizeEdge::TopLeft,
     }
 }
 

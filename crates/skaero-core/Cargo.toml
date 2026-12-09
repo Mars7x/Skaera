@@ -2,7 +2,7 @@
 name = "skaero-core"
 version = "0.1.0"
 edition = "2024"
-description = "Skaero's core: app, windows, elements, layout, text, rendering and the Wayland platform"
+description = "Skaero's core: app, windows, elements, layout, text, the scene a frame paints into, and the platform and renderer seam (skaero::platform)"
 license = "Apache-2.0"
 publish = false
 
@@ -15,30 +15,12 @@ doctest = false
 workspace = true
 
 [features]
-default = ["wayland"]
 inspector = ["skaero-macros/inspector"]
 leak-detection = ["backtrace"]
 test-support = [
     "leak-detection",
     "postage",
     "rand",
-    "wayland",
-]
-wayland = [
-    "blade-graphics",
-    "blade-macros",
-    "blade-util",
-    "bytemuck",
-    "ashpd",
-    "cosmic-text",
-    "calloop-wayland-source",
-    "wayland-backend",
-    "wayland-client",
-    "wayland-cursor",
-    "wayland-protocols",
-    "wayland-protocols-plasma",
-    "filedescriptor",
-    "kbvm",
 ]
 
 [dependencies]
@@ -48,10 +30,6 @@ arrayvec = "0.7.1"
 async-channel = "2"
 async-task = "4.7"
 backtrace = { version = "0.3", optional = true }
-blade-graphics = { path = "../../vendor/blade-graphics", optional = true }
-blade-macros = { path = "../../vendor/blade-macros", optional = true }
-blade-util = { path = "../../vendor/blade-util", optional = true }
-bytemuck = { version = "1", optional = true }
 ctor = "0.4.0"
 derive_more = "0.99.17"
 etagere = "0.2"
@@ -62,7 +40,6 @@ skaero-decode = { path = "../skaero-decode" }
 image = { version = "0.25.1", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 inventory = "0.3.19"
 itertools = "0.14.0"
-libc = "0.2"
 log = { version = "0.4.16", features = ["kv_unstable_serde", "serde"] }
 lyon = "1.0"
 num_cpus = "1.13"
@@ -85,35 +62,15 @@ smol = "2.0"
 strum = { version = "0.27.2", features = ["derive"] }
 taffy = "=0.9.0"
 thiserror = "2.0.12"
-url = "2.5"
 usvg = { version = "0.45.0", default-features = false }
 uuid = { version = "1.1.2", features = ["v4", "v5", "v7", "serde"] }
 waker-fn = "1.2.0"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-accesskit_unix = "0.21.0"
-ashpd = { version = "0.11", default-features = false, features = ["async-std"], optional = true }
-calloop = "0.13.0"
-calloop-wayland-source = { version = "0.3.0", optional = true }
-cosmic-text = { version = "0.14.0", optional = true }
-filedescriptor = { version = "0.8.2", optional = true }
-flume = "0.11"
-kbvm = { path = "../../vendor/kbvm", features = ["compose"], optional = true }
-oo7 = { version = "0.5.0", default-features = false, features = ["async-std", "native_crypto"] }
+cosmic-text = "0.14.0"
 pathfinder_geometry = "0.5"
-rustix = { version = "1", features = ["fs"] }
-wayland-backend = { version = "0.3.3", optional = true }
-wayland-client = { version = "0.31.2", optional = true }
-wayland-cursor = { version = "0.31.1", optional = true }
-wayland-protocols = { version = "0.32.12", features = ["client", "staging", "unstable"], optional = true }
-wayland-protocols-plasma = { version = "0.3.12", features = ["client"], optional = true }
-
-[target.'cfg(target_os = "linux")'.build-dependencies]
-naga = { version = "25.0", features = ["wgsl-in"] }
 
 [dev-dependencies]
-# The shaders' struct layouts, checked against the Rust structs they mirror.
-naga = { version = "25.0", features = ["wgsl-in"] }
 postage = { version = "0.5", features = ["futures-traits"] }
 backtrace = "0.3"
 env_logger = "0.11"

@@ -46,9 +46,14 @@ pub fn measure<R>(label: &str, f: impl FnOnce() -> R) -> R {
     }
 }
 
+/// Logs an error and carries on, for failures nothing can be handed back
+/// to (in the core and in platform backends).
 pub trait ResultExt<E> {
+    /// The success type.
     type Ok;
 
+    /// The value, or `None` with the error logged, under the target of the
+    /// crate and module it happened in.
     fn log_err(self) -> Option<Self::Ok>;
 }
 

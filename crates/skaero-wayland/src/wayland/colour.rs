@@ -6,23 +6,23 @@
 //!   display it's mostly on) through a feedback object, read into
 //!   [`Feedback`]; [`decide`] makes that the window's [`DisplayColour`].
 //! - In HDR, the window's frames are 16-bit float, linear light, BT.2020
-//!   (`render/blade`), and the surface is described as exactly that: a
+//!   (`skaero-render`), and the surface is described as exactly that: a
 //!   parametric description, extended linear, with the display's own
 //!   luminances, so reference white lands where the desktop's SDR white is.
 //!   The description goes with the commit of the first such frame; going
 //!   back to SDR, it's unset with the first 8-bit frame.
 //!
-//! The decisions themselves are in `platform/display_colour.rs`, tested
+//! The decisions themselves are in `display_colour.rs`, tested
 //! there.
 
 use super::client::{WaylandClientStatePtr, get_window};
 use super::window::WaylandWindowStatePtr;
-use crate::DisplayColour;
-use crate::platform::display_colour::{
+use crate::display_colour::{
     Feedback, FeedbackRequest, HdrPolicy, InfoEvent, Luminances, Transfer, decide,
     output_luminances,
 };
-use crate::render::blade::OutputColour;
+use skaero_core::DisplayColour;
+use skaero_render::OutputColour;
 use wayland_backend::client::ObjectId;
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, WEnum};
 use wayland_protocols::wp::color_management::v1::client::{
@@ -160,7 +160,7 @@ impl WindowColour {
         let (feedback, first) = Feedback::new();
         let policy = HdrPolicy {
             forced: HdrPolicy::forced_from_env(),
-            driver_allows: crate::platform::display_colour::driver_allows_hdr(driver),
+            driver_allows: crate::display_colour::driver_allows_hdr(driver),
             compositor_describes: support.describes_hdr(),
             frames,
         };

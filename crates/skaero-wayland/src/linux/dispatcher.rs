@@ -1,11 +1,11 @@
-use crate::util::ResultExt;
-use crate::{PlatformDispatcher, TaskLabel};
 use async_task::Runnable;
 use calloop::{
     EventLoop,
     channel::{self, Sender},
     timer::TimeoutAction,
 };
+use skaero_core::platform::ResultExt;
+use skaero_core::{PlatformDispatcher, TaskLabel};
 use std::{
     thread,
     time::{Duration, Instant},

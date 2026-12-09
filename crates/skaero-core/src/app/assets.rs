@@ -32,8 +32,9 @@ impl AssetSource for () {
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct ImageId(pub usize);
 
+/// A frame of a picture: an atlas key.
 #[derive(PartialEq, Eq, Hash, Clone)]
-pub(crate) struct RenderImageParams {
+pub struct RenderImageParams {
     pub(crate) image_id: ImageId,
     pub(crate) frame_index: usize,
     /// The HDR frame rather than the 8-bit one.

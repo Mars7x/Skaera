@@ -1428,9 +1428,13 @@ impl Window {
     }
 }
 
+/// What became of an input event the platform passed to a window
+/// ([`PlatformWindow::on_input`](crate::platform::PlatformWindow::on_input)).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct DispatchEventResult {
+pub struct DispatchEventResult {
+    /// Whether nothing handled it, so the platform may act on it itself.
     pub propagate: bool,
+    /// Whether a handler prevented the default (a text input's).
     pub default_prevented: bool,
 }
 

@@ -1,6 +1,9 @@
 //! Skaero's core: the app and its entities, windows, elements and their
-//! layout, text, rendering, input and the Wayland platform. Apps depend on
-//! the `skaero` crate, which re-exports all of this at the same paths.
+//! layout, text, the scene a frame paints into, input, and the seam a
+//! platform and renderer plug into ([`platform`]). Apps depend on the
+//! `skaero` crate, which re-exports all of this at the same paths and wires
+//! in the Wayland platform (`skaero-wayland`) and the renderer
+//! (`skaero-render`).
 #![deny(missing_docs)]
 #![allow(clippy::type_complexity)] // Not useful, Skaero makes heavy use of callbacks
 #![allow(clippy::collapsible_else_if)] // False positives in platform specific code
@@ -15,7 +18,7 @@ mod element;
 mod executor;
 mod images;
 mod layout;
-mod platform;
+pub mod platform;
 pub mod prelude;
 mod render;
 mod style;
@@ -52,7 +55,22 @@ pub use executor::*;
 pub use images::*;
 pub use input::*;
 pub use layout::*;
-pub use platform::*;
+// The platform's types apps use, at the root as always. The rest of the
+// module (the traits a platform implements, and what the renderer draws)
+// is public only at `skaero::platform`, so apps' namespace stays as it was.
+pub(crate) use platform::*;
+pub use platform::{
+    A11yCallbacks, CLIENT_RESIZE_REACH, ClipboardEntry, ClipboardItem, ClipboardString,
+    CursorBlink, CursorStyle, Decorations, DisplayColour, DisplayId, DummyKeyboardMapper, Image,
+    ImageFormat, InputHandler, Menu, MenuItem, OsAction, OsMenu, OwnedMenu, OwnedMenuItem,
+    OwnedOsMenu, PathPromptOptions, PlatformDispatcher, PlatformDisplay, PlatformKeyboardLayout,
+    PlatformKeyboardMapper, PromptButton, PromptLevel, ResizeEdge, ScreenCaptureFrame,
+    ScreenCaptureSource, ScreenCaptureStream, SourceMetadata, SystemMenuType, Tiling,
+    TitlebarOptions, UTF16Selection, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
+    WindowControls, WindowDecorations, WindowKind, WindowOptions,
+};
+#[cfg(any(test, feature = "test-support"))]
+pub use platform::{TestDispatcher, TestScreenCaptureSource, TestScreenCaptureStream};
 pub use render::*;
 pub use skaero_macros::{AppContext, IntoElement, Render, VisualContext, register_action, test};
 pub use smol::Timer;

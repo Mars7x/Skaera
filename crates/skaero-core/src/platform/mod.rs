@@ -1,19 +1,47 @@
+//! The seam between Skaero's core and the platform it runs on: the traits a
+//! platform backend implements, and what the core hands it to draw.
+//!
+//! The core (`skaero-core`) knows nothing of Wayland or of the GPU. It
+//! drives an app through these traits:
+//!
+//! - [`Platform`]: the app's side of the desktop: its event loop and
+//!   executors ([`PlatformDispatcher`]), windows, displays, the clipboard,
+//!   file choosers and opening links, credentials, the keyboard layout
+//!   ([`PlatformKeyboardLayout`], [`PlatformKeyboardMapper`]) and the text
+//!   system ([`PlatformTextSystem`]).
+//! - [`PlatformWindow`]: one window: its size and state, the input it
+//!   receives (as [`PlatformInput`], handed to the core's callbacks), text
+//!   input through a [`PlatformInputHandler`], and its frames: the core
+//!   paints a [`Scene`] each frame and passes it to [`PlatformWindow::draw`].
+//! - [`PlatformDisplay`]: a monitor.
+//! - The renderer's side: the [`Scene`] a frame paints into (its
+//!   primitives, sorted into [`PrimitiveBatch`]es in drawing order), the
+//!   [`PlatformAtlas`] a window rasterizes glyphs, icons and pictures into
+//!   (a [`PlatformWindow::sprite_atlas`]), and the window's
+//!   [`DisplayColour`]: whether it's drawn in HDR.
+//!
+//! Skaero's own backends are crates of their own: `skaero-wayland` (the
+//! Wayland platform, with a headless fallback) and `skaero-render` (the
+//! Blade/Vulkan renderer the Wayland windows draw with). The `skaero`
+//! facade wires them in, so apps never name them. The test platform, which
+//! `TestAppContext` runs on, is here in the core, as is
+//! [`CosmicTextSystem`], the text system any platform can use.
+//!
+//! The types apps use (window options, cursors, the clipboard's items and
+//! so on) are defined here too and re-exported at the crate root, where
+//! apps name them; the traits and the renderer's types are only here.
+
 mod app_menu;
-pub(crate) mod display_colour;
-mod headless;
+mod display_colour;
 mod keyboard;
-mod linux;
 #[cfg(any(test, feature = "test-support"))]
 mod test;
-#[cfg(feature = "wayland")]
-mod wayland;
 
 use crate::{
     Action, AnyWindowHandle, App, AsyncWindowContext, BackgroundExecutor, Bounds, Capslock,
-    DEFAULT_WINDOW_SIZE, DevicePixels, DispatchEventResult, Font, FontId, FontMetrics, FontRun,
-    ForegroundExecutor, GlyphId, GpuSpecs, ImageSource, Keymap, LineLayout, Modifiers, Pixels,
-    PlatformInput, Point, RenderGlyphParams, RenderImage, RenderImageParams, RenderSvgParams,
-    Scene, ShapedGlyph, ShapedRun, SharedString, Size, SvgRenderer, SystemWindowTab, Task,
+    DEFAULT_WINDOW_SIZE, DevicePixels, Font, FontId, FontMetrics, FontRun, ForegroundExecutor,
+    GlyphId, GpuSpecs, ImageSource, Keymap, LineLayout, Modifiers, Pixels, PlatformInput, Point,
+    RenderImage, ShapedGlyph, ShapedRun, SharedString, Size, SvgRenderer, SystemWindowTab, Task,
     TaskLabel, Window, WindowControlArea, hash, point, px, size,
 };
 use anyhow::Result;
@@ -39,77 +67,68 @@ use uuid::Uuid;
 
 pub use app_menu::*;
 pub use display_colour::DisplayColour;
-pub(crate) use headless::*;
 pub use keyboard::*;
-pub(crate) use linux::*;
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) use test::*;
-#[cfg(feature = "wayland")]
-pub(crate) use wayland::*;
 
 #[cfg(any(test, feature = "test-support"))]
 pub use test::{TestDispatcher, TestScreenCaptureSource, TestScreenCaptureStream};
 
-/// Returns a background executor for the current platform.
-pub fn background_executor() -> BackgroundExecutor {
-    current_platform(true).background_executor()
-}
+// The renderer's side of the seam, defined with the scene and the text
+// system they belong to.
+pub use crate::render::scene::{
+    Backdrop, DrawOrder, MonochromeSprite, PaintSurface, PathId, PathVertex, PolychromeSprite,
+    PrimitiveBatch, Quad, Scene, Shadow, Underline,
+};
+pub use crate::text::{RenderGlyphParams, cosmic::CosmicTextSystem};
+pub use crate::util::ResultExt;
+pub use crate::{app::RenderImageParams, render::RenderSvgParams, window::DispatchEventResult};
 
-pub(crate) fn current_platform(headless: bool) -> Rc<dyn Platform> {
-    if headless {
-        return Rc::new(HeadlessClient::new());
-    }
-
-    match guess_compositor() {
-        #[cfg(feature = "wayland")]
-        "Wayland" => Rc::new(WaylandClient::new()),
-
-        "Headless" => Rc::new(HeadlessClient::new()),
-        _ => unreachable!(),
-    }
-}
-
-/// Return which compositor we're guessing we'll use.
-/// Does not attempt to connect to the given compositor
-#[inline]
-pub fn guess_compositor() -> &'static str {
-    if std::env::var_os("SKAERO_HEADLESS").is_some() {
-        return "Headless";
-    }
-
-    #[cfg(feature = "wayland")]
-    let wayland_display = std::env::var_os("WAYLAND_DISPLAY");
-    #[cfg(not(feature = "wayland"))]
-    let wayland_display: Option<std::ffi::OsString> = None;
-
-    let use_wayland = wayland_display.is_some_and(|display| !display.is_empty());
-
-    if use_wayland { "Wayland" } else { "Headless" }
-}
-
-pub(crate) trait Platform: 'static {
+/// The app's side of the desktop, which the core runs an app on: the event
+/// loop and executors, windows and displays, the clipboard, file choosers,
+/// links and credentials. Skaero's is `skaero-wayland`'s; tests run on the
+/// core's test platform.
+pub trait Platform: 'static {
+    /// The executor for work off the main thread.
     fn background_executor(&self) -> BackgroundExecutor;
+    /// The executor for work on the main thread.
     fn foreground_executor(&self) -> ForegroundExecutor;
+    /// The text system: fonts, shaping and glyph rasterizing.
     fn text_system(&self) -> Arc<dyn PlatformTextSystem>;
 
+    /// Runs the event loop, calling `on_finish_launching` once it's ready;
+    /// returns when the app quits.
     fn run(&self, on_finish_launching: Box<dyn 'static + FnOnce()>);
+    /// Stops the event loop.
     fn quit(&self);
+    /// Quits and starts the app again (`binary_path`, or the running
+    /// executable).
     fn restart(&self, binary_path: Option<PathBuf>);
+    /// Brings the app forward.
     fn activate(&self, ignoring_other_apps: bool);
+    /// Hides the app (macOS legacy; a no-op on Linux).
     fn hide(&self);
+    /// Hides other apps (macOS legacy; a no-op on Linux).
     fn hide_other_apps(&self);
+    /// Shows other apps again (macOS legacy; a no-op on Linux).
     fn unhide_other_apps(&self);
 
+    /// The monitors.
     fn displays(&self) -> Vec<Rc<dyn PlatformDisplay>>;
+    /// The main monitor, where the platform knows one.
     fn primary_display(&self) -> Option<Rc<dyn PlatformDisplay>>;
+    /// The window with keyboard focus.
     fn active_window(&self) -> Option<AnyWindowHandle>;
+    /// The app's windows front to back, where the platform knows.
     fn window_stack(&self) -> Option<Vec<AnyWindowHandle>> {
         None
     }
 
+    /// Whether screens can be captured (never, in Skaero).
     fn is_screen_capture_supported(&self) -> bool {
         false
     }
+    /// The screens that can be captured.
     fn screen_capture_sources(
         &self,
     ) -> oneshot::Receiver<anyhow::Result<Vec<Rc<dyn ScreenCaptureSource>>>> {
@@ -122,6 +141,7 @@ pub(crate) trait Platform: 'static {
         sources_rx
     }
 
+    /// Opens a window for `handle`.
     fn open_window(
         &self,
         handle: AnyWindowHandle,
@@ -135,34 +155,51 @@ pub(crate) trait Platform: 'static {
         CursorBlink::default()
     }
 
+    /// Opens a link in the app the desktop picks for it.
     fn open_url(&self, url: &str);
+    /// Called with links the app is asked to open.
     fn on_open_urls(&self, callback: Box<dyn FnMut(Vec<String>)>);
+    /// Registers the app for a URL scheme.
     fn register_url_scheme(&self, url: &str) -> Task<Result<()>>;
 
+    /// Asks the user for files or folders to open (the desktop's file
+    /// chooser).
     fn prompt_for_paths(
         &self,
         options: PathPromptOptions,
     ) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>>;
+    /// Asks the user where to save a file.
     fn prompt_for_new_path(
         &self,
         directory: &Path,
         suggested_name: Option<&str>,
     ) -> oneshot::Receiver<Result<Option<PathBuf>>>;
+    /// Whether one file chooser can pick files and folders together.
     fn can_select_mixed_files_and_dirs(&self) -> bool;
+    /// Shows a file in the file manager.
     fn reveal_path(&self, path: &Path);
+    /// Opens a file in the app the desktop picks for it.
     fn open_with_system(&self, path: &Path);
 
+    /// Called as the app quits.
     fn on_quit(&self, callback: Box<dyn FnMut()>);
+    /// Called when the app is started again while it runs.
     fn on_reopen(&self, callback: Box<dyn FnMut()>);
 
+    /// Sets the app's menus.
     fn set_menus(&self, menus: Vec<Menu>, keymap: &Keymap);
+    /// The app's menus as set.
     fn get_menus(&self) -> Option<Vec<OwnedMenu>> {
         None
     }
 
+    /// Sets a dock menu (macOS legacy).
     fn set_dock_menu(&self, menu: Vec<MenuItem>, keymap: &Keymap);
+    /// Runs a dock menu item (macOS legacy).
     fn perform_dock_menu_action(&self, _action: usize) {}
+    /// Adds a file to the desktop's recent files.
     fn add_recent_document(&self, _path: &Path) {}
+    /// Updates a jump list (Windows legacy).
     fn update_jump_list(
         &self,
         _menus: Vec<MenuItem>,
@@ -170,30 +207,48 @@ pub(crate) trait Platform: 'static {
     ) -> Vec<SmallVec<[PathBuf; 2]>> {
         Vec::new()
     }
+    /// Called with an app menu item's action.
     fn on_app_menu_action(&self, callback: Box<dyn FnMut(&dyn Action)>);
+    /// Called before an app menu opens.
     fn on_will_open_app_menu(&self, callback: Box<dyn FnMut()>);
+    /// Called to ask whether an app menu item is enabled.
     fn on_validate_app_menu_command(&self, callback: Box<dyn FnMut(&dyn Action) -> bool>);
 
+    /// The platform's name in logs ("Wayland", "Headless").
     fn compositor_name(&self) -> &'static str {
         ""
     }
+    /// The running app's executable.
     fn app_path(&self) -> Result<PathBuf>;
+    /// An executable shipped beside the app's own.
     fn path_for_auxiliary_executable(&self, name: &str) -> Result<PathBuf>;
 
+    /// Sets the pointer's shape.
     fn set_cursor_style(&self, style: CursorStyle);
+    /// Whether scrollbars hide when not in use.
     fn should_auto_hide_scrollbars(&self) -> bool;
 
+    /// Sets the primary selection (middle-click paste).
     fn write_to_primary(&self, item: ClipboardItem);
+    /// Copies to the clipboard.
     fn write_to_clipboard(&self, item: ClipboardItem);
+    /// The primary selection.
     fn read_from_primary(&self) -> Option<ClipboardItem>;
+    /// The clipboard's contents.
     fn read_from_clipboard(&self) -> Option<ClipboardItem>;
 
+    /// Stores a password in the desktop's keyring.
     fn write_credentials(&self, url: &str, username: &str, password: &[u8]) -> Task<Result<()>>;
+    /// Reads a password from the desktop's keyring.
     fn read_credentials(&self, url: &str) -> Task<Result<Option<(String, Vec<u8>)>>>;
+    /// Removes a password from the desktop's keyring.
     fn delete_credentials(&self, url: &str) -> Task<Result<()>>;
 
+    /// The keyboard layout in use.
     fn keyboard_layout(&self) -> Box<dyn PlatformKeyboardLayout>;
+    /// Maps keys to the characters they type in the layout in use.
     fn keyboard_mapper(&self) -> Rc<dyn PlatformKeyboardMapper>;
+    /// Called when the keyboard layout changes.
     fn on_keyboard_layout_change(&self, callback: Box<dyn FnMut()>);
 }
 
@@ -254,12 +309,20 @@ pub trait ScreenCaptureStream {
     fn metadata(&self) -> Result<SourceMetadata>;
 }
 
-/// A frame of video captured from a screen.
-pub struct ScreenCaptureFrame(pub PlatformScreenCaptureFrame);
+/// A frame of video captured from a screen. Empty: Skaero doesn't capture
+/// screens.
+pub struct ScreenCaptureFrame(pub ());
 
 /// An opaque identifier for a hardware display
 #[derive(PartialEq, Eq, Hash, Copy, Clone)]
 pub struct DisplayId(pub(crate) u32);
+
+impl DisplayId {
+    /// A display's id, as its platform numbers them.
+    pub fn new(id: u32) -> Self {
+        Self(id)
+    }
+}
 
 impl From<DisplayId> for u32 {
     fn from(id: DisplayId) -> Self {
@@ -382,11 +445,13 @@ pub struct A11yCallbacks {
     pub deactivation: Box<dyn Fn() + Send + 'static>,
 }
 
+/// What a frame request ([`PlatformWindow::on_request_frame`]) asks for.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Default)]
-pub(crate) struct RequestFrameOptions {
-    pub(crate) require_presentation: bool,
+pub struct RequestFrameOptions {
+    /// Whether the frame must be presented even if nothing changed.
+    pub require_presentation: bool,
     /// Force refresh of all rendering states when true
-    pub(crate) force_render: bool,
+    pub force_render: bool,
 }
 
 /// How far outside a client-decorated window's edge, into its
@@ -397,25 +462,47 @@ pub const CLIENT_RESIZE_REACH: f32 = 8.0;
 /// A rounded rectangle, in the window's logical pixels, that the
 /// compositor blurs the desktop behind.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct BlurShape {
+pub struct BlurShape {
+    /// Where it is.
     pub bounds: Bounds<Pixels>,
+    /// Its corners' radii.
     pub corner_radii: crate::Corners<Pixels>,
 }
 
-pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
+/// One window: its size and state, the input it receives, text input
+/// through a [`PlatformInputHandler`], and its frames, drawn from the
+/// [`Scene`] the core paints ([`PlatformWindow::draw`]) with the sprites
+/// rasterized into its [`PlatformAtlas`].
+pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
+    /// Where the window is, in logical pixels (its origin is 0 where
+    /// the compositor doesn't say).
     fn bounds(&self) -> Bounds<Pixels>;
+    /// Whether it's maximized.
     fn is_maximized(&self) -> bool;
+    /// Its bounds with its state (maximized, fullscreen), to restore.
     fn window_bounds(&self) -> WindowBounds;
+    /// The size of what's drawn, in logical pixels.
     fn content_size(&self) -> Size<Pixels>;
+    /// Asks for a new size.
     fn resize(&mut self, size: Size<Pixels>);
+    /// Device pixels per logical pixel.
     fn scale_factor(&self) -> f32;
+    /// Light or dark.
     fn appearance(&self) -> WindowAppearance;
+    /// The monitor it's on.
     fn display(&self) -> Option<Rc<dyn PlatformDisplay>>;
+    /// Where the pointer is, in the window.
     fn mouse_position(&self) -> Point<Pixels>;
+    /// The modifier keys held.
     fn modifiers(&self) -> Modifiers;
+    /// Whether Caps Lock is on.
     fn capslock(&self) -> Capslock;
+    /// Sets what receives text input (the focused text field's handler).
     fn set_input_handler(&mut self, input_handler: PlatformInputHandler);
+    /// Takes the text input handler back.
     fn take_input_handler(&mut self) -> Option<PlatformInputHandler>;
+    /// Shows a native alert, where the platform has one (`None` for
+    /// the core to draw its own).
     fn prompt(
         &self,
         level: PromptLevel,
@@ -423,6 +510,7 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
         detail: Option<&str>,
         answers: &[PromptButton],
     ) -> Option<oneshot::Receiver<usize>>;
+    /// Brings the window forward.
     fn activate(&self);
     /// Brings the window forward with an activation token another program
     /// handed over (a notification's, say), which the desktop honours
@@ -431,9 +519,13 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn activate_with_token(&self, _token: String) {
         self.activate();
     }
+    /// Whether it has keyboard focus.
     fn is_active(&self) -> bool;
+    /// Whether the pointer is over it.
     fn is_hovered(&self) -> bool;
+    /// Sets its title.
     fn set_title(&mut self, title: &str);
+    /// Opaque, transparent or blurred behind.
     fn set_background_appearance(&self, background_appearance: WindowBackgroundAppearance);
     /// The corner radius of what's drawn, in logical pixels, so a
     /// blurred background follows its rounded corners. Platforms that blur
@@ -452,19 +544,34 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
         _panels: Vec<BlurShape>,
     ) {
     }
+    /// Minimizes it.
     fn minimize(&self);
+    /// Maximizes it, or restores it.
     fn zoom(&self);
+    /// Enters or leaves fullscreen.
     fn toggle_fullscreen(&self);
+    /// Whether it's fullscreen.
     fn is_fullscreen(&self) -> bool;
+    /// Called when the window should draw a frame.
     fn on_request_frame(&self, callback: Box<dyn FnMut(RequestFrameOptions)>);
+    /// Called with each input event; the result says whether it was
+    /// handled.
     fn on_input(&self, callback: Box<dyn FnMut(PlatformInput) -> DispatchEventResult>);
+    /// Called when it gains or loses keyboard focus.
     fn on_active_status_change(&self, callback: Box<dyn FnMut(bool)>);
+    /// Called when the pointer enters or leaves it.
     fn on_hover_status_change(&self, callback: Box<dyn FnMut(bool)>);
+    /// Called with its new content size and scale factor.
     fn on_resize(&self, callback: Box<dyn FnMut(Size<Pixels>, f32)>);
+    /// Called when it moves.
     fn on_moved(&self, callback: Box<dyn FnMut()>);
+    /// Called when the user closes it; `false` keeps it open.
     fn on_should_close(&self, callback: Box<dyn FnMut() -> bool>);
+    /// Called to ask which window control (if any) is under the pointer.
     fn on_hit_test_window_control(&self, callback: Box<dyn FnMut() -> Option<WindowControlArea>>);
+    /// Called once it's closed.
     fn on_close(&self, callback: Box<dyn FnOnce()>);
+    /// Called when it turns light or dark.
     fn on_appearance_changed(&self, callback: Box<dyn FnMut()>);
     /// What the window's display can show, and whether it's drawn in HDR.
     fn display_colour(&self) -> DisplayColour {
@@ -472,7 +579,9 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     }
     /// Called when [`PlatformWindow::display_colour`] changes.
     fn on_display_colour_changed(&self, _callback: Box<dyn FnMut()>) {}
+    /// Draws a frame of the scene.
     fn draw(&self, scene: &Scene);
+    /// Called after a frame is drawn.
     fn completed_frame(&self) {}
     /// Called when the window needs drawing: for a platform whose frames
     /// are paced by the compositor, which may withhold them from a window it
@@ -487,37 +596,58 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     /// Shows or hides the compositor's icon for the app's own native file
     /// drag, for the app to draw the drag itself over its window.
     fn set_drag_icon_visible(&self, _visible: bool) {}
+    /// The atlas its glyphs, icons and pictures are rasterized into,
+    /// which the scene's sprites point into.
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas>;
 
     // macOS specific methods
+    /// Its title (macOS legacy).
     fn get_title(&self) -> String {
         String::new()
     }
+    /// Native tabs (macOS legacy).
     fn tabbed_windows(&self) -> Option<Vec<SystemWindowTab>> {
         None
     }
+    /// Whether native tabs show (macOS legacy).
     fn tab_bar_visible(&self) -> bool {
         false
     }
+    /// Marks it edited (macOS legacy).
     fn set_edited(&mut self, _edited: bool) {}
+    /// Opens the emoji picker (macOS legacy).
     fn show_character_palette(&self) {}
+    /// Acts on a title bar double click (macOS legacy).
     fn titlebar_double_click(&self) {}
+    /// Native tabs (macOS legacy).
     fn on_move_tab_to_new_window(&self, _callback: Box<dyn FnMut()>) {}
+    /// Native tabs (macOS legacy).
     fn on_merge_all_windows(&self, _callback: Box<dyn FnMut()>) {}
+    /// Native tabs (macOS legacy).
     fn on_select_previous_tab(&self, _callback: Box<dyn FnMut()>) {}
+    /// Native tabs (macOS legacy).
     fn on_select_next_tab(&self, _callback: Box<dyn FnMut()>) {}
+    /// Native tabs (macOS legacy).
     fn on_toggle_tab_bar(&self, _callback: Box<dyn FnMut()>) {}
+    /// Native tabs (macOS legacy).
     fn merge_all_windows(&self) {}
+    /// Native tabs (macOS legacy).
     fn move_tab_to_new_window(&self) {}
+    /// Native tabs (macOS legacy).
     fn toggle_window_tab_overview(&self) {}
+    /// Native tabs (macOS legacy).
     fn set_tabbing_identifier(&self, _identifier: Option<String>) {}
 
     // Linux specific methods
+    /// Its bounds inside client-side decorations' shadow.
     fn inner_window_bounds(&self) -> WindowBounds {
         self.window_bounds()
     }
+    /// Asks for client- or server-side decorations.
     fn request_decorations(&self, _decorations: WindowDecorations) {}
+    /// Shows the compositor's window menu at `position`.
     fn show_window_menu(&self, _position: Point<Pixels>) {}
+    /// Starts moving it with the pointer (a title bar drag).
     fn start_window_move(&self) {}
     /// Starts a native copy-only file drag using the active pointer grab.
     fn start_file_drag(
@@ -528,23 +658,33 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     ) -> bool {
         false
     }
+    /// Whether a native file drag it started is under way.
     fn native_file_drag_active(&self) -> bool {
         false
     }
+    /// Starts resizing it from `edge` with the pointer.
     fn start_window_resize(&self, _edge: ResizeEdge) {}
+    /// The decorations it has, and which edges are tiled.
     fn window_decorations(&self) -> Decorations {
         Decorations::Server
     }
+    /// Sets its app id, which the desktop matches to the app.
     fn set_app_id(&mut self, _app_id: &str) {}
+    /// Shows it, once it's set up.
     fn map_window(&mut self) -> anyhow::Result<()> {
         Ok(())
     }
+    /// Which window controls the desktop offers.
     fn window_controls(&self) -> WindowControls {
         WindowControls::default()
     }
+    /// Sets how far its shadow reaches outside what's drawn, with
+    /// client-side decorations.
     fn set_client_inset(&self, _inset: Pixels) {}
+    /// What GPU draws it, for logs and bug reports.
     fn gpu_specs(&self) -> Option<GpuSpecs>;
 
+    /// Moves the input method's candidate window to `bounds`.
     fn update_ime_position(&self, _bounds: Bounds<Pixels>);
 
     /// Initialize the accessibility adapter with callbacks.
@@ -553,7 +693,11 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     /// Provide a TreeUpdate to the accessibility adapter.
     fn a11y_tree_update(&self, _tree_update: accesskit::TreeUpdate) {}
 
+    /// The core's test window, which only the core's test platform makes;
+    /// every other platform keeps this default. (`TestWindow` stays private
+    /// to the core, hence the allow.)
     #[cfg(any(test, feature = "test-support"))]
+    #[allow(private_interfaces)]
     fn as_test(&mut self) -> Option<&mut TestWindow> {
         None
     }
@@ -577,27 +721,43 @@ pub trait PlatformDispatcher: Send + Sync {
     }
 }
 
-pub(crate) trait PlatformTextSystem: Send + Sync {
+/// Fonts, shaping and glyph rasterizing: what the core's
+/// [`TextSystem`](crate::TextSystem) is built on.
+pub trait PlatformTextSystem: Send + Sync {
+    /// Adds fonts from their files' bytes.
     fn add_fonts(&self, fonts: Vec<Cow<'static, [u8]>>) -> Result<()>;
+    /// The families of every font available.
     fn all_font_names(&self) -> Vec<String>;
+    /// The font that best matches `descriptor`.
     fn font_id(&self, descriptor: &Font) -> Result<FontId>;
+    /// A font's metrics, in font units.
     fn font_metrics(&self, font_id: FontId) -> FontMetrics;
+    /// A glyph's bounds, in font units.
     fn typographic_bounds(&self, font_id: FontId, glyph_id: GlyphId) -> Result<Bounds<f32>>;
+    /// How far a glyph advances, in font units.
     fn advance(&self, font_id: FontId, glyph_id: GlyphId) -> Result<Size<f32>>;
+    /// The glyph a font has for a character.
     fn glyph_for_char(&self, font_id: FontId, ch: char) -> Option<GlyphId>;
+    /// The device pixels a glyph covers, rasterized.
     fn glyph_raster_bounds(&self, params: &RenderGlyphParams) -> Result<Bounds<DevicePixels>>;
+    /// Rasterizes a glyph: its size, and its pixels (alpha, or BGRA for
+    /// a colour emoji).
     fn rasterize_glyph(
         &self,
         params: &RenderGlyphParams,
         raster_bounds: Bounds<DevicePixels>,
     ) -> Result<(Size<DevicePixels>, Vec<u8>)>;
+    /// Shapes a line of text in runs of fonts.
     fn layout_line(&self, text: &str, font_size: Pixels, runs: &[FontRun]) -> LineLayout;
 }
 
-pub(crate) struct NoopTextSystem;
+/// A text system with no fonts, whose glyphs have fixed metrics: for tests
+/// and platforms without text.
+pub struct NoopTextSystem;
 
 impl NoopTextSystem {
-    #[allow(dead_code)]
+    /// The text system.
+    #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
         Self
     }
@@ -714,19 +874,23 @@ impl PlatformTextSystem for NoopTextSystem {
     }
 }
 
+/// What an atlas tile holds.
 #[derive(PartialEq, Eq, Hash, Clone)]
-pub(crate) enum AtlasKey {
+pub enum AtlasKey {
+    /// A glyph.
     Glyph(RenderGlyphParams),
     /// A glyph's shape blurred, for a text shadow: the blur's standard
     /// deviation in device pixels, in tenths.
     BlurredGlyph(RenderGlyphParams, u32),
+    /// An icon.
     Svg(RenderSvgParams),
+    /// A picture's frame.
     Image(RenderImageParams),
 }
 
 impl AtlasKey {
-    #[cfg_attr(not(feature = "wayland"), allow(dead_code))]
-    pub(crate) fn texture_kind(&self) -> AtlasTextureKind {
+    /// Which kind of texture its tile goes in.
+    pub fn texture_kind(&self) -> AtlasTextureKind {
         match self {
             AtlasKey::Glyph(params) => {
                 if params.is_emoji {
@@ -761,37 +925,51 @@ impl From<RenderImageParams> for AtlasKey {
     }
 }
 
-pub(crate) trait PlatformAtlas: Send + Sync {
+/// A window's texture atlas, which the core rasterizes glyphs, icons and
+/// pictures into once and the renderer samples sprites from.
+pub trait PlatformAtlas: Send + Sync {
+    /// The tile for `key`, rasterized with `build` (its size and pixels)
+    /// the first time; `None` when `build` has nothing to draw.
     fn get_or_insert_with<'a>(
         &self,
         key: &AtlasKey,
         build: &mut dyn FnMut() -> Result<Option<(Size<DevicePixels>, Cow<'a, [u8]>)>>,
     ) -> Result<Option<AtlasTile>>;
+    /// Frees `key`'s tile.
     fn remove(&self, key: &AtlasKey);
 }
 
+/// A rectangle of an atlas texture, holding one key's pixels.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[repr(C)]
-pub(crate) struct AtlasTile {
-    pub(crate) texture_id: AtlasTextureId,
-    pub(crate) tile_id: TileId,
-    pub(crate) padding: u32,
-    pub(crate) bounds: Bounds<DevicePixels>,
+pub struct AtlasTile {
+    /// The texture it's in.
+    pub texture_id: AtlasTextureId,
+    /// Its allocation in that texture.
+    pub tile_id: TileId,
+    /// Pads the struct as the shaders lay it out.
+    pub padding: u32,
+    /// Where it is in the texture, in texels.
+    pub bounds: Bounds<DevicePixels>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(C)]
-pub(crate) struct AtlasTextureId {
-    // We use u32 instead of usize for Metal Shader Language compatibility
-    pub(crate) index: u32,
-    pub(crate) kind: AtlasTextureKind,
+/// One texture of an atlas.
+pub struct AtlasTextureId {
+    /// Which texture of its kind (a u32, as the shaders take it).
+    pub index: u32,
+    /// Its kind.
+    pub kind: AtlasTextureKind,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(C)]
-#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
-pub(crate) enum AtlasTextureKind {
+/// The kinds of atlas texture.
+pub enum AtlasTextureKind {
+    /// Alpha masks: glyphs and icons.
     Monochrome = 0,
+    /// 8-bit BGRA: pictures and emoji.
     Polychrome = 1,
     /// HDR pictures' frames: RGBA in 16-bit float, linear BT.2020.
     PolychromeHdr = 2,
@@ -799,7 +977,8 @@ pub(crate) enum AtlasTextureKind {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(C)]
-pub(crate) struct TileId(pub(crate) u32);
+/// A tile's allocation within its texture.
+pub struct TileId(pub u32);
 
 impl From<etagere::AllocId> for TileId {
     fn from(id: etagere::AllocId) -> Self {
@@ -813,26 +992,30 @@ impl From<TileId> for etagere::AllocId {
     }
 }
 
-pub(crate) struct PlatformInputHandler {
+/// The focused text input, as the platform sees it: what typed text, an
+/// input method's preedit and its candidate window's position go through.
+/// Each call reaches the element's [`InputHandler`] with its window.
+pub struct PlatformInputHandler {
     cx: AsyncWindowContext,
     handler: Box<dyn InputHandler>,
 }
 
-#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
 impl PlatformInputHandler {
+    /// Wraps an element's handler, to reach it through `cx`.
     pub fn new(cx: AsyncWindowContext, handler: Box<dyn InputHandler>) -> Self {
         Self { cx, handler }
     }
 
-    fn marked_text_range(&mut self) -> Option<Range<usize>> {
+    /// The input method's preedit, in UTF-16 offsets.
+    pub fn marked_text_range(&mut self) -> Option<Range<usize>> {
         self.cx
             .update(|window, cx| self.handler.marked_text_range(window, cx))
             .ok()
             .flatten()
     }
 
-    #[allow(dead_code)]
-    fn text_for_range(
+    /// The text in a UTF-16 range.
+    pub fn text_for_range(
         &mut self,
         range_utf16: Range<usize>,
         adjusted: &mut Option<Range<usize>>,
@@ -846,7 +1029,8 @@ impl PlatformInputHandler {
             .flatten()
     }
 
-    fn replace_text_in_range(&mut self, replacement_range: Option<Range<usize>>, text: &str) {
+    /// Types `text`, over `replacement_range` or the selection.
+    pub fn replace_text_in_range(&mut self, replacement_range: Option<Range<usize>>, text: &str) {
         self.cx
             .update(|window, cx| {
                 self.handler
@@ -855,6 +1039,7 @@ impl PlatformInputHandler {
             .ok();
     }
 
+    /// Sets the input method's preedit.
     pub fn replace_and_mark_text_in_range(
         &mut self,
         range_utf16: Option<Range<usize>>,
@@ -874,29 +1059,30 @@ impl PlatformInputHandler {
             .ok();
     }
 
-    fn unmark_text(&mut self) {
+    /// Commits the preedit as it is.
+    pub fn unmark_text(&mut self) {
         self.cx
             .update(|window, cx| self.handler.unmark_text(window, cx))
             .ok();
     }
 
-    fn bounds_for_range(&mut self, range_utf16: Range<usize>) -> Option<Bounds<Pixels>> {
+    /// Where a UTF-16 range of the text is, for the candidate window.
+    pub fn bounds_for_range(&mut self, range_utf16: Range<usize>) -> Option<Bounds<Pixels>> {
         self.cx
             .update(|window, cx| self.handler.bounds_for_range(range_utf16, window, cx))
             .ok()
             .flatten()
     }
 
-    #[allow(dead_code)]
-    fn apple_press_and_hold_enabled(&mut self) -> bool {
-        self.handler.apple_press_and_hold_enabled()
-    }
-
     pub(crate) fn dispatch_input(&mut self, input: &str, window: &mut Window, cx: &mut App) {
         self.handler.replace_text_in_range(None, input, window, cx);
     }
 
-    pub fn selected_bounds(&mut self, window: &mut Window, cx: &mut App) -> Option<Bounds<Pixels>> {
+    pub(crate) fn selected_bounds(
+        &mut self,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<Bounds<Pixels>> {
         let selection = self.handler.selected_text_range(true, window, cx)?;
         self.handler.bounds_for_range(
             if selection.reversed {
@@ -909,7 +1095,7 @@ impl PlatformInputHandler {
         )
     }
 
-    #[allow(unused)]
+    /// The character at a point in the window, in UTF-16 offsets.
     pub fn character_index_for_point(&mut self, point: Point<Pixels>) -> Option<usize> {
         self.cx
             .update(|window, cx| self.handler.character_index_for_point(point, window, cx))
@@ -1082,49 +1268,44 @@ pub struct WindowOptions {
     pub popup_anchor: Option<Bounds<Pixels>>,
 }
 
-/// The variables that can be configured when creating a new window
+/// A window to open, as the core passes it to [`Platform::open_window`]
+/// (from an app's [`WindowOptions`]).
 #[derive(Debug)]
-#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
-pub(crate) struct WindowParams {
+pub struct WindowParams {
+    /// Where it opens, and its size
     pub bounds: Bounds<Pixels>,
 
     /// The titlebar configuration of the window
-    #[cfg_attr(feature = "wayland", allow(dead_code))]
     pub titlebar: Option<TitlebarOptions>,
 
     /// The kind of window to create
-    #[allow(dead_code)]
     pub kind: WindowKind,
 
     /// Whether the window should be movable by the user
-    #[allow(dead_code)]
     pub is_movable: bool,
 
     /// Whether the window should be resizable by the user
-    #[allow(dead_code)]
     pub is_resizable: bool,
 
     /// Whether the window should be minimized by the user
-    #[allow(dead_code)]
     pub is_minimizable: bool,
 
-    #[allow(dead_code)]
+    /// Whether it takes keyboard focus when shown
     pub focus: bool,
 
-    #[allow(dead_code)]
+    /// Whether it's shown when created
     pub show: bool,
 
-    #[cfg_attr(feature = "wayland", allow(dead_code))]
+    /// The monitor to open it on
     pub display_id: Option<DisplayId>,
 
+    /// Its minimum size
     pub window_min_size: Option<Size<Pixels>>,
 
     /// Set before the window is announced, so the shell can match it to its app.
-    #[cfg_attr(not(feature = "wayland"), allow(dead_code))]
     pub app_id: Option<String>,
 
     /// The rectangle a popup opens from; see [`WindowOptions::popup_anchor`].
-    #[cfg_attr(not(feature = "wayland"), allow(dead_code))]
     pub popup_anchor: Option<Bounds<Pixels>>,
 }
 

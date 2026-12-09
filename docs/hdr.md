@@ -33,13 +33,13 @@ The research behind this is `docs/research/hdr-and-image-decoders.md`
 | `off` | always SDR |
 | `on` | HDR wherever the compositor and GPU can draw it: on NVIDIA's proprietary driver too, and on an SDR display (with no headroom, where everything should look exactly as with `off`: a check of the HDR path) |
 
-`RUST_LOG=skaero_core::platform=info` logs the policy (what the compositor
+`RUST_LOG=skaero_wayland=info` logs the policy (what the compositor
 offers, whether the frames can be HDR, the driver), what the compositor says
 about each window's display, and what each window is drawn in.
 
 ## How it works
 
-### Finding out what the display is (`platform/display_colour.rs`, `platform/wayland/colour.rs`)
+### Finding out what the display is (`skaero-wayland`: `display_colour.rs`, `wayland/colour.rs`)
 
 1. At start, Skaero binds `wp_color_manager_v1` (version 2 at most:
    Mutter 51's) and notes what it offers: parametric descriptions,
@@ -63,11 +63,11 @@ about each window's display, and what each window is drawn in.
 
 All of this is pure logic, tested in `display_colour.rs`.
 
-### Drawing HDR frames (`render/blade/`)
+### Drawing HDR frames (`skaero-render`)
 
 Skaero's windows don't use a Vulkan swapchain: frames are images the
 renderer draws into and hands to the compositor as dma-bufs (or copies into
-shared memory) (`render/blade/frames.rs`). So the research's
+shared memory) (`frames.rs`). So the research's
 `PASS_THROUGH` swapchain becomes, here, frames in DRM's
 **ABGR16161616F** (with alpha) and **XBGR16161616F** (without), which is
 Vulkan's `R16G16B16A16_SFLOAT`, with Skaero describing them itself: the
@@ -119,7 +119,7 @@ same model as GTK's, with no driver colour space involved.
 - The backdrop blur's dither, there to hide 8-bit banding, is left out in
   HDR, whose target is 16-bit.
 
-`render/colour.rs` mirrors the encoding and the output pass and tests them:
+`skaero-render`'s `colour.rs` mirrors the encoding and the output pass and tests them:
 any interface colour comes out as the light an SDR frame shows, at any
 alpha; HDR values past white and outside sRGB come back exactly.
 

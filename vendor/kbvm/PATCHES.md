@@ -12,7 +12,7 @@
 
 Skaero uses it, with the `compose` feature, instead of libxkbcommon. It is
 excluded from the workspace (its tests read data files the published crate
-doesn't ship) but built as `skaero-core`'s dependency.
+doesn't ship) but built as `skaero-wayland`'s dependency.
 
 ## Changes
 

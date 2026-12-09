@@ -1,6 +1,6 @@
-use crate::util::ResultExt;
 use anyhow::Context as _;
 use blade_graphics as gpu;
+use skaero_core::platform::ResultExt;
 use std::sync::Arc;
 
 pub struct BladeContext {

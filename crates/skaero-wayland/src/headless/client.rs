@@ -1,14 +1,16 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::util::ResultExt;
 use calloop::{EventLoop, LoopHandle};
+use skaero_core::platform::ResultExt;
 
-use crate::platform::LinuxClient;
-use crate::platform::{LinuxCommon, PlatformWindow};
-use crate::{
-    AnyWindowHandle, CursorStyle, DisplayId, LinuxKeyboardLayout, PlatformDisplay,
-    PlatformKeyboardLayout, WindowParams,
+use crate::LinuxClient;
+use crate::LinuxCommon;
+use crate::LinuxKeyboardLayout;
+use skaero_core::platform::PlatformWindow;
+use skaero_core::platform::WindowParams;
+use skaero_core::{
+    AnyWindowHandle, CursorStyle, DisplayId, PlatformDisplay, PlatformKeyboardLayout,
 };
 
 pub struct HeadlessClientState {
@@ -91,15 +93,15 @@ impl LinuxClient for HeadlessClient {
 
     fn reveal_path(&self, _path: std::path::PathBuf) {}
 
-    fn write_to_primary(&self, _item: crate::ClipboardItem) {}
+    fn write_to_primary(&self, _item: skaero_core::ClipboardItem) {}
 
-    fn write_to_clipboard(&self, _item: crate::ClipboardItem) {}
+    fn write_to_clipboard(&self, _item: skaero_core::ClipboardItem) {}
 
-    fn read_from_primary(&self) -> Option<crate::ClipboardItem> {
+    fn read_from_primary(&self) -> Option<skaero_core::ClipboardItem> {
         None
     }
 
-    fn read_from_clipboard(&self) -> Option<crate::ClipboardItem> {
+    fn read_from_clipboard(&self) -> Option<skaero_core::ClipboardItem> {
         None
     }
 

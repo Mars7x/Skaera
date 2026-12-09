@@ -1,14 +1,12 @@
-#[cfg(feature = "wayland")]
-pub(crate) mod blade;
 mod bounds_tree;
-/// The HDR output pass, mirrored from the shaders for tests.
-#[cfg(test)]
-mod colour;
 mod path_builder;
-mod scene;
+pub(crate) mod scene;
 mod svg_renderer;
 
 pub(crate) use bounds_tree::*;
 pub use path_builder::*;
-pub use scene::*;
+// The scene's types apps use; the rest of it, what the renderer reads, is
+// public at `skaero::platform`.
+pub(crate) use scene::*;
+pub use scene::{BorderStyle, DmaBufFrame, Path, TransformationMatrix};
 pub use svg_renderer::*;

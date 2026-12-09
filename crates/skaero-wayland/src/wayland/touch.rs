@@ -9,7 +9,7 @@
 //!
 //! Only the first finger down is followed; others are ignored until it lifts.
 
-use crate::{Pixels, Point, point, px};
+use skaero_core::{Pixels, Point, point, px};
 use std::time::{Duration, Instant};
 
 /// How far a finger may move and still tap, in logical pixels.
@@ -136,7 +136,7 @@ impl Touch {
 #[cfg(test)]
 mod tests {
     use super::{Gesture, LONG_PRESS, Touch};
-    use crate::{point, px};
+    use skaero_core::{point, px};
     use std::time::{Duration, Instant};
 
     #[test]
