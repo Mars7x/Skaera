@@ -14,14 +14,15 @@ use crate::focus::Ring;
 use crate::style::{Style, radius, size};
 use crate::window::{self, ButtonLayout, Look, WindowButton, perform};
 use skaera::prelude::*;
-use skaera::{
-    AnyElement, App, Div, SharedString, Stateful, StyleRefinement, Window, div, px,
-};
+use skaera::{AnyElement, App, Div, SharedString, Stateful, StyleRefinement, Window, div, px};
 use std::rc::Rc;
 
 /// How far the window buttons and [`HeaderBar::back`] are from the bar's
 /// edges, in points, as libadwaita's header bar has them.
 const EDGE_INSET: f32 = 6.;
+/// The room between the things on each side, as GTK's header bar spaces
+/// them.
+const SIDE_GAP: f32 = 6.;
 
 /// What a header's Close does instead of closing the window.
 type OnClose = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -29,14 +30,17 @@ type OnClose = Rc<dyn Fn(&mut Window, &mut App)>;
 /// A header bar: `HeaderBar::new(id).start(..).title(..).end(..)`.
 ///
 /// It's a row [`size::header_height`] tall, its children centred on its
-/// middle line, in this order: the window buttons GNOME puts at the start,
-/// [`HeaderBar::back`], the start content, the title (taking up the room
-/// between the start and the end, so the end keeps to the bar's end), the
-/// end content, then [`HeaderBar::trailing`] and the window buttons GNOME
-/// puts at the end. The row's padding and gaps are the app's to set, as on
-/// any element (it's [`Styled`]), but for its padding beside the window
-/// buttons and Back: six points, in every header, so they don't move
-/// between pages.
+/// middle line: at the start, the window buttons GNOME puts there,
+/// [`HeaderBar::back`] and the start content; the title, centred on the
+/// whole bar as GTK's are (it moves off the middle only where one side's
+/// content leaves it no room, and is cut short before either side is); at
+/// the end, the end content, [`HeaderBar::trailing`] and the window buttons
+/// GNOME puts there. A title is [`page_title`](crate::navigation::page_title),
+/// the same in every header: an app's name over its sidebar, a page's name
+/// over the page. The row's padding is the app's to set, as on any element
+/// (it's [`Styled`]), but for its padding beside the window buttons and
+/// Back: six points, in every header, so they don't move between pages.
+/// Its gap is the least room between the title and either side.
 ///
 /// A window split into panes, each with its own header (a sidebar's and a
 /// page's), shows the start buttons in the first and the end buttons in the
@@ -120,9 +124,8 @@ impl HeaderBar {
         self
     }
 
-    /// The title, between the start and the end. It's given the room
-    /// between them, at its start: centre it there, or fill it, as it
-    /// likes.
+    /// The title, centred on the bar: a [`page_title`](crate::navigation::page_title)
+    /// for text, or a widget such as a [`ViewSwitcher`](crate::ViewSwitcher).
     pub fn title(mut self, child: impl IntoElement) -> Self {
         self.title = Some(child.into_any_element());
         self
@@ -256,25 +259,42 @@ impl RenderOnce for HeaderBar {
         });
         let start: Vec<AnyElement> = start.into_iter().chain(back).collect();
         let (at_start, at_end) = (!start.is_empty(), !end.is_empty());
-        // The title takes the room between the start and the end, so the
-        // end keeps to the bar's end however wide the title is.
-        let title = div().flex_1().min_w_0().flex().items_center();
+        // The two sides share the room the title leaves equally (from no
+        // width, never under their content's), so the title sits on the
+        // bar's middle, as GTK's centre box has it.
+        let side = || div().flex_1().flex().items_center().gap(px(SIDE_GAP));
+        let start_side = side()
+            .when(!start.is_empty(), |side| side.child(group(start)))
+            .children(self.start);
+        let end_side = side()
+            .justify_end()
+            .children(self.end)
+            .when(has_end, |side| {
+                // The trailing element eight points from the first button:
+                // the group's gap and its own margin.
+                let trailing = self.trailing.map(|trailing| {
+                    div()
+                        .flex_none()
+                        .mr(px(4.))
+                        .child(trailing)
+                        .into_any_element()
+                });
+                side.child(group(trailing.into_iter().chain(end).collect()))
+            });
+        let title = div()
+            .flex_shrink()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .children(self.title);
         self.base
             .when(at_start, |bar| bar.pl(px(EDGE_INSET)))
             .when(at_end, |bar| bar.pr(px(EDGE_INSET)))
             .child(window::drag_area(self.id))
-            .when(!start.is_empty(), |bar| bar.child(group(start)))
-            .children(self.start)
-            .child(title.children(self.title))
-            .children(self.end)
-            .when(has_end, |bar| {
-                // The trailing element eight points from the first button:
-                // the group's gap and its own margin.
-                let trailing = self
-                    .trailing
-                    .map(|trailing| div().flex_none().mr(px(4.)).child(trailing).into_any_element());
-                bar.child(group(trailing.into_iter().chain(end).collect()))
-            })
+            .child(start_side)
+            .child(title)
+            .child(end_side)
     }
 }
 
@@ -403,7 +423,11 @@ mod tests {
                 cx.set_global(TitlebarAction::parse(setting));
             });
             double_click(window, at);
-            assert_eq!(actions(window), done.into_iter().collect::<Vec<_>>(), "{setting}");
+            assert_eq!(
+                actions(window),
+                done.into_iter().collect::<Vec<_>>(),
+                "{setting}"
+            );
         }
     }
 
@@ -422,9 +446,7 @@ mod tests {
     }
 
     #[skaera::test]
-    fn a_control_in_the_header_moves_the_window_but_never_double_clicks(
-        cx: &mut TestAppContext,
-    ) {
+    fn a_control_in_the_header_moves_the_window_but_never_double_clicks(cx: &mut TestAppContext) {
         let window = open(cx, "appmenu:close");
         let back = window.debug_bounds("back").unwrap().center();
         double_click(window, back);
@@ -553,7 +575,7 @@ mod tests {
     }
 
     impl Render for Page {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             div().size_full().child(
                 HeaderBar::new("header")
                     .px(px(self.padding))
@@ -564,7 +586,14 @@ mod tests {
                             .debug_selector(|| "back".into())
                             .size(px(36.)),
                     )
-                    .title("Library"),
+                    .title(crate::navigation::page_title(
+                        "title",
+                        "Library",
+                        cx.global::<Style>(),
+                    ))
+                    .end(div().id("search").size(px(36.)))
+                    .end(div().id("sort").size(px(36.)))
+                    .end(div().id("add").size(px(36.))),
             )
         }
     }
@@ -592,6 +621,13 @@ mod tests {
             let close = window.debug_bounds("close-window").unwrap();
             assert_eq!(back.left() - bar.left(), px(EDGE_INSET), "{padding}");
             assert_eq!(bar.right() - close.right(), px(EDGE_INSET), "{padding}");
+            // The title on the bar's middle, though more is at its end
+            // than at its start.
+            let title = window.debug_bounds("title").unwrap();
+            assert!(
+                (f32::from(title.center().x) - f32::from(bar.center().x)).abs() < 1.,
+                "{title:?} in {bar:?}"
+            );
             placed.push((back, close));
         }
         assert_eq!(placed[0], placed[1]);

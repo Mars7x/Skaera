@@ -278,7 +278,6 @@ pub fn page_title(
         .role(skaera::Role::Heading)
         .aria_level(1)
         .aria_label(title.clone())
-        .flex_1()
         .min_w_0()
         .flex()
         .justify_center()

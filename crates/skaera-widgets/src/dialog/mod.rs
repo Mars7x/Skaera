@@ -64,6 +64,8 @@ pub const PADDING: f32 = space::XL;
 pub const MARGIN: f32 = space::M;
 /// How far a sheet stops short of the window's top.
 pub const SHEET_GAP: f32 = 64.;
+/// How much of its own colour a frosted dialog lays over the blur.
+const DIALOG_GLASS_TINT: f32 = 0.78;
 
 type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 
@@ -884,7 +886,10 @@ impl RenderOnce for Dialog {
                 .rounded(px(radius::SURFACE))
                 .shadow(vec![shadow(&style)]);
             if frosted {
-                card.glass(style.main)
+                // Frosted, but more of its own colour than a menu's glass: a
+                // dialog is large and sits over the art's hard edges, which
+                // at half tint showed through as a light line along its top.
+                card.glass(style.main).bg(style.main.opacity(DIALOG_GLASS_TINT))
             } else {
                 // The page's own dark colour, so the cards and rows in it
                 // sit lighter, as on the page.
