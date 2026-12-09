@@ -27,6 +27,12 @@ use super::{Stateful, StatefulInteractiveElement};
 /// The delay before showing the loading state.
 pub const LOADING_DELAY: Duration = Duration::from_millis(200);
 
+/// Whether a picture that took `waited` to arrive fades in: only after a
+/// wait worth seeing. One ready sooner shows at once, with what it's in.
+fn fades_in(waited: Duration) -> bool {
+    waited > LOADING_DELAY
+}
+
 /// How far outside the visible area (the content mask) a picture starts
 /// decoding, so it's ready as it scrolls in.
 const PREFETCH_MARGIN: Pixels = px(256.);
@@ -495,8 +501,15 @@ impl Element for Img {
                                             state.last_frame_time.map(|shown| shown + delay);
                                     }
                                 }
-                                // Arrived after loading: it fades in.
-                                if state.started_loading.take().is_some()
+                                // Arrived after a wait worth seeing: it fades
+                                // in. One ready within LOADING_DELAY (decoded
+                                // afresh at a new size, say) shows at once, as
+                                // part of what it's in, fading in with a
+                                // popover rather than after it.
+                                if state
+                                    .started_loading
+                                    .take()
+                                    .is_some_and(|(started, _)| fades_in(started.elapsed()))
                                     && self.style.fade_in.is_some()
                                     && cx.animations_enabled()
                                 {
@@ -868,6 +881,14 @@ mod tests {
                     .child(img(self.image.clone()).id("animated").size(px(50.))),
             )
         }
+    }
+
+    #[test]
+    fn a_picture_fades_in_only_after_a_wait_worth_seeing() {
+        // Decoded afresh as a popover opens: it comes with the popover.
+        assert!(!super::fades_in(Duration::from_millis(40)));
+        // Fetched from afar: it fades in over what stood in for it.
+        assert!(super::fades_in(Duration::from_millis(600)));
     }
 
     #[skaera::test]
