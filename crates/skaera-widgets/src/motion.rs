@@ -569,7 +569,9 @@ impl Element for Layer {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let (faded, offset) = (self.faded(), self.offset);
+        let faded = self.faded();
+        // By whole pixels, as everything that moves (`pixels::whole`).
+        let offset = self.offset.map(|distance| crate::pixels::whole(distance, window));
         let child = &mut self.child;
         window.with_inert(self.inert, |window| {
             window.with_element_offset(offset, |window| {

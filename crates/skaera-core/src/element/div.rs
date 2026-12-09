@@ -1640,6 +1640,13 @@ impl Element for Div {
                     return hitbox;
                 }
 
+                // Scrolled by whole device pixels: text is drawn on whole
+                // pixels, so scrolled a fraction of one, rows and their
+                // fills moved while their text didn't, and it shimmered
+                // against them as the scroll eased.
+                let scale = window.scale_factor();
+                let scroll_offset =
+                    scroll_offset.map(|distance| px((f32::from(distance) * scale).round() / scale));
                 window.with_element_offset(scroll_offset, |window| {
                     for child in &mut self.children {
                         child.prepaint(window, cx);

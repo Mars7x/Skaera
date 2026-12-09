@@ -967,7 +967,8 @@ impl RenderOnce for Dialog {
             } else {
                 1. - eased
             };
-            let card = card.top(px(sunk * (height - SHEET_GAP)));
+            // By whole pixels, as everything that moves (`pixels::whole`).
+            let card = card.top(crate::pixels::whole(px(sunk * (height - SHEET_GAP)), window));
             motion::layer(
                 scrim
                     .opacity(eased)

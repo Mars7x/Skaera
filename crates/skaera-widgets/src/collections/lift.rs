@@ -82,7 +82,8 @@ impl Element for Lift {
         if moving {
             next_frame(window);
         }
-        let offset = skaera::point(px(0.), px(-LIFT * t));
+        // By whole pixels, as everything that moves (`pixels::whole`).
+        let offset = skaera::point(px(0.), crate::pixels::whole(px(-LIFT * t), window));
         let child = &mut self.child;
         window.with_element_offset(offset, |window| child.prepaint(window, cx));
         (hitbox, t)
