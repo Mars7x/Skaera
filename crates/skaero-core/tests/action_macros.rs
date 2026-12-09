@@ -4,7 +4,6 @@ extern crate skaero_core as skaero;
 
 use skaero::{Action, actions};
 use skaero_macros::register_action;
-use schemars::JsonSchema;
 use serde::Deserialize;
 
 #[test]
@@ -18,7 +17,7 @@ fn test_action_macros() {
         ]
     );
 
-    #[derive(PartialEq, Clone, Deserialize, JsonSchema, Action)]
+    #[derive(PartialEq, Clone, Deserialize, Action)]
     #[action(namespace = test_only)]
     #[serde(deny_unknown_fields)]
     struct AnotherAction;

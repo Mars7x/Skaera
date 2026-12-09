@@ -6,7 +6,7 @@
 //!
 //! - [`Platform`]: the app's side of the desktop: its event loop and
 //!   executors ([`PlatformDispatcher`]), windows, displays, the clipboard,
-//!   file choosers and opening links, credentials, the keyboard layout
+//!   file choosers and opening links, the keyboard layout
 //!   ([`PlatformKeyboardLayout`], [`PlatformKeyboardMapper`]) and the text
 //!   system ([`PlatformTextSystem`]).
 //! - [`PlatformWindow`]: one window: its size and state, the input it
@@ -31,27 +31,23 @@
 //! so on) are defined here too and re-exported at the crate root, where
 //! apps name them; the traits and the renderer's types are only here.
 
-mod app_menu;
 mod display_colour;
 mod keyboard;
 #[cfg(any(test, feature = "test-support"))]
 mod test;
 
 use crate::{
-    Action, AnyWindowHandle, App, AsyncWindowContext, BackgroundExecutor, Bounds, Capslock,
+    AnyWindowHandle, App, AsyncWindowContext, BackgroundExecutor, Bounds, Capslock,
     DEFAULT_WINDOW_SIZE, DevicePixels, Font, FontId, FontMetrics, FontRun, ForegroundExecutor,
-    GlyphId, GpuSpecs, ImageSource, Keymap, LineLayout, Modifiers, Pixels, PlatformInput, Point,
-    RenderImage, ShapedGlyph, ShapedRun, SharedString, Size, SvgRenderer, SystemWindowTab, Task,
-    TaskLabel, Window, WindowControlArea, hash, point, px, size,
+    GlyphId, GpuSpecs, ImageSource, LineLayout, Modifiers, Pixels, PlatformInput, Point,
+    RenderImage, ShapedGlyph, ShapedRun, SharedString, Size, SvgRenderer, TaskLabel, Window,
+    WindowControlArea, hash, point, px, size,
 };
 use anyhow::Result;
 use async_task::Runnable;
 use futures::channel::oneshot;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
-use schemars::JsonSchema;
-use seahash::SeaHasher;
 use serde::{Deserialize, Serialize};
-use smallvec::SmallVec;
 use std::borrow::Cow;
 use std::hash::{Hash, Hasher};
 use std::time::{Duration, Instant};
@@ -63,16 +59,14 @@ use std::{
     sync::Arc,
 };
 use strum::EnumIter;
-use uuid::Uuid;
 
-pub use app_menu::*;
 pub use display_colour::DisplayColour;
 pub use keyboard::*;
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) use test::*;
 
 #[cfg(any(test, feature = "test-support"))]
-pub use test::{TestDispatcher, TestScreenCaptureSource, TestScreenCaptureStream};
+pub use test::TestDispatcher;
 
 // The renderer's side of the seam, defined with the scene and the text
 // system they belong to.
@@ -85,8 +79,8 @@ pub use crate::util::ResultExt;
 pub use crate::{app::RenderImageParams, render::RenderSvgParams, window::DispatchEventResult};
 
 /// The app's side of the desktop, which the core runs an app on: the event
-/// loop and executors, windows and displays, the clipboard, file choosers,
-/// links and credentials. Skaero's is `skaero-wayland`'s; tests run on the
+/// loop and executors, windows and displays, the clipboard, file choosers
+/// and links. Skaero's is `skaero-wayland`'s; tests run on the
 /// core's test platform.
 pub trait Platform: 'static {
     /// The executor for work off the main thread.
@@ -101,17 +95,8 @@ pub trait Platform: 'static {
     fn run(&self, on_finish_launching: Box<dyn 'static + FnOnce()>);
     /// Stops the event loop.
     fn quit(&self);
-    /// Quits and starts the app again (`binary_path`, or the running
-    /// executable).
-    fn restart(&self, binary_path: Option<PathBuf>);
     /// Brings the app forward.
     fn activate(&self, ignoring_other_apps: bool);
-    /// Hides the app (macOS legacy; a no-op on Linux).
-    fn hide(&self);
-    /// Hides other apps (macOS legacy; a no-op on Linux).
-    fn hide_other_apps(&self);
-    /// Shows other apps again (macOS legacy; a no-op on Linux).
-    fn unhide_other_apps(&self);
 
     /// The monitors.
     fn displays(&self) -> Vec<Rc<dyn PlatformDisplay>>;
@@ -122,23 +107,6 @@ pub trait Platform: 'static {
     /// The app's windows front to back, where the platform knows.
     fn window_stack(&self) -> Option<Vec<AnyWindowHandle>> {
         None
-    }
-
-    /// Whether screens can be captured (never, in Skaero).
-    fn is_screen_capture_supported(&self) -> bool {
-        false
-    }
-    /// The screens that can be captured.
-    fn screen_capture_sources(
-        &self,
-    ) -> oneshot::Receiver<anyhow::Result<Vec<Rc<dyn ScreenCaptureSource>>>> {
-        let (sources_tx, sources_rx) = oneshot::channel();
-        sources_tx
-            .send(Err(anyhow::anyhow!(
-                "Skaero does not support screen capture"
-            )))
-            .ok();
-        sources_rx
     }
 
     /// Opens a window for `handle`.
@@ -159,8 +127,6 @@ pub trait Platform: 'static {
     fn open_url(&self, url: &str);
     /// Called with links the app is asked to open.
     fn on_open_urls(&self, callback: Box<dyn FnMut(Vec<String>)>);
-    /// Registers the app for a URL scheme.
-    fn register_url_scheme(&self, url: &str) -> Task<Result<()>>;
 
     /// Asks the user for files or folders to open (the desktop's file
     /// chooser).
@@ -174,8 +140,6 @@ pub trait Platform: 'static {
         directory: &Path,
         suggested_name: Option<&str>,
     ) -> oneshot::Receiver<Result<Option<PathBuf>>>;
-    /// Whether one file chooser can pick files and folders together.
-    fn can_select_mixed_files_and_dirs(&self) -> bool;
     /// Shows a file in the file manager.
     fn reveal_path(&self, path: &Path);
     /// Opens a file in the app the desktop picks for it.
@@ -186,47 +150,15 @@ pub trait Platform: 'static {
     /// Called when the app is started again while it runs.
     fn on_reopen(&self, callback: Box<dyn FnMut()>);
 
-    /// Sets the app's menus.
-    fn set_menus(&self, menus: Vec<Menu>, keymap: &Keymap);
-    /// The app's menus as set.
-    fn get_menus(&self) -> Option<Vec<OwnedMenu>> {
-        None
-    }
-
-    /// Sets a dock menu (macOS legacy).
-    fn set_dock_menu(&self, menu: Vec<MenuItem>, keymap: &Keymap);
-    /// Runs a dock menu item (macOS legacy).
-    fn perform_dock_menu_action(&self, _action: usize) {}
-    /// Adds a file to the desktop's recent files.
-    fn add_recent_document(&self, _path: &Path) {}
-    /// Updates a jump list (Windows legacy).
-    fn update_jump_list(
-        &self,
-        _menus: Vec<MenuItem>,
-        _entries: Vec<SmallVec<[PathBuf; 2]>>,
-    ) -> Vec<SmallVec<[PathBuf; 2]>> {
-        Vec::new()
-    }
-    /// Called with an app menu item's action.
-    fn on_app_menu_action(&self, callback: Box<dyn FnMut(&dyn Action)>);
-    /// Called before an app menu opens.
-    fn on_will_open_app_menu(&self, callback: Box<dyn FnMut()>);
-    /// Called to ask whether an app menu item is enabled.
-    fn on_validate_app_menu_command(&self, callback: Box<dyn FnMut(&dyn Action) -> bool>);
-
     /// The platform's name in logs ("Wayland", "Headless").
     fn compositor_name(&self) -> &'static str {
         ""
     }
     /// The running app's executable.
     fn app_path(&self) -> Result<PathBuf>;
-    /// An executable shipped beside the app's own.
-    fn path_for_auxiliary_executable(&self, name: &str) -> Result<PathBuf>;
 
     /// Sets the pointer's shape.
     fn set_cursor_style(&self, style: CursorStyle);
-    /// Whether scrollbars hide when not in use.
-    fn should_auto_hide_scrollbars(&self) -> bool;
 
     /// Sets the primary selection (middle-click paste).
     fn write_to_primary(&self, item: ClipboardItem);
@@ -236,13 +168,6 @@ pub trait Platform: 'static {
     fn read_from_primary(&self) -> Option<ClipboardItem>;
     /// The clipboard's contents.
     fn read_from_clipboard(&self) -> Option<ClipboardItem>;
-
-    /// Stores a password in the desktop's keyring.
-    fn write_credentials(&self, url: &str, username: &str, password: &[u8]) -> Task<Result<()>>;
-    /// Reads a password from the desktop's keyring.
-    fn read_credentials(&self, url: &str) -> Task<Result<Option<(String, Vec<u8>)>>>;
-    /// Removes a password from the desktop's keyring.
-    fn delete_credentials(&self, url: &str) -> Task<Result<()>>;
 
     /// The keyboard layout in use.
     fn keyboard_layout(&self) -> Box<dyn PlatformKeyboardLayout>;
@@ -256,10 +181,6 @@ pub trait Platform: 'static {
 pub trait PlatformDisplay: Send + Sync + Debug {
     /// Get the ID for this display
     fn id(&self) -> DisplayId;
-
-    /// Returns a stable identifier for this display that can be persisted and used
-    /// across system restarts.
-    fn uuid(&self) -> Result<Uuid>;
 
     /// Get the bounds for this display
     fn bounds(&self) -> Bounds<Pixels>;
@@ -275,43 +196,6 @@ pub trait PlatformDisplay: Send + Sync + Debug {
         Bounds::new(origin, clipped_window_size)
     }
 }
-
-/// Metadata for a given [ScreenCaptureSource]
-#[derive(Clone)]
-pub struct SourceMetadata {
-    /// Opaque identifier of this screen.
-    pub id: u64,
-    /// Human-readable label for this source.
-    pub label: Option<SharedString>,
-    /// Whether this source is the main display.
-    pub is_main: Option<bool>,
-    /// Video resolution of this source.
-    pub resolution: Size<DevicePixels>,
-}
-
-/// A source of on-screen video content that can be captured.
-pub trait ScreenCaptureSource {
-    /// Returns metadata for this source.
-    fn metadata(&self) -> Result<SourceMetadata>;
-
-    /// Start capture video from this source, invoking the given callback
-    /// with each frame.
-    fn stream(
-        &self,
-        foreground_executor: &ForegroundExecutor,
-        frame_callback: Box<dyn Fn(ScreenCaptureFrame) + Send>,
-    ) -> oneshot::Receiver<Result<Box<dyn ScreenCaptureStream>>>;
-}
-
-/// A video stream captured from a screen.
-pub trait ScreenCaptureStream {
-    /// Returns metadata for this source.
-    fn metadata(&self) -> Result<SourceMetadata>;
-}
-
-/// A frame of video captured from a screen. Empty: Skaero doesn't capture
-/// screens.
-pub struct ScreenCaptureFrame(pub ());
 
 /// An opaque identifier for a hardware display
 #[derive(PartialEq, Eq, Hash, Copy, Clone)]
@@ -599,44 +483,6 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     /// The atlas its glyphs, icons and pictures are rasterized into,
     /// which the scene's sprites point into.
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas>;
-
-    // macOS specific methods
-    /// Its title (macOS legacy).
-    fn get_title(&self) -> String {
-        String::new()
-    }
-    /// Native tabs (macOS legacy).
-    fn tabbed_windows(&self) -> Option<Vec<SystemWindowTab>> {
-        None
-    }
-    /// Whether native tabs show (macOS legacy).
-    fn tab_bar_visible(&self) -> bool {
-        false
-    }
-    /// Marks it edited (macOS legacy).
-    fn set_edited(&mut self, _edited: bool) {}
-    /// Opens the emoji picker (macOS legacy).
-    fn show_character_palette(&self) {}
-    /// Acts on a title bar double click (macOS legacy).
-    fn titlebar_double_click(&self) {}
-    /// Native tabs (macOS legacy).
-    fn on_move_tab_to_new_window(&self, _callback: Box<dyn FnMut()>) {}
-    /// Native tabs (macOS legacy).
-    fn on_merge_all_windows(&self, _callback: Box<dyn FnMut()>) {}
-    /// Native tabs (macOS legacy).
-    fn on_select_previous_tab(&self, _callback: Box<dyn FnMut()>) {}
-    /// Native tabs (macOS legacy).
-    fn on_select_next_tab(&self, _callback: Box<dyn FnMut()>) {}
-    /// Native tabs (macOS legacy).
-    fn on_toggle_tab_bar(&self, _callback: Box<dyn FnMut()>) {}
-    /// Native tabs (macOS legacy).
-    fn merge_all_windows(&self) {}
-    /// Native tabs (macOS legacy).
-    fn move_tab_to_new_window(&self) {}
-    /// Native tabs (macOS legacy).
-    fn toggle_window_tab_overview(&self) {}
-    /// Native tabs (macOS legacy).
-    fn set_tabbing_identifier(&self, _identifier: Option<String>) {}
 
     // Linux specific methods
     /// Its bounds inside client-side decorations' shadow.
@@ -1201,15 +1047,6 @@ pub trait InputHandler: 'static {
         window: &mut Window,
         cx: &mut App,
     ) -> Option<usize>;
-
-    /// Allows a given input context to opt into getting raw key repeats instead of
-    /// sending these to the platform.
-    /// TODO: Ideally we should be able to set ApplePressAndHoldEnabled in NSUserDefaults
-    /// (which is how iTerm does it) but it doesn't seem to work for me.
-    #[allow(dead_code)]
-    fn apple_press_and_hold_enabled(&mut self) -> bool {
-        true
-    }
 }
 
 /// The variables that can be configured when creating a new window
@@ -1257,9 +1094,6 @@ pub struct WindowOptions {
     /// Whether to use client or server side decorations. Wayland only
     /// Note that this may be ignored.
     pub window_decorations: Option<WindowDecorations>,
-
-    /// Tab group name, allows opening the window as a native tab on macOS 10.12+. Windows with the same tabbing identifier will be grouped together.
-    pub tabbing_identifier: Option<String>,
 
     /// For a popup, the rectangle in its parent it opens from: below it,
     /// right edges aligned, flipped above only when the screen has no room.
@@ -1364,7 +1198,6 @@ impl Default for WindowOptions {
             app_id: None,
             window_min_size: None,
             window_decorations: None,
-            tabbing_identifier: None,
             popup_anchor: None,
         }
     }
@@ -1526,11 +1359,6 @@ impl PromptButton {
         PromptButton::Cancel(label.into())
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn is_cancel(&self) -> bool {
-        matches!(self, PromptButton::Cancel(_))
-    }
-
     /// Returns the label of the button
     pub fn label(&self) -> &SharedString {
         match self {
@@ -1552,7 +1380,7 @@ impl From<&str> for PromptButton {
 }
 
 /// The style of the cursor (pointer)
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema, Default)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum CursorStyle {
     /// The default cursor
     #[default]
@@ -1708,7 +1536,6 @@ impl ClipboardItem {
     }
 
     /// If this item is one ClipboardEntry::String, returns its metadata.
-    #[allow(dead_code)]
     pub fn metadata(&self) -> Option<&String> {
         match self.entries().first() {
             Some(ClipboardEntry::String(clipboard_string)) if self.entries.len() == 1 => {
@@ -1943,13 +1770,6 @@ impl ClipboardString {
         self.metadata
             .as_ref()
             .and_then(|m| serde_json::from_str(m).ok())
-    }
-
-    #[allow(dead_code)]
-    pub(crate) fn text_hash(text: &str) -> u64 {
-        let mut hasher = SeaHasher::new();
-        text.hash(&mut hasher);
-        hasher.finish()
     }
 }
 

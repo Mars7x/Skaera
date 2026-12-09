@@ -2,19 +2,16 @@ use crate::register_action::generate_register_action;
 use proc_macro::TokenStream;
 use proc_macro2::Ident;
 use quote::quote;
-use syn::{Data, DeriveInput, LitStr, Token, parse::ParseStream};
+use syn::{Data, DeriveInput, LitStr, Token};
 
 pub(crate) fn derive_action(input: TokenStream) -> TokenStream {
     let input = syn::parse_macro_input!(input as DeriveInput);
 
     let struct_name = &input.ident;
     let mut name_argument = None;
-    let mut deprecated_aliases = Vec::new();
     let mut no_json = false;
     let mut no_register = false;
     let mut namespace = None;
-    let mut deprecated = None;
-    let mut doc_str: Option<String> = None;
 
     /*
     *
@@ -50,54 +47,16 @@ pub(crate) fn derive_action(input: TokenStream) -> TokenStream {
                         return Err(meta.error("'no_register' argument specified multiple times"));
                     }
                     no_register = true;
-                } else if meta.path.is_ident("deprecated_aliases") {
-                    if !deprecated_aliases.is_empty() {
-                        return Err(
-                            meta.error("'deprecated_aliases' argument specified multiple times")
-                        );
-                    }
-                    meta.input.parse::<Token![=]>()?;
-                    // Parse array of string literals
-                    let content;
-                    syn::bracketed!(content in meta.input);
-                    let aliases = content.parse_terminated(
-                        |input: ParseStream| input.parse::<LitStr>(),
-                        Token![,],
-                    )?;
-                    deprecated_aliases.extend(aliases.into_iter().map(|lit| lit.value()));
-                } else if meta.path.is_ident("deprecated") {
-                    if deprecated.is_some() {
-                        return Err(meta.error("'deprecated' argument specified multiple times"));
-                    }
-                    meta.input.parse::<Token![=]>()?;
-                    let lit: LitStr = meta.input.parse()?;
-                    deprecated = Some(lit.value());
                 } else {
                     return Err(meta.error(format!(
                         "'{:?}' argument not recognized, expected \
-                        'namespace', 'no_json', 'no_register, 'deprecated_aliases', or 'deprecated'",
+                        'name', 'namespace', 'no_json' or 'no_register'",
                         meta.path
                     )));
                 }
                 Ok(())
             })
             .unwrap_or_else(|e| panic!("in #[action] attribute: {}", e));
-        } else if attr.path().is_ident("doc") {
-            use syn::{Expr::Lit, ExprLit, Lit::Str, Meta, MetaNameValue};
-            if let Meta::NameValue(MetaNameValue {
-                value:
-                    Lit(ExprLit {
-                        lit: Str(ref lit_str),
-                        ..
-                    }),
-                ..
-            }) = attr.meta
-            {
-                let doc = lit_str.value();
-                let doc_str = doc_str.get_or_insert_default();
-                doc_str.push_str(doc.trim());
-                doc_str.push('\n');
-            }
         }
     }
 
@@ -125,32 +84,6 @@ pub(crate) fn derive_action(input: TokenStream) -> TokenStream {
         quote! { Ok(Box::new(Self)) }
     } else {
         quote! { Ok(Box::new(skaero::private::serde_json::from_value::<Self>(_value)?)) }
-    };
-
-    let json_schema_fn_body = if no_json || is_unit_struct {
-        quote! { None }
-    } else {
-        quote! { Some(<Self as skaero::private::schemars::JsonSchema>::json_schema(_generator)) }
-    };
-
-    let deprecated_aliases_fn_body = if deprecated_aliases.is_empty() {
-        quote! { &[] }
-    } else {
-        let aliases = deprecated_aliases.iter();
-        quote! { &[#(#aliases),*] }
-    };
-
-    let deprecation_fn_body = if let Some(message) = deprecated {
-        quote! { Some(#message) }
-    } else {
-        quote! { None }
-    };
-
-    let documentation_fn_body = if let Some(doc) = doc_str {
-        let doc = doc.trim();
-        quote! { Some(#doc) }
-    } else {
-        quote! { None }
     };
 
     let registration = if no_register {
@@ -187,24 +120,6 @@ pub(crate) fn derive_action(input: TokenStream) -> TokenStream {
 
             fn build(_value: skaero::private::serde_json::Value) -> skaero::Result<Box<dyn skaero::Action>> {
                 #build_fn_body
-            }
-
-            fn action_json_schema(
-                _generator: &mut skaero::private::schemars::SchemaGenerator,
-            ) -> Option<skaero::private::schemars::Schema> {
-                #json_schema_fn_body
-            }
-
-            fn deprecated_aliases() -> &'static [&'static str] {
-                #deprecated_aliases_fn_body
-            }
-
-            fn deprecation_message() -> Option<&'static str> {
-                #deprecation_fn_body
-            }
-
-            fn documentation() -> Option<&'static str> {
-                #documentation_fn_body
             }
         }
     })

@@ -31,10 +31,6 @@ pub(crate) fn generate_register_action(type_name: &Ident) -> TokenStream2 {
                         name: <#type_name as skaero::Action>::name_for_type(),
                         type_id: ::std::any::TypeId::of::<#type_name>(),
                         build: <#type_name as skaero::Action>::build,
-                        json_schema: <#type_name as skaero::Action>::action_json_schema,
-                        deprecated_aliases: <#type_name as skaero::Action>::deprecated_aliases(),
-                        deprecation_message: <#type_name as skaero::Action>::deprecation_message(),
-                        documentation: <#type_name as skaero::Action>::documentation(),
                     }
                 }
 

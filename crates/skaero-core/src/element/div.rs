@@ -84,33 +84,9 @@ impl<T: 'static> DragMoveEvent<T> {
 }
 
 impl Interactivity {
-    /// Create an `Interactivity`, capturing the caller location in debug mode.
-    #[cfg(any(feature = "inspector", debug_assertions))]
-    #[track_caller]
-    pub fn new() -> Interactivity {
-        Interactivity {
-            source_location: Some(core::panic::Location::caller()),
-            ..Default::default()
-        }
-    }
-
-    /// Create an `Interactivity`, capturing the caller location in debug mode.
-    #[cfg(not(any(feature = "inspector", debug_assertions)))]
+    /// Create an `Interactivity`.
     pub fn new() -> Interactivity {
         Interactivity::default()
-    }
-
-    /// Gets the source location of construction. Returns `None` when not in debug mode.
-    pub fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
-        #[cfg(any(feature = "inspector", debug_assertions))]
-        {
-            self.source_location
-        }
-
-        #[cfg(not(any(feature = "inspector", debug_assertions)))]
-        {
-            None
-        }
     }
 
     /// Bind the given callback to the mouse down event for the given mouse button, during the bubble phase
@@ -1530,20 +1506,6 @@ pub struct DivFrameState {
     child_layout_ids: SmallVec<[LayoutId; 2]>,
 }
 
-/// Interactivity state displayed an manipulated in the inspector.
-#[derive(Clone)]
-pub struct DivInspectorState {
-    /// The inspected element's base style. This is used for both inspecting and modifying the
-    /// state. In the future it will make sense to separate the read and write, possibly tracking
-    /// the modifications.
-    #[cfg(any(feature = "inspector", debug_assertions))]
-    pub base_style: Box<StyleRefinement>,
-    /// Inspects the bounds of the element.
-    pub bounds: Bounds<Pixels>,
-    /// Size of the children of the element, or `bounds.size` if it has no children.
-    pub content_size: Size<Pixels>,
-}
-
 impl Styled for Div {
     fn style(&mut self) -> &mut StyleRefinement {
         &mut self.interactivity.base_style
@@ -1571,7 +1533,7 @@ impl Element for Div {
     }
 
     fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
-        self.interactivity.source_location()
+        None
     }
 
     fn a11y_role(&self) -> Option<accesskit::Role> {
@@ -1843,9 +1805,6 @@ pub struct Interactivity {
     pub(crate) aria_sort: Option<accesskit::SortDirection>,
     pub(crate) aria_hidden: Option<bool>,
 
-    #[cfg(any(feature = "inspector", debug_assertions))]
-    pub(crate) source_location: Option<&'static core::panic::Location<'static>>,
-
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) debug_selector: Option<String>,
 }
@@ -1860,23 +1819,6 @@ impl Interactivity {
         cx: &mut App,
         f: impl FnOnce(Style, &mut Window, &mut App) -> LayoutId,
     ) -> LayoutId {
-        #[cfg(any(feature = "inspector", debug_assertions))]
-        window.with_inspector_state(
-            _inspector_id,
-            cx,
-            |inspector_state: &mut Option<DivInspectorState>, _window| {
-                if let Some(inspector_state) = inspector_state {
-                    self.base_style = inspector_state.base_style.clone();
-                } else {
-                    *inspector_state = Some(DivInspectorState {
-                        base_style: self.base_style.clone(),
-                        bounds: Default::default(),
-                        content_size: Default::default(),
-                    })
-                }
-            },
-        );
-
         window.with_optional_element_state::<InteractiveElementState, _>(
             global_id,
             |element_state, window| {
@@ -1959,18 +1901,6 @@ impl Interactivity {
     ) -> R {
         self.content_size = content_size;
 
-        #[cfg(any(feature = "inspector", debug_assertions))]
-        window.with_inspector_state(
-            _inspector_id,
-            cx,
-            |inspector_state: &mut Option<DivInspectorState>, _window| {
-                if let Some(inspector_state) = inspector_state {
-                    inspector_state.bounds = bounds;
-                    inspector_state.content_size = content_size;
-                }
-            },
-        );
-
         if let Some(focus_handle) = self.tracked_focus_handle.as_ref() {
             window.set_focus_handle(focus_handle, cx);
 
@@ -2010,7 +1940,7 @@ impl Interactivity {
                     window.with_content_mask(
                         style.overflow_mask(bounds, window.rem_size()),
                         |window| {
-                            let hitbox = if self.should_insert_hitbox(&style, window, cx) {
+                            let hitbox = if self.should_insert_hitbox(&style) {
                                 Some(window.insert_hitbox(bounds, self.hitbox_behavior))
                             } else {
                                 None
@@ -2027,7 +1957,7 @@ impl Interactivity {
         )
     }
 
-    fn should_insert_hitbox(&self, style: &Style, window: &Window, cx: &App) -> bool {
+    fn should_insert_hitbox(&self, style: &Style) -> bool {
         self.hitbox_behavior != HitboxBehavior::Normal
             || self.window_control.is_some()
             || style.mouse_cursor.is_some()
@@ -2045,7 +1975,6 @@ impl Interactivity {
             || self.drag_listener.is_some()
             || !self.drop_listeners.is_empty()
             || self.tooltip_builder.is_some()
-            || window.is_inspector_picking(cx)
     }
 
     fn clamp_scroll_position(
@@ -2066,7 +1995,7 @@ impl Interactivity {
                 .tracked_scroll_handle
                 .as_ref()
                 .map(|handle| handle.0.borrow_mut());
-            if let Some(mut scroll_handle_state) = tracked_scroll_handle.as_deref_mut() {
+            if let Some(scroll_handle_state) = tracked_scroll_handle.as_deref_mut() {
                 scroll_handle_state.overflow = style.overflow;
                 scroll_to_bottom = mem::take(&mut scroll_handle_state.scroll_to_bottom);
             }
@@ -2246,11 +2175,6 @@ impl Interactivity {
                                 |window| {
                                     window.with_tab_group(tab_group, |window| {
                                         if let Some(hitbox) = hitbox {
-                                            #[cfg(debug_assertions)]
-                                            self.paint_debug_info(
-                                                global_id, hitbox, &style, window, cx,
-                                            );
-
                                             if let Some(drag) = cx.active_drag.as_ref() {
                                                 if let Some(mouse_cursor) = drag.cursor_style {
                                                     window.set_window_cursor_style(mouse_cursor);
@@ -2300,14 +2224,7 @@ impl Interactivity {
 
                                         f(&style, window, cx);
 
-                                        if let Some(_hitbox) = hitbox {
-                                            #[cfg(any(feature = "inspector", debug_assertions))]
-                                            window.insert_inspector_hitbox(
-                                                _hitbox.id,
-                                                _inspector_id,
-                                                cx,
-                                            );
-
+                                        if hitbox.is_some() {
                                             if let Some(group) = self.group.as_ref() {
                                                 GroupHitboxes::pop(group, cx);
                                             }
@@ -2322,123 +2239,6 @@ impl Interactivity {
                 ((), element_state)
             },
         );
-    }
-
-    #[cfg(debug_assertions)]
-    fn paint_debug_info(
-        &self,
-        global_id: Option<&GlobalElementId>,
-        hitbox: &Hitbox,
-        style: &Style,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        use crate::{BorderStyle, TextAlign};
-
-        if let Some(global_id) = global_id
-            && (style.debug || style.debug_below || cx.has_global::<crate::DebugBelow>())
-            && hitbox.is_hovered(window)
-        {
-            const FONT_SIZE: crate::Pixels = crate::Pixels(10.);
-            let element_id = format!("{:?}", global_id);
-            let str_len = element_id.len();
-
-            let render_debug_text = |window: &mut Window| {
-                if let Some(text) = window
-                    .text_system()
-                    .shape_text(
-                        element_id.into(),
-                        FONT_SIZE,
-                        &[window.text_style().to_run(str_len)],
-                        None,
-                        None,
-                    )
-                    .ok()
-                    .and_then(|mut text| text.pop())
-                {
-                    text.paint(hitbox.origin, FONT_SIZE, TextAlign::Left, None, window, cx)
-                        .ok();
-
-                    let text_bounds = crate::Bounds {
-                        origin: hitbox.origin,
-                        size: text.size(FONT_SIZE),
-                    };
-                    if let Some(location) = self.source_location
-                        && text_bounds.contains(&window.mouse_position())
-                        && window.modifiers().secondary()
-                    {
-                        let secondary_held = window.modifiers().secondary();
-                        window.on_key_event({
-                            move |e: &crate::ModifiersChangedEvent, _phase, window, _cx| {
-                                if e.modifiers.secondary() != secondary_held
-                                    && text_bounds.contains(&window.mouse_position())
-                                {
-                                    window.refresh();
-                                }
-                            }
-                        });
-
-                        let was_hovered = hitbox.is_hovered(window);
-                        let current_view = window.current_view();
-                        window.on_mouse_event({
-                            let hitbox = hitbox.clone();
-                            move |_: &MouseMoveEvent, phase, window, cx| {
-                                if phase == DispatchPhase::Capture {
-                                    let hovered = hitbox.is_hovered(window);
-                                    if hovered != was_hovered {
-                                        cx.notify(current_view)
-                                    }
-                                }
-                            }
-                        });
-
-                        window.on_mouse_event({
-                            let hitbox = hitbox.clone();
-                            move |e: &crate::MouseDownEvent, phase, window, cx| {
-                                if text_bounds.contains(&e.position)
-                                    && phase.capture()
-                                    && hitbox.is_hovered(window)
-                                {
-                                    cx.stop_propagation();
-                                    let Ok(dir) = std::env::current_dir() else {
-                                        return;
-                                    };
-
-                                    eprintln!(
-                                        "This element was created at:\n{}:{}:{}",
-                                        dir.join(location.file()).to_string_lossy(),
-                                        location.line(),
-                                        location.column()
-                                    );
-                                }
-                            }
-                        });
-                        window.paint_quad(crate::outline(
-                            crate::Bounds {
-                                origin: hitbox.origin
-                                    + crate::point(crate::px(0.), FONT_SIZE - px(2.)),
-                                size: crate::Size {
-                                    width: text_bounds.size.width,
-                                    height: crate::px(1.),
-                                },
-                            },
-                            crate::red(),
-                            BorderStyle::default(),
-                        ))
-                    }
-                }
-            };
-
-            window.with_text_style(
-                Some(crate::TextStyleRefinement {
-                    color: Some(crate::red()),
-                    line_height: Some(FONT_SIZE.into()),
-                    background_color: Some(crate::white()),
-                    ..Default::default()
-                }),
-                render_debug_text,
-            )
-        }
     }
 
     fn paint_mouse_listeners(
@@ -3825,7 +3625,7 @@ impl ScrollHandle {
     /// Set the offset explicitly. The offset is the distance from the top left of the
     /// parent container to the top left of the first child.
     /// As you scroll further down the offset becomes more negative.
-    pub fn set_offset(&self, mut position: Point<Pixels>) {
+    pub fn set_offset(&self, position: Point<Pixels>) {
         let state = self.0.borrow();
         *state.offset.borrow_mut() = position;
     }

@@ -1,12 +1,8 @@
 use derive_more::{Deref, DerefMut};
 
 use crate::util::arc_cow::ArcCow;
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::{
-    borrow::{Borrow, Cow},
-    sync::Arc,
-};
+use std::{borrow::Borrow, sync::Arc};
 
 /// A shared string is an immutable string that can be cheaply cloned in Skaero
 /// tasks. Essentially an abstraction over an `Arc<str>` and `&'static str`,
@@ -27,20 +23,6 @@ impl SharedString {
     /// Get a &str from the underlying string.
     pub fn as_str(&self) -> &str {
         &self.0
-    }
-}
-
-impl JsonSchema for SharedString {
-    fn inline_schema() -> bool {
-        String::inline_schema()
-    }
-
-    fn schema_name() -> Cow<'static, str> {
-        String::schema_name()
-    }
-
-    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        String::json_schema(generator)
     }
 }
 

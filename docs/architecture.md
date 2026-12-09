@@ -26,14 +26,14 @@ Blade).
 | Folder | What's in it |
 | --- | --- |
 | `app/` | `App`, entities and their contexts (`Context`, `AsyncApp`, `TestAppContext`), globals, subscriptions, and assets with their cache |
-| `window/` | `Window`: the frame cycle, focus, hit testing, painting calls, prompts, the inspector and the accessibility tree (`a11y.rs`) |
+| `window/` | `Window`: the frame cycle, focus, hit testing, painting calls, prompts and the accessibility tree (`a11y.rs`) |
 | `element/` | The `Element` trait, views (`view.rs`), the element arena, and the elements: `div`, `img`, `svg`, `canvas`, text, lists, `anchored`, `deferred`, animation, scroll shadows and the mouse-wheel glide and touchpad fling (`wheel_motion.rs`) |
 | `style/` | `Style` and the `Styled` builder methods, colours, and the default colours (`skaero::colors`) |
 | `layout/` | Geometry (`Pixels`, `Point`, `Bounds` and the rest) and the taffy layout engine |
 | `text/` | The text system: fonts, shaping, line layout and wrapping, `SharedString`, and the cosmic-text backend (`cosmic.rs`) |
 | `render/` | The `Scene` a frame paints into and its primitives, its bounds tree, path building and SVG rasterizing |
 | `input/` | Actions, keymaps and key dispatch, keystrokes, input events, the text-input handler and tab stops |
-| `platform/` | The seam, public as `skaero::platform` (`mod.rs`): the platform and renderer traits and the types they pass; app menus, keyboard layouts, what a window's display can show (`display_colour.rs`: `DisplayColour`), and the test platform (`test/`) that `TestAppContext` runs on |
+| `platform/` | The seam, public as `skaero::platform` (`mod.rs`): the platform and renderer traits and the types they pass; keyboard layouts, what a window's display can show (`display_colour.rs`: `DisplayColour`), and the test platform (`test/`) that `TestAppContext` runs on |
 | `images/` | The shared loader `img()` uses: decoding at the size shown, off the main thread and in sandboxed workers (the decoders are `skaero-decode`'s, re-exported here with `skaero::sandbox`), and a cache with a memory budget (`docs/images.md`) |
 | `executor/` | The foreground and background executors (a platform's `PlatformDispatcher` runs their tasks) |
 | `util/` | Helpers carried from Zed: `collections`, `sum_tree`, `Refineable`, `ArcCow` and logging |
@@ -42,7 +42,7 @@ Blade).
 root, so everything is `skaero::Window`, `skaero::div`, `skaero::Bounds`
 and so on, whatever folder it lives in. The modules apps reach by path are
 `skaero::prelude`, `skaero::sandbox`, `skaero::colors`, `skaero::collections`,
-`skaero::sum_tree`, `skaero::inspector_reflection` and, with
+`skaero::sum_tree` and, with
 `test-support`, `skaero::test`. `skaero::platform` is for platform and
 renderer crates rather than apps; its app-facing types (window options,
 cursors, the clipboard's items) are at the root as well, and the rest only
@@ -61,7 +61,7 @@ The core drives an app through traits a platform implements, all in
 them):
 
 - `Platform`: the event loop and executors (`PlatformDispatcher`),
-  windows and displays, the clipboard, file choosers, links, credentials,
+  windows and displays, the clipboard, file choosers, links,
   the keyboard layout and the text system (`PlatformTextSystem`;
   `CosmicTextSystem` is the core's, on cosmic-text, for any platform to
   use).
@@ -94,7 +94,7 @@ Wayland's dma-buf formats, so a trait there would only add a layer.
 | `skaero-wayland/src/` | What's in it |
 | --- | --- |
 | `lib.rs` | `current_platform`: Wayland, or headless |
-| `linux/` | What Wayland and headless share: `LinuxPlatform` (the `Platform` on a `LinuxClient`), the calloop dispatcher, xkb, the desktop portal and the keyring |
+| `linux/` | What Wayland and headless share: `LinuxPlatform` (the `Platform` on a `LinuxClient`), the calloop dispatcher, xkb and the desktop portal |
 | `wayland/` | The Wayland client and windows: input, touch, clipboard, cursors, and colour management (`colour.rs`) |
 | `display_colour.rs` | The HDR decisions: the compositor's description of a display, and the `DisplayColour` it makes, under the policy (`docs/hdr.md`) |
 | `headless/` | The platform with no compositor, which opens no windows |

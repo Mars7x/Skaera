@@ -233,10 +233,9 @@ Everything else it uses goes through portals or needs nothing:
 | What | How |
 | --- | --- |
 | Open and save dialogs | the FileChooser portal (`ashpd`) |
-| Opening links and files in other apps | the OpenURI portal, falling back to `xdg-open` |
+| Opening links and files in other apps | the OpenURI portal |
 | Dark style, accent colour, cursor blink, contrast | the Settings portal |
 | Dragging files out | the FileTransfer portal (document portal) |
-| Stored secrets | `oo7`, which uses the Secret portal in a sandbox |
 | Screen readers | the accessibility bus, which Flatpak proxies by default |
 | The clipboard, cursors, IME | Wayland (cursor shapes by name, with `wp_cursor_shape_v1`) |
 | Fonts, keyboard layouts | the runtime (and `/run/host/fonts`) |

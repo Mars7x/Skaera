@@ -10,7 +10,6 @@
 //! platform (drawing with `skaero-render`). The seam between them is
 //! [`skaero::platform`](platform).
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 pub use skaero_core::*;
@@ -92,10 +91,5 @@ impl Application {
     /// The app's text system.
     pub fn text_system(&self) -> Arc<TextSystem> {
         self.0.text_system()
-    }
-
-    /// An executable shipped beside the app's own.
-    pub fn path_for_auxiliary_executable(&self, name: &str) -> Result<PathBuf> {
-        self.0.path_for_auxiliary_executable(name)
     }
 }

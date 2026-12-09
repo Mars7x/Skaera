@@ -14,5 +14,6 @@ trimmed"), so nothing comes from blade on crates.io.
 - `src/` is upstream's, unchanged.
 - `Cargo.toml` is written by hand: `blade-graphics` by path
   (`../blade-graphics`), the workspace's versions spelled out, and
-  `publish = false`.
+  `publish = false`. Upstream's `log` dependency is left out, as `src/`
+  never uses it.
 - Upstream's `README.md` and `Cargo.lock` are not included.

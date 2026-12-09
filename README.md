@@ -10,7 +10,7 @@ The crates:
 | --- | --- | --- |
 | `skaero` | `crates/skaero/` | What apps depend on: the core at `skaero::...`, the widgets at `skaero::widgets::...`, and `skaero::Application`, which runs the app on the Wayland platform |
 | `skaero-core` | `crates/skaero-core/` | The toolkit: app, windows, elements, layout, text, the scene a frame paints into, and the seam a platform and renderer plug into, `skaero::platform` (was `gpui`), with Zed's helpers as modules (`collections`, `sum_tree`, `Refineable`, and `util`'s `ArcCow` and logging) |
-| `skaero-wayland` | `crates/skaero-wayland/` | The platform: Wayland windows, input, clipboard, drag and drop and colour management, the desktop portal and keyring, and a headless fallback, behind the core's platform traits |
+| `skaero-wayland` | `crates/skaero-wayland/` | The platform: Wayland windows, input, clipboard, drag and drop and colour management, the desktop portal, and a headless fallback, behind the core's platform traits |
 | `skaero-render` | `crates/skaero-render/` | The renderer: draws a scene with Vulkan through Blade into frames handed to the compositor as dma-bufs, in SDR or HDR, with the backdrop blur and the texture atlas |
 | `skaero-macros` | `crates/skaero-macros/` | The procedural macros (was `gpui_macros`), with `#[derive(Refineable)]` |
 | `skaero-decode` | `crates/skaero-decode/` | Picture decoding with no UI dependencies, and the sandboxed worker processes it runs in (`skaero::sandbox`; `docs/sandboxing.md`) |
@@ -55,6 +55,24 @@ backends are gone, with the `x11`, `macos-blade`, `screen-capture`,
 stays, for `Application::headless` and for running without a Wayland display.
 The core's examples left are `backdrop_blur`, `text_input` and
 `window_shadow`, now in `examples/` with the widgets'.
+
+**Kept to what Skiff and Aera use**: what gpui carried for other platforms
+or for Zed alone is gone. From the platform traits and `App` and `Window`:
+screen capture, app and dock menus (`Menu`, `MenuItem`, `OsMenu`), jump
+lists and recent documents, hiding apps, macOS's native window tabs
+(`SystemWindowTab`, `WindowOptions::tabbing_identifier`), the edited mark
+and character palette, restarting (`App::restart`, `on_app_restart`), URL
+scheme registration, the keyring (`write_credentials` and its kin, with
+`oo7`), `path_for_auxiliary_executable`, a display's UUID and
+`ElementId::Uuid` (with `uuid`). The inspector and its `inspector` feature
+(with `#[derive_inspector_reflection]` and `skaero::inspector_reflection`),
+and the `debug`/`debug_below` outlines; `Element`'s methods still take an
+`InspectorElementId`, always `None`, so apps' elements keep their
+signatures. Actions lose their JSON schemas (`schemars` and every
+`JsonSchema` derive), deprecated aliases and documentation; key bindings
+their `KeyBindingMetaIndex`. The list's scrollbar helpers, the test
+contexts' `notifications`, `events` and `condition` helpers (with
+`postage`), and other functions nothing called are gone too.
 
 **Wayland**
 - Native file drag and drop, both ways: `wl_data_device.start_drag` with the
@@ -130,8 +148,7 @@ radius however little of it shows, rather than having them squeezed to the
 part that shows. The rectangle still clips in the vertex stage; every Blade
 fragment shader (quads, shadows, underlines, sprites, paths, backdrops,
 dma-buf frames) multiplies in the antialiased coverage of the rounded shape,
-at no cost where the mask is square. Metal and DirectX keep rectangular
-clipping (the HLSL structs carry the new fields). `ContentMask::new(bounds)`
+at no cost where the mask is square. `ContentMask::new(bounds)`
 makes a square mask and `ContentMask::rounded(bounds, radii)` a rounded one;
 struct literals need `corner_radii` and `corner_bounds` (or
 `..Default::default()`).
@@ -164,7 +181,7 @@ and mixes it back in, between two halves of the main pass, so the cost follows
 the elements' area (tens of microseconds for a screen of badges; nothing on
 frames without backdrops). The blur works in half floats and its result is
 dithered by half a level as it's written to the 8-bit frame, so a blur of a
-smooth backdrop doesn't band. Metal and DirectX leave the backdrop unblurred.
+smooth backdrop doesn't band.
 `cargo run -p skaero-examples --example backdrop_blur` shows it.
 
 **Glass and the desktop's blur**: `.glass(tint)` is frosted glass with
@@ -175,8 +192,7 @@ compositor to blur the desktop behind it, in its rounded shape, so glass over
 the desktop shows it blurred (`ext-background-effect-v1`, GNOME 51; KDE's
 blur too). A `Blurred` window's blurred area takes the corners of the first
 visible quad covering it, its background; `Window::set_background_corner_radius`
-overrides them. Bindings for the protocol are made in the fork, as its
-`wayland-protocols` predates it.
+overrides them.
 
 **A text field** (`skaero::widgets::TextInput`, in `skaero-widgets`'
 `text_input.rs`, on the core's public input API): one line, complete
@@ -227,8 +243,8 @@ plane layout and only the memory types the buffer allows
 (`vendor/blade-graphics/src/vulkan/dma_buf.rs`). Its `PATCHES.md` lists every
 change.
 
-**kbvm**: one `Ok(counter)` typed in `xkb/diagnostic.rs`, made ambiguous by
-`log`'s `From<fmt::Error>` impls.
+**kbvm**: its X11 and RMLVO registry modules, which only features Skaero
+never enables built, are gone (`vendor/kbvm/PATCHES.md`).
 
 **Images** (`docs/images.md`): `img()` loads paths, embedded assets and
 `Image`s through a shared loader: decoded off the main thread at the size
@@ -314,9 +330,8 @@ skaero = { git = "https://github.com/Mars7x/skaero", rev = "<commit>" }
 ```
 
 Its features: `test-support` (test contexts,
-`#[skaero::test]` and the widgets' test helpers), `frozen-clock` (motion's
-clock stands still until a test moves it on; for tests only) and
-`inspector`.
+`#[skaero::test]` and the widgets' test helpers) and `frozen-clock`
+(motion's clock stands still until a test moves it on; for tests only).
 
 ## Building and testing
 

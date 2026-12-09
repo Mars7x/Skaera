@@ -57,7 +57,7 @@ impl CosmicTextSystem {
     /// A text system with the system's fonts loaded.
     pub fn new() -> Self {
         // todo(linux) make font loading non-blocking
-        let mut font_system = FontSystem::new();
+        let font_system = FontSystem::new();
 
         Self(RwLock::new(CosmicTextSystemState {
             font_system,
@@ -233,15 +233,9 @@ impl CosmicTextSystemState {
                 .get_font(font_id)
                 .context("Could not load font")?;
 
-            // HACK: To let the storybook run and render Windows caption icons. We should actually do better font fallback.
-            let allowed_bad_font_names = [
-                "SegoeFluentIcons", // NOTE: Segoe fluent icons postscript name is inconsistent
-                "Segoe Fluent Icons",
-            ];
-
-            if font.as_swash().charmap().map('m') == 0
-                && !allowed_bad_font_names.contains(&postscript_name.as_str())
-            {
+            // A face with no glyph for 'm' (a symbol or icon font) is no
+            // use for text, so it's dropped.
+            if font.as_swash().charmap().map('m') == 0 {
                 self.font_system.db_mut().remove_face(font.id());
                 continue;
             };
@@ -429,7 +423,10 @@ impl CosmicTextSystemState {
             }
             let is_emoji = loaded_font.is_known_emoji_font;
 
-            // HACK: Prevent crash caused by variation selectors.
+            // Workaround, from gpui: a variation selector after an emoji
+            // shapes to glyph 3 of the emoji font, which crashed when
+            // rasterized, so it's left out (it draws nothing). It can go
+            // once a variation selector shapes to no glyph in cosmic-text.
             if glyph.glyph_id == 3 && is_emoji {
                 continue;
             }

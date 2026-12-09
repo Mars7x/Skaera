@@ -368,7 +368,7 @@ impl Element for Img {
     }
 
     fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
-        self.interactivity.source_location()
+        None
     }
 
     fn request_layout(

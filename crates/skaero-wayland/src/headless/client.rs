@@ -9,9 +9,7 @@ use crate::LinuxCommon;
 use crate::LinuxKeyboardLayout;
 use skaero_core::platform::PlatformWindow;
 use skaero_core::platform::WindowParams;
-use skaero_core::{
-    AnyWindowHandle, CursorStyle, DisplayId, PlatformDisplay, PlatformKeyboardLayout,
-};
+use skaero_core::{AnyWindowHandle, CursorStyle, PlatformDisplay, PlatformKeyboardLayout};
 
 pub struct HeadlessClientState {
     pub(crate) _loop_handle: LoopHandle<'static, HeadlessClient>,
@@ -60,10 +58,6 @@ impl LinuxClient for HeadlessClient {
     }
 
     fn primary_display(&self) -> Option<Rc<dyn PlatformDisplay>> {
-        None
-    }
-
-    fn display(&self, _id: DisplayId) -> Option<Rc<dyn PlatformDisplay>> {
         None
     }
 

@@ -1283,7 +1283,6 @@ impl PlatformWindow for WaylandWindow {
         state.display.as_ref().map(|(id, display)| {
             Rc::new(WaylandDisplay {
                 id: id.clone(),
-                name: display.name.clone(),
                 bounds: display.bounds.to_pixels(state.scale),
             }) as Rc<dyn PlatformDisplay>
         })

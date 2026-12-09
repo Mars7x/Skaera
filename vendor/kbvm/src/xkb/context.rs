@@ -97,7 +97,7 @@ pub struct Context {
     pub(crate) max_runtime: u64,
     #[cfg_attr(not(feature = "compose"), allow(dead_code))]
     pub(crate) max_compose_rules: u64,
-    #[cfg_attr(not(feature = "registry"), allow(dead_code))]
+    #[allow(dead_code)]
     pub(crate) load_extra_rules: bool,
     pub(crate) env: Environment,
 }

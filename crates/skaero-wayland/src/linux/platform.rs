@@ -1,7 +1,6 @@
 use std::{
     env,
     path::{Path, PathBuf},
-    process::Command,
     rc::Rc,
     sync::Arc,
 };
@@ -22,10 +21,9 @@ use skaero_core::platform::ResultExt as _;
 use crate::LinuxDispatcher;
 use skaero_core::platform::{Platform, PlatformTextSystem, PlatformWindow, WindowParams};
 use skaero_core::{
-    Action, AnyWindowHandle, BackgroundExecutor, Capslock, ClipboardItem, CursorStyle, DisplayId,
-    ForegroundExecutor, Keymap, Keystroke, Menu, MenuItem, Modifiers, OwnedMenu, PathPromptOptions,
-    Pixels, PlatformDisplay, PlatformKeyboardLayout, PlatformKeyboardMapper, Point, Result, Task,
-    WindowAppearance, px,
+    AnyWindowHandle, BackgroundExecutor, Capslock, ClipboardItem, CursorStyle, ForegroundExecutor,
+    Keystroke, Modifiers, PathPromptOptions, Pixels, PlatformDisplay, PlatformKeyboardLayout,
+    PlatformKeyboardMapper, Point, Result, WindowAppearance, px,
 };
 
 pub(crate) const SCROLL_LINES: f32 = 3.0;
@@ -34,7 +32,6 @@ pub(crate) const SCROLL_LINES: f32 = 3.0;
 // Taken from https://github.com/GNOME/gtk/blob/main/gtk/gtksettings.c#L320
 pub(crate) const DOUBLE_CLICK_INTERVAL: Duration = Duration::from_millis(400);
 pub(crate) const DOUBLE_CLICK_DISTANCE: Pixels = px(5.0);
-pub(crate) const KEYRING_LABEL: &str = "zed-github-account";
 
 /// The startup notification token a launcher passed in `var`
 /// (`XDG_ACTIVATION_TOKEN`). Handed out once, so only
@@ -56,8 +53,6 @@ pub trait LinuxClient {
     fn with_common<R>(&self, f: impl FnOnce(&mut LinuxCommon) -> R) -> R;
     fn keyboard_layout(&self) -> Box<dyn PlatformKeyboardLayout>;
     fn displays(&self) -> Vec<Rc<dyn PlatformDisplay>>;
-    #[allow(unused)]
-    fn display(&self, id: DisplayId) -> Option<Rc<dyn PlatformDisplay>>;
     fn primary_display(&self) -> Option<Rc<dyn PlatformDisplay>>;
 
     fn open_window(
@@ -88,9 +83,6 @@ pub(crate) struct PlatformHandlers {
     pub(crate) open_urls: Option<Box<dyn FnMut(Vec<String>)>>,
     pub(crate) quit: Option<Box<dyn FnMut()>>,
     pub(crate) reopen: Option<Box<dyn FnMut()>>,
-    pub(crate) app_menu_action: Option<Box<dyn FnMut(&dyn Action)>>,
-    pub(crate) will_open_app_menu: Option<Box<dyn FnMut()>>,
-    pub(crate) validate_app_menu_command: Option<Box<dyn FnMut(&dyn Action) -> bool>>,
     pub(crate) keyboard_layout_change: Option<Box<dyn FnMut()>>,
 }
 
@@ -101,10 +93,8 @@ pub(crate) struct LinuxCommon {
     pub(crate) appearance: WindowAppearance,
     /// How the desktop blinks a text caret.
     pub(crate) cursor_blink: skaero_core::CursorBlink,
-    pub(crate) auto_hide_scrollbars: bool,
     pub(crate) callbacks: PlatformHandlers,
     pub(crate) signal: LoopSignal,
-    pub(crate) menus: Vec<OwnedMenu>,
 }
 
 impl LinuxCommon {
@@ -124,10 +114,8 @@ impl LinuxCommon {
             text_system,
             appearance: WindowAppearance::Light,
             cursor_blink: skaero_core::CursorBlink::default(),
-            auto_hide_scrollbars: false,
             callbacks,
             signal,
-            menus: Vec::new(),
         };
 
         (common, main_receiver)
@@ -185,70 +173,8 @@ impl<C: LinuxClient + 'static> Platform for LinuxPlatform<C> {
         self.0.compositor_name()
     }
 
-    fn restart(&self, binary_path: Option<PathBuf>) {
-        use std::os::unix::process::CommandExt as _;
-
-        // get the process id of the current process
-        let app_pid = std::process::id().to_string();
-        // get the path to the executable
-        let app_path = if let Some(path) = binary_path {
-            path
-        } else {
-            match self.app_path() {
-                Ok(path) => path,
-                Err(err) => {
-                    log::error!("Failed to get app path: {:?}", err);
-                    return;
-                }
-            }
-        };
-
-        log::info!("Restarting process, using app path: {:?}", app_path);
-
-        // Script to wait for the current process to exit and then restart the app.
-        let script = format!(
-            r#"
-            while kill -0 {pid} 2>/dev/null; do
-                sleep 0.1
-            done
-
-            {app_path}
-            "#,
-            pid = app_pid,
-            app_path = app_path.display()
-        );
-
-        #[allow(
-            clippy::disallowed_methods,
-            reason = "We are restarting ourselves, using std command thus is fine"
-        )]
-        let restart_process = Command::new("/usr/bin/env")
-            .arg("bash")
-            .arg("-c")
-            .arg(script)
-            .process_group(0)
-            .spawn();
-
-        match restart_process {
-            Ok(_) => self.quit(),
-            Err(e) => log::error!("failed to spawn restart script: {:?}", e),
-        }
-    }
-
     fn activate(&self, _ignoring_other_apps: bool) {
         log::info!("activate is not implemented on Linux, ignoring the call")
-    }
-
-    fn hide(&self) {
-        log::info!("hide is not implemented on Linux, ignoring the call")
-    }
-
-    fn hide_other_apps(&self) {
-        log::info!("hide_other_apps is not implemented on Linux, ignoring the call")
-    }
-
-    fn unhide_other_apps(&self) {
-        log::info!("unhide_other_apps is not implemented on Linux, ignoring the call")
     }
 
     fn primary_display(&self) -> Option<Rc<dyn PlatformDisplay>> {
@@ -400,11 +326,6 @@ impl<C: LinuxClient + 'static> Platform for LinuxPlatform<C> {
         done_rx
     }
 
-    fn can_select_mixed_files_and_dirs(&self) -> bool {
-        // org.freedesktop.portal.FileChooser only supports "pick files" and "pick directories".
-        false
-    }
-
     fn reveal_path(&self, path: &Path) {
         self.0.reveal_path(path.to_owned());
     }
@@ -439,122 +360,14 @@ impl<C: LinuxClient + 'static> Platform for LinuxPlatform<C> {
         });
     }
 
-    fn on_app_menu_action(&self, callback: Box<dyn FnMut(&dyn Action)>) {
-        self.0.with_common(|common| {
-            common.callbacks.app_menu_action = Some(callback);
-        });
-    }
-
-    fn on_will_open_app_menu(&self, callback: Box<dyn FnMut()>) {
-        self.0.with_common(|common| {
-            common.callbacks.will_open_app_menu = Some(callback);
-        });
-    }
-
-    fn on_validate_app_menu_command(&self, callback: Box<dyn FnMut(&dyn Action) -> bool>) {
-        self.0.with_common(|common| {
-            common.callbacks.validate_app_menu_command = Some(callback);
-        });
-    }
-
     fn app_path(&self) -> Result<PathBuf> {
         // get the path of the executable of the current process
         let app_path = env::current_exe()?;
         Ok(app_path)
     }
 
-    fn set_menus(&self, menus: Vec<Menu>, _keymap: &Keymap) {
-        self.0.with_common(|common| {
-            common.menus = menus.into_iter().map(|menu| menu.owned()).collect();
-        })
-    }
-
-    fn get_menus(&self) -> Option<Vec<OwnedMenu>> {
-        self.0.with_common(|common| Some(common.menus.clone()))
-    }
-
-    fn set_dock_menu(&self, _menu: Vec<MenuItem>, _keymap: &Keymap) {
-        // todo(linux)
-    }
-
-    fn path_for_auxiliary_executable(&self, _name: &str) -> Result<PathBuf> {
-        Err(anyhow::Error::msg(
-            "Platform<LinuxPlatform>::path_for_auxiliary_executable is not implemented yet",
-        ))
-    }
-
     fn set_cursor_style(&self, style: CursorStyle) {
         self.0.set_cursor_style(style)
-    }
-
-    fn should_auto_hide_scrollbars(&self) -> bool {
-        self.0.with_common(|common| common.auto_hide_scrollbars)
-    }
-
-    fn write_credentials(&self, url: &str, username: &str, password: &[u8]) -> Task<Result<()>> {
-        let url = url.to_string();
-        let username = username.to_string();
-        let password = password.to_vec();
-        self.background_executor().spawn(async move {
-            let keyring = oo7::Keyring::new().await?;
-            keyring.unlock().await?;
-            keyring
-                .create_item(
-                    KEYRING_LABEL,
-                    &vec![("url", &url), ("username", &username)],
-                    password,
-                    true,
-                )
-                .await?;
-            Ok(())
-        })
-    }
-
-    fn read_credentials(&self, url: &str) -> Task<Result<Option<(String, Vec<u8>)>>> {
-        let url = url.to_string();
-        self.background_executor().spawn(async move {
-            let keyring = oo7::Keyring::new().await?;
-            keyring.unlock().await?;
-
-            let items = keyring.search_items(&vec![("url", &url)]).await?;
-
-            for item in items.into_iter() {
-                if item.label().await.is_ok_and(|label| label == KEYRING_LABEL) {
-                    let attributes = item.attributes().await?;
-                    let username = attributes
-                        .get("username")
-                        .context("Cannot find username in stored credentials")?;
-                    item.unlock().await?;
-                    let secret = item.secret().await?;
-
-                    // we lose the zeroizing capabilities at this boundary,
-                    // a current limitation Skaero's credentials api
-                    return Ok(Some((username.to_string(), secret.to_vec())));
-                } else {
-                    continue;
-                }
-            }
-            Ok(None)
-        })
-    }
-
-    fn delete_credentials(&self, url: &str) -> Task<Result<()>> {
-        let url = url.to_string();
-        self.background_executor().spawn(async move {
-            let keyring = oo7::Keyring::new().await?;
-            keyring.unlock().await?;
-
-            let items = keyring.search_items(&vec![("url", &url)]).await?;
-
-            for item in items.into_iter() {
-                if item.label().await.is_ok_and(|label| label == KEYRING_LABEL) {
-                    item.delete().await?;
-                    return Ok(());
-                }
-            }
-
-            Ok(())
-        })
     }
 
     fn window_appearance(&self) -> WindowAppearance {
@@ -563,10 +376,6 @@ impl<C: LinuxClient + 'static> Platform for LinuxPlatform<C> {
 
     fn cursor_blink(&self) -> skaero_core::CursorBlink {
         self.0.with_common(|common| common.cursor_blink)
-    }
-
-    fn register_url_scheme(&self, _: &str) -> Task<anyhow::Result<()>> {
-        Task::ready(Err(anyhow!("register_url_scheme unimplemented")))
     }
 
     fn write_to_primary(&self, item: ClipboardItem) {
@@ -584,8 +393,6 @@ impl<C: LinuxClient + 'static> Platform for LinuxPlatform<C> {
     fn read_from_clipboard(&self) -> Option<ClipboardItem> {
         self.0.read_from_clipboard()
     }
-
-    fn add_recent_document(&self, _path: &Path) {}
 }
 
 pub(crate) fn open_uri_internal(
@@ -634,7 +441,6 @@ pub(crate) fn reveal_path_internal(
         .detach();
 }
 
-#[allow(unused)]
 pub(crate) fn is_within_click_distance(a: Point<Pixels>, b: Point<Pixels>) -> bool {
     let diff = a - b;
     diff.x.abs() <= DOUBLE_CLICK_DISTANCE && diff.y.abs() <= DOUBLE_CLICK_DISTANCE

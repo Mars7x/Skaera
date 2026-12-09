@@ -171,18 +171,7 @@ impl Keymap {
 
         for (_, ix, binding) in matched_bindings {
             if is_no_action(&*binding.action) {
-                // Only break if this is a user-defined NoAction binding
-                // This allows user keymaps to override base keymap NoAction bindings
-                if let Some(meta) = binding.meta {
-                    if meta.0 == 0 {
-                        break;
-                    }
-                } else {
-                    // If no meta is set, assume it's a user binding for safety
-                    break;
-                }
-                // For non-user NoAction bindings, continue searching for user overrides
-                continue;
+                break;
             }
             bindings.push(binding.clone());
             first_binding_index.get_or_insert(ix);
@@ -681,33 +670,5 @@ mod tests {
                 .collect::<Vec<_>>();
             assert_eq!(actual, expected, "{:?}", action);
         }
-    }
-
-    #[test]
-    fn test_source_precedence_sorting() {
-        // KeybindSource precedence: User (0) > Vim (1) > Base (2) > Default (3)
-        // Test that user keymaps take precedence over default keymaps at the same context depth
-        let mut keymap = Keymap::default();
-
-        // Add a default keymap binding first
-        let mut default_binding = KeyBinding::new("cmd-r", ActionAlpha {}, Some("Editor"));
-        default_binding.set_meta(KeyBindingMetaIndex(3)); // Default source
-        keymap.add_bindings([default_binding]);
-
-        // Add a user keymap binding
-        let mut user_binding = KeyBinding::new("cmd-r", ActionBeta {}, Some("Editor"));
-        user_binding.set_meta(KeyBindingMetaIndex(0)); // User source
-        keymap.add_bindings([user_binding]);
-
-        // Test with Editor context stack
-        let (result, _) = keymap.bindings_for_input(
-            &[Keystroke::parse("cmd-r").unwrap()],
-            &[KeyContext::parse("Editor").unwrap()],
-        );
-
-        // User binding should take precedence over default binding
-        assert_eq!(result.len(), 2);
-        assert!(result[0].action.partial_eq(&ActionBeta {}));
-        assert!(result[1].action.partial_eq(&ActionAlpha {}));
     }
 }

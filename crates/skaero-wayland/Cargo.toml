@@ -28,8 +28,6 @@ futures = "0.3"
 kbvm = { path = "../../vendor/kbvm", features = ["compose"] }
 libc = "0.2"
 log = "0.4.16"
-oo7 = { version = "0.5.0", default-features = false, features = ["async-std", "native_crypto"] }
-parking_lot = "0.12.1"
 raw-window-handle = "0.6"
 rustix = { version = "1", features = ["fs"] }
 skaero-core = { path = "../skaero-core" }
@@ -37,7 +35,6 @@ skaero-render = { path = "../skaero-render" }
 smol = "2.0"
 strum = "0.27.2"
 url = "2.5"
-uuid = { version = "1.1.2", features = ["v4", "v5", "v7", "serde"] }
 wayland-backend = "0.3.3"
 wayland-client = "0.31.2"
 wayland-cursor = "0.31.1"

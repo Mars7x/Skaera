@@ -58,7 +58,7 @@ macro_rules! actions {
 ///
 /// ```
 /// use skaero::Action;
-/// #[derive(Clone, PartialEq, serde::Deserialize, schemars::JsonSchema, Action)]
+/// #[derive(Clone, PartialEq, serde::Deserialize, Action)]
 /// #[action(namespace = editor)]
 /// pub struct SelectNext {
 ///     pub replace_newest: bool,
@@ -66,8 +66,7 @@ macro_rules! actions {
 /// ```
 ///
 /// The derive macro for `Action` requires that the type implement `Clone` and `PartialEq`. It also
-/// requires `serde::Deserialize` and `schemars::JsonSchema` unless `#[action(no_json)]` is
-/// specified. In Zed these trait impls are used to load keymaps from JSON.
+/// requires `serde::Deserialize` unless `#[action(no_json)]` is specified.
 ///
 /// Multiple arguments separated by commas may be specified in `#[action(...)]`:
 ///
@@ -75,19 +74,11 @@ macro_rules! actions {
 ///
 /// - `name = "ActionName"` overrides the action's name. This must not contain `::`.
 ///
-/// - `no_json` causes the `build` method to always error and `action_json_schema` to return `None`,
-///   and allows actions not implement `serde::Serialize` and `schemars::JsonSchema`.
+/// - `no_json` causes the `build` method to always error, and allows actions not to implement
+///   `serde::Deserialize`.
 ///
 /// - `no_register` skips registering the action. This is useful for implementing the `Action` trait
 ///   while not supporting invocation by name or JSON deserialization.
-///
-/// - `deprecated_aliases = ["editor::SomeAction"]` specifies deprecated old names for the action.
-///   These action names should *not* correspond to any actions that are registered. These old names
-///   can then still be used to refer to invoke this action. In Zed, the keymap JSON schema will
-///   accept these old names and provide warnings.
-///
-/// - `deprecated = "Message about why this action is deprecation"` specifies a deprecation message.
-///   In Zed, the keymap JSON schema will cause this to be displayed as a warning.
 ///
 /// # Manual Implementation
 ///
@@ -97,7 +88,7 @@ macro_rules! actions {
 ///
 /// ```
 /// use skaero::{SharedString, register_action};
-/// #[derive(Clone, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
+/// #[derive(Clone, PartialEq, Eq, serde::Deserialize)]
 /// pub struct Paste {
 ///     pub content: SharedString,
 /// }
@@ -134,42 +125,6 @@ pub trait Action: Any + Send {
     fn build(value: serde_json::Value) -> Result<Box<dyn Action>>
     where
         Self: Sized;
-
-    /// Optional JSON schema for the action's input data.
-    fn action_json_schema(_: &mut schemars::SchemaGenerator) -> Option<schemars::Schema>
-    where
-        Self: Sized,
-    {
-        None
-    }
-
-    /// A list of alternate, deprecated names for this action. These names can still be used to
-    /// invoke the action. In Zed, the keymap JSON schema will accept these old names and provide
-    /// warnings.
-    fn deprecated_aliases() -> &'static [&'static str]
-    where
-        Self: Sized,
-    {
-        &[]
-    }
-
-    /// Returns the deprecation message for this action, if any. In Zed, the keymap JSON schema will
-    /// cause this to be displayed as a warning.
-    fn deprecation_message() -> Option<&'static str>
-    where
-        Self: Sized,
-    {
-        None
-    }
-
-    /// The documentation for this action, if any. When using the derive macro for actions
-    /// this will be automatically generated from the doc comments on the action struct.
-    fn documentation() -> Option<&'static str>
-    where
-        Self: Sized,
-    {
-        None
-    }
 }
 
 impl std::fmt::Debug for dyn Action {
@@ -187,8 +142,7 @@ impl dyn Action {
     }
 }
 
-/// Error type for `Keystroke::parse`. This is used instead of `anyhow::Error` so that Zed can use
-/// markdown to display it.
+/// Why an action couldn't be built by name.
 #[derive(Debug)]
 pub enum ActionBuildError {
     /// Indicates that an action with this name has not been registered.
@@ -233,10 +187,6 @@ type ActionBuilder = fn(json: serde_json::Value) -> anyhow::Result<Box<dyn Actio
 pub(crate) struct ActionRegistry {
     by_name: HashMap<&'static str, ActionData>,
     names_by_type_id: HashMap<TypeId, &'static str>,
-    all_names: Vec<&'static str>, // So we can return a static slice.
-    deprecated_aliases: HashMap<&'static str, &'static str>, // deprecated name -> preferred name
-    deprecation_messages: HashMap<&'static str, &'static str>, // action name -> deprecation message
-    documentation: HashMap<&'static str, &'static str>, // action name -> documentation
 }
 
 impl Default for ActionRegistry {
@@ -244,10 +194,6 @@ impl Default for ActionRegistry {
         let mut this = ActionRegistry {
             by_name: Default::default(),
             names_by_type_id: Default::default(),
-            documentation: Default::default(),
-            all_names: Default::default(),
-            deprecated_aliases: Default::default(),
-            deprecation_messages: Default::default(),
         };
 
         this.load_actions();
@@ -258,7 +204,6 @@ impl Default for ActionRegistry {
 
 struct ActionData {
     pub build: ActionBuilder,
-    pub json_schema: fn(&mut schemars::SchemaGenerator) -> Option<schemars::Schema>,
 }
 
 /// This type must be public so that our macros can build it in other crates.
@@ -273,10 +218,6 @@ pub struct MacroActionData {
     pub name: &'static str,
     pub type_id: TypeId,
     pub build: ActionBuilder,
-    pub json_schema: fn(&mut schemars::SchemaGenerator) -> Option<schemars::Schema>,
-    pub deprecated_aliases: &'static [&'static str],
-    pub deprecation_message: Option<&'static str>,
-    pub documentation: Option<&'static str>,
 }
 
 inventory::collect!(MacroActionBuilder);
@@ -296,53 +237,21 @@ impl ActionRegistry {
             name: A::name_for_type(),
             type_id: TypeId::of::<A>(),
             build: A::build,
-            json_schema: A::action_json_schema,
-            deprecated_aliases: A::deprecated_aliases(),
-            deprecation_message: A::deprecation_message(),
-            documentation: A::documentation(),
         });
     }
 
     fn insert_action(&mut self, action: MacroActionData) {
         let name = action.name;
         if self.by_name.contains_key(name) {
-            panic!(
-                "Action with name `{name}` already registered \
-                (might be registered in `#[action(deprecated_aliases = [...])]`."
-            );
+            panic!("Action with name `{name}` already registered");
         }
         self.by_name.insert(
             name,
             ActionData {
                 build: action.build,
-                json_schema: action.json_schema,
             },
         );
-        for &alias in action.deprecated_aliases {
-            if self.by_name.contains_key(alias) {
-                panic!(
-                    "Action with name `{alias}` already registered. \
-                    `{alias}` is specified in `#[action(deprecated_aliases = [...])]` for action `{name}`."
-                );
-            }
-            self.by_name.insert(
-                alias,
-                ActionData {
-                    build: action.build,
-                    json_schema: action.json_schema,
-                },
-            );
-            self.deprecated_aliases.insert(alias, name);
-            self.all_names.push(alias);
-        }
         self.names_by_type_id.insert(action.type_id, name);
-        self.all_names.push(name);
-        if let Some(deprecation_msg) = action.deprecation_message {
-            self.deprecation_messages.insert(name, deprecation_msg);
-        }
-        if let Some(documentation) = action.documentation {
-            self.documentation.insert(name, documentation);
-        }
     }
 
     /// Construct an action based on its name and optional JSON parameters sourced from the keymap.
@@ -375,49 +284,6 @@ impl ActionRegistry {
             }
         })
     }
-
-    pub fn all_action_names(&self) -> &[&'static str] {
-        self.all_names.as_slice()
-    }
-
-    pub fn action_schemas(
-        &self,
-        generator: &mut schemars::SchemaGenerator,
-    ) -> Vec<(&'static str, Option<schemars::Schema>)> {
-        // Use the order from all_names so that the resulting schema has sensible order.
-        self.all_names
-            .iter()
-            .map(|name| {
-                let action_data = self
-                    .by_name
-                    .get(name)
-                    .expect("All actions in all_names should be registered");
-                (*name, (action_data.json_schema)(generator))
-            })
-            .collect::<Vec<_>>()
-    }
-
-    pub fn deprecated_aliases(&self) -> &HashMap<&'static str, &'static str> {
-        &self.deprecated_aliases
-    }
-
-    pub fn deprecation_messages(&self) -> &HashMap<&'static str, &'static str> {
-        &self.deprecation_messages
-    }
-
-    pub fn documentation(&self) -> &HashMap<&'static str, &'static str> {
-        &self.documentation
-    }
-}
-
-/// Generate a list of all the registered actions.
-/// Useful for transforming the list of available actions into a
-/// format suited for static analysis such as in validating keymaps, or
-/// generating documentation.
-pub fn generate_list_of_all_registered_actions() -> impl Iterator<Item = MacroActionData> {
-    inventory::iter::<MacroActionBuilder>
-        .into_iter()
-        .map(|builder| builder.0())
 }
 
 mod no_action {

@@ -249,8 +249,8 @@ impl KeyBindingContextPredicate {
     }
 
     /// Eval a predicate against a set of contexts, arranged from lowest to highest.
-    #[allow(unused)]
-    pub(crate) fn eval(&self, contexts: &[KeyContext]) -> bool {
+    #[cfg(test)]
+    fn eval(&self, contexts: &[KeyContext]) -> bool {
         self.eval_inner(contexts, contexts)
     }
 

@@ -14,7 +14,6 @@ doctest = false
 workspace = true
 
 [features]
-inspector = ["skaero-core/inspector"]
 # Test contexts, the test platform and `#[skaero::test]`'s helpers, plus the
 # widgets' test helpers.
 test-support = ["skaero-core/test-support", "skaero-widgets/test-support"]

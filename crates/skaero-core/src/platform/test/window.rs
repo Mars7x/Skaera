@@ -17,7 +17,6 @@ pub(crate) struct TestWindowState {
     pub(crate) handle: AnyWindowHandle,
     display: Rc<dyn PlatformDisplay>,
     pub(crate) title: Option<String>,
-    pub(crate) edited: bool,
     platform: Weak<TestPlatform>,
     sprite_atlas: Arc<dyn PlatformAtlas>,
     pub(crate) should_close_handler: Option<Box<dyn FnMut() -> bool>>,
@@ -71,7 +70,6 @@ impl TestWindow {
             handle,
             sprite_atlas: Arc::new(TestAtlas::new()),
             title: Default::default(),
-            edited: false,
             should_close_handler: None,
             hit_test_window_control_callback: None,
             input_callback: None,
@@ -246,14 +244,6 @@ impl PlatformWindow for TestWindow {
 
     fn set_background_appearance(&self, _background: WindowBackgroundAppearance) {}
 
-    fn set_edited(&mut self, edited: bool) {
-        self.0.lock().edited = edited;
-    }
-
-    fn show_character_palette(&self) {
-        unimplemented!()
-    }
-
     fn minimize(&self) {
         unimplemented!()
     }
@@ -362,7 +352,7 @@ impl PlatformAtlas for TestAtlas {
             Option<(Size<crate::DevicePixels>, std::borrow::Cow<'a, [u8]>)>,
         >,
     ) -> anyhow::Result<Option<crate::AtlasTile>> {
-        let mut state = self.0.lock();
+        let state = self.0.lock();
         if let Some(tile) = state.tiles.get(key) {
             return Ok(Some(tile.clone()));
         }

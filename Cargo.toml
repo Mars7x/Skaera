@@ -31,6 +31,3 @@ todo = "deny"
 too_many_arguments = "allow"
 type_complexity = "allow"
 style = { level = "allow", priority = -1 }
-
-[workspace.lints.rust]
-unexpected_cfgs = { level = "allow", priority = 0 }

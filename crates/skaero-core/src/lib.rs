@@ -6,8 +6,6 @@
 //! (`skaero-render`).
 #![deny(missing_docs)]
 #![allow(clippy::type_complexity)] // Not useful, Skaero makes heavy use of callbacks
-#![allow(clippy::collapsible_else_if)] // False positives in platform specific code
-#![allow(unused_mut)] // False positives in platform specific code
 
 extern crate self as skaero;
 
@@ -33,7 +31,6 @@ mod window;
 pub mod private {
     pub use anyhow;
     pub use inventory;
-    pub use schemars;
     pub use serde;
     pub use serde_json;
 }
@@ -58,19 +55,17 @@ pub use layout::*;
 // The platform's types apps use, at the root as always. The rest of the
 // module (the traits a platform implements, and what the renderer draws)
 // is public only at `skaero::platform`, so apps' namespace stays as it was.
+#[cfg(any(test, feature = "test-support"))]
+pub use platform::TestDispatcher;
 pub(crate) use platform::*;
 pub use platform::{
     A11yCallbacks, CLIENT_RESIZE_REACH, ClipboardEntry, ClipboardItem, ClipboardString,
     CursorBlink, CursorStyle, Decorations, DisplayColour, DisplayId, DummyKeyboardMapper, Image,
-    ImageFormat, InputHandler, Menu, MenuItem, OsAction, OsMenu, OwnedMenu, OwnedMenuItem,
-    OwnedOsMenu, PathPromptOptions, PlatformDispatcher, PlatformDisplay, PlatformKeyboardLayout,
-    PlatformKeyboardMapper, PromptButton, PromptLevel, ResizeEdge, ScreenCaptureFrame,
-    ScreenCaptureSource, ScreenCaptureStream, SourceMetadata, SystemMenuType, Tiling,
+    ImageFormat, InputHandler, PathPromptOptions, PlatformDispatcher, PlatformDisplay,
+    PlatformKeyboardLayout, PlatformKeyboardMapper, PromptButton, PromptLevel, ResizeEdge, Tiling,
     TitlebarOptions, UTF16Selection, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
     WindowControls, WindowDecorations, WindowKind, WindowOptions,
 };
-#[cfg(any(test, feature = "test-support"))]
-pub use platform::{TestDispatcher, TestScreenCaptureSource, TestScreenCaptureStream};
 pub use render::*;
 pub use skaero_macros::{AppContext, IntoElement, Render, VisualContext, register_action, test};
 pub use smol::Timer;

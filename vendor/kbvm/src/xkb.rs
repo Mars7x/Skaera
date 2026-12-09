@@ -79,12 +79,8 @@ mod meaning;
 mod mod_component;
 mod modmap;
 mod radio_group;
-#[cfg(feature = "registry")]
-pub mod registry;
 mod resolved;
 pub mod rmlvo;
 pub(crate) mod span;
 mod string_cooker;
 mod whitespace;
-#[cfg(feature = "x11")]
-pub mod x11;

@@ -2163,9 +2163,7 @@ impl DiagnosticLocation {
                             }
                         }
                     }
-                    // Typed, as other crates' `From<fmt::Error>` impls
-                    // (log's key-values) made it ambiguous.
-                    Ok::<usize, std::fmt::Error>(counter)
+                    Ok(counter)
                 } else {
                     write!(f, "{}", s.as_bstr())?;
                     Ok(s.len())

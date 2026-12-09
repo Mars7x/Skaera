@@ -14,10 +14,6 @@
 //!
 //! - [`ComposeTables`](xkb::compose::ComposeTable) can be created from XCompose files as
 //!   a simple input method.
-//! - XKB keymaps can be loaded from X11 connections via
-//!   [integration](xkb::x11::KbvmX11Ext) with the x11rb crate.
-//! - The RMLVO [registry](xkb::registry::Registry) can be loaded to display the available
-//!   RMLVO names to users.
 //!
 //! While XKB keymaps can be used to create `StateMachines` and `LookupTables`, it is also
 //! possible to created these objects manually with the [`Builder`](builder::Builder)

@@ -49,12 +49,6 @@ all-features = true
 compose = []
 default = ["log"]
 log = ["dep:log"]
-registry = [
-    "dep:serde",
-    "dep:quick-xml",
-    "dep:error_reporter",
-]
-x11 = ["dep:x11rb"]
 
 [lib]
 name = "kbvm"
@@ -75,11 +69,6 @@ default-features = false
 
 [dependencies.debug-fn]
 version = "1.0.0"
-default-features = false
-
-[dependencies.error_reporter]
-version = "1.0.0"
-optional = true
 default-features = false
 
 [dependencies.hashbrown]
@@ -108,23 +97,8 @@ version = "0.4"
 optional = true
 default-features = false
 
-[dependencies.quick-xml]
-version = "0.42.0"
-features = [
-    "serde",
-    "serialize",
-]
-optional = true
-default-features = false
-
 [dependencies.secure-execution]
 version = "0.1.0"
-default-features = false
-
-[dependencies.serde]
-version = "1.0.217"
-features = ["derive"]
-optional = true
 default-features = false
 
 [dependencies.smallvec]
@@ -138,12 +112,6 @@ default-features = false
 
 [dependencies.unicode-width]
 version = "0.2.0"
-default-features = false
-
-[dependencies.x11rb]
-version = "0.14.0"
-features = ["xkb"]
-optional = true
 default-features = false
 
 [dev-dependencies.walkdir]

@@ -46,7 +46,7 @@ impl Element for Svg {
     }
 
     fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
-        self.interactivity.source_location()
+        None
     }
 
     fn request_layout(

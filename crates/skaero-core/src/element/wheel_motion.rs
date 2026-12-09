@@ -128,7 +128,7 @@ impl WheelMotion {
             return Some(step);
         }
         let decay = 1. - (-RATE * dt).exp();
-        let mut advance = |rest: &mut f32| {
+        let advance = |rest: &mut f32| {
             let step = if rest.abs() <= 0.25 {
                 *rest
             } else {

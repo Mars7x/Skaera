@@ -150,7 +150,7 @@ impl AsyncApp {
     pub fn subscribe<T, Event>(
         &mut self,
         entity: &Entity<T>,
-        mut on_event: impl FnMut(Entity<T>, &Event, &mut App) + 'static,
+        on_event: impl FnMut(Entity<T>, &Event, &mut App) + 'static,
     ) -> Result<Subscription>
     where
         T: 'static + EventEmitter<Event>,

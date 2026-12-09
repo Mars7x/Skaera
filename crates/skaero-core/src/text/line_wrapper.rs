@@ -609,7 +609,7 @@ mod tests {
     fn truncating_the_same_label_again_reuses_the_cut() {
         let mut wrapper = build_wrapper();
         let text = "aa bbb cccc ddddd eeee ffff gggg";
-        let mut cut = |wrapper: &mut LineWrapper, width: f32, suffix: &str| {
+        let cut = |wrapper: &mut LineWrapper, width: f32, suffix: &str| {
             let mut runs = generate_test_runs(&[text.len()]);
             let result = wrapper.truncate_line(text.into(), px(width), suffix, &mut runs);
             assert_eq!(runs[0].len, result.len());

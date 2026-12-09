@@ -782,14 +782,6 @@ impl BladeRenderer {
         self.update_drawable_size_impl(size, false);
     }
 
-    /// Like `update_drawable_size` but skips the check that the size has changed. This is useful in
-    /// cases like restoring a window from minimization where the size is the same but the
-    /// renderer's swap chain needs to be recreated.
-    #[allow(dead_code)]
-    pub fn update_drawable_size_even_if_unchanged(&mut self, size: Size<DevicePixels>) {
-        self.update_drawable_size_impl(size, true);
-    }
-
     fn update_drawable_size_impl(&mut self, size: Size<DevicePixels>, always_resize: bool) {
         let gpu_size = gpu::Extent {
             width: size.width.0 as u32,
@@ -840,7 +832,6 @@ impl BladeRenderer {
         }
     }
 
-    #[cfg_attr(feature = "wayland", allow(dead_code))]
     pub fn viewport_size(&self) -> gpu::Extent {
         self.surface_config.size
     }
@@ -1561,7 +1552,9 @@ fn create_msaa_texture_if_needed(
 /// A set of parameters that can be set using a corresponding environment variable.
 struct RenderingParameters {
     // Env var: SKAERO_PATH_SAMPLE_COUNT
-    // workaround for https://github.com/zed-industries/zed/issues/26143
+    // The paths' MSAA samples; 0 turns it off, for a driver that fails to
+    // draw them multisampled (radv did: zed-industries/zed#26143). A
+    // setting rather than a workaround, so it stays.
     path_sample_count: u32,
 
     // Env var: SKAERO_FONTS_GAMMA
