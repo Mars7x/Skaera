@@ -123,6 +123,8 @@ pub struct WaylandWindowState {
     frame_buffers: [Option<(u64, wl_buffer::WlBuffer)>; skaera_render::FRAMES],
     /// Shared memory holding shm frames, for one set of frames.
     shm_frames: Option<(u64, std::fs::File)>,
+    /// When a frame was last written out for `SKAERA_DUMP_FRAMES`.
+    last_dump: Option<std::time::Instant>,
     bounds: Bounds<Pixels>,
     scale: f32,
     input_handler: Option<PlatformInputHandler>,
@@ -206,6 +208,9 @@ impl WaylandWindowState {
             let pixels = frames.pixels(drawn.index)?;
             use std::os::unix::fs::FileExt;
             file.write_all_at(pixels, (drawn.index * bytes) as u64).ok()?;
+            if frames.format() == skaera_render::FrameFormat::Bgra8 {
+                dump_frame(&self.surface.id(), pixels, width, height, &mut self.last_dump);
+            }
         }
         if let Some((generation, buffer)) = &self.frame_buffers[drawn.index]
             && *generation == drawn.generation
@@ -306,6 +311,8 @@ impl WaylandWindowState {
         let sharing = if globals.dmabuf.is_some()
             && gpu_context.supports_dma_buf()
             && std::env::var_os("SKAERA_SHM_FRAMES").is_none()
+            // Dumped frames are read from shared memory.
+            && std::env::var_os("SKAERA_DUMP_FRAMES").is_none()
         {
             skaera_render::Sharing::DmaBuf
         } else {
@@ -356,6 +363,7 @@ impl WaylandWindowState {
             renderer,
             frame_buffers: Default::default(),
             shm_frames: None,
+            last_dump: None,
             bounds: options.bounds,
             scale: 1.0,
             input_handler: None,
@@ -2020,4 +2028,45 @@ mod blur_region_tests {
         assert!(rects.iter().all(|(_, y, _, h)| *y >= 20 && y + h <= 30));
         assert!(rounded_area(area(0, 10), [4.0; 4]).is_empty());
     }
+}
+
+/// Writes the window's newest frame to `SKAERA_DUMP_FRAMES/<surface>.png`
+/// (a developer's switch: frames then come through shared memory), at most
+/// twice a second, encoded on a thread of its own so drawing never waits.
+/// For checking what's on screen where taking a screenshot needs someone to
+/// allow it. SDR frames only (8 bits, sRGB).
+fn dump_frame(
+    surface: &wayland_client::backend::ObjectId,
+    bgra: &[u8],
+    width: u32,
+    height: u32,
+    last: &mut Option<std::time::Instant>,
+) {
+    let Some(dir) = std::env::var_os("SKAERA_DUMP_FRAMES") else {
+        return;
+    };
+    if last.is_some_and(|at| at.elapsed() < std::time::Duration::from_millis(500)) {
+        return;
+    }
+    *last = Some(std::time::Instant::now());
+    let mut rgba = bgra.to_vec();
+    for pixel in rgba.chunks_exact_mut(4) {
+        pixel.swap(0, 2);
+    }
+    let path = std::path::Path::new(&dir).join(format!("{}.png", surface.protocol_id()));
+    std::thread::spawn(move || {
+        let write = || -> Result<(), Box<dyn std::error::Error>> {
+            let partial = path.with_extension("png.part");
+            let file = std::io::BufWriter::new(std::fs::File::create(&partial)?);
+            let mut encoder = png::Encoder::new(file, width, height);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder.write_header()?.write_image_data(&rgba)?;
+            std::fs::rename(&partial, &path)?;
+            Ok(())
+        };
+        if let Err(error) = write() {
+            log::warn!("SKAERA_DUMP_FRAMES: couldn't write {}: {error}", path.display());
+        }
+    });
 }

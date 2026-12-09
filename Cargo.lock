@@ -2820,6 +2820,7 @@ dependencies = [
  "kbvm",
  "libc",
  "log",
+ "png 0.18.0",
  "raw-window-handle",
  "rustix 1.1.2",
  "skaera-core",

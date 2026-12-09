@@ -325,7 +325,7 @@ unchanged. The core's `wayland` feature is gone.
 
 Environment variables and metadata names carry a `SKAERA_` or `skaera:`
 prefix: `SKAERA_SHM_FRAMES`, `SKAERA_LINEAR_FRAMES`, `SKAERA_HEADLESS`,
-`SKAERA_DEVICE_ID`, `SKAERA_PATH_SAMPLE_COUNT`, `SKAERA_FONTS_GAMMA`,
+`SKAERA_DUMP_FRAMES` (a folder: each window's newest frame written there as a PNG, twice a second, for checking what's on screen without a screenshot), `SKAERA_DEVICE_ID`, `SKAERA_PATH_SAMPLE_COUNT`, `SKAERA_FONTS_GAMMA`,
 `SKAERA_FONTS_GRAYSCALE_ENHANCED_CONTRAST`, `SKAERA_MEASUREMENTS`,
 `SKAERA_NO_SANDBOX`, `SKAERA_HDR` (`docs/hdr.md`), and the
 `skaera:files:*` and `skaera:clipboard:html` clipboard metadata.
