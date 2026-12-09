@@ -797,3 +797,89 @@ fn the_keyboards_place_is_dropped_while_scrolled_out_of_view(cx: &mut TestAppCon
     redraw(window);
     assert_eq!(list(window).active_descendant(), None);
 }
+
+/// A page holding a lazy list whose rows aren't the height guessed for
+/// them (a friends list's headings among its rows), in chunks of `chunk`.
+struct Uneven {
+    lazy: LazyRows,
+    scroll: ScrollHandle,
+    chunk: usize,
+}
+
+impl Render for Uneven {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let rows = self.lazy.rows_chunked(
+            "uneven",
+            300,
+            LazyLayout::rows(48.),
+            self.chunk,
+            &self.scroll,
+            |index| {
+                // Every fifth a tall heading; the rest shorter than guessed.
+                let height = if index % 5 == 0 { 90. } else { 40. };
+                div()
+                    .h(px(height))
+                    .debug_selector(move || format!("uneven-{index}"))
+                    .into_any_element()
+            },
+        );
+        // As a pane lays it out: the list in a column the page's height,
+        // whose children flex would shrink to fit.
+        div()
+            .id("uneven-page")
+            .size_full()
+            .flex()
+            .flex_col()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .children(rows)
+    }
+}
+
+/// The first row at least partly on screen.
+fn first_shown(window: &mut VisualTestContext) -> usize {
+    (0..300)
+        .find(|index| {
+            let selector: &'static str = Box::leak(format!("uneven-{index}").into_boxed_str());
+            window
+                .debug_bounds(selector)
+                .is_some_and(|bounds| bounds.bottom() > px(0.))
+        })
+        .unwrap()
+}
+
+/// Scrolled down steadily, a lazy list whose rows measure unlike their
+/// guess only ever moves forward: the scroll's corrections for chunks
+/// measured above the screen never send it back.
+fn scrolls_steadily(cx: &mut TestAppContext, chunk: usize) -> Result<(), String> {
+    set_style(cx, false, false);
+    let (page, window) = cx.add_window_view(|_, _| Uneven {
+        lazy: LazyRows::default(),
+        scroll: ScrollHandle::new(),
+        chunk,
+    });
+    window.simulate_resize(size(px(400.), px(600.)));
+    window.run_until_parked();
+    redraw(window);
+    let mut last = first_shown(window);
+    for step in 0..200 {
+        page.update(window, |page, _| {
+            let mut at = page.scroll.offset();
+            at.y -= px(30.);
+            page.scroll.set_offset(at);
+        });
+        redraw(window);
+        let now = first_shown(window);
+        if now < last {
+            return Err(format!("step {step}: back from row {last} to {now}"));
+        }
+        last = now;
+    }
+    Ok(())
+}
+
+#[skaera::test]
+fn an_uneven_lazy_list_scrolls_steadily(cx: &mut TestAppContext) {
+    scrolls_steadily(cx, 8).unwrap();
+}
+

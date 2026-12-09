@@ -14,7 +14,8 @@
 //! - [`window_button`], [`round_button`] and [`close_button`]: the round
 //!   buttons, and [`ButtonLayout`], where GNOME puts them.
 //! - [`header_shadow`] and [`footer_shadow`]: the shadow a header or footer
-//!   casts while content has scrolled under it.
+//!   casts while content has scrolled under it, low-level: pages, panes and
+//!   dialogs take theirs from [`crate::ToolbarView`].
 //!
 //! What the window does (move, minimize, maximize, the window menu, close)
 //! goes through [`perform`], which tests can record instead
@@ -660,7 +661,9 @@ pub fn drag_area(id: impl Into<SharedString>) -> impl IntoElement {
 /// out). Kept under `id`. Place it at the top of a `relative` container
 /// holding the scrolled page, after the page, so it's drawn over it. It runs
 /// right to both its sides: kept a point clear of the window's edge, for
-/// its outline, it left a sliver there without it.
+/// its outline, it left a sliver there without it. Low-level: a page, pane
+/// or dialog takes its shadows from [`crate::ToolbarView`], and apps never
+/// place one themselves.
 pub fn header_shadow(id: &'static str, scroll: skaera::ScrollHandle, style: &Style) -> skaera::Canvas<()> {
     skaera::scroll_shadow(id, scroll, skaera::ShadowEdge::Top, shadow_colour(style))
         .absolute()

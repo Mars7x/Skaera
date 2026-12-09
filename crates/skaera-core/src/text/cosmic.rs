@@ -197,6 +197,8 @@ impl CosmicTextSystemState {
         &self.loaded_fonts[font_id.0]
     }
 
+
+
     /// `font_id`'s face at `weight`: itself for a static face (its weight
     /// is its own), or for a variable one the same face with its `wght`
     /// axis at `weight`, loaded once per weight asked for.
@@ -622,6 +624,7 @@ fn check_is_known_emoji_font(postscript_name: &str) -> bool {
     postscript_name == "NotoColorEmoji"
 }
 
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -664,4 +667,6 @@ mod tests {
         // Asked again, the same weight is the same font.
         assert_eq!(width(FontWeight::BOLD).0, bold);
     }
+
+
 }

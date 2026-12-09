@@ -709,6 +709,59 @@ fn a_frosted_toolbar_views_content_runs_under_its_top_bar(cx: &mut TestAppContex
     assert_eq!(window.debug_bounds("view-top").unwrap().top(), px(0.));
 }
 
+/// A toolbar view whose shadows are the app's to set: no bars of its own,
+/// under a header outside it, with column titles fixed at its top.
+struct AppShadows {
+    top: f32,
+}
+
+impl Render for AppShadows {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        ToolbarView::new("view")
+            .top_shadow(EdgeShadow::Strength(self.top))
+            .bottom_shadow(EdgeShadow::Strength(0.))
+            .shadow_inset(1.)
+            .content_top(30.)
+            .content(div().size_full())
+            .build(&style)
+    }
+}
+
+#[skaera::test]
+fn a_toolbar_views_shadows_can_take_the_apps_strengths(cx: &mut TestAppContext) {
+    let (view, window) = open(cx, 600., |_, _| AppShadows { top: 0.5 });
+    let content = window.debug_bounds("view-content").unwrap();
+    let top = window.debug_bounds("view-top-shadow").unwrap();
+    // Below the column titles, clear of the sides, its standard height.
+    assert_eq!(top.top(), content.top() + px(30.));
+    assert_eq!(top.left(), content.left() + px(1.));
+    assert_eq!(top.right(), content.right() - px(1.));
+    assert_eq!(top.size.height, px(toolbar_view::SHADOW_HEIGHT));
+    // None is nothing drawn.
+    assert!(window.debug_bounds("view-bottom-shadow").is_none());
+    view.update(window, |view, cx| {
+        view.top = 0.;
+        cx.notify();
+    });
+    window.run_until_parked();
+    assert!(window.debug_bounds("view-top-shadow").is_none());
+}
+
+#[skaera::test]
+fn a_toolbar_views_scroll_shadows_fall_along_its_bars(cx: &mut TestAppContext) {
+    let (_, window) = open(cx, 600., |_, _| Scrolled {
+        scroll: ScrollHandle::new(),
+        frosted: false,
+    });
+    let content = window.debug_bounds("view-content").unwrap();
+    let top = window.debug_bounds("view-top-shadow").unwrap();
+    let bottom = window.debug_bounds("view-bottom-shadow").unwrap();
+    assert_eq!(top.top(), content.top());
+    assert_eq!(bottom.bottom(), content.bottom());
+    assert_eq!(top.size.width, content.size.width);
+}
+
 // The clamp.
 
 #[test]

@@ -21,11 +21,12 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-/// Rows built or left out together. Small, so scrolling into new rows
-/// builds a few at a time: a grid's row holds several items, and 8 rows of
-/// six covers built in one frame took 10 ms, a dropped frame each time a
-/// chunk came in (`examples/scroll_bench.rs`).
-const CHUNK: usize = 2;
+/// Rows built or left out together, for rows of any height: a chunk above
+/// the screen that measures unlike its stand-in moves the scroll by the
+/// difference, and with chunks this size that's rare enough not to show.
+/// (At 2, a friends list of headings and rows corrected the scroll so
+/// often that it jumped back and forth as it scrolled.)
+const CHUNK: usize = 8;
 
 /// What's known of each lazy list on screen, by its key: kept by the view
 /// between frames.
@@ -77,15 +78,34 @@ impl LazyRows {
         count: usize,
         layout: LazyLayout,
         scroll: &ScrollHandle,
+        row: impl FnMut(usize) -> AnyElement,
+    ) -> Vec<AnyElement> {
+        self.rows_chunked(key, count, layout, CHUNK, scroll, row)
+    }
+
+    /// [`LazyRows::rows`] in chunks of `chunk` rows: smaller for rows whose
+    /// height is known ahead (a grid's, at its pitch), which never correct
+    /// the scroll, so scrolling into them builds a few at a time. A grid's
+    /// row holds several items, and 8 rows of six covers built in one frame
+    /// took 10 ms, a dropped frame each time a chunk came in
+    /// (`examples/scroll_bench.rs`).
+    pub fn rows_chunked(
+        &self,
+        key: impl Into<SharedString>,
+        count: usize,
+        layout: LazyLayout,
+        chunk_rows: usize,
+        scroll: &ScrollHandle,
         mut row: impl FnMut(usize) -> AnyElement,
     ) -> Vec<AnyElement> {
+        let chunk_rows = chunk_rows.max(1);
         let LazyLayout {
             estimate,
             gap,
             from_end,
         } = layout;
         let key = key.into();
-        let chunks = count.div_ceil(CHUNK);
+        let chunks = count.div_ceil(chunk_rows);
         let viewport = scroll.bounds();
         let (top, bottom) = (f32::from(viewport.top()), f32::from(viewport.bottom()));
         // Half a screen's height either side, so a fling shows rows, not
@@ -99,7 +119,7 @@ impl LazyRows {
             list.tops.resize(chunks, None);
             (0..chunks)
                 .map(|chunk| {
-                    let rows = CHUNK.min(count - chunk * CHUNK);
+                    let rows = chunk_rows.min(count - chunk * chunk_rows);
                     let height = list.heights[chunk].unwrap_or(estimate * rows as f32 - gap);
                     let near = match list.tops[chunk] {
                         // Moved since by however far the page scrolled.
@@ -121,8 +141,8 @@ impl LazyRows {
             .enumerate()
             .map(|(chunk, (near, height))| {
                 let stood = height;
-                let first = chunk * CHUNK;
-                let rows = first..(first + CHUNK).min(count);
+                let first = chunk * chunk_rows;
+                let rows = first..(first + chunk_rows).min(count);
                 let measure = {
                     let (lists, key, scroll) = (self.0.clone(), key.clone(), scroll.clone());
                     canvas(
@@ -165,7 +185,11 @@ impl LazyRows {
                     .left_0()
                     .size_full()
                 };
-                let chunk = div().relative().w_full().child(measure);
+                // Never shrunk: in a column of fixed height (a page's,
+                // a pane's), flex shrinks its children to fit, which squeezed
+                // the space standing in for rows not built to nothing, so the
+                // list ended early and jumped as it scrolled.
+                let chunk = div().relative().w_full().flex_none().child(measure);
                 if near {
                     chunk
                         .flex()

@@ -540,7 +540,10 @@ pub(crate) fn build(
             // Each row is a pitch tall, its gap under it (`build_row`), so
             // nothing more is put between rows or chunks: a gap there too
             // set built rows further apart than those standing in for them.
-            let mut built: Vec<AnyElement> = lazy.rows(
+            // Two rows a chunk: each is exactly a pitch tall, so none
+            // corrects the scroll, and scrolling into the grid builds a few
+            // items at a time rather than dozens in one frame.
+            let mut built: Vec<AnyElement> = lazy.rows_chunked(
                 config.id.clone(),
                 rows,
                 LazyLayout {
@@ -548,6 +551,7 @@ pub(crate) fn build(
                     gap: 0.,
                     from_end: false,
                 },
+                2,
                 scroll,
                 |row| build_row(row, window, cx),
             );

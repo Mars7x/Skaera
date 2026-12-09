@@ -774,16 +774,35 @@ pub mod text {
         SCALE.with(|cell| cell.set(scale));
     }
 
-    /// A page's large title, at phone width.
-    pub const LARGE_TITLE: TextSize = TextSize {
+    // The type scale, as libadwaita's: four title levels over body text,
+    // then the smaller sizes. Every text in an app is one of these, so
+    // nothing is a size of its own.
+
+    /// libadwaita's `title-1`: the largest display text, such as a game's
+    /// name over its page or a person's on their profile.
+    pub const TITLE_1: TextSize = TextSize {
+        size: 28.,
+        line: 34.,
+    };
+    /// libadwaita's `title-2`: a page's large title, at phone width.
+    pub const TITLE_2: TextSize = TextSize {
         size: 24.,
         line: 30.,
     };
-    /// Dialog titles.
-    pub const TITLE: TextSize = TextSize {
+    /// libadwaita's `title-3`: a large figure or a section's display line.
+    pub const TITLE_3: TextSize = TextSize {
+        size: 20.,
+        line: 26.,
+    };
+    /// libadwaita's `title-4`: dialog titles.
+    pub const TITLE_4: TextSize = TextSize {
         size: 17.,
         line: 24.,
     };
+    /// A page's large title, at phone width ([`TITLE_2`]).
+    pub const LARGE_TITLE: TextSize = TITLE_2;
+    /// Dialog titles ([`TITLE_4`]).
+    pub const TITLE: TextSize = TITLE_4;
     /// Rows, menu items, buttons, fields and body copy.
     pub const BODY: TextSize = TextSize {
         size: 14.,

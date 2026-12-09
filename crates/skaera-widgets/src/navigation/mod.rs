@@ -33,7 +33,7 @@ pub use navigation_view::{
 pub use path_bar::{PathBar, PathSegment};
 pub use sidebar::{Sidebar, SidebarItem, SidebarSection};
 pub use split_view::{NavigationSplitView, OverlaySplitView, SidebarPosition};
-pub use toolbar_view::ToolbarView;
+pub use toolbar_view::{EdgeShadow, ToolbarView};
 pub use view_switcher::{InlineViewSwitcher, ViewSwitcher, ViewSwitcherBar, ViewSwitcherItem};
 
 /// Moves the keyboard focus from the item at `from` to the one at `to`,

@@ -126,9 +126,9 @@ pub use menu::{
     SplitButton,
 };
 pub use navigation::{
-    ActionBar, Clamp, InlineViewSwitcher, NavigationPage, NavigationSplitView, NavigationView,
-    OverlaySplitView, PathBar, PathSegment, Sidebar, SidebarItem, SidebarSection, ToolbarView,
-    ViewSwitcher, ViewSwitcherBar, ViewSwitcherItem,
+    ActionBar, Clamp, EdgeShadow, InlineViewSwitcher, NavigationPage, NavigationSplitView,
+    NavigationView, OverlaySplitView, PathBar, PathSegment, Sidebar, SidebarItem, SidebarSection,
+    ToolbarView, ViewSwitcher, ViewSwitcherBar, ViewSwitcherItem,
 };
 pub use preferences::{
     ActionRow, ButtonRow, ComboRow, EntryRow, Footnote, PasswordEntryRow, PreferencesDialog,
@@ -138,7 +138,7 @@ pub use level_bar::{LevelBar, LevelSegment, LevelTone};
 pub use progress::{ProgressBar, Spinner};
 pub use scrim::Scrim;
 pub use shortcut_label::ShortcutLabel;
-pub use style::Style;
+pub use style::{Style, text};
 pub use switch::Switch;
 pub use text_input::{TEXT_INPUT_CONTEXT, TextInput, TextInputEvent, TextInputStyle};
 pub use toast::{Toast, ToastOverlay, Toasts};

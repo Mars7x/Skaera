@@ -1605,11 +1605,15 @@ struct RenderingParameters {
 
     // Env var: SKAERA_FONTS_GAMMA
     // Allowed range [1.0, 2.2], other values are clipped
-    // Default: 1.8
+    // Default: 1.0, no correction: a glyph's coverage blended as it is, as
+    // GTK draws text, so Skaera's text matches the rest of the desktop.
+    // (Zed's 1.8 imitates Windows: it pushed every soft edge of white text
+    // on dark brighter, a half-covered pixel to about 0.69, which read
+    // heavy and rough beside GTK's.)
     gamma_ratios: [f32; 4],
     // Env var: SKAERA_FONTS_GRAYSCALE_ENHANCED_CONTRAST
     // Allowed range: [0.0, ..), other values are clipped
-    // Default: 1.0
+    // Default: 0.0, none, as GTK (Zed's 1.0 darkens dark text's edges).
     grayscale_enhanced_contrast: f32,
 }
 
@@ -1629,13 +1633,13 @@ impl RenderingParameters {
         let gamma = env::var("SKAERA_FONTS_GAMMA")
             .ok()
             .and_then(|v| v.parse().ok())
-            .unwrap_or(1.8_f32)
+            .unwrap_or(1.0_f32)
             .clamp(1.0, 2.2);
         let gamma_ratios = Self::get_gamma_ratios(gamma);
         let grayscale_enhanced_contrast = env::var("SKAERA_FONTS_GRAYSCALE_ENHANCED_CONTRAST")
             .ok()
             .and_then(|v| v.parse().ok())
-            .unwrap_or(1.0_f32)
+            .unwrap_or(0.0_f32)
             .max(0.0);
 
         Self {

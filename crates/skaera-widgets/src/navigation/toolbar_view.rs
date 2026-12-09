@@ -10,6 +10,13 @@
 //! frosted instead ([`ToolbarView::frosted`]): the content runs on under it
 //! and shows through, blurred.
 //!
+//! A view whose content doesn't scroll by one [`ScrollHandle`] it can
+//! watch (pages that scroll their own way, rows under a header outside
+//! the view) gives each edge's shadow its source itself
+//! ([`ToolbarView::top_shadow`], [`ToolbarView::bottom_shadow`]): the same
+//! 14-point feather, its strength from a scroll or worked out by the app.
+//! Apps never place shadows of their own.
+//!
 //! The view itself isn't heard by screen readers: its bars and content
 //! are, in their order, top to bottom. It has no keys of its own.
 
@@ -21,6 +28,20 @@ use skaera::{AnyElement, Div, ElementId, Hsla, ScrollHandle, SharedString, State
 pub const FROST_BLUR: f32 = 18.;
 /// How much of the bar's colour a frosted bar keeps over the blur.
 const FROST_TINT: f32 = 0.62;
+/// How tall the shadows under the top bars and over the bottom ones are.
+pub const SHADOW_HEIGHT: f32 = 14.;
+
+/// What sets the strength of the shadow along one edge of a toolbar view's
+/// content ([`ToolbarView::top_shadow`], [`ToolbarView::bottom_shadow`]).
+#[derive(Clone)]
+pub enum EdgeShadow {
+    /// A scroll the view watches, as [`ToolbarView::scroll`]'s: the shadow
+    /// eases in and out by itself as the content scrolls past the edge.
+    Scroll(ScrollHandle),
+    /// A strength the app works out and eases itself, from none (0) to
+    /// whole (1), for content that scrolls its own way; none draws nothing.
+    Strength(f32),
+}
 
 /// A toolbar view: `ToolbarView::new(id).top_bar(..).content(..)`.
 #[derive(IntoElement)]
@@ -30,6 +51,11 @@ pub struct ToolbarView {
     bottom: Vec<AnyElement>,
     content: Option<AnyElement>,
     scroll: Option<ScrollHandle>,
+    top_shadow: Option<EdgeShadow>,
+    bottom_shadow: Option<EdgeShadow>,
+    shadow_colour: Option<Hsla>,
+    shadow_inset: f32,
+    content_top: f32,
     frosted: bool,
     background: Option<Hsla>,
     palette: Option<Style>,
@@ -45,6 +71,11 @@ impl ToolbarView {
             bottom: Vec::new(),
             content: None,
             scroll: None,
+            top_shadow: None,
+            bottom_shadow: None,
+            shadow_colour: None,
+            shadow_inset: 0.,
+            content_top: 0.,
             frosted: false,
             background: None,
             palette: None,
@@ -73,6 +104,48 @@ impl ToolbarView {
     /// down, and the bottom bars one while there's more beneath.
     pub fn scroll(mut self, scroll: &ScrollHandle) -> Self {
         self.scroll = Some(scroll.clone());
+        self
+    }
+
+    /// The shadow under the top bars, set by `shadow` in place of
+    /// [`ToolbarView::scroll`]'s. Given, it's drawn along the content's top
+    /// whether or not the view has top bars of its own: a view under a
+    /// header outside it (a page sliding under a fixed header) shows it
+    /// there.
+    pub fn top_shadow(mut self, shadow: EdgeShadow) -> Self {
+        self.top_shadow = Some(shadow);
+        self
+    }
+
+    /// The shadow over the bottom bars, set by `shadow` in place of
+    /// [`ToolbarView::scroll`]'s. Given, it's drawn along the content's
+    /// foot whether or not the view has bottom bars of its own: content
+    /// running on past the window's foot shows it there.
+    pub fn bottom_shadow(mut self, shadow: EdgeShadow) -> Self {
+        self.bottom_shadow = Some(shadow);
+        self
+    }
+
+    /// The shadows' colour at their darkest, where the app's look has its
+    /// own; otherwise the standard one (black, 5%, or 19% dark).
+    pub fn shadow_colour(mut self, colour: impl Into<Hsla>) -> Self {
+        self.shadow_colour = Some(colour.into());
+        self
+    }
+
+    /// Keeps the shadows `inset` points clear of the content's sides, where
+    /// the app keeps them off an outline there; by default they run right
+    /// to both sides.
+    pub fn shadow_inset(mut self, inset: f32) -> Self {
+        self.shadow_inset = inset;
+        self
+    }
+
+    /// Where the content keeps a strip of its own fixed at its top, `height`
+    /// points tall (a list's column titles), the top shadow falls below it,
+    /// over the rows that scroll under it.
+    pub fn content_top(mut self, height: f32) -> Self {
+        self.content_top = height;
         self
     }
 
@@ -107,12 +180,17 @@ impl ToolbarView {
             bottom,
             content,
             scroll,
+            top_shadow,
+            bottom_shadow,
+            shadow_colour,
+            shadow_inset,
+            content_top,
             frosted,
             background,
             palette,
         } = self;
         let style = palette.as_ref().unwrap_or(style);
-        let shadow = crate::window::shadow_colour(style);
+        let shadow = shadow_colour.unwrap_or_else(|| crate::window::shadow_colour(style));
         let part = |name: &str| SharedString::from(format!("{id}-{name}"));
         let has_top = !top.is_empty();
         let has_bottom = !bottom.is_empty();
@@ -152,38 +230,50 @@ impl ToolbarView {
         } else {
             (None, has_top.then(|| top_bars(top)))
         };
-        if let Some(scroll) = scroll {
-            if above.is_some() {
-                body = body.child(
-                    skaera::scroll_shadow(
-                        part("top-shadow"),
-                        scroll.clone(),
-                        skaera::ShadowEdge::Top,
-                        shadow,
-                    )
+        // Each edge's shadow from its own source where the app gave one,
+        // else from the content's scroll where there are bars to cast it.
+        let top_shadow = top_shadow.or_else(|| {
+            scroll
+                .clone()
+                .filter(|_| above.is_some())
+                .map(EdgeShadow::Scroll)
+        });
+        let bottom_shadow =
+            bottom_shadow.or_else(|| scroll.filter(|_| has_bottom).map(EdgeShadow::Scroll));
+        let edge = |source: EdgeShadow, edge: skaera::ShadowEdge| {
+            let name = part(match edge {
+                skaera::ShadowEdge::Top => "top-shadow",
+                skaera::ShadowEdge::Bottom => "bottom-shadow",
+            });
+            let place = |shadow: Div| {
+                let selector = name.clone();
+                let shadow = shadow
                     .absolute()
-                    .top_0()
-                    .left_0()
-                    .right_0()
-                    .h(px(14.)),
-                );
+                    .left(px(shadow_inset))
+                    .right(px(shadow_inset))
+                    .h(px(SHADOW_HEIGHT))
+                    .debug_selector(move || selector.to_string());
+                match edge {
+                    skaera::ShadowEdge::Top => shadow.top(px(content_top)),
+                    skaera::ShadowEdge::Bottom => shadow.bottom_0(),
+                }
+            };
+            match source {
+                EdgeShadow::Scroll(scroll) => Some(
+                    place(div()).child(
+                        skaera::scroll_shadow(ElementId::Name(name.clone()), scroll, edge, shadow)
+                            .size_full(),
+                    ),
+                ),
+                EdgeShadow::Strength(strength) if strength > 0. => {
+                    Some(place(div()).bg(edge_gradient(edge, shadow, strength)))
+                }
+                EdgeShadow::Strength(_) => None,
             }
-            if has_bottom {
-                body = body.child(
-                    skaera::scroll_shadow(
-                        part("bottom-shadow"),
-                        scroll,
-                        skaera::ShadowEdge::Bottom,
-                        shadow,
-                    )
-                    .absolute()
-                    .bottom_0()
-                    .left_0()
-                    .right_0()
-                    .h(px(14.)),
-                );
-            }
-        }
+        };
+        body = body
+            .children(top_shadow.and_then(|source| edge(source, skaera::ShadowEdge::Top)))
+            .children(bottom_shadow.and_then(|source| edge(source, skaera::ShadowEdge::Bottom)));
         let body = body.children(over);
         let selector = id.clone();
         div()
@@ -211,6 +301,20 @@ impl ToolbarView {
                 )
             })
     }
+}
+
+/// A shadow's feather at `strength`: `colour`, so far, at `edge`, fading to
+/// clear across it, as [`skaera::scroll_shadow`] paints its own.
+fn edge_gradient(edge: skaera::ShadowEdge, colour: Hsla, strength: f32) -> skaera::Background {
+    let darkest = Hsla {
+        a: colour.a * strength.clamp(0., 1.),
+        ..colour
+    };
+    skaera::linear_gradient(
+        if edge == skaera::ShadowEdge::Top { 180. } else { 0. },
+        skaera::linear_color_stop(darkest, 0.),
+        skaera::linear_color_stop(Hsla { a: 0., ..colour }, 1.),
+    )
 }
 
 impl RenderOnce for ToolbarView {

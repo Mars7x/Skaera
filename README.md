@@ -181,7 +181,12 @@ for a key an input method or a test made).
 **Text with Inter's variable font.** One file draws every weight at its own
 weight (cosmic-text 0.19 sets its `wght` axis when shaping and drawing),
 rather than the nearest of three static cuts or a thinner one thickened.
-`skaera::widgets::FONT_FAMILY` names it ("Inter Variable").
+`skaera::widgets::FONT_FAMILY` names it ("Inter Variable"). Text is drawn
+as GTK draws it: glyphs hinted to the pixel grid vertically (as GNOME's
+"slight" hinting), placed on whole pixels, their coverage blended as it is,
+without the gamma and contrast changes Zed made to imitate Windows
+(`SKAERA_FONTS_GAMMA` and `SKAERA_FONTS_GRAYSCALE_ENHANCED_CONTRAST` still
+set them).
 
 **The pointer leaving a window** leaves everything in it: the window
 forgets the pointer's last place until it moves in again, so nothing in it

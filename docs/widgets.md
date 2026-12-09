@@ -102,7 +102,22 @@ all of them, and narrows to a phone's width.
   content scrolled under it, and the bottom bars one while there's more
   beneath. `frosted(true)` is only for a view already on blur (Skiff's game
   page over its art): the content runs on under the top bars, which blur
-  it, and keeps its own room for them at its top.
+  it, and keeps its own room for them at its top. Content that doesn't
+  scroll by one `ScrollHandle` the view can watch gives each edge its own
+  source (`top_shadow`, `bottom_shadow`: an `EdgeShadow::Scroll`, or an
+  `EdgeShadow::Strength` the app works out and eases itself), drawn along
+  that edge of the content even where the view has no bar of its own there
+  (a page under a header outside it, a folder running past the window's
+  foot). `content_top` drops the top shadow below a strip the content keeps
+  fixed at its top (a list's column titles); `shadow_colour` and
+  `shadow_inset` are for an app whose look has its own (Aera's darker edge,
+  kept a point clear of the window's outline). Each shadow is the same
+  14-point feather (`SHADOW_HEIGHT`), `{id}-top-shadow` and
+  `{id}-bottom-shadow`. Apps never place shadows of their own
+  (`window::header_shadow` and `footer_shadow` are the low-level pieces).
+  `PreferencesDialog` is a toolbar view: its page's header on top and, as
+  a sheet, its tabs along the foot, both casting the standard shadows from
+  its `scroll`.
 - **`NavigationSplitView` and `OverlaySplitView`**: the sidebar runs the
   window's full height, flush with its edge, set apart from the content by
   the sidebar colour alone, with no line between them (`divider` adds one

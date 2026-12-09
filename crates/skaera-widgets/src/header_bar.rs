@@ -48,8 +48,7 @@ type OnClose = Rc<dyn Fn(&mut Window, &mut App)>;
 ///
 /// Close removes the window, unless the app closes it its own way
 /// ([`HeaderBar::on_close`]). The shadow it casts over content scrolled
-/// under it is [`window::header_shadow`], placed with that content, which is
-/// drawn after the header.
+/// under it is its [`crate::ToolbarView`]'s, as a top bar there.
 #[derive(IntoElement)]
 pub struct HeaderBar {
     id: SharedString,

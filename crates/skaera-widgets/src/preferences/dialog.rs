@@ -431,7 +431,7 @@ impl PreferencesDialog {
             .get(self.shown)
             .map(|page| page.title.clone())
             .unwrap_or_default();
-        let entries = self.entries(self.sheet, style, wrap);
+        let mut entries = self.entries(self.sheet, style, wrap);
         // The page's header as every header: its title centred, the same
         // room each side (the close button's), and the standard shadow
         // over the page once it's scrolled under it (`ToolbarView`).
@@ -447,6 +447,7 @@ impl PreferencesDialog {
                 page_title,
                 style,
             ));
+        let nav_selector = format!("{id}-nav");
         let mut toolbar = crate::navigation::ToolbarView::new(format!("{id}-page"))
             .palette(style)
             .top_bar(page_header);
@@ -455,6 +456,27 @@ impl PreferencesDialog {
         }
         if let Some(content) = self.content.take() {
             toolbar = toolbar.content(content);
+        }
+        if self.sheet {
+            // At phone width the tabs are the page's bottom bar, as
+            // libadwaita's view switcher bar: the page casts the standard
+            // shadow over them while there's more beneath.
+            let selector = nav_selector.clone();
+            toolbar = toolbar.bottom_bar(
+                div()
+                    .id(SharedString::from(nav_selector.clone()))
+                    .debug_selector(move || selector)
+                    .role(skaera::Role::TabList)
+                    .aria_label(self.title.clone())
+                    .aria_orientation(skaera::Orientation::Horizontal)
+                    .flex_none()
+                    .h(px(size::header_height(self.touch)))
+                    .px(px(space::S))
+                    .flex()
+                    .items_center()
+                    .gap(px(space::XS))
+                    .children(std::mem::take(&mut entries)),
+            );
         }
         let page = div()
             .relative()
@@ -465,21 +487,7 @@ impl PreferencesDialog {
             .flex()
             .flex_col()
             .child(toolbar.build(style).flex_1().min_h_0());
-        let nav_selector = format!("{id}-nav");
         if self.sheet {
-            let tabs = div()
-                .id(SharedString::from(nav_selector.clone()))
-                .debug_selector(move || nav_selector)
-                .role(skaera::Role::TabList)
-                .aria_label(self.title.clone())
-                .aria_orientation(skaera::Orientation::Horizontal)
-                .flex_none()
-                .h(px(size::header_height(self.touch)))
-                .px(px(space::S))
-                .flex()
-                .items_center()
-                .gap(px(space::XS))
-                .children(entries);
             return div()
                 .relative()
                 .flex()
@@ -488,8 +496,7 @@ impl PreferencesDialog {
                 .when_some(height, |body, height| {
                     body.h(px(height + header + size::header_height(self.touch)))
                 })
-                .child(page)
-                .child(tabs);
+                .child(page);
         }
         let list = div()
             .id(SharedString::from(nav_selector.clone()))
