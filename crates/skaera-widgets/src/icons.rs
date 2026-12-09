@@ -22,10 +22,14 @@ pub fn icon(name: impl Into<SharedString>, edge: f32) -> Div {
                 let scale = window.scale_factor();
                 let device = (f32::from(bounds.size.width) * scale).round().max(1.);
                 let centre = bounds.center();
+                // On whole device pixels, so an icon drawn on a pixel grid
+                // (its lines whole pixels thick) stays sharp wherever its
+                // layout puts it.
+                let snap = |v: skaera::Pixels| px((f32::from(v) * scale).round() / scale);
                 let drawn = Bounds::new(
                     point(
-                        centre.x - px(device / scale / 2.),
-                        centre.y - px(device / scale / 2.),
+                        snap(centre.x - px(device / scale / 2.)),
+                        snap(centre.y - px(device / scale / 2.)),
                     ),
                     skaera::size(px(device / scale), px(device / scale)),
                 );
