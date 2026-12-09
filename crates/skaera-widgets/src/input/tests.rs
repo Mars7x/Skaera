@@ -9,7 +9,7 @@ use crate::{Button, ButtonSize, EntryRow, PasswordEntryRow, PreferencesGroup};
 use skaera::prelude::*;
 use skaera::{
     Context, Entity, Focusable, Modifiers, Render, Role, TestAppContext, Toggled,
-    VisualTestContext, Window, div, point, px, size,
+    Pixels, VisualTestContext, Window, div, point, px, size,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -919,4 +919,32 @@ fn inputs_fit_a_phone(cx: &mut TestAppContext) {
             "{selector} runs off a phone: {bounds:?}"
         );
     }
+}
+
+/// A check box lands half a pixel down beside a label (or in a dialog
+/// sliding into place); it's drawn on whole pixels all the same, so its
+/// edge is one sharp row top and bottom alike.
+struct HalfPixelCheck;
+
+impl Render for HalfPixelCheck {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        div().pt(px(16.3)).pl(px(16.3)).child(
+            CheckButton::new("half", CheckState::Unchecked)
+                .label("Also remove its files")
+                .build(&style, cx),
+        )
+    }
+}
+
+#[skaera::test]
+fn a_check_box_half_a_pixel_off_is_drawn_on_whole_pixels(cx: &mut TestAppContext) {
+    let (_, window) = open(cx, 400., false, |_, _| HalfPixelCheck);
+    let check = window.debug_bounds("half-box").unwrap();
+    let scale = window.update(|window, _| window.scale_factor());
+    let whole = |v: Pixels| {
+        let device = f32::from(v) * scale;
+        (device - device.round()).abs() < 0.001
+    };
+    assert!(whole(check.origin.x) && whole(check.origin.y), "{check:?}");
 }

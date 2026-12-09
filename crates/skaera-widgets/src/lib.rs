@@ -87,6 +87,7 @@ pub mod level_bar;
 pub mod menu;
 pub mod motion;
 pub mod navigation;
+pub mod pixels;
 pub mod preferences;
 pub mod press;
 pub mod progress;

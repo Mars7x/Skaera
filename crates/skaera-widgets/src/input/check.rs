@@ -184,7 +184,9 @@ fn indicator_sized(
         radius,
         spring: !disabled,
     };
+    let selector = format!("{id}-box");
     shape(div())
+        .debug_selector(move || selector)
         .relative()
         .size(px(SIZE))
         .flex_none()
@@ -417,7 +419,7 @@ impl CheckButton {
             .when(detail.is_some(), |check| check.items_start())
             .when(detail.is_none(), |check| check.items_center())
             .gap(px(10.))
-            .child(indicator_sized(
+            .child(crate::pixels::snapped(indicator_sized(
                 &id,
                 state,
                 radio,
@@ -425,7 +427,7 @@ impl CheckButton {
                 over_picture,
                 size,
                 style,
-            ))
+            )))
             .children(label.clone().map(|label| {
                 div()
                     .flex()
@@ -653,7 +655,7 @@ impl CheckRow {
             .debug_selector(move || selector.to_string())
             .relative()
             .children(lit)
-            .child(indicator(&id, state, radio.is_some(), false, style))
+            .child(crate::pixels::snapped(indicator(&id, state, radio.is_some(), false, style)))
             .children(
                 prefix
                     .into_iter()

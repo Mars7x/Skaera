@@ -49,9 +49,9 @@ use crate::style::{Style, radius, size, space, text};
 use crate::window::{DIALOG_CLOSE_INSET, Look, close_button};
 use skaera::prelude::*;
 use skaera::{
-    AnyElement, App, Bounds, ClickEvent, ClipboardItem, Div, Element, ElementId, Entity,
-    FontWeight, GlobalElementId, LayoutId, MouseButton, NavigationDirection, Pixels, ScrollHandle,
-    SharedString, Stateful, Window, div, img, point, px, relative,
+    AnyElement, App, ClickEvent, ClipboardItem, Div, Entity, FontWeight, MouseButton,
+    NavigationDirection, ScrollHandle, SharedString, Stateful, Window, div, img, point, px,
+    relative,
 };
 use std::rc::Rc;
 
@@ -1054,7 +1054,7 @@ impl AboutDialog {
                 .pb(px(space::L))
                 // The slide and the scroll together put the page between
                 // pixels: it's snapped once, as a whole.
-                .child(snapped(main));
+                .child(crate::pixels::snapped(main));
             stack = stack.child(
                 layer(-PAGE_PARALLAX * depth, 1. - PAGE_FADE * depth)
                     .child(scrolling(None, area, &home_scroll, window, cx))
@@ -1067,7 +1067,7 @@ impl AboutDialog {
                 .id(SharedString::from(format!("{id}-page-scroll")))
                 .size_full()
                 .pb(px(space::L))
-                .child(snapped(content));
+                .child(crate::pixels::snapped(content));
             stack = stack.child(
                 layer(1. - depth, 1.)
                     .child(scrolling(Some(page), area, &page_scroll, window, cx))
@@ -1290,70 +1290,6 @@ impl RenderOnce for AboutDialog {
             dialog = dialog.on_close(move |window, cx| close(window, cx));
         }
         dialog
-    }
-}
-
-/// `child`, drawn on whole device pixels wherever its layout puts it: text
-/// sliding and scrolling at once would otherwise fall between pixels and
-/// soften.
-fn snapped(child: impl IntoElement) -> Snapped {
-    Snapped(child.into_any_element())
-}
-
-struct Snapped(AnyElement);
-
-impl IntoElement for Snapped {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
-impl Element for Snapped {
-    type RequestLayoutState = ();
-    type PrepaintState = ();
-
-    fn id(&self) -> Option<ElementId> {
-        None
-    }
-
-    fn request_layout(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> (LayoutId, ()) {
-        (self.0.request_layout(window, cx), ())
-    }
-
-    fn prepaint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        bounds: Bounds<Pixels>,
-        _: &mut (),
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let scale = window.scale_factor();
-        let snap = |v: Pixels| {
-            let v = f32::from(v);
-            px((v * scale).round() / scale - v)
-        };
-        let offset = point(snap(bounds.origin.x), snap(bounds.origin.y));
-        window.with_element_offset(offset, |window| self.0.prepaint(window, cx));
-    }
-
-    fn paint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Bounds<Pixels>,
-        _: &mut (),
-        _: &mut (),
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        self.0.paint(window, cx)
     }
 }
 
