@@ -302,10 +302,12 @@ impl RenderOnce for SearchBar {
         if shown <= 0. && !open {
             return div().id(id);
         }
-        let eased = motion::ease_out(shown);
+        // Eased in and out, no jump in speed at either end: the page below
+        // moves with it, and a quick start (ease out) read as a jolt.
+        let eased = motion::ease_in_out(shown);
         let selector = id.clone();
         // It takes a growing share of its height, the bar sliding down
-        // into it from under the header.
+        // into it from under the header, its field fading in as it comes.
         div()
             .id(id)
             .debug_selector(move || selector.to_string())
@@ -324,6 +326,7 @@ impl RenderOnce for SearchBar {
                     .flex()
                     .items_center()
                     .gap(px(8.))
+                    .opacity(eased)
                     .children(entry)
                     .children(end),
             )

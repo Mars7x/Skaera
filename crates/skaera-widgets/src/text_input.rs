@@ -129,13 +129,38 @@ pub enum TextInputEvent {
 pub struct TextInputStyle {
     /// The placeholder's colour; else the text's, at half strength.
     pub placeholder: Option<Hsla>,
-    /// The caret's colour; else the text's.
+    /// The caret's colour; else the accent ([`crate::Style::accent`]), as
+    /// GNOME's text caret takes it, or the text's without a palette.
     pub caret: Option<Hsla>,
     /// The selection's colour; else a translucent blue.
     pub selection: Option<Hsla>,
 }
 
 impl Global for TextInputStyle {}
+
+/// The caret's strength `t` into a blink of `period` fading over `fade`:
+/// shown, fading out, hidden, fading back in. With when that part ends, and
+/// whether it's fading.
+fn blink_at(t: Duration, period: Duration, fade: Duration) -> (f32, Duration, bool) {
+    let half = period / 2;
+    let eased = |into: Duration| {
+        crate::motion::ease_in_out(into.as_secs_f32() / fade.as_secs_f32().max(f32::EPSILON))
+    };
+    if t < half - fade {
+        (1., half - fade, false)
+    } else if t < half {
+        (1. - eased(t - (half - fade)), half, true)
+    } else if t < period - fade {
+        (0., period - fade, false)
+    } else {
+        (eased(t - (period - fade)), period, true)
+    }
+}
+
+/// How long the caret takes to fade out, or back in, as it blinks.
+const CARET_FADE: Duration = Duration::from_millis(150);
+/// How wide the caret is.
+const CARET_WIDTH: f32 = 2.;
 
 /// What a password field shows for each character.
 const DOT: char = '•';
@@ -992,19 +1017,36 @@ impl TextInput {
         self.blink_timer = None;
     }
 
-    /// Whether the caret shows now, setting a timer for when that changes.
-    fn caret_shown(&mut self, cx: &mut Context<'_, Self>) -> bool {
+    /// How strongly the caret shows now, 0 to 1, setting a timer for when
+    /// that next changes: it blinks as the desktop says, fading out and back
+    /// in over [`CARET_FADE`] rather than switching (switching, with the
+    /// desktop's animations off).
+    fn caret_alpha(&mut self, cx: &mut Context<'_, Self>) -> f32 {
         let blink = cx.cursor_blink();
         if !blink.enabled || blink.period.is_zero() {
-            return true;
+            return 1.;
         }
         let elapsed = self.blink_from.elapsed();
         if blink.timeout.is_some_and(|timeout| elapsed >= timeout) {
-            return true;
+            return 1.;
         }
-        let half = (blink.period / 2).max(Duration::from_millis(1));
-        let phase = (elapsed.as_nanos() / half.as_nanos()) as u32;
-        let next = self.blink_from + half * (phase + 1);
+        let period = blink.period.max(Duration::from_millis(2));
+        let fade = if crate::motion::animate(cx) {
+            CARET_FADE.min(period / 4)
+        } else {
+            Duration::ZERO
+        };
+        let cycles = (elapsed.as_nanos() / period.as_nanos()) as u32;
+        let cycle = self.blink_from + period * cycles;
+        let (alpha, part_ends, fading) = blink_at(elapsed - period * cycles, period, fade);
+        // The next change: the next part's start, or the next frame while
+        // it fades.
+        let next = cycle + part_ends;
+        let next = if fading {
+            next.min(Instant::now() + Duration::from_millis(16))
+        } else {
+            next
+        };
         if self.blink_wake != Some(next) {
             self.blink_wake = Some(next);
             let wait = next.saturating_duration_since(Instant::now());
@@ -1013,7 +1055,7 @@ impl TextInput {
                 let _ = this.update(cx, |_, cx| cx.notify());
             }));
         }
-        phase.is_multiple_of(2)
+        alpha
     }
 
     // UTF-16, for the platform's input methods.
@@ -1363,9 +1405,9 @@ impl Element for TextElement {
         let active = window.is_window_active();
         // The caret, solid as the field takes the keyboard, then blinking.
         let interactive = self.interactive;
-        let caret_shown = self.input.update(cx, |input, cx| {
+        let caret_alpha = self.input.update(cx, |input, cx| {
             if !interactive {
-                return false;
+                return 0.;
             }
             if focused && !input.was_focused {
                 input.restart_blink();
@@ -1374,10 +1416,13 @@ impl Element for TextElement {
             if !focused || !active {
                 input.blink_timer = None;
                 input.blink_wake = None;
-                return false;
+                return 0.;
             }
-            input.caret_shown(cx)
+            input.caret_alpha(cx)
         });
+        let caret_colour = colours
+            .caret
+            .or_else(|| cx.try_global::<crate::Style>().map(|style| style.accent));
         let input = self.input.read(cx);
         let content = input.content.clone();
         let selected_range = input.selected_range.clone();
@@ -1450,15 +1495,19 @@ impl Element for TextElement {
             let x = origin_x + cursor_pos;
             (
                 None,
-                caret_shown.then(|| {
+                (caret_alpha > 0.).then(|| {
+                    // Two points wide with rounded ends, in the accent.
                     fill(
                         pixel_rect(
                             point(x, bounds.top()),
-                            point(x + px(2.), bounds.bottom()),
+                            point(x + px(CARET_WIDTH), bounds.bottom()),
                             scale,
                         ),
-                        colours.caret.unwrap_or(style.color),
+                        caret_colour
+                            .unwrap_or(style.color)
+                            .opacity(caret_alpha),
                     )
+                    .corner_radii(px(CARET_WIDTH / 2.))
                 }),
             )
         } else {
@@ -1639,6 +1688,26 @@ fn text_offset(text: &str, shown: usize, secret: bool) -> usize {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_caret_fades_out_and_back_in_as_it_blinks() {
+        use super::blink_at;
+        use std::time::Duration;
+        let ms = Duration::from_millis;
+        let (period, fade) = (ms(1200), ms(150));
+        // Shown, then easing out over the fade, rather than switching.
+        assert_eq!(blink_at(ms(0), period, fade).0, 1.);
+        let (halfway, _, fading) = blink_at(ms(525), period, fade);
+        assert!(fading && halfway > 0.2 && halfway < 0.8, "{halfway}");
+        assert_eq!(blink_at(ms(800), period, fade).0, 0.);
+        // Back in before the next blink.
+        let (coming, _, _) = blink_at(ms(1150), period, fade);
+        assert!(coming > 0.2 && coming < 0.8, "{coming}");
+        // Without animations it switches.
+        assert_eq!(blink_at(ms(599), period, Duration::ZERO).0, 1.);
+        assert_eq!(blink_at(ms(600), period, Duration::ZERO).0, 0.);
+    }
+
     use super::*;
     use skaera::{TestAppContext, VisualTestContext};
 
