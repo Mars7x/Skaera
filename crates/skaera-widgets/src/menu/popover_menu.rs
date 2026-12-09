@@ -1240,7 +1240,7 @@ impl RenderOnce for PopoverMenu {
         skaera::deferred(
             skaera::anchored()
                 .position(placed.bounds.origin)
-                .child(Phase { t, leaving }.panel(panel)),
+                .child(Phase { t, leaving }.popover(panel, !placed.above)),
         )
         .with_priority(1)
         .into_any_element()

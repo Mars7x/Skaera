@@ -178,6 +178,11 @@ Wayland output's current mode; `PlatformDisplay::refresh_rate`); and
 keyboard whatever its layout, the X keycode the compositor sent (`None`
 for a key an input method or a test made).
 
+**Text with Inter's variable font.** One file draws every weight at its own
+weight (cosmic-text 0.19 sets its `wght` axis when shaping and drawing),
+rather than the nearest of three static cuts or a thinner one thickened.
+`skaera::widgets::FONT_FAMILY` names it ("Inter Variable").
+
 **The pointer leaving a window** leaves everything in it: the window
 forgets the pointer's last place until it moves in again, so nothing in it
 is hovered (no hitbox, no hover style), and an element's `on_hover`

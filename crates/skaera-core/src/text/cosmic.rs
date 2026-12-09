@@ -51,6 +51,10 @@ struct LoadedFont {
     font: Arc<CosmicTextFont>,
     features: CosmicFontFeatures,
     is_known_emoji_font: bool,
+    /// The weight it's drawn at: a static face's own, or for a variable
+    /// face (one file for every weight, as Inter's), the weight asked for,
+    /// which shaping and drawing set its `wght` axis to.
+    weight: cosmic_text::Weight,
 }
 
 impl CosmicTextSystem {
@@ -118,8 +122,8 @@ impl PlatformTextSystem for CosmicTextSystem {
 
         let ix = crate::best_font_match(&candidate_properties, font_into_properties(font))
             .context("requested font family contains no font matching the other parameters")?;
-
-        Ok(candidates[ix])
+        let chosen = candidates[ix];
+        Ok(state.at_weight(chosen, font.weight.into()))
     }
 
     fn font_metrics(&self, font_id: FontId) -> FontMetrics {
@@ -193,6 +197,42 @@ impl CosmicTextSystemState {
         &self.loaded_fonts[font_id.0]
     }
 
+    /// `font_id`'s face at `weight`: itself for a static face (its weight
+    /// is its own), or for a variable one the same face with its `wght`
+    /// axis at `weight`, loaded once per weight asked for.
+    fn at_weight(&mut self, font_id: FontId, weight: cosmic_text::Weight) -> FontId {
+        let loaded = &self.loaded_fonts[font_id.0];
+        let variable = loaded
+            .font
+            .as_swash()
+            .variations()
+            .find_by_tag(u32::from_be_bytes(*b"wght"))
+            .is_some();
+        if !variable || loaded.weight == weight {
+            return font_id;
+        }
+        let (id, features, emoji) = (
+            loaded.font.id(),
+            loaded.features.clone(),
+            loaded.is_known_emoji_font,
+        );
+        if let Some(ix) = self.loaded_fonts.iter().position(|other| {
+            other.font.id() == id && other.weight == weight && other.features == features
+        }) {
+            return FontId(ix);
+        }
+        let Some(font) = self.font_system.get_font(id, weight) else {
+            return font_id;
+        };
+        self.loaded_fonts.push(LoadedFont {
+            font,
+            features,
+            is_known_emoji_font: emoji,
+            weight,
+        });
+        FontId(self.loaded_fonts.len() - 1)
+    }
+
     #[profiling::function]
     fn add_fonts(&mut self, fonts: Vec<Cow<'static, [u8]>>) -> Result<()> {
         let db = self.font_system.db_mut();
@@ -223,14 +263,14 @@ impl CosmicTextSystemState {
             .db()
             .faces()
             .filter(|face| face.families.iter().any(|family| *name == family.0))
-            .map(|face| (face.id, face.post_script_name.clone()))
+            .map(|face| (face.id, face.post_script_name.clone(), face.weight))
             .collect::<SmallVec<[_; 4]>>();
 
         let mut loaded_font_ids = SmallVec::new();
-        for (font_id, postscript_name) in families {
+        for (font_id, postscript_name, weight) in families {
             let font = self
                 .font_system
-                .get_font(font_id)
+                .get_font(font_id, weight)
                 .context("Could not load font")?;
 
             // A face with no glyph for 'm' (a symbol or icon font) is no
@@ -246,6 +286,7 @@ impl CosmicTextSystemState {
                 font,
                 features: features.try_into()?,
                 is_known_emoji_font: check_is_known_emoji_font(&postscript_name),
+                weight,
             });
         }
 
@@ -284,6 +325,7 @@ impl CosmicTextSystemState {
                     params.glyph_id.0 as u16,
                     (params.font_size * params.scale_factor).into(),
                     (subpixel_shift.x, subpixel_shift.y.trunc()),
+                    self.loaded_fonts[params.font_id.0].weight,
                     cosmic_text::CacheKeyFlags::empty(),
                 )
                 .0,
@@ -320,6 +362,7 @@ impl CosmicTextSystemState {
                         params.glyph_id.0 as u16,
                         (params.font_size * params.scale_factor).into(),
                         (subpixel_shift.x, subpixel_shift.y.trunc()),
+                        self.loaded_fonts[params.font_id.0].weight,
                         cosmic_text::CacheKeyFlags::empty(),
                     )
                     .0,
@@ -346,15 +389,19 @@ impl CosmicTextSystemState {
     /// `LoadedFont.features`, as it will have an arbitrarily chosen or empty value. The only
     /// current use of this field is for the *input* of `layout_line`, and so it's fine to use
     /// `font_id_for_cosmic_id` when computing the *output* of `layout_line`.
-    fn font_id_for_cosmic_id(&mut self, id: cosmic_text::fontdb::ID) -> FontId {
+    fn font_id_for_cosmic_id(
+        &mut self,
+        id: cosmic_text::fontdb::ID,
+        weight: cosmic_text::Weight,
+    ) -> FontId {
         if let Some(ix) = self
             .loaded_fonts
             .iter()
-            .position(|loaded_font| loaded_font.font.id() == id)
+            .position(|loaded_font| loaded_font.font.id() == id && loaded_font.weight == weight)
         {
             FontId(ix)
         } else {
-            let font = self.font_system.get_font(id).unwrap();
+            let font = self.font_system.get_font(id, weight).unwrap();
             let face = self.font_system.db().face(id).unwrap();
 
             let font_id = FontId(self.loaded_fonts.len());
@@ -362,6 +409,7 @@ impl CosmicTextSystemState {
                 font,
                 features: CosmicFontFeatures::new(),
                 is_known_emoji_font: check_is_known_emoji_font(&face.post_script_name),
+                weight,
             });
 
             font_id
@@ -383,7 +431,7 @@ impl CosmicTextSystemState {
                     .family(Family::Name(&font.families.first().unwrap().0))
                     .stretch(font.stretch)
                     .style(font.style)
-                    .weight(font.weight)
+                    .weight(loaded_font.weight)
                     .font_features(loaded_font.features.clone()),
             );
             offs += run.len;
@@ -402,9 +450,13 @@ impl CosmicTextSystemState {
             font_size.0,
             None, // We do our own wrapping
             cosmic_text::Wrap::None,
+            cosmic_text::Ellipsize::None,
             None,
             &mut layout_lines,
             None,
+            // Whole-pixel advances are Skaera's own (below), the same for
+            // every glyph, so cosmic-text's metrics hinting stays off.
+            cosmic_text::Hinting::Disabled,
         );
         let layout = layout_lines.first().unwrap();
         // Each glyph's advance is rounded to a whole pixel, so every
@@ -417,8 +469,8 @@ impl CosmicTextSystemState {
         for (glyph, shift) in layout.glyphs.iter().zip(&shifts) {
             let mut font_id = FontId(glyph.metadata);
             let mut loaded_font = self.loaded_font(font_id);
-            if loaded_font.font.id() != glyph.font_id {
-                font_id = self.font_id_for_cosmic_id(glyph.font_id);
+            if loaded_font.font.id() != glyph.font_id || loaded_font.weight != glyph.font_weight {
+                font_id = self.font_id_for_cosmic_id(glyph.font_id, glyph.font_weight);
                 loaded_font = self.loaded_font(font_id);
             }
             let is_emoji = loaded_font.is_known_emoji_font;
@@ -568,4 +620,48 @@ fn face_info_into_properties(face_info: &cosmic_text::fontdb::FaceInfo) -> crate
 fn check_is_known_emoji_font(postscript_name: &str) -> bool {
     // TODO: Include other common emoji fonts
     postscript_name == "NotoColorEmoji"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{FontRun, font, px};
+
+    /// One variable file draws each weight at that weight: a bolder word
+    /// is wider, as its own glyphs are, and isn't the regular one
+    /// thickened (which keeps its width).
+    #[test]
+    fn a_variable_font_draws_each_weight_at_its_own() {
+        let text_system = CosmicTextSystem::new();
+        text_system
+            .add_fonts(vec![Cow::Borrowed(include_bytes!(
+                "../../../skaera-widgets/assets/fonts/InterVariable.ttf"
+            ))])
+            .unwrap();
+        let width = |weight: FontWeight| {
+            let font = Font {
+                weight,
+                ..font("Inter Variable")
+            };
+            let id = text_system.font_id(&font).unwrap();
+            let line = text_system.layout_line(
+                "Weights",
+                px(20.),
+                &[FontRun {
+                    len: "Weights".len(),
+                    font_id: id,
+                }],
+            );
+            (id, f32::from(line.width))
+        };
+        let (regular, regular_width) = width(FontWeight::NORMAL);
+        let (bold, bold_width) = width(FontWeight::BOLD);
+        assert_ne!(regular, bold, "each weight its own font");
+        assert!(
+            bold_width > regular_width + 2.,
+            "bold {bold_width} regular {regular_width}"
+        );
+        // Asked again, the same weight is the same font.
+        assert_eq!(width(FontWeight::BOLD).0, bold);
+    }
 }

@@ -9,7 +9,7 @@
 //! and right along the tabs), Home and End move to another and show it.
 //! Escape closes the dialog.
 
-use crate::dialog::{Dialog, SHEET_GAP, title};
+use crate::dialog::{Dialog, SHEET_GAP};
 use crate::focus::Ring;
 use crate::icons::icon;
 use crate::motion::Phase;
@@ -18,7 +18,7 @@ use crate::style::{Style, radius, size, space, text};
 use crate::window::{DIALOG_CLOSE_INSET, Look, close_button};
 use skaera::prelude::*;
 use skaera::{
-    AnyElement, App, ClickEvent, Div, FontWeight, SharedString, Stateful, Window, div, px,
+    AnyElement, App, ClickEvent, Div, SharedString, Stateful, Window, div, px,
 };
 use std::rc::Rc;
 
@@ -153,6 +153,7 @@ pub struct PreferencesDialog {
     on_close: Option<Handler>,
     ring: Option<Ring>,
     palette: Option<Style>,
+    scroll: Option<skaera::ScrollHandle>,
 }
 
 impl PreferencesDialog {
@@ -174,6 +175,7 @@ impl PreferencesDialog {
             on_close: None,
             ring: None,
             palette: None,
+            scroll: None,
         }
     }
 
@@ -187,6 +189,13 @@ impl PreferencesDialog {
     }
 
     /// One more page in the list.
+    /// The shown page's scroll: its header casts the standard shadow once
+    /// the page has scrolled under it, as every page's does.
+    pub fn scroll(mut self, scroll: &skaera::ScrollHandle) -> Self {
+        self.scroll = Some(scroll.clone());
+        self
+    }
+
     /// Draws it in `style` rather than the app's: a palette marked by
     /// [`Style::over_blur`] frosts it, as [`Dialog::palette`] does.
     pub fn palette(mut self, style: &Style) -> Self {
@@ -423,7 +432,30 @@ impl PreferencesDialog {
             .map(|page| page.title.clone())
             .unwrap_or_default();
         let entries = self.entries(self.sheet, style, wrap);
-        let title_selector = format!("{id}-page-title");
+        // The page's header as every header: its title centred, the same
+        // room each side (the close button's), and the standard shadow
+        // over the page once it's scrolled under it (`ToolbarView`).
+        let page_header = div()
+            .flex_none()
+            .h(px(header))
+            .flex()
+            .items_center()
+            .justify_center()
+            .px(px(close + DIALOG_CLOSE_INSET))
+            .child(crate::navigation::page_title(
+                format!("{id}-page-title"),
+                page_title,
+                style,
+            ));
+        let mut toolbar = crate::navigation::ToolbarView::new(format!("{id}-page"))
+            .palette(style)
+            .top_bar(page_header);
+        if let Some(scroll) = &self.scroll {
+            toolbar = toolbar.scroll(scroll);
+        }
+        if let Some(content) = self.content.take() {
+            toolbar = toolbar.content(content);
+        }
         let page = div()
             .relative()
             .flex_1()
@@ -432,23 +464,7 @@ impl PreferencesDialog {
             .when(!self.sheet, |page| page.h_full())
             .flex()
             .flex_col()
-            .child(
-                div()
-                    .flex_none()
-                    .h(px(header))
-                    .flex()
-                    .items_center()
-                    .pl(px(space::XL))
-                    .pr(px(close + DIALOG_CLOSE_INSET))
-                    .child(title(page_title).debug_selector(move || title_selector)),
-            )
-            .child(
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .children(self.content.take()),
-            );
+            .child(toolbar.build(style).flex_1().min_h_0());
         let nav_selector = format!("{id}-nav");
         if self.sheet {
             let tabs = div()
@@ -501,14 +517,21 @@ impl PreferencesDialog {
             .flex()
             .flex_col()
             .child(
+                // The side list's header as every sidebar's: its title
+                // centred, as the page's is.
                 div()
                     .flex_none()
                     .h(px(header))
                     .flex()
                     .items_center()
-                    .px(px(space::S))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .when(!self.compact, |head| head.child(self.title.clone())),
+                    .justify_center()
+                    .when(!self.compact, |head| {
+                        head.child(crate::navigation::page_title(
+                            format!("{id}-title"),
+                            self.title.clone(),
+                            style,
+                        ))
+                    }),
             )
             .child(list);
         div()

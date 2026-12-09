@@ -457,13 +457,14 @@ impl Button {
         } else {
             button.px(px(padding))
         };
-        // A rim on frosted glass: round a neutral button always, round a
-        // flat one while chosen. Icon buttons have none. It's drawn with the
-        // fill, so a press shrinks both together.
+        // A rim on frosted glass: round every filled button (neutral,
+        // accent or destructive, alike, so answers side by side match), and
+        // round a flat one while chosen. Icon buttons have none. It's drawn
+        // with the fill, so a press shrinks both together.
         let rim = style.rim.and_then(|rim| match self.role {
-            ButtonRole::Neutral => Some(rim),
             ButtonRole::Flat if !icon_only && self.lit() => Some(rim),
-            _ => None,
+            ButtonRole::Flat => None,
+            _ => Some(rim),
         });
         if !self.spoken_for {
             // Its label is drawn as plain text, which screen readers don't

@@ -899,8 +899,20 @@ impl RenderOnce for Dialog {
         card.style().refine(&self.refinement);
         let (on_close, on_enter) = (self.on_close.clone(), self.on_enter.clone());
         let own = focus;
+        let alert = self.alert;
         let card = keep_presses(card).on_key_down(move |event, window, cx| {
+            let plain = !event.keystroke.modifiers.modified();
             match event.keystroke.key.as_str() {
+                // An alert's arrows move between its choice and answers, as
+                // libadwaita's do (a form's fields keep theirs).
+                "left" | "up" if alert && plain && !in_field(window) => {
+                    cx.stop_propagation();
+                    cycle_focus(&own, true, window, cx);
+                }
+                "right" | "down" if alert && plain && !in_field(window) => {
+                    cx.stop_propagation();
+                    cycle_focus(&own, false, window, cx);
+                }
                 "tab" if !event.keystroke.modifiers.control && !event.keystroke.modifiers.alt => {
                     cx.stop_propagation();
                     cycle_focus(&own, event.keystroke.modifiers.shift, window, cx);

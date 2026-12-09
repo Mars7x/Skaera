@@ -1,7 +1,8 @@
 //! [`AlertDialog`]: a question before something happens, with its answers
 //! as buttons, as libadwaita's `AdwAlertDialog`.
 
-use super::{Dialog, body, content_palette, is_sheet, tick_box, title};
+use super::{Dialog, body, content_palette, is_sheet, title};
+use crate::input::CheckButton;
 use crate::button::{Button, ButtonRole, ButtonSize};
 use crate::feedback::badge::accent_text;
 use crate::focus::Ring;
@@ -467,45 +468,19 @@ impl RenderOnce for AlertDialog {
         let choice = self.choice.map(|choice| {
             let on = choice.on;
             let id = SharedString::from(format!("{}-choice", self.id));
-            let selector = id.clone();
             let on_choice = self.on_choice.clone();
-            let checkbox = div()
-                .id(id.clone())
-                .debug_selector(move || selector.to_string())
-                .tab_index(0)
-                .role(skaera::Role::CheckBox)
-                .aria_label(choice.label.clone())
-                .aria_toggled(if on {
-                    skaera::Toggled::True
-                } else {
-                    skaera::Toggled::False
-                })
-                .when_some(choice.detail.clone(), |row, detail| {
-                    row.aria_description(detail)
-                })
-                .flex()
-                .items_start()
-                .gap(px(space::M))
-                .text_size(text::BODY.px())
-                .when_some(on_choice, |row, on_choice| {
-                    row.on_click(move |_, window, cx| on_choice(&!on, window, cx))
-                })
-                .child(tick_box(on, &style).mt(px(1.)))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.))
-                        .child(choice.label)
-                        .children(choice.detail.map(|detail| {
-                            div()
-                                .text_size(text::SECONDARY.px())
-                                .text_color(style.muted)
-                                .font_weight(FontWeight::NORMAL)
-                                .child(detail)
-                        })),
-                );
-            wrap(checkbox, id, radius::CONTROL, cx)
+            // The standard check: its tick fading in, the ring round it and
+            // its label, Space and Enter toggling it.
+            let mut check = CheckButton::new(id, on)
+                .label(choice.label)
+                .when_some(choice.detail, |check, detail| check.detail(detail));
+            if let Some(ring) = &ring {
+                check = check.focus_ring(ring);
+            }
+            if let Some(on_choice) = on_choice {
+                check = check.on_toggle(move |on, window, cx| on_choice(on, window, cx));
+            }
+            check.build(&style, cx)
         });
         let comparing = self.compare.is_some();
         let compare = self.compare.map(|(existing, incoming)| {

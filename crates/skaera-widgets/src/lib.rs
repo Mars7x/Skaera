@@ -116,7 +116,7 @@ pub use feedback::{
     StatusPage, Tag, TagTone, Tooltip,
 };
 pub use header_bar::HeaderBar;
-pub use icons::icon;
+pub use icons::{FONT_FAMILY, icon};
 pub use input::{
     Adjustment, CheckButton, CheckRow, CheckState, Entry, ExpanderRow, LinkButton, PasswordEntry,
     RadioRow, Scale, SearchBar, SearchEntry, SpinButton, SpinRow,

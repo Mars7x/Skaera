@@ -400,15 +400,31 @@ impl Phase {
         leaving: false,
     };
 
-    /// How opaque it's drawn.
+    /// How opaque it's drawn: eased out both ways, so it moves at once
+    /// whichever way it goes. (The coming curve run backwards, as going,
+    /// held it nearly whole for the first part of its exit, which read as
+    /// a delay before a dialog closed.)
     pub fn opacity(self) -> f32 {
-        ease_out(self.t)
+        if self.leaving {
+            1. - ease_out(1. - self.t)
+        } else {
+            ease_out(self.t)
+        }
     }
 
     /// A panel coming or going: faded, rising as it comes, inert as it goes.
     pub fn panel(self, child: impl IntoElement) -> Layer {
         let eased = self.opacity();
         layer(child).opacity(eased).rise(eased).inert(self.leaving)
+    }
+
+    /// A popover coming from what opened it: dropping down into place when
+    /// it opens below (`below`), rising when above, so it always moves away
+    /// from its button. Faded, and inert as it goes.
+    pub fn popover(self, child: impl IntoElement, below: bool) -> Layer {
+        let eased = self.opacity();
+        let layer = layer(child).opacity(eased).inert(self.leaving);
+        if below { layer.drop(eased) } else { layer.rise(eased) }
     }
 
     /// Faded, and inert as it goes, without moving: a dialog's dimmed layer
@@ -501,6 +517,12 @@ impl Layer {
     /// Risen `eased` of the way up from [`RISE`] below.
     pub fn rise(mut self, eased: f32) -> Self {
         self.offset.y = px(RISE * (1. - eased));
+        self
+    }
+
+    /// Drops into place as `eased` goes to 1: from [`RISE`] above.
+    pub fn drop(mut self, eased: f32) -> Self {
+        self.offset.y = px(-RISE * (1. - eased));
         self
     }
 

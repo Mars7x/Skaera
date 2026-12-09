@@ -30,7 +30,7 @@ use crate::preferences::{CARD_PADDING, INSET_ROW_HEIGHT, INSET_ROW_PADDING, INSE
 use crate::press::{Fill, ROUND, hover_fill, press_fill};
 use crate::style::{Style, text};
 use skaera::prelude::*;
-use skaera::{AnyElement, App, Div, FontWeight, SharedString, Stateful, Window, div, px};
+use skaera::{AnimationExt, AnyElement, App, Div, FontWeight, SharedString, Stateful, Window, div, px};
 use std::rc::Rc;
 
 /// How large a check or radio is drawn.
@@ -154,26 +154,52 @@ fn indicator_sized(
                 .into_any_element(),
         ),
     };
-    div()
+    let shape = |indicator: Div| {
+        if radio {
+            indicator.rounded_full()
+        } else {
+            indicator.rounded(px(CHECK_RADIUS))
+        }
+    };
+    // Ticked, the accent and its mark fade in over the empty box, as GTK's
+    // check does (at once with the desktop's animations off).
+    let ticked = on.then(|| {
+        shape(div().absolute().inset_0())
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(press_fill(format!("{id}-fill"), fill))
+            .children(mark)
+            .with_animation(
+                SharedString::from(format!("{id}-ticked")),
+                skaera::Animation::new(std::time::Duration::from_secs_f32(crate::motion::QUICK))
+                    .with_easing(crate::motion::ease_out),
+                |ticked, t| ticked.opacity(t),
+            )
+    });
+    let empty = Fill {
+        rest: style.fill,
+        hover: style.window_button_hover,
+        pressed: style.window_button_pressed,
+        radius,
+        spring: !disabled,
+    };
+    shape(div())
         .relative()
         .size(px(SIZE))
         .flex_none()
         .flex()
         .items_center()
         .justify_center()
-        .map(|indicator| {
-            if radio {
-                indicator.rounded_full()
-            } else {
-                indicator.rounded(px(CHECK_RADIUS))
-            }
-        })
-        // An edge while unchecked, so the empty box shows on any surface.
+        // An edge on the empty box, so it shows on any surface; inside it,
+        // where the box's fill is, so no darker line shows at its edge.
         .when(!on, |indicator| {
             indicator.border_1().border_color(style.control_edge)
         })
-        .child(press_fill(format!("{id}-fill"), fill))
-        .children(mark)
+        .when(!on, |indicator| {
+            indicator.child(press_fill(format!("{id}-fill"), if disabled { Fill { hover: empty.rest, pressed: empty.rest, ..empty } } else { empty }))
+        })
+        .children(ticked)
         .when(disabled, |indicator| indicator.opacity(0.5))
 }
 
@@ -262,6 +288,7 @@ pub struct CheckButton {
     state: CheckState,
     radio: bool,
     label: Option<SharedString>,
+    detail: Option<SharedString>,
     place: Option<(usize, usize)>,
     disabled: bool,
     spoken_for: bool,
@@ -279,6 +306,7 @@ impl CheckButton {
             state: state.into(),
             radio: false,
             label: None,
+            detail: None,
             place: None,
             disabled: false,
             spoken_for: false,
@@ -316,6 +344,13 @@ impl CheckButton {
     }
 
     /// What it says, after it, and what screen readers call it.
+    /// A line under the label saying more, quieter: screen readers hear it
+    /// as the check's description.
+    pub fn detail(mut self, detail: impl Into<SharedString>) -> Self {
+        self.detail = Some(detail.into());
+        self
+    }
+
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = Some(label.into());
         self
@@ -360,6 +395,7 @@ impl CheckButton {
             state,
             radio,
             label,
+            detail,
             place,
             disabled,
             spoken_for,
@@ -369,13 +405,17 @@ impl CheckButton {
             on_toggle,
         } = self;
         let selector = id.clone();
+        let has_label = label.is_some();
         let mut check = div()
             .id(id.clone())
             .debug_selector(move || selector.to_string())
             .relative()
             .flex()
             .flex_none()
-            .items_center()
+            // With a detail, the box beside the label's line, the detail
+            // under the label.
+            .when(detail.is_some(), |check| check.items_start())
+            .when(detail.is_none(), |check| check.items_center())
             .gap(px(10.))
             .child(indicator_sized(
                 &id,
@@ -388,11 +428,21 @@ impl CheckButton {
             ))
             .children(label.clone().map(|label| {
                 div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
                     .text_size(text::BODY.px())
                     .line_height(text::BODY.line_px())
                     .font_weight(FontWeight::NORMAL)
                     .text_color(style.text)
                     .child(label)
+                    .children(detail.clone().map(|detail| {
+                        div()
+                            .text_size(text::SECONDARY.px())
+                            .line_height(text::SECONDARY.line_px())
+                            .text_color(style.muted)
+                            .child(detail)
+                    }))
             }));
         if spoken_for {
             return check;
@@ -405,6 +455,7 @@ impl CheckButton {
             })
             .aria_toggled(state.spoken())
             .when_some(label, |check, label| check.aria_label(label))
+            .when_some(detail, |check, detail| check.aria_description(detail))
             .when_some(place, |check, (position, size)| {
                 check.aria_position_in_set(position).aria_size_of_set(size)
             })
@@ -425,13 +476,17 @@ impl CheckButton {
             check = check
                 .on_click(move |_, window, cx| toggle(&(radio || state.toggled()), window, cx));
         }
+        // The ring round a labelled check is as round as a row's, not the
+        // box's: round the label too, the box's corners read as square.
+        let ring_radius = if over_picture {
+            ROUND
+        } else if has_label {
+            INSET_ROW_RADIUS
+        } else {
+            CHECK_RADIUS
+        };
         match ring {
-            Some(ring) => ring.control(
-                check,
-                id.into(),
-                if over_picture { ROUND } else { CHECK_RADIUS },
-                cx,
-            ),
+            Some(ring) => ring.control(check, id.into(), ring_radius, cx),
             None => check,
         }
     }

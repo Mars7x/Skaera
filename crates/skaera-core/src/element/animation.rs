@@ -156,6 +156,16 @@ impl<E: IntoElement + 'static> Element for AnimationElement<E> {
                     delta %= 1.0;
                 }
             }
+            // With the desktop's animations off, one that plays once is at
+            // its end at once (a loop, such as a spinner, is the widget's to
+            // still).
+            let oneshot = self.animations.iter().all(|animation| animation.oneshot);
+            let (animation_ix, delta) = if oneshot && !cx.animations_enabled() {
+                done = true;
+                (self.animations.len() - 1, 1.0)
+            } else {
+                (animation_ix, delta)
+            };
             let delta = (self.animations[animation_ix].easing)(delta);
 
             debug_assert!(
