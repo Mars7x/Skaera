@@ -165,6 +165,8 @@ struct TipState {
     anchor: Option<Bounds<Pixels>>,
     /// The tooltip's size, as last drawn.
     measured: Rc<Cell<Option<Size<Pixels>>>>,
+    /// Where it was last drawn while shown: it fades out there.
+    placed: Rc<Cell<Option<placement::Placement>>>,
 }
 
 impl TipState {
@@ -178,6 +180,7 @@ impl TipState {
             timer: None,
             anchor: None,
             measured: Rc::default(),
+            placed: Rc::default(),
         }
     }
 
@@ -416,9 +419,14 @@ fn popup(
     if moving {
         motion::next_frame(window);
     }
-    let (shown, anchor, measured) = {
+    let (shown, anchor, measured, kept) = {
         let state = state.read(cx);
-        (state.shown, state.anchor, state.measured.clone())
+        (
+            state.shown,
+            state.anchor,
+            state.measured.clone(),
+            state.placed.clone(),
+        )
     };
     if t == 0. && !shown {
         return None;
@@ -431,9 +439,13 @@ fn popup(
         size(px((letters * 7.5 + 24.).min(MAX_WIDTH)), px(HEIGHT))
     });
     let area = placement::area(window);
-    let mut placed = placement::place(anchor, wanted, area, Align::Center, GAP);
+    // Fading out, it stays where it was shown: placed again, a pointer
+    // leaving the widget downwards (onto where it is) sent it above.
+    let fading_out = (!shown).then(|| kept.get()).flatten();
+    let mut placed =
+        fading_out.unwrap_or_else(|| placement::place(anchor, wanted, area, Align::Center, GAP));
     let pointer = window.mouse_position();
-    if placed.bounds.contains(&pointer) {
+    if fading_out.is_none() && placed.bounds.contains(&pointer) {
         // Over the pointer (shown for the keyboard while the pointer rests
         // below the widget): above the widget, or else below the pointer.
         let above = Bounds::from_corners(area.origin, skaera::point(area.right(), anchor.top()));
@@ -444,6 +456,9 @@ fn popup(
             let under = Bounds::new(pointer, size(px(0.), px(POINTER)));
             placement::place(under, wanted, area, Align::Center, GAP)
         };
+    }
+    if shown {
+        kept.set(Some(placed));
     }
     let redraw = state.clone();
     let card = div()

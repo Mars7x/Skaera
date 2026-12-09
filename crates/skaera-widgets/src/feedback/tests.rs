@@ -433,6 +433,28 @@ fn a_tooltip_shows_after_a_rest_and_describes_its_button(cx: &mut TestAppContext
 }
 
 #[skaera::test]
+fn a_tooltip_fades_out_where_it_was_shown(cx: &mut TestAppContext) {
+    let (_, window) = open(cx, 600., |_, _| Toolbar {
+        searched: Count::default(),
+    });
+    window.update(|_, cx| cx.set_animations_enabled(true));
+    hover(window, "search");
+    wait(window, tooltip::DELAY * 2);
+    crate::motion::advance(Duration::from_secs(1));
+    window.update(|window, _| window.refresh());
+    window.run_until_parked();
+    let shown = window.debug_bounds("tooltip").unwrap();
+    // Held mid-fade, the pointer leaves the button downwards, onto the
+    // tooltip: it fades out where it was, not above the button.
+    crate::motion::freeze_clock(Some(crate::motion::now()));
+    window.simulate_mouse_move(shown.center(), None, Modifiers::default());
+    window.run_until_parked();
+    assert!(tooltips(window).is_empty(), "it's going");
+    assert_eq!(window.debug_bounds("tooltip"), Some(shown));
+    crate::motion::freeze_clock(None);
+}
+
+#[skaera::test]
 fn a_press_or_escape_hides_a_tooltip_and_keyboard_focus_shows_it(cx: &mut TestAppContext) {
     let searched = Count::default();
     let (_, window) = open(cx, 600., |_, _| Toolbar {

@@ -181,13 +181,20 @@ impl Avatar {
                 )
         });
         let dot = presence.and_then(|presence| presence.colour(style));
+        // Under a picture, the initials' colour is a circle a point inside
+        // the edge: filled to it, the two circles' soft edges let the light
+        // colour show round the picture as a thin ring.
+        let has_picture = picture.is_some();
+        let behind_picture =
+            has_picture.then(|| div().absolute().inset(px(1.)).rounded_full().bg(colour));
         let avatar = div()
             .id(id)
             .relative()
             .flex_none()
             .size(px(size))
             .rounded_full()
-            .bg(colour)
+            .when(!has_picture, |avatar| avatar.bg(colour))
+            .children(behind_picture)
             .flex()
             .items_center()
             .justify_center()
