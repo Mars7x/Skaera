@@ -672,9 +672,10 @@ impl From<Size<Pixels>> for Size<AvailableSpace> {
 
 #[cfg(test)]
 mod tests {
+    use crate::util::FluentBuilder as _;
     use crate::{
-        self as skaera, Context, InteractiveElement, IntoElement, ParentElement, Render, Styled,
-        TestAppContext, Window, div, px,
+        self as skaera, Context, InteractiveElement, IntoElement, ParentElement, Render,
+        StatefulInteractiveElement, Styled, TestAppContext, Window, div, px,
     };
 
     /// A row: a text in a box sized by it, then a marker after it; under
@@ -833,5 +834,121 @@ mod tests {
         let row = cx.debug_bounds("row").unwrap();
         assert_eq!(row.size.width, px(240.));
         assert_eq!(cx.debug_bounds("field").unwrap().size.width, px(240.));
+    }
+
+    /// A split view's sidebar, as Skiff's: a pane of a set width holding a
+    /// page, its header over a block holding a scrolled full-size column of
+    /// rows, a footer row kept at the foot by the room above it; beside the
+    /// pane, the content, and after it a box while `extra`.
+    struct Sidebar {
+        extra: bool,
+    }
+
+    impl Render for Sidebar {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let row = |name: &'static str| {
+                div()
+                    .debug_selector(move || name.into())
+                    .h(px(36.))
+                    .px(px(12.))
+                    .flex()
+                    .items_center()
+                    .child(div().flex_1().min_w_0().child(name))
+                    .child("123")
+            };
+            let rows = div()
+                .debug_selector(|| "rows".into())
+                .flex_shrink_0()
+                .flex_grow()
+                .flex()
+                .flex_col()
+                .child(row("first"))
+                .child(
+                    div()
+                        .flex_1()
+                        .flex()
+                        .flex_col()
+                        .justify_end()
+                        .child(row("last")),
+                );
+            let scrolled = div().flex_1().min_h_0().relative().child(
+                div()
+                    .id("scrolled")
+                    .size_full()
+                    .overflow_y_scroll()
+                    .px(px(8.))
+                    .flex()
+                    .flex_col()
+                    .child(rows),
+            );
+            let page = div()
+                .relative()
+                .size_full()
+                .min_w_0()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(div().h(px(56.)).flex().px(px(28.)).child("Library"))
+                .child(
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .child(scrolled)
+                        .child(div().absolute().top_0().left_0().w_full().h(px(14.))),
+                );
+            // As a split view in a window: a row holding the split's row.
+            let split = div()
+                .debug_selector(|| "split".into())
+                .size_full()
+                .min_w_0()
+                .min_h_0()
+                .flex()
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(248.))
+                        .h_full()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .border_r_1()
+                        .child(page),
+                )
+                .child(div().flex_1().min_w_0().h_full().flex().flex_col())
+                .when(self.extra, |split| split.child(div().size(px(10.))));
+            div()
+                .size_full()
+                .child(div().size_full().flex().child(split))
+        }
+    }
+
+    #[skaera::test]
+    fn a_sidebars_rows_keep_their_width_when_the_next_frame_measures_them(cx: &mut TestAppContext) {
+        let (view, cx) = cx.add_window_view(|_, _| Sidebar { extra: false });
+        cx.run_until_parked();
+        let check = |cx: &mut crate::VisualTestContext, when: &str| {
+            let rows = cx.debug_bounds("rows").unwrap();
+            assert_eq!(rows.size.width, px(231.), "{when}: {rows:?}");
+            let last = cx.debug_bounds("last").unwrap();
+            let bottom = cx.debug_bounds("split").unwrap().bottom();
+            assert_eq!(last.bottom(), bottom, "{when}: the footer row at {last:?}");
+        };
+        check(cx, "first frame");
+        // The split changes: the pane is reused under it, laid out afresh,
+        // and measured first, its page at no width and then at its own.
+        // Each measurement lays the rows out again (the block holding them
+        // lays them out to learn its height), the page's measurements
+        // sharing one place in its cache, so each is worked out anew. The
+        // page's final layout from the frame before mustn't be reused over
+        // rows laid out for a measurement.
+        view.update(cx, |view, cx| {
+            view.extra = true;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        check(cx, "next frame");
     }
 }

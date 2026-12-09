@@ -19,6 +19,10 @@ use skaera::{
 };
 use std::rc::Rc;
 
+/// How far the window buttons and [`HeaderBar::back`] are from the bar's
+/// edges, in points, as libadwaita's header bar has them.
+const EDGE_INSET: f32 = 6.;
+
 /// What a header's Close does instead of closing the window.
 type OnClose = Rc<dyn Fn(&mut Window, &mut App)>;
 
@@ -26,10 +30,13 @@ type OnClose = Rc<dyn Fn(&mut Window, &mut App)>;
 ///
 /// It's a row [`size::header_height`] tall, its children centred on its
 /// middle line, in this order: the window buttons GNOME puts at the start,
-/// the start content, the title (or, without one, space that takes up the
-/// rest), the end content, then [`HeaderBar::trailing`] and the window
-/// buttons GNOME puts at the end. The row's padding and gaps are the app's
-/// to set, as on any element (it's [`Styled`]).
+/// [`HeaderBar::back`], the start content, the title (taking up the room
+/// between the start and the end, so the end keeps to the bar's end), the
+/// end content, then [`HeaderBar::trailing`] and the window buttons GNOME
+/// puts at the end. The row's padding and gaps are the app's to set, as on
+/// any element (it's [`Styled`]), but for its padding beside the window
+/// buttons and Back: six points, in every header, so they don't move
+/// between pages.
 ///
 /// A window split into panes, each with its own header (a sidebar's and a
 /// page's), shows the start buttons in the first and the end buttons in the
@@ -43,6 +50,7 @@ type OnClose = Rc<dyn Fn(&mut Window, &mut App)>;
 pub struct HeaderBar {
     id: SharedString,
     base: Stateful<Div>,
+    back: Option<AnyElement>,
     start: Vec<AnyElement>,
     title: Option<AnyElement>,
     end: Vec<AnyElement>,
@@ -74,6 +82,7 @@ impl HeaderBar {
                 .flex()
                 .items_center(),
             id,
+            back: None,
             start: Vec::new(),
             title: None,
             end: Vec::new(),
@@ -95,14 +104,25 @@ impl HeaderBar {
         self
     }
 
+    /// Back ([`crate::navigation::back_button`]), first at the start: at
+    /// the same place in every header, six points from the bar's start
+    /// edge (eight points after any start window buttons), whatever the
+    /// bar's own padding, so it doesn't move as pages change. The start
+    /// content follows it.
+    pub fn back(mut self, button: impl IntoElement) -> Self {
+        self.back = Some(button.into_any_element());
+        self
+    }
+
     /// Adds `child` to the start, after any earlier one.
     pub fn start(mut self, child: impl IntoElement) -> Self {
         self.start.push(child.into_any_element());
         self
     }
 
-    /// The title, between the start and the end. It's laid out as given:
-    /// give it `flex_1` to take the room between them.
+    /// The title, between the start and the end. It's given the room
+    /// between them, at its start: centre it there, or fill it, as it
+    /// likes.
     pub fn title(mut self, child: impl IntoElement) -> Self {
         self.title = Some(child.into_any_element());
         self
@@ -224,14 +244,28 @@ impl RenderOnce for HeaderBar {
                 .children(buttons)
         };
         let has_end = !end.is_empty() || self.trailing.is_some();
+        // Back eight points after the start buttons, as the trailing
+        // element is before the end's: the group's gap and its own margin.
+        let has_buttons = !start.is_empty();
+        let back = self.back.map(|back| {
+            div()
+                .flex_none()
+                .when(has_buttons, |back| back.ml(px(4.)))
+                .child(back)
+                .into_any_element()
+        });
+        let start: Vec<AnyElement> = start.into_iter().chain(back).collect();
+        let (at_start, at_end) = (!start.is_empty(), !end.is_empty());
+        // The title takes the room between the start and the end, so the
+        // end keeps to the bar's end however wide the title is.
+        let title = div().flex_1().min_w_0().flex().items_center();
         self.base
+            .when(at_start, |bar| bar.pl(px(EDGE_INSET)))
+            .when(at_end, |bar| bar.pr(px(EDGE_INSET)))
             .child(window::drag_area(self.id))
             .when(!start.is_empty(), |bar| bar.child(group(start)))
             .children(self.start)
-            .child(
-                self.title
-                    .unwrap_or_else(|| div().flex_1().into_any_element()),
-            )
+            .child(title.children(self.title))
             .children(self.end)
             .when(has_end, |bar| {
                 // The trailing element eight points from the first button:
@@ -510,5 +544,56 @@ mod tests {
         record_actions_in(window);
         window.simulate_keystrokes("enter");
         assert_eq!(actions(window), [WindowAction::Minimize]);
+    }
+
+    /// A header as an app's pages have them, each padded its own way: Back,
+    /// a short title as plain text, and the window's buttons.
+    struct Page {
+        padding: f32,
+    }
+
+    impl Render for Page {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(
+                HeaderBar::new("header")
+                    .px(px(self.padding))
+                    .gap(px(self.padding))
+                    .back(
+                        div()
+                            .id("back")
+                            .debug_selector(|| "back".into())
+                            .size(px(36.)),
+                    )
+                    .title("Library"),
+            )
+        }
+    }
+
+    /// Back and the window's buttons sit where they do in every header,
+    /// whatever its padding, and a short title leaves the buttons at the
+    /// end.
+    #[skaera::test]
+    fn back_and_the_window_buttons_keep_to_the_bars_edges(cx: &mut TestAppContext) {
+        let mut placed = Vec::new();
+        for padding in [12., 28.] {
+            let mut cx = cx.new_app();
+            cx.update(|cx| {
+                cx.set_global(Style::for_scheme(
+                    "Inter".into(),
+                    false,
+                    crate::style::DEFAULT_ACCENT,
+                ));
+                cx.set_global(ButtonLayout::parse("appmenu:close"));
+            });
+            let (_, window) = cx.add_window_view(|_, _| Page { padding });
+            window.run_until_parked();
+            let bar = window.debug_bounds("header").unwrap();
+            let back = window.debug_bounds("back").unwrap();
+            let close = window.debug_bounds("close-window").unwrap();
+            assert_eq!(back.left() - bar.left(), px(EDGE_INSET), "{padding}");
+            assert_eq!(bar.right() - close.right(), px(EDGE_INSET), "{padding}");
+            placed.push((back, close));
+        }
+        assert_eq!(placed[0], placed[1]);
     }
 }

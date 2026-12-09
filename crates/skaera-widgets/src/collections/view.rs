@@ -537,12 +537,15 @@ pub(crate) fn build(
             keyboard(list, &config, &state).into_any_element()
         }
         Windowing::InPage(lazy, scroll) => {
+            // Each row is a pitch tall, its gap under it (`build_row`), so
+            // nothing more is put between rows or chunks: a gap there too
+            // set built rows further apart than those standing in for them.
             let mut built: Vec<AnyElement> = lazy.rows(
                 config.id.clone(),
                 rows,
                 LazyLayout {
                     estimate: config.layout.pitch(),
-                    gap: config.layout.row_gap,
+                    gap: 0.,
                     from_end: false,
                 },
                 scroll,
@@ -567,7 +570,6 @@ pub(crate) fn build(
                 .w_full()
                 .flex()
                 .flex_col()
-                .gap(px(config.layout.row_gap))
                 .children(built);
             let grid = decorate(grid, &config, role, active, rows);
             keyboard(grid, &config, &state).into_any_element()

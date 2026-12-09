@@ -27,3 +27,18 @@ Skaera's core lays out with it. It is excluded from the workspace, as
   they return only a size. taffy 0.10.1's cache still has upstream's rule.
   Skaera's test:
   `layout::taffy::tests::a_full_width_child_keeps_its_width_in_a_block_under_a_flex_column`.
+- `src/tree/cache.rs`, `Cache::store`: a measurement (`RunMode::ComputeSize`)
+  worked out afresh drops the node's final layout. Measuring may lay out the
+  node's children for that measurement (a block lays out its children to
+  learn its height), over the layouts its final layout left them, so that
+  final layout no longer holds for them; reused, the children kept the
+  measurement's layouts. Upstream's tree is laid out once after its nodes
+  are marked dirty, but Skaera keeps nodes from frame to frame: a sidebar
+  page reused under a new parent was measured at no width and then at its
+  own (one cache slot, so both measured afresh each frame), its rows laid
+  out at their content width by those measurements, and then its final
+  layout from the frame before reused, leaving the rows at their content
+  width and the footer under the last row. Measuring afresh is rare once
+  a frame's layout settles, so this costs a re-layout only where something
+  changed. taffy 0.10.1's cache has upstream's rule too. Skaera's test:
+  `layout::taffy::tests::a_sidebars_rows_keep_their_width_when_the_next_frame_measures_them`.

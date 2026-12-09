@@ -215,7 +215,8 @@ impl NavigationPage {
                         .when_some(look.ring.as_ref(), |bar, ring| bar.focus_ring(ring))
                         .px(px(6.))
                         .gap(px(4.))
-                        .children_start(back.into_iter().chain(start))
+                        .when_some(back, |bar, back| bar.back(back))
+                        .children_start(start)
                         .title(page_title(format!("{view}-{tag}-title"), title, style))
                         .children_end(end)
                         .into_any_element(),

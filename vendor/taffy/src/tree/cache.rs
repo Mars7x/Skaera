@@ -171,6 +171,16 @@ impl Cache {
             }
             RunMode::ComputeSize => {
                 self.is_empty = false;
+                // Skaera: a measurement worked out afresh may have laid out
+                // the node's children for it (a block lays out its children
+                // to learn its height, at the room the measurement gives),
+                // over the layouts its final layout left them. That final
+                // layout no longer holds for its children, so it isn't
+                // reused: the next final layout lays them out again. Upstream
+                // kept it, and a later frame reused it over children laid out
+                // for a measurement (a sidebar's rows at their content width,
+                // its footer under its last row). See `vendor/taffy/PATCHES.md`.
+                self.final_layout_entry = None;
                 let cache_slot = Self::compute_cache_slot(known_dimensions, available_space);
                 self.measure_entries[cache_slot] =
                     Some(CacheEntry { known_dimensions, available_space, content: layout_output.size });

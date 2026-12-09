@@ -299,7 +299,12 @@ impl Render for Page {
             GridLayout::fixed(3, 100., 150., 20.),
             move |index, _, _| {
                 built.borrow_mut().push(index);
-                Item::new(format!("Game {index}"), div())
+                Item::new(
+                    format!("Game {index}"),
+                    div()
+                        .size_full()
+                        .debug_selector(move || format!("cover-{index}")),
+                )
             },
         )
         .mode(SelectionMode::None)
@@ -329,6 +334,30 @@ fn rows_in_a_page_are_built_near_the_screen(cx: &mut TestAppContext) {
     let built = page.read_with(window, |page, _| page.built.borrow().len());
     // A couple of chunks of eight rows of three, not a thousand rows.
     assert!(built > 0 && built <= 3 * 8 * 3, "{built}");
+}
+
+/// Rows in a page are a pitch apart (a cover and the gap under it), within
+/// a chunk and from one chunk to the next, as the space standing in for
+/// rows not built reckons them.
+#[skaera::test]
+fn rows_in_a_page_are_a_pitch_apart(cx: &mut TestAppContext) {
+    set_style(cx, false, false);
+    let (_, window) = cx.add_window_view(|_, _| Page {
+        lazy: LazyRows::default(),
+        scroll: ScrollHandle::new(),
+        built: Rc::default(),
+    });
+    window.simulate_resize(size(px(400.), px(2000.)));
+    window.run_until_parked();
+    redraw(window);
+    let top = |window: &mut VisualTestContext, index: usize| {
+        let selector: &'static str = Box::leak(format!("cover-{index}").into_boxed_str());
+        window.debug_bounds(selector).unwrap().top()
+    };
+    let first = top(window, 0);
+    // The second row, and the first of the second chunk of eight rows.
+    assert_eq!(top(window, 3) - first, px(170.));
+    assert_eq!(top(window, 24) - first, px(8. * 170.));
 }
 
 // Selection.
