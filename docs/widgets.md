@@ -97,8 +97,9 @@ all of them, and narrows to a phone's width.
   page over its art): the content runs on under the top bars, which blur
   it, and keeps its own room for them at its top.
 - **`NavigationSplitView` and `OverlaySplitView`**: the sidebar runs the
-  window's full height, flush with its edge, on the sidebar colour, with a
-  hairline between it and the content. It's never a floating card, nor a
+  window's full height, flush with its edge, set apart from the content by
+  the sidebar colour alone, with no line between them (`divider` adds one
+  where both sides share a colour, such as over art). It's never a floating card, nor a
   panel over the content on a scrim. Collapsed (below the breakpoint), the
   view is a navigation view of two pages: a `NavigationSplitView` starts on
   the sidebar, full screen, and choosing in it (`show_content(true)`)

@@ -2,7 +2,10 @@
 //! `AdwOverlaySplitView`: a sidebar beside the content.
 //!
 //! On a desktop the sidebar runs the window's full height, flush with its
-//! edge, on the sidebar's colour, a hairline between it and the content.
+//! edge, set apart from the content by its own colour alone: no line is
+//! drawn between them. Its edge keeps a clear point of border, so an app
+//! that shows a faint line there (over art, where both sides share one
+//! colour) can fade one in without moving anything.
 //! It never floats as an inset card, and never slides over the content on
 //! a scrim. Below a breakpoint ([`super::breakpoints`]) the app collapses
 //! the view, and it becomes a [`NavigationView`](super::NavigationView) of
@@ -86,7 +89,7 @@ impl Split {
     }
 
     /// Side by side: the sidebar (at `end` or the start) full height on its
-    /// colour with a hairline on its content side, faded to `shown`, and the
+    /// colour, with a clear edge on its content side, faded to `shown`, and the
     /// content beside it. The window buttons go to the header at each edge.
     fn wide(&mut self, look: &Look, sidebar_shown: f32, end: bool, cx: &App) -> Stateful<Div> {
         let id = self.id.clone();
@@ -108,7 +111,9 @@ impl Split {
                 .opacity(sidebar_shown)
                 .bg(self.sidebar_background.unwrap_or(style.sidebar))
                 .map(|pane| {
-                    let divider = self.divider.unwrap_or(style.divider);
+                    // Clear unless the app asks for a line: the two colours
+                    // already part the sidebar from the content.
+                    let divider = self.divider.unwrap_or(skaero::transparent_black());
                     if end {
                         pane.border_l_1().border_color(divider)
                     } else {
@@ -254,7 +259,8 @@ macro_rules! split_builders {
             self
         }
 
-        /// The hairline's colour, in place of the palette's `divider`.
+        /// A line between the sidebar and the content, in place of the clear
+        /// edge: for where both sides share a colour, such as over art.
         pub fn divider(mut self, colour: impl Into<Hsla>) -> Self {
             self.split.divider = Some(colour.into());
             self
