@@ -172,8 +172,10 @@ impl Switcher {
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(ink)
                 .map(|tab| match look {
-                    // Along the foot, the tabs share the bar's width.
-                    Look::Bar => tab.flex_1().min_w_0(),
+                    // Along the foot, the tabs share the bar's width: each
+                    // from its label's own, then the room left shared out,
+                    // so "Achievements" isn't cut short beside "News".
+                    Look::Bar => tab.flex_auto().min_w_0(),
                     _ => tab.flex_none(),
                 })
                 .child(rimmed_press_fill(

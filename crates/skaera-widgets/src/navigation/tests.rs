@@ -987,3 +987,13 @@ fn a_bars_tabs_with_icons_stack_them_over_their_labels_to_share_a_phone(cx: &mut
     // Icon over label: each tab is a column, about as tall as the bar.
     assert!(first.size.height >= px(32.), "{first:?}");
 }
+
+#[skaera::test]
+fn a_bars_long_label_takes_more_of_its_width_than_a_short_one(cx: &mut TestAppContext) {
+    // With room to spare, each tab starts from its label's width, so a
+    // long label isn't cut short beside a short one.
+    let (_, window) = open(cx, 640., |_, _| ManyTabs);
+    let achievements = window.debug_bounds("many-4").unwrap();
+    let news = window.debug_bounds("many-5").unwrap();
+    assert!(achievements.size.width > news.size.width, "{achievements:?} {news:?}");
+}
