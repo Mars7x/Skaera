@@ -2,7 +2,7 @@
 //! what screen readers hear, and phone widths.
 
 use super::*;
-use crate::a11y_tests::{find, focused, press};
+use crate::a11y_tests::{find, focused};
 use crate::style::Style;
 use skaero::prelude::*;
 use skaero::{
@@ -278,43 +278,43 @@ fn screen_readers_hear_the_button_the_menu_and_its_items(cx: &mut TestAppContext
 fn the_keyboard_opens_walks_and_closes_a_menu(cx: &mut TestAppContext) {
     let (_, log, window) = header(cx, 800., 20.);
     focus_on(window, Role::Button, "Main menu");
-    press(window, "enter");
+    window.simulate_keystrokes("enter");
     // Opened from the keyboard, its first item has the focus.
     assert_eq!(focused(window), Some((Role::MenuItem, "New Window".into())));
-    press(window, "down");
+    window.simulate_keystrokes("down");
     assert_eq!(focused(window), Some((Role::MenuItem, "New Tab".into())));
     // Past the separator.
-    press(window, "down");
+    window.simulate_keystrokes("down");
     assert_eq!(
         focused(window),
         Some((Role::MenuItemCheckBox, "Show Hidden Files".into()))
     );
     // End passes the disabled item; Down goes round.
-    press(window, "end");
+    window.simulate_keystrokes("end");
     assert_eq!(focused(window), Some((Role::MenuItem, "Icon Size".into())));
-    press(window, "down");
+    window.simulate_keystrokes("down");
     assert_eq!(focused(window), Some((Role::MenuItem, "New Window".into())));
-    press(window, "up");
+    window.simulate_keystrokes("up");
     assert_eq!(focused(window), Some((Role::MenuItem, "Icon Size".into())));
-    press(window, "home");
+    window.simulate_keystrokes("home");
     assert_eq!(focused(window), Some((Role::MenuItem, "New Window".into())));
     // Typing goes to the item it starts.
-    press(window, "s");
+    window.simulate_keystrokes("s");
     assert_eq!(
         focused(window),
         Some((Role::MenuItemCheckBox, "Show Hidden Files".into()))
     );
-    press(window, "s");
+    window.simulate_keystrokes("s");
     assert_eq!(focused(window), Some((Role::MenuItemRadio, "Size".into())));
     // Escape closes it, choosing nothing, and the button has the focus.
-    press(window, "escape");
+    window.simulate_keystrokes("escape");
     assert!(window.debug_bounds("main-menu").is_none());
     assert_eq!(focused(window), Some((Role::Button, "Main menu".into())));
     assert!(log.borrow().is_empty());
     // Enter chooses.
-    press(window, "space");
-    press(window, "down");
-    press(window, "enter");
+    window.simulate_keystrokes("space");
+    window.simulate_keystrokes("down");
+    window.simulate_keystrokes("enter");
     assert_eq!(*log.borrow(), ["new-tab"]);
     assert!(window.debug_bounds("main-menu").is_none());
     assert_eq!(focused(window), Some((Role::Button, "Main menu".into())));
@@ -324,11 +324,11 @@ fn the_keyboard_opens_walks_and_closes_a_menu(cx: &mut TestAppContext) {
 fn a_submenu_slides_in_in_place_with_a_back_row(cx: &mut TestAppContext) {
     let (_, log, window) = header(cx, 800., 20.);
     focus_on(window, Role::Button, "Main menu");
-    press(window, "enter");
-    press(window, "end");
+    window.simulate_keystrokes("enter");
+    window.simulate_keystrokes("end");
     let menu = window.debug_bounds("main-menu").unwrap();
     // Right opens it, in the menu's place, on its first item.
-    press(window, "right");
+    window.simulate_keystrokes("right");
     assert_eq!(focused(window), Some((Role::MenuItemRadio, "Small".into())));
     let nodes = window.a11y_tree();
     find(&nodes, Role::Menu, "Icon Size");
@@ -340,7 +340,7 @@ fn a_submenu_slides_in_in_place_with_a_back_row(cx: &mut TestAppContext) {
     assert_eq!(sub.right(), menu.right());
     assert!(sub.size.height < menu.size.height);
     // Left goes back, onto the item that opened it.
-    press(window, "left");
+    window.simulate_keystrokes("left");
     assert_eq!(focused(window), Some((Role::MenuItem, "Icon Size".into())));
     // By pointer: the item opens it, Back goes back, and an item in it is
     // chosen.
@@ -479,10 +479,13 @@ fn the_menu_key_and_shift_f10_open_a_context_menu(cx: &mut TestAppContext) {
     // The release of a key pressed before the menu opened (an app that
     // opens it on Enter's press) chooses nothing.
     let keystroke = skaero::Keystroke::parse("enter").unwrap();
-    window.simulate_event(skaero::KeyUpEvent { keystroke });
+    window.simulate_event(skaero::KeyUpEvent {
+        keystroke,
+        keycode: None,
+    });
     window.run_until_parked();
     view.read_with(window, |files, _| assert!(files.at.is_some(), "still open"));
-    press(window, "escape");
+    window.simulate_keystrokes("escape");
     view.read_with(window, |files, _| assert!(files.at.is_none()));
     assert_eq!(
         focused(window),
@@ -570,12 +573,12 @@ fn a_split_buttons_halves_act_and_open_its_menu(cx: &mut TestAppContext) {
     // From the keyboard: the arrow opens it on its chosen item, and Escape
     // gives the arrow back the focus.
     focus_on(window, Role::Button, "Install options");
-    press(window, "enter");
+    window.simulate_keystrokes("enter");
     assert_eq!(
         focused(window),
         Some((Role::MenuItemRadio, "Games drive".into()))
     );
-    press(window, "escape");
+    window.simulate_keystrokes("escape");
     assert_eq!(
         focused(window),
         Some((Role::Button, "Install options".into()))
@@ -644,13 +647,13 @@ fn a_popover_card_opens_below_its_button_and_keeps_the_keyboard(cx: &mut TestApp
     find(&window.a11y_tree(), Role::Dialog, "Account");
     // It has the focus; Tab goes round inside it.
     assert_eq!(focused(window), Some((Role::Dialog, "Account".into())));
-    press(window, "tab");
+    window.simulate_keystrokes("tab");
     assert_eq!(focused(window), Some((Role::Button, "Online".into())));
-    press(window, "tab");
-    press(window, "tab");
+    window.simulate_keystrokes("tab");
+    window.simulate_keystrokes("tab");
     assert_eq!(focused(window), Some((Role::Button, "Online".into())));
     // Escape closes it, and its button has the focus back.
-    press(window, "escape");
+    window.simulate_keystrokes("escape");
     view.read_with(window, |account, _| assert!(!account.open));
     assert!(window.debug_bounds("account-card").is_none());
     assert_eq!(focused(window), Some((Role::Button, "Your profile".into())));
@@ -670,7 +673,7 @@ fn with_animations_on_a_menu_fades_out_as_it_closes(cx: &mut TestAppContext) {
     crate::motion::advance(std::time::Duration::from_millis(400));
     window.update(|window, _| window.refresh());
     window.run_until_parked();
-    press(window, "escape");
+    window.simulate_keystrokes("escape");
     // Still drawn as it fades.
     assert!(window.debug_bounds("main-menu").is_some());
     crate::motion::advance(std::time::Duration::from_millis(400));

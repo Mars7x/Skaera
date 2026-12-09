@@ -1,5 +1,5 @@
 use super::*;
-use crate::a11y_tests::{all, find, focused, press};
+use crate::a11y_tests::{all, find, focused};
 use crate::button::Button;
 use skaero::{Context, Render, Role, TestAppContext, Toggled, VisualTestContext, size};
 use std::cell::RefCell;
@@ -182,7 +182,7 @@ fn a_destructive_alert_opens_on_cancel(cx: &mut TestAppContext) {
     let (heard, window) = open(cx, Showing::Destructive, DESKTOP);
     assert_eq!(focused(window), Some((Role::Button, "Cancel".into())));
     // Enter presses Cancel, never Replace.
-    press(window, "enter");
+    window.simulate_keystrokes("enter");
     assert_eq!(heard.borrow().responses, ["cancel"]);
     // The tick box says what it's to become.
     let choice = window.debug_bounds("confirm-choice").unwrap();
@@ -235,7 +235,7 @@ fn tab_goes_round_the_alert_and_never_behind_it(cx: &mut TestAppContext) {
         Some((Role::CheckBox, "Do the same for the other 2 files".into()))
     );
     // Space ticks the box.
-    press(window, "space");
+    window.simulate_keystrokes("space");
     assert_eq!(heard.borrow().ticked, Some(true));
     // Escape closes it from anywhere in it.
     window.simulate_keystrokes("escape");

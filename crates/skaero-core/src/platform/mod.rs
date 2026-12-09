@@ -185,6 +185,12 @@ pub trait PlatformDisplay: Send + Sync + Debug {
     /// Get the bounds for this display
     fn bounds(&self) -> Bounds<Pixels>;
 
+    /// How many times a second the display refreshes, if the platform says
+    /// (on Wayland, its output's current mode).
+    fn refresh_rate(&self) -> Option<f32> {
+        None
+    }
+
     /// Get the default bounds for this display to place a window
     fn default_bounds(&self) -> Bounds<Pixels> {
         let bounds = self.bounds();

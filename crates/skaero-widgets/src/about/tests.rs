@@ -287,12 +287,12 @@ fn screen_readers_hear_the_dialog_and_all_it_says(cx: &mut TestAppContext) {
 
 #[skaero::test]
 fn the_keyboard_opens_a_page_and_alt_left_comes_back(cx: &mut TestAppContext) {
-    use crate::a11y_tests::{focused, press};
+    use crate::a11y_tests::focused;
     use skaero::Role;
     let (heard, window) = open(cx);
     window.simulate_keystrokes("tab");
     assert_eq!(focused(window), Some((Role::Button, "What's new".into())));
-    press(window, "enter");
+    window.simulate_keystrokes("enter");
     assert!(window.debug_bounds("about-page-What's new").is_some());
     // What the page says is heard.
     let nodes = window.a11y_tree();

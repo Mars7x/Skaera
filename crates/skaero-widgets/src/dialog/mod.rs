@@ -50,8 +50,8 @@ use crate::window::{self, Look, close_button};
 use skaero::prelude::*;
 use skaero::{
     AnyElement, App, Bounds, BoxShadow, ContentMask, Corners, Display, Div, Element, ElementId,
-    FocusHandle, FontWeight, GlobalElementId, InspectorElementId, LayoutId, Pixels, Position,
-    SharedString, StyleRefinement, Window, canvas, div, point, px, relative,
+    FocusHandle, FontWeight, GlobalElementId, LayoutId, Pixels, Position, SharedString,
+    StyleRefinement, Window, canvas, div, point, px, relative,
 };
 use std::rc::Rc;
 
@@ -241,14 +241,9 @@ impl Element for Centred {
         None
     }
 
-    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
-        None
-    }
-
     fn request_layout(
         &mut self,
         _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, LayoutId) {
@@ -271,7 +266,6 @@ impl Element for Centred {
     fn prepaint(
         &mut self,
         _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         child: &mut LayoutId,
         window: &mut Window,
@@ -293,7 +287,6 @@ impl Element for Centred {
     fn paint(
         &mut self,
         _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
         _: Bounds<Pixels>,
         _: &mut LayoutId,
         _: &mut (),

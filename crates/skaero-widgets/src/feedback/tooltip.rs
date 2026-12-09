@@ -23,9 +23,8 @@ use crate::style::{Style, text};
 use skaero::prelude::*;
 use skaero::{
     AnyElement, App, Bounds, Context, DispatchPhase, Div, Element, ElementId, Entity, FocusHandle,
-    FontWeight, GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, LayoutId,
-    MouseDownEvent, MouseMoveEvent, Pixels, SharedString, Size, Stateful, Task, Window, canvas,
-    div, px, size,
+    FontWeight, GlobalElementId, Hitbox, HitboxBehavior, LayoutId, MouseDownEvent, MouseMoveEvent,
+    Pixels, SharedString, Size, Stateful, Task, Window, canvas, div, px, size,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -308,14 +307,9 @@ impl Element for Host {
         None
     }
 
-    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
-        None
-    }
-
     fn request_layout(
         &mut self,
         _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, HostLayout) {
@@ -341,7 +335,6 @@ impl Element for Host {
     fn prepaint(
         &mut self,
         _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         layout: &mut HostLayout,
         window: &mut Window,
@@ -354,7 +347,6 @@ impl Element for Host {
     fn paint(
         &mut self,
         _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         layout: &mut HostLayout,
         hitbox: &mut Hitbox,

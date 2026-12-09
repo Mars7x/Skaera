@@ -1,10 +1,10 @@
 use crate::util::ResultExt;
 use crate::{
     ActiveTooltip, AnyView, App, Bounds, DispatchPhase, Element, ElementId, GlobalElementId,
-    HighlightStyle, Hitbox, HitboxBehavior, InspectorElementId, IntoElement, LayoutId,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, SharedString, Size, TextOverflow,
-    TextRun, TextStyle, TooltipId, WhiteSpace, Window, WrappedLine, WrappedLineLayout, px,
-    register_tooltip_mouse_handlers, set_tooltip_on_window,
+    HighlightStyle, Hitbox, HitboxBehavior, IntoElement, LayoutId, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, Point, SharedString, Size, TextOverflow, TextRun, TextStyle, TooltipId,
+    WhiteSpace, Window, WrappedLine, WrappedLineLayout, px, register_tooltip_mouse_handlers,
+    set_tooltip_on_window,
 };
 use anyhow::Context as _;
 use smallvec::SmallVec;
@@ -180,10 +180,6 @@ impl Element for Text {
         self.id.clone()
     }
 
-    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
-        None
-    }
-
     fn a11y_role(&self) -> Option<accesskit::Role> {
         if self.id.is_some() {
             Some(accesskit::Role::Label)
@@ -199,37 +195,26 @@ impl Element for Text {
     fn request_layout(
         &mut self,
         id: Option<&GlobalElementId>,
-        inspector_id: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
-        <SharedString as Element>::request_layout(&mut self.text, id, inspector_id, window, cx)
+        <SharedString as Element>::request_layout(&mut self.text, id, window, cx)
     }
 
     fn prepaint(
         &mut self,
         id: Option<&GlobalElementId>,
-        inspector_id: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         request_layout: &mut Self::RequestLayoutState,
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
-        <SharedString as Element>::prepaint(
-            &mut self.text,
-            id,
-            inspector_id,
-            bounds,
-            request_layout,
-            window,
-            cx,
-        )
+        <SharedString as Element>::prepaint(&mut self.text, id, bounds, request_layout, window, cx)
     }
 
     fn paint(
         &mut self,
         id: Option<&GlobalElementId>,
-        inspector_id: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         request_layout: &mut Self::RequestLayoutState,
         prepaint: &mut Self::PrepaintState,
@@ -239,7 +224,6 @@ impl Element for Text {
         <SharedString as Element>::paint(
             &mut self.text,
             id,
-            inspector_id,
             bounds,
             request_layout,
             prepaint,
@@ -257,14 +241,9 @@ impl Element for &'static str {
         None
     }
 
-    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
-        None
-    }
-
     fn request_layout(
         &mut self,
         _id: Option<&GlobalElementId>,
-        _inspector_id: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
@@ -276,7 +255,6 @@ impl Element for &'static str {
     fn prepaint(
         &mut self,
         _id: Option<&GlobalElementId>,
-        _inspector_id: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         text_layout: &mut Self::RequestLayoutState,
         window: &mut Window,
@@ -288,7 +266,6 @@ impl Element for &'static str {
     fn paint(
         &mut self,
         _id: Option<&GlobalElementId>,
-        _inspector_id: Option<&InspectorElementId>,
         _bounds: Bounds<Pixels>,
         text_layout: &mut TextLayout,
         _: &mut (),
@@ -323,14 +300,9 @@ impl Element for SharedString {
         None
     }
 
-    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
-        None
-    }
-
     fn request_layout(
         &mut self,
         _id: Option<&GlobalElementId>,
-        _inspector_id: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
@@ -342,7 +314,6 @@ impl Element for SharedString {
     fn prepaint(
         &mut self,
         _id: Option<&GlobalElementId>,
-        _inspector_id: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         text_layout: &mut Self::RequestLayoutState,
         window: &mut Window,
@@ -354,7 +325,6 @@ impl Element for SharedString {
     fn paint(
         &mut self,
         _id: Option<&GlobalElementId>,
-        _inspector_id: Option<&InspectorElementId>,
         _bounds: Bounds<Pixels>,
         text_layout: &mut Self::RequestLayoutState,
         _: &mut Self::PrepaintState,
@@ -485,14 +455,9 @@ impl Element for StyledText {
         None
     }
 
-    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
-        None
-    }
-
     fn request_layout(
         &mut self,
         _id: Option<&GlobalElementId>,
-        _inspector_id: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
@@ -509,7 +474,6 @@ impl Element for StyledText {
     fn prepaint(
         &mut self,
         _id: Option<&GlobalElementId>,
-        _inspector_id: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         _: &mut Self::RequestLayoutState,
         window: &mut Window,
@@ -521,7 +485,6 @@ impl Element for StyledText {
     fn paint(
         &mut self,
         _id: Option<&GlobalElementId>,
-        _inspector_id: Option<&InspectorElementId>,
         _bounds: Bounds<Pixels>,
         _: &mut Self::RequestLayoutState,
         _: &mut Self::PrepaintState,
@@ -677,9 +640,17 @@ impl TextLayout {
             return Size::default();
         };
         let (font_size, line_height) = (*font_size, *line_height);
+        let mut line_wrapper = cx.text_system().line_wrapper(text_style.font(), font_size);
         let wrap_width = if text_style.white_space == WhiteSpace::Normal {
             known_dimensions.width.or(match available_space.width {
                 crate::AvailableSpace::Definite(x) => Some(x),
+                // As narrow as it goes without cutting a word, as CSS's
+                // min-content: measured unwrapped instead, a text couldn't
+                // shrink below its whole line, and pushed the row or
+                // column holding it wider than its parent.
+                crate::AvailableSpace::MinContent if text_style.text_overflow.is_none() => {
+                    Some(line_wrapper.min_content_width(text).ceil())
+                }
                 _ => None,
             })
         } else {
@@ -703,15 +674,17 @@ impl TextLayout {
                 (None, "".into())
             };
 
+        // Measured last at the same width (or unwrapped both times): the
+        // same size. A text wrapped at some width isn't the size it is
+        // unwrapped, which layout asks for too.
         if let Some(text_layout) = self.0.borrow().as_ref()
             && text_layout.size.is_some()
-            && (wrap_width.is_none() || wrap_width == text_layout.wrap_width)
+            && wrap_width == text_layout.wrap_width
             && truncate_width == text_layout.truncate_width
         {
             return text_layout.size.unwrap();
         }
 
-        let mut line_wrapper = cx.text_system().line_wrapper(text_style.font(), font_size);
         // Truncating shortens the runs to the shortened text,
         // so each measurement works on a fresh copy. Layout measures
         // more than once (at the narrowest width first); shortening
@@ -776,12 +749,17 @@ impl TextLayout {
         // The lines kept are those of the text's last measurement,
         // which layout may have taken at other room than it gave the text in
         // the end (and, for a layout node reused from the last frame, didn't
-        // take this frame at all). Lines that overflow the bounds, or text
-        // cut shorter than they now allow, are laid out again for them.
+        // take this frame at all). Lines that overflow the bounds, lines
+        // wrapped narrower than the bounds (measured last at the narrowest
+        // the text goes), or text cut shorter than they now allow, are laid
+        // out again for them.
         let stale = self.0.borrow().as_ref().is_none_or(|measured| {
             measured.size.is_none_or(|size| {
                 size.width > bounds.size.width + px(0.5)
                     || size.height > bounds.size.height + px(0.5)
+                    || measured
+                        .wrap_width
+                        .is_some_and(|wrap| wrap + px(0.5) < bounds.size.width)
                     || (measured.truncate_width.is_some()
                         && size.width + px(0.5) < bounds.size.width)
             })
@@ -1075,10 +1053,6 @@ impl Element for InteractiveText {
         Some(self.element_id.clone())
     }
 
-    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
-        None
-    }
-
     fn a11y_role(&self) -> Option<accesskit::Role> {
         Some(accesskit::Role::Label)
     }
@@ -1090,17 +1064,15 @@ impl Element for InteractiveText {
     fn request_layout(
         &mut self,
         _id: Option<&GlobalElementId>,
-        inspector_id: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
-        self.text.request_layout(None, inspector_id, window, cx)
+        self.text.request_layout(None, window, cx)
     }
 
     fn prepaint(
         &mut self,
         global_id: Option<&GlobalElementId>,
-        inspector_id: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         state: &mut Self::RequestLayoutState,
         window: &mut Window,
@@ -1122,8 +1094,7 @@ impl Element for InteractiveText {
                     }
                 }
 
-                self.text
-                    .prepaint(None, inspector_id, bounds, state, window, cx);
+                self.text.prepaint(None, bounds, state, window, cx);
                 let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
                 (hitbox, interactive_state)
             },
@@ -1133,7 +1104,6 @@ impl Element for InteractiveText {
     fn paint(
         &mut self,
         global_id: Option<&GlobalElementId>,
-        inspector_id: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         _: &mut Self::RequestLayoutState,
         hitbox: &mut Hitbox,
@@ -1270,8 +1240,7 @@ impl Element for InteractiveText {
                     );
                 }
 
-                self.text
-                    .paint(None, inspector_id, bounds, &mut (), &mut (), window, cx);
+                self.text.paint(None, bounds, &mut (), &mut (), window, cx);
 
                 ((), interactive_state)
             },

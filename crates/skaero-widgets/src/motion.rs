@@ -19,7 +19,7 @@
 //! [`next_frame`], only while it's moving.
 
 use skaero::prelude::*;
-use skaero::{AnyElement, App, Bounds, ElementId, GlobalElementId, Hsla, InspectorElementId};
+use skaero::{AnyElement, App, Bounds, ElementId, GlobalElementId, Hsla};
 use skaero::{LayoutId, Pixels, Point, Window, px};
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -590,14 +590,9 @@ impl Element for Layer {
         None
     }
 
-    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
-        None
-    }
-
     fn request_layout(
         &mut self,
         _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, ()) {
@@ -607,7 +602,6 @@ impl Element for Layer {
     fn prepaint(
         &mut self,
         _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
         _: Bounds<Pixels>,
         _: &mut (),
         window: &mut Window,
@@ -625,7 +619,6 @@ impl Element for Layer {
     fn paint(
         &mut self,
         _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
         _: Bounds<Pixels>,
         _: &mut (),
         _: &mut (),

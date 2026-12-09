@@ -2,7 +2,7 @@
 //! what screen readers hear, and collapsing at a phone's width.
 
 use super::*;
-use crate::a11y_tests::{all, find, focused, press};
+use crate::a11y_tests::{all, find, focused};
 use crate::style::Style;
 use skaero::prelude::*;
 use skaero::{
@@ -191,10 +191,10 @@ fn arrows_move_between_a_sidebars_rows(cx: &mut TestAppContext) {
     assert_eq!(focused(window), Some((Role::ListItem, "Home".into())));
     window.simulate_keystrokes("end");
     assert_eq!(focused(window), Some((Role::ListItem, "Trash".into())));
-    press(window, "enter");
+    window.simulate_keystrokes("enter");
     view.read_with(window, |places, _| assert_eq!(places.chosen, 3));
     window.simulate_keystrokes("up");
-    press(window, "space");
+    window.simulate_keystrokes("space");
     view.read_with(window, |places, _| assert_eq!(places.chosen, 2));
 }
 
@@ -306,7 +306,7 @@ fn a_collapsed_split_view_pushes_the_content_over_its_sidebar(cx: &mut TestAppCo
 fn escape_and_alt_left_go_back_to_a_collapsed_sidebar(cx: &mut TestAppContext) {
     let (view, window) = open(cx, 380., |_, _| Browser::new(380., false));
     focus_on(window, Role::ListItem, "Home");
-    press(window, "enter");
+    window.simulate_keystrokes("enter");
     view.read_with(window, |browser, _| assert!(browser.show_content));
     focus_on(window, Role::Button, "Back");
     window.simulate_keystrokes("escape");
@@ -650,7 +650,7 @@ fn arrows_move_along_a_view_switcher_passing_disabled_tabs(cx: &mut TestAppConte
     window.simulate_keystrokes("home");
     assert_eq!(active(window), 0);
     window.update(|window, _| window.focus_next());
-    press(window, "space");
+    window.simulate_keystrokes("space");
     assert_eq!(active(window), 1);
 }
 
@@ -831,7 +831,7 @@ fn a_path_bar_is_heard_and_used_from_the_keyboard(cx: &mut TestAppContext) {
     assert!(current.description().is_some());
     window.update(|window, _| window.focus_next());
     assert_eq!(focused(window), Some((Role::Button, "Home".into())));
-    press(window, "enter");
+    window.simulate_keystrokes("enter");
     view.read_with(window, |path, _| assert_eq!(path.opened, Some(0)));
     // Ctrl+L, bound in the window's context, asks for the location.
     window.simulate_keystrokes("ctrl-l");

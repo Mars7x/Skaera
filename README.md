@@ -16,7 +16,7 @@ The crates:
 | `skaero-decode` | `crates/skaero-decode/` | Picture decoding with no UI dependencies, and the sandboxed worker processes it runs in (`skaero::sandbox`; `docs/sandboxing.md`) |
 | `skaero-widgets` | `crates/skaero-widgets/` | The widget set (was `widgets`), with the text field |
 | `skaero-examples` | `examples/` | One window per example, built on `skaero` as an app is |
-| `blade-graphics`, `blade-util`, `blade-macros`, `kbvm` | `vendor/` | Third-party crates we carry, each with a `PATCHES.md` of our changes |
+| `blade-graphics`, `blade-util`, `blade-macros`, `kbvm`, `taffy` | `vendor/` | Third-party crates we carry, each with a `PATCHES.md` of our changes |
 
 The layout:
 
@@ -31,7 +31,7 @@ crates/
   skaero-decode/  picture decoders and their sandboxed workers
   skaero-widgets/ the widget set
 examples/         skaero-examples: cargo run -p skaero-examples --example <name>
-vendor/           blade-graphics (Vulkan only), blade-util, blade-macros, kbvm
+vendor/           blade-graphics (Vulkan only), blade-util, blade-macros, kbvm, taffy
 docs/             architecture.md: how the core is laid out and how a frame is made;
                   images.md, sandboxing.md, hdr.md, widgets.md
 ```
@@ -66,10 +66,9 @@ scheme registration, the keyring (`write_credentials` and its kin, with
 `oo7`), `path_for_auxiliary_executable`, a display's UUID and
 `ElementId::Uuid` (with `uuid`). The inspector and its `inspector` feature
 (with `#[derive_inspector_reflection]` and `skaero::inspector_reflection`),
-and the `debug`/`debug_below` outlines; `Element`'s methods still take an
-`InspectorElementId`, always `None`, so apps' elements keep their
-signatures. Actions lose their JSON schemas (`schemars` and every
-`JsonSchema` derive), deprecated aliases and documentation; key bindings
+and the `debug`/`debug_below` outlines, with `Element::source_location`
+and the `InspectorElementId` `Element`'s methods took. Actions lose their
+JSON schemas (`schemars` and every `JsonSchema` derive), deprecated aliases and documentation; key bindings
 their `KeyBindingMetaIndex`. The list's scrollbar helpers, the test
 contexts' `notifications`, `events` and `condition` helpers (with
 `postage`), and other functions nothing called are gone too.
@@ -124,6 +123,13 @@ truncation by the laid-out line with cached truncation points, box shadows
 drawn only outside their element (as CSS does, so translucent or frosted
 elements don't show their own shadow).
 
+**Layout**: text has a min-content width, its widest word, as CSS's: a
+text that can wrap shrinks to the room a row or a column with only a
+maximum width leaves it, where it was measured unwrapped and pushed its
+parent wider (`LineWrapper::min_content_width`). Taffy is our copy in
+`vendor/taffy`, with a fix to its layout cache: a full-width child of a
+block under a flex column kept its least width (`vendor/taffy/PATCHES.md`).
+
 **Input**: mouse-wheel notches in scroll containers glide in over a few frames
 instead of jumping (a tenth at once, the rest easing out, the total distance
 kept, at most 480 px queued per axis); touchpads and other precise devices pass
@@ -165,7 +171,22 @@ along the edge of a `relative` container over the scrolled area) and
 chooses its colour.
 
 **API additions**: `capture_scroll_wheel`, public `SvgRenderer`,
-`Window::start_file_drag` and the drag hooks, `VisualTestContext::a11y_nodes`.
+`Window::start_file_drag` and the drag hooks, `VisualTestContext::a11y_nodes`;
+`Window::refresh_rate`, the refresh rate of the display a window is on (a
+Wayland output's current mode; `PlatformDisplay::refresh_rate`); and
+`KeyDownEvent::keycode` and `KeyUpEvent::keycode`, the key's place on the
+keyboard whatever its layout, the X keycode the compositor sent (`None`
+for a key an input method or a test made).
+
+**The pointer leaving a window** leaves everything in it: the window
+forgets the pointer's last place until it moves in again, so nothing in it
+is hovered (no hitbox, no hover style), and an element's `on_hover`
+listener hears `false`, as it does when the pointer moves off it.
+
+**Tests type as a keyboard does**: `simulate_keystrokes` and
+`simulate_input` press each key and let it go (a `KeyUpEvent` through the
+window's input), running until parked after each, so widgets that act on a
+key's release (Enter and Space on a button) answer them.
 
 **Backdrop blur** ("frosted glass", CSS `backdrop-filter: blur()`):
 `.backdrop_blur(px(radius))` on any `Styled` element (or the Tailwind-scale
@@ -290,6 +311,7 @@ prefix: `SKAERO_SHM_FRAMES`, `SKAERO_LINEAR_FRAMES`, `SKAERO_HEADLESS`,
 | `crates/skaero-wayland/`, `crates/skaero-render/` | moved out of `skaero-core` (gpui's `platform/linux/` and `platform/blade/`) | Apache-2.0 (each crate's `LICENSE-APACHE`), as `skaero-core` |
 | `vendor/blade-graphics/` | crates.io `blade-graphics` 0.7.0 (kvark/blade `896b1cc`) | MIT (`LICENSE-MIT`) |
 | `vendor/kbvm/` | crates.io `kbvm` 0.2.0 (mahkoh/kbvm `c590a12`) | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) |
+| `vendor/taffy/` | crates.io `taffy` 0.9.0 (DioxusLabs/taffy `599b1b7`) | MIT (`vendor/taffy/LICENSE.md`) |
 | `crates/skaero-macros/`, and in `crates/skaero-core/src/util/` `collections.rs`, `refineable.rs`, `sum_tree/`, `helpers.rs` and `arc_cow.rs` | crates.io `gpui-macros`, `gpui_collections`, `gpui_derive_refineable`, `gpui_refineable`, `gpui_sum_tree`, `gpui_util` 0.2.2 (zed-industries/zed) | Apache-2.0 (`crates/skaero-macros/LICENSE-APACHE`, `crates/skaero-core/LICENSE-APACHE`) |
 | `vendor/blade-util/`, `vendor/blade-macros/` | crates.io `blade-util` 0.3.0, `blade-macros` 0.3.0 (kvark/blade) | MIT (`LICENSE-MIT`) |
 | `crates/skaero/` | None: new | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) |
@@ -343,8 +365,8 @@ cargo run -p skaero-examples --example controls
 ```
 
 `rust-toolchain.toml` pins Rust 1.100.0. The workspace members are the
-crates in `crates/`, `examples/`, and `vendor/`'s blade crates; `kbvm` is
-built as a dependency but isn't a member, as its tests read files the
-published crate doesn't ship. Never run `cargo fmt --all` or rustfmt over
+crates in `crates/`, `examples/`, and `vendor/`'s blade crates; `kbvm` and
+`taffy` are built as dependencies but aren't members (`kbvm`'s tests read
+files the published crate doesn't ship). Never run `cargo fmt --all` or rustfmt over
 the whole tree: the code from gpui and the vendored crates isn't
 rustfmt-clean, so a blanket format would bury real changes.

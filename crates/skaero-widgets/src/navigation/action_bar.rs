@@ -86,7 +86,7 @@ fn shadow(style: &Style) -> BoxShadow {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::a11y_tests::{find, press};
+    use crate::a11y_tests::find;
     use crate::{Button, ButtonSize};
     use skaero::{Context, Render, Role, TestAppContext, Window, size};
     use std::cell::Cell;
@@ -146,7 +146,7 @@ mod tests {
         // Its first button is the first Tab stop.
         window.update(|window, _| window.focus_next());
         window.run_until_parked();
-        press(&mut *window, "enter");
+        window.simulate_keystrokes("enter");
         assert_eq!(copied.get(), 1);
     }
 }

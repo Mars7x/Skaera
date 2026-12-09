@@ -743,4 +743,95 @@ mod tests {
         assert!(narrow > one_line * 2., "{narrow:?} against {one_line:?}");
         assert_eq!(frame(&|view| view.width = 600.).1, one_line);
     }
+
+    /// A column with only a maximum width, holding a row of a text that
+    /// grows and a box after it, and a row that wraps its items.
+    struct Bounded;
+
+    impl Render for Bounded {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(
+                div()
+                    .debug_selector(|| "column".into())
+                    .max_w(px(400.))
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .flex()
+                            .child(
+                                div()
+                                    .debug_selector(|| "text".into())
+                                    .flex_1()
+                                    .child("a long line of words that wraps inside the column rather than running on past its edge"),
+                            )
+                            .child(div().debug_selector(|| "end".into()).size(px(20.))),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(|| "wrapping".into())
+                            .flex()
+                            .flex_wrap()
+                            .children((0..12).map(|i| div().px(px(12.)).child(format!("item {i}")))),
+                    ),
+            )
+        }
+    }
+
+    #[skaero::test]
+    fn text_and_wrapping_rows_stay_within_a_columns_maximum_width(cx: &mut TestAppContext) {
+        let (_, cx) = cx.add_window_view(|_, _| Bounded);
+        cx.run_until_parked();
+        let column = cx.debug_bounds("column").unwrap();
+        assert_eq!(column.size.width, px(400.));
+        // The text wraps to the room the box after it leaves, which ends
+        // at the column's edge.
+        let text = cx.debug_bounds("text").unwrap();
+        let end = cx.debug_bounds("end").unwrap();
+        assert_eq!(text.size.width, px(380.));
+        assert!(text.size.height > px(40.), "one line: {text:?}");
+        assert_eq!(end.right(), column.right());
+        // The wrapping row is the column's width, its items over lines.
+        let wrapping = cx.debug_bounds("wrapping").unwrap();
+        assert_eq!(wrapping.size.width, px(400.));
+        assert!(wrapping.size.height > px(40.), "one line: {wrapping:?}");
+    }
+
+    /// A flex column holding a block holding a full-width column of a
+    /// wrapped text and a full-width field: a preferences group's card and
+    /// an entry row.
+    struct Nested;
+
+    impl Render for Nested {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let field = div()
+                .debug_selector(|| "field".into())
+                .w_full()
+                .h(px(36.))
+                .px(px(14.))
+                .flex()
+                .items_center()
+                .child(div().flex_1().min_w_0().child("x"));
+            let row = div()
+                .debug_selector(|| "row".into())
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(10.))
+                .child(div().child("Added to the game's command line when it starts."))
+                .child(field);
+            div()
+                .w(px(280.))
+                .child(div().px(px(20.)).flex().flex_col().child(div().child(row)))
+        }
+    }
+
+    #[skaero::test]
+    fn a_full_width_child_keeps_its_width_in_a_block_under_a_flex_column(cx: &mut TestAppContext) {
+        let (_, cx) = cx.add_window_view(|_, _| Nested);
+        cx.run_until_parked();
+        let row = cx.debug_bounds("row").unwrap();
+        assert_eq!(row.size.width, px(240.));
+        assert_eq!(cx.debug_bounds("field").unwrap().size.width, px(240.));
+    }
 }

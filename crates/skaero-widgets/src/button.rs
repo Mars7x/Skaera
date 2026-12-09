@@ -751,7 +751,7 @@ mod tests {
 
     #[skaero::test]
     fn the_keyboard_presses_a_button_and_passes_a_disabled_one(cx: &mut TestAppContext) {
-        use crate::a11y_tests::{focused, press};
+        use crate::a11y_tests::focused;
         use skaero::Role;
         cx.update(|cx| {
             cx.set_global(Style::for_scheme(
@@ -767,8 +767,8 @@ mod tests {
         window.run_until_parked();
         window.update(|window, _| window.focus_next());
         assert_eq!(focused(window), Some((Role::Button, "Save".into())));
-        press(window, "enter");
-        press(window, "space");
+        window.simulate_keystrokes("enter");
+        window.simulate_keystrokes("space");
         assert_eq!(clicks.get(), 2);
         // Tab goes past the disabled button to the next.
         window.update(|window, _| window.focus_next());

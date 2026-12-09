@@ -141,6 +141,42 @@ impl LineWrapper {
         })
     }
 
+    /// The narrowest width [`LineWrapper::wrap_line`] can wrap `text` to
+    /// without cutting a word: its widest stretch between two places the
+    /// wrapper may break (its widest word, with the spaces after it, which
+    /// the wrapper counts toward a line). CSS's min-content width, which
+    /// layout asks a text for to know how far it can shrink.
+    pub fn min_content_width(&mut self, text: &str) -> Pixels {
+        let mut widest = px(0.);
+        let mut width = px(0.);
+        let mut prev_c = '\0';
+        let mut started = false;
+        for c in text.chars() {
+            if c == '\n' {
+                widest = widest.max(width);
+                width = px(0.);
+                prev_c = '\0';
+                started = false;
+                continue;
+            }
+            // Where `wrap_line` may break, before `c`.
+            let candidate = started
+                && if Self::is_word_char(c) {
+                    prev_c == ' ' && c != ' '
+                } else {
+                    c != ' '
+                };
+            if candidate {
+                widest = widest.max(width);
+                width = px(0.);
+            }
+            started |= c != ' ';
+            width += self.width_for_char(c);
+            prev_c = c;
+        }
+        widest.max(width)
+    }
+
     /// Truncate a line of text to the given width with this wrapper's font and font size.
     pub fn truncate_line(
         &mut self,
@@ -398,6 +434,31 @@ mod tests {
         Font, FontFeatures, FontStyle, FontWeight, Hsla, TestAppContext, TestDispatcher, font,
     };
     use rand::prelude::*;
+
+    #[test]
+    fn the_min_content_width_is_the_widest_word_wrapping_keeps_whole() {
+        let mut wrapper = build_wrapper();
+        let text = "a wrapper wraps at words";
+        let widest = wrapper.min_content_width(text);
+        let word = |wrapper: &mut LineWrapper, word: &str| {
+            word.chars()
+                .fold(px(0.), |width, c| width + wrapper.width_for_char(c))
+        };
+        assert_eq!(widest, word(&mut wrapper, "wrapper "));
+        // Wrapped at it, every word stays whole ("at words" is as wide as
+        // "wrapper " in this monospace font, so they share a line).
+        let fragments = [LineFragment::text(text)];
+        let breaks: Vec<usize> = wrapper
+            .wrap_line(&fragments, widest)
+            .map(|b| b.ix)
+            .collect();
+        assert_eq!(breaks, [2, 10, 16]);
+        // Each line of several is measured alone.
+        assert_eq!(
+            wrapper.min_content_width("ab\nwrapper"),
+            word(&mut wrapper, "wrapper")
+        );
+    }
 
     fn build_wrapper() -> LineWrapper {
         let dispatcher = TestDispatcher::new(StdRng::seed_from_u64(0));

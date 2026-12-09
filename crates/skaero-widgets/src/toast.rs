@@ -945,7 +945,7 @@ mod tests {
 
     #[skaero::test]
     fn screen_readers_are_told_of_a_toast_and_the_keyboard_reaches_it(cx: &mut TestAppContext) {
-        use crate::a11y_tests::{find, focused, press};
+        use crate::a11y_tests::{find, focused};
         use skaero::{Live, Role};
         let (toasts, pressed, window) = open(cx);
         push(
@@ -967,7 +967,7 @@ mod tests {
         window.update(|window, _| window.focus_next());
         assert_eq!(focused(window), Some((Role::Button, "Dismiss".into())));
         window.update(|window, _| window.focus_prev());
-        press(window, "enter");
+        window.simulate_keystrokes("enter");
         assert_eq!(pressed.borrow().len(), 1);
         assert!(!showing(window, &toasts));
         // A failure is said at once.

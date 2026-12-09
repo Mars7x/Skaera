@@ -699,13 +699,7 @@ impl EntryRow {
             .flex_col()
             .gap(px(10.))
             .children(text)
-            // Workaround: stretched across the row (width auto, the column
-            // stretching it) rather than `w_full`, as Skaero's layout gives
-            // a full-width child of a column its least width once text
-            // above it wraps, which squeezed the field to its padding at a
-            // phone's width. It can go once a percentage width resolves
-            // against the column there too.
-            .child(field.build(style, cx).w_auto())
+            .child(field.build(style, cx).w_full())
             .children(under)
     }
 

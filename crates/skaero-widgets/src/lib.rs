@@ -154,10 +154,9 @@ pub use toggle_group::{Toggle, ToggleGroup};
 /// [`Style::follow_window`] from `cx.observe_window_appearance`.
 pub fn init(cx: &mut skaero::App, desktop: Desktop) {
     let font = icons::register_fonts(cx);
-    cx.set_global(
-        Style::new(font, cx.window_appearance(), desktop.accent)
-            .with_high_contrast(desktop.high_contrast),
-    );
+    Style::new(font, cx.window_appearance(), desktop.accent)
+        .with_high_contrast(desktop.high_contrast)
+        .install(cx);
     style::text::set_scale(desktop.text_scale);
     cx.set_animations_enabled(desktop.animations);
     cx.set_global(desktop.buttons);

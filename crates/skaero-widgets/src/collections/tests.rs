@@ -3,7 +3,7 @@
 //! the column header, and what a drag looks like.
 
 use super::*;
-use crate::a11y_tests::{all, find, press};
+use crate::a11y_tests::{all, find};
 use crate::input::CheckButton;
 use crate::style::Style;
 use skaero::prelude::*;
@@ -451,7 +451,7 @@ fn the_keyboard_moves_selects_and_activates(cx: &mut TestAppContext) {
         files.scroll.0.borrow().base_handle.offset().y
     });
     assert!(offset < px(-500.), "{offset:?}");
-    press(window, "enter");
+    window.simulate_keystrokes("enter");
     files.read_with(window, |files, _| assert_eq!(files.activated, [39]));
     window.simulate_keystrokes("ctrl-a");
     assert_eq!(chosen(window, &files).len(), 40);

@@ -2,7 +2,7 @@
 //! hear, motion, and a phone's width.
 
 use super::*;
-use crate::a11y_tests::{all, find, focused, press};
+use crate::a11y_tests::{all, find, focused};
 use crate::style::Style;
 use crate::text_input::TextInput;
 use crate::{Button, ButtonSize, EntryRow, PasswordEntryRow, PreferencesGroup};
@@ -617,11 +617,11 @@ fn checks_and_radios_say_how_they_stand(cx: &mut TestAppContext) {
 fn the_keyboard_toggles_checks_and_moves_between_radios(cx: &mut TestAppContext) {
     let (view, window) = form(cx, 600., false);
     focus_on(window, Role::CheckBox, "Show hidden files");
-    press(window, "space");
+    window.simulate_keystrokes("space");
     view.read_with(window, |form, _| {
         assert_eq!(form.hidden_files, CheckState::Checked)
     });
-    press(window, "enter");
+    window.simulate_keystrokes("enter");
     view.read_with(window, |form, _| {
         assert_eq!(form.hidden_files, CheckState::Unchecked)
     });
@@ -631,7 +631,7 @@ fn the_keyboard_toggles_checks_and_moves_between_radios(cx: &mut TestAppContext)
         focused(window),
         Some((Role::RadioButton, "A new tab".into()))
     );
-    press(window, "space");
+    window.simulate_keystrokes("space");
     view.read_with(window, |form, _| assert_eq!(form.window_choice, 1));
     window.simulate_keystrokes("up");
     assert_eq!(
@@ -645,7 +645,7 @@ fn the_keyboard_toggles_checks_and_moves_between_radios(cx: &mut TestAppContext)
         focused(window),
         Some((Role::RadioButton, "A new window".into()))
     );
-    press(window, "space");
+    window.simulate_keystrokes("space");
     view.read_with(window, |form, _| assert_eq!(form.window_choice, 1));
     window.simulate_keystrokes("down");
     assert_eq!(
@@ -680,7 +680,7 @@ fn a_link_opens_through_the_portal(cx: &mut TestAppContext) {
         Some("https://example.com/store")
     );
     focus_on(window, Role::Link, "Store page");
-    press(window, "enter");
+    window.simulate_keystrokes("enter");
     assert_eq!(
         window.opened_url().as_deref(),
         Some("https://example.com/store")
@@ -833,9 +833,9 @@ fn an_expander_row_opens_and_its_switch_holds_it_shut(cx: &mut TestAppContext) {
     );
     // From the keyboard.
     focus_on(window, Role::Button, "Limit download speed");
-    press(window, "space");
+    window.simulate_keystrokes("space");
     view.read_with(window, |form, _| assert!(!form.expanded));
-    press(window, "enter");
+    window.simulate_keystrokes("enter");
     view.read_with(window, |form, _| assert!(form.expanded));
     // Its switch off, the rows go, and the header doesn't open them.
     click(window, "speed-switch");

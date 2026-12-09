@@ -25,6 +25,11 @@ pub struct KeyDownEvent {
 
     /// Whether the key is currently held down.
     pub is_held: bool,
+
+    /// The key's place on the keyboard, whatever its layout: the X keycode
+    /// (its evdev code plus 8) as the compositor sent it. `None` for a key
+    /// an input method or a test made.
+    pub keycode: Option<u32>,
 }
 
 impl Sealed for KeyDownEvent {}
@@ -40,6 +45,9 @@ impl KeyEvent for KeyDownEvent {}
 pub struct KeyUpEvent {
     /// The keystroke that was released.
     pub keystroke: Keystroke,
+
+    /// The key's place on the keyboard, as [`KeyDownEvent::keycode`].
+    pub keycode: Option<u32>,
 }
 
 impl Sealed for KeyUpEvent {}

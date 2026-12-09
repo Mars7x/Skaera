@@ -50,8 +50,8 @@ use crate::window::{DIALOG_CLOSE_INSET, Look, close_button};
 use skaero::prelude::*;
 use skaero::{
     AnyElement, App, Bounds, ClickEvent, ClipboardItem, Div, Element, ElementId, Entity,
-    FontWeight, GlobalElementId, InspectorElementId, LayoutId, MouseButton, NavigationDirection,
-    Pixels, ScrollHandle, SharedString, Stateful, Window, div, img, point, px, relative,
+    FontWeight, GlobalElementId, LayoutId, MouseButton, NavigationDirection, Pixels, ScrollHandle,
+    SharedString, Stateful, Window, div, img, point, px, relative,
 };
 use std::rc::Rc;
 
@@ -1318,14 +1318,9 @@ impl Element for Snapped {
         None
     }
 
-    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
-        None
-    }
-
     fn request_layout(
         &mut self,
         _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, ()) {
@@ -1335,7 +1330,6 @@ impl Element for Snapped {
     fn prepaint(
         &mut self,
         _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         _: &mut (),
         window: &mut Window,
@@ -1353,7 +1347,6 @@ impl Element for Snapped {
     fn paint(
         &mut self,
         _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
         _: Bounds<Pixels>,
         _: &mut (),
         _: &mut (),

@@ -23,4 +23,9 @@ impl PlatformDisplay for TestDisplay {
     fn bounds(&self) -> crate::Bounds<crate::Pixels> {
         self.bounds
     }
+
+    /// A common display's: tests see one, as on a desktop.
+    fn refresh_rate(&self) -> Option<f32> {
+        Some(60.)
+    }
 }

@@ -12,9 +12,10 @@ members = [
     "vendor/blade-macros",
     "vendor/blade-util",
 ]
-# kbvm is not a member: its tests read data files the published crate
-# doesn't ship. It is still built as skaero-wayland's dependency.
-exclude = ["vendor/kbvm"]
+# kbvm and taffy are not members: kbvm's tests read data files the
+# published crate doesn't ship, and neither is ours to test. They are still
+# built as skaero-wayland's and skaero-core's dependencies.
+exclude = ["vendor/kbvm", "vendor/taffy"]
 resolver = "2"
 
 # Zed's lints, shared by every crate here.

@@ -96,13 +96,9 @@ pub fn column_inset(width: f32) -> f32 {
 }
 
 /// The column for a page's groups, `width` points wide (as [`column_width`]
-/// gives it), [`GROUP_GAP`] between them.
-///
-/// Workaround: it has a definite width, not just a maximum, as Skaero lays
-/// out the children of a column with only `max_w` as if unbounded once any
-/// text in it measures wide, which pushed every row's control to the edge
-/// and stopped long text wrapping. It can go once Skaero's layout bounds a
-/// `max_w` column's children by it.
+/// gives it from the page's width), [`GROUP_GAP`] between them. Its width
+/// is definite, so its rows lay out against it in every pass, and a row's
+/// value cut short with an ellipsis is cut to the room the row has.
 pub fn column(width: f32) -> Div {
     div()
         .w(px(width))

@@ -461,7 +461,7 @@ mod tests {
         assert_eq!(chosen(window), 2);
         // Space on another toggle, reached by Tab, activates it.
         window.update(|window, _| window.focus_prev());
-        crate::a11y_tests::press(window, "space");
+        window.simulate_keystrokes("space");
         assert_eq!(chosen(window), 1);
     }
 }

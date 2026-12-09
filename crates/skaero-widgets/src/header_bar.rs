@@ -494,7 +494,7 @@ mod tests {
 
     #[skaero::test]
     fn screen_readers_hear_a_title_bar_and_the_keyboard_works_its_buttons(cx: &mut TestAppContext) {
-        use crate::a11y_tests::{all, find, focused, press};
+        use crate::a11y_tests::{all, find, focused};
         use skaero::Role;
         let window = open(cx, ":minimize,maximize,close");
         let nodes = window.a11y_tree();
@@ -508,7 +508,7 @@ mod tests {
         window.update(|window, _| window.focus_next());
         assert_eq!(focused(window), Some((Role::Button, "Minimize".into())));
         record_actions_in(window);
-        press(window, "enter");
+        window.simulate_keystrokes("enter");
         assert_eq!(actions(window), [WindowAction::Minimize]);
     }
 }

@@ -417,11 +417,6 @@ pub(crate) struct ViewState {
     /// A press on an item the view answers, waiting for its release: the
     /// item, and which click of several it is.
     press: Option<(usize, usize)>,
-    /// Whether the pointer has left the window. A workaround, as
-    /// `crate::press`'s: Skaero keeps the pointer's last place when it
-    /// leaves, so the item it left from would stay lit. It can go once the
-    /// core forgets that place (and unhovers every hitbox) on leaving.
-    outside: bool,
     /// Items' fills, by index, fading or at rest.
     fades: FxHashMap<usize, FillFade>,
     /// Counts frames, so fills not drawn for one are forgotten.
@@ -958,7 +953,7 @@ pub(crate) fn paint_fill(
     let CellFill { state, index, fill } = cell;
     let mut state = state.borrow_mut();
     let animate = state.animate;
-    let hovered = !state.outside && hitbox.is_some_and(|hitbox| hitbox.is_hovered(window));
+    let hovered = hitbox.is_some_and(|hitbox| hitbox.is_hovered(window));
     if hovered {
         state.lit = Some(*index);
     }
@@ -1042,16 +1037,16 @@ fn pointer_events(config: &Rc<Config>, state: &Shared) -> Option<AnyElement> {
                     if phase != DispatchPhase::Capture {
                         return;
                     }
-                    let mut state = moved.borrow_mut();
-                    let came_back = std::mem::take(&mut state.outside);
-                    if fill && (came_back || state.item_under_pointer(window) != state.lit) {
+                    let state = moved.borrow();
+                    if fill && state.item_under_pointer(window) != state.lit {
                         window.refresh();
                     }
                 });
                 let left = state.clone();
                 window.on_mouse_event(move |_: &MouseExitEvent, _, window, _| {
+                    // Skaero unlights what the pointer was over itself; a
+                    // press it won't hear released is let go.
                     let mut state = left.borrow_mut();
-                    state.outside = true;
                     state.pressed = None;
                     if fill && state.lit.is_some() {
                         window.refresh();

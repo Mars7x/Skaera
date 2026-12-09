@@ -2,7 +2,7 @@
 //! screen readers hear, motion, and a phone's width.
 
 use super::*;
-use crate::a11y_tests::{all, find, focused, press};
+use crate::a11y_tests::{all, find, focused};
 use crate::style::Style;
 use crate::{Button, ButtonSize, PreferencesGroup};
 use skaero::prelude::*;
@@ -133,7 +133,7 @@ fn a_status_page_is_centred_and_named_by_its_title(cx: &mut TestAppContext) {
     click(window, "try-again");
     assert_eq!(retried.get(), 1);
     focus_on(window, Role::Button, "Try Again");
-    press(window, "enter");
+    window.simulate_keystrokes("enter");
     assert_eq!(retried.get(), 2);
 }
 
@@ -234,7 +234,7 @@ fn a_banner_is_a_status_with_a_button_and_dismiss(cx: &mut TestAppContext) {
     // Dismiss from the keyboard: it closes, and what's below moves up.
     let below = window.debug_bounds("below").unwrap().origin.y;
     focus_on(window, Role::Button, "Dismiss");
-    press(window, "enter");
+    window.simulate_keystrokes("enter");
     assert_eq!(dismissed.get(), 1);
     assert!(!view.read_with(window, |news, _| news.revealed));
     let nodes = window.a11y_tree();
@@ -460,7 +460,7 @@ fn a_press_or_escape_hides_a_tooltip_and_keyboard_focus_shows_it(cx: &mut TestAp
     window.run_until_parked();
     assert_eq!(tooltips(window), ["Show Hidden Files"]);
     // Escape hides it; the focus stays on the button.
-    press(window, "escape");
+    window.simulate_keystrokes("escape");
     assert!(tooltips(window).is_empty());
     assert_eq!(
         focused(window),
@@ -734,11 +734,11 @@ fn progress_rows_say_how_far_and_how_it_stands(cx: &mut TestAppContext) {
     click(window, "pause-starfall");
     assert_eq!(paused.get(), 1);
     focus_on(window, Role::Button, "Pause");
-    press(window, "space");
+    window.simulate_keystrokes("space");
     assert_eq!(paused.get(), 2);
     let before = opened.get();
     focus_on(window, Role::Button, "Starfall Drift");
-    press(window, "enter");
+    window.simulate_keystrokes("enter");
     assert_eq!(opened.get(), before + 1);
 }
 

@@ -609,10 +609,7 @@ impl DispatchTree {
 
 #[cfg(test)]
 mod tests {
-    use crate::{
-        self as skaero, Element, ElementId, GlobalElementId, InspectorElementId, LayoutId, Style,
-    };
-    use core::panic;
+    use crate::{self as skaero, Element, ElementId, GlobalElementId, LayoutId, Style};
     use std::{cell::RefCell, ops::Range, rc::Rc};
 
     use crate::{
@@ -701,13 +698,9 @@ mod tests {
             fn id(&self) -> Option<ElementId> {
                 Some("custom".into())
             }
-            fn source_location(&self) -> Option<&'static panic::Location<'static>> {
-                None
-            }
             fn request_layout(
                 &mut self,
                 _: Option<&GlobalElementId>,
-                _: Option<&InspectorElementId>,
                 window: &mut Window,
                 cx: &mut App,
             ) -> (LayoutId, Self::RequestLayoutState) {
@@ -716,7 +709,6 @@ mod tests {
             fn prepaint(
                 &mut self,
                 _: Option<&GlobalElementId>,
-                _: Option<&InspectorElementId>,
                 _: Bounds<Pixels>,
                 _: &mut Self::RequestLayoutState,
                 window: &mut Window,
@@ -727,7 +719,6 @@ mod tests {
             fn paint(
                 &mut self,
                 _: Option<&GlobalElementId>,
-                _: Option<&InspectorElementId>,
                 _: Bounds<Pixels>,
                 _: &mut Self::RequestLayoutState,
                 _: &mut Self::PrepaintState,
@@ -837,5 +828,48 @@ mod tests {
         });
         cx.simulate_keystrokes("ctrl-b [");
         test.update(cx, |test, _| assert_eq!(test.text.borrow().as_str(), "["))
+    }
+
+    #[crate::test]
+    fn simulated_keys_are_pressed_and_let_go(cx: &mut TestAppContext) {
+        use crate::{InteractiveElement, div};
+
+        struct Keys {
+            focus_handle: FocusHandle,
+            heard: Vec<String>,
+        }
+        impl Render for Keys {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .track_focus(&self.focus_handle)
+                    .on_key_down(cx.listener(|keys, event: &crate::KeyDownEvent, _, _| {
+                        keys.heard.push(format!("down {}", event.keystroke.key));
+                    }))
+                    .on_key_up(cx.listener(|keys, event: &crate::KeyUpEvent, _, _| {
+                        keys.heard.push(format!("up {}", event.keystroke.key));
+                    }))
+            }
+        }
+
+        let (keys, cx) = cx.add_window_view(|_, cx| Keys {
+            focus_handle: cx.focus_handle(),
+            heard: Vec::new(),
+        });
+        cx.update(|window, cx| window.focus(&keys.read(cx).focus_handle));
+        cx.simulate_keystrokes("enter space");
+        cx.simulate_input("a");
+        keys.update(cx, |keys, _| {
+            assert_eq!(
+                keys.heard,
+                [
+                    "down enter",
+                    "up enter",
+                    "down space",
+                    "up space",
+                    "down a",
+                    "up a"
+                ]
+            )
+        });
     }
 }

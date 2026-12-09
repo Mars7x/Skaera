@@ -1,10 +1,10 @@
 use crate::{
     Action, AnyView, AnyWindowHandle, App, AppCell, AppContext, AsyncApp, AvailableSpace,
     BackgroundExecutor, BorrowAppContext, Bounds, Capslock, ClipboardItem, DrawPhase, Drawable,
-    Element, Empty, ForegroundExecutor, Global, InputEvent, Keystroke, Modifiers,
+    Element, Empty, ForegroundExecutor, Global, InputEvent, KeyUpEvent, Keystroke, Modifiers,
     ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    Platform, Point, Render, Result, Size, Task, TestDispatcher, TestPlatform, TestWindow,
-    TextSystem, VisualContext, Window, WindowBounds, WindowHandle, WindowOptions,
+    Platform, PlatformInput, Point, Render, Result, Size, Task, TestDispatcher, TestPlatform,
+    TestWindow, TextSystem, VisualContext, Window, WindowBounds, WindowHandle, WindowOptions,
 };
 use rand::{SeedableRng, rngs::StdRng};
 use std::{cell::RefCell, future::Future, ops::Deref, rc::Rc, sync::Arc};
@@ -402,35 +402,60 @@ impl TestAppContext {
         self.background_executor.run_until_parked()
     }
 
-    /// simulate_keystrokes takes a space-separated list of keys to type.
-    /// cx.simulate_keystrokes("cmd-shift-p b k s p enter")
-    /// in Zed, this will run backspace on the current editor through the command palette.
-    /// This will also run the background executor until it's parked.
+    /// Types a space-separated list of keys, each pressed and let go as a
+    /// keyboard does: `cx.simulate_keystrokes("ctrl-shift-p down enter")`.
+    /// The background executor runs until it's parked after each press and
+    /// each release, so what a press opens or focuses is there for the
+    /// release, as it would be with a person's fingers.
     pub fn simulate_keystrokes(&mut self, window: AnyWindowHandle, keystrokes: &str) {
         for keystroke in keystrokes
             .split(' ')
             .map(Keystroke::parse)
             .map(Result::unwrap)
         {
-            self.dispatch_keystroke(window, keystroke);
+            self.press_and_release(window, keystroke);
         }
-
-        self.background_executor.run_until_parked()
     }
 
-    /// simulate_input takes a string of text to type.
-    /// cx.simulate_input("abc")
-    /// will type abc into your current editor
-    /// This will also run the background executor until it's parked.
+    /// Types a string of text, one key pressed and let go for each
+    /// character: `cx.simulate_input("abc")`. The background executor runs
+    /// until it's parked after each press and each release.
     pub fn simulate_input(&mut self, window: AnyWindowHandle, input: &str) {
-        for keystroke in input.split("").map(Keystroke::parse).map(Result::unwrap) {
-            self.dispatch_keystroke(window, keystroke);
+        for keystroke in input
+            .split("")
+            .filter(|key| !key.is_empty())
+            .map(Keystroke::parse)
+            .map(Result::unwrap)
+        {
+            self.press_and_release(window, keystroke);
         }
-
-        self.background_executor.run_until_parked()
     }
 
-    /// dispatches a single Keystroke (see also `simulate_keystrokes` and `simulate_input`)
+    /// Presses `keystroke` (`dispatch_keystroke`), then lets it go, as a
+    /// `KeyUpEvent` through the window's input, as the platform sends it.
+    fn press_and_release(&mut self, window: AnyWindowHandle, keystroke: Keystroke) {
+        self.dispatch_keystroke(window, keystroke.clone());
+        self.background_executor.run_until_parked();
+        // A press that closed the window (Ctrl+W) leaves no window to let
+        // go in.
+        let open = self
+            .app
+            .borrow()
+            .windows
+            .get(window.id)
+            .is_some_and(Option::is_some);
+        if open {
+            self.test_window(window)
+                .simulate_input(PlatformInput::KeyUp(KeyUpEvent {
+                    keystroke,
+                    keycode: None,
+                }));
+            self.background_executor.run_until_parked();
+        }
+    }
+
+    /// Presses a single Keystroke, without letting it go (see also
+    /// `simulate_keystrokes` and `simulate_input`, which do both).
     pub fn dispatch_keystroke(&mut self, window: AnyWindowHandle, keystroke: Keystroke) {
         self.update_window(window, |_, window, cx| {
             window.dispatch_keystroke(keystroke, cx)
@@ -510,14 +535,14 @@ impl VisualTestContext {
         self.cx.test_window(self.window).0.lock().title.clone()
     }
 
-    /// Simulate a sequence of keystrokes `cx.simulate_keystrokes("cmd-p escape")`
-    /// Automatically runs until parked.
+    /// Types a sequence of keys, each pressed and let go:
+    /// `cx.simulate_keystrokes("ctrl-p escape")`. Runs until parked.
     pub fn simulate_keystrokes(&mut self, keystrokes: &str) {
         self.cx.simulate_keystrokes(self.window, keystrokes)
     }
 
-    /// Simulate typing text `cx.simulate_input("hello")`
-    /// Automatically runs until parked.
+    /// Types text, each character pressed and let go:
+    /// `cx.simulate_input("hello")`. Runs until parked.
     pub fn simulate_input(&mut self, input: &str) {
         self.cx.simulate_input(self.window, input)
     }

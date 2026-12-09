@@ -49,13 +49,11 @@ use std::{
 };
 
 pub(crate) mod a11y;
-mod inspector;
 mod prompts;
 
 use self::a11y::A11y;
 use self::a11y::ROOT_NODE_ID;
 use crate::util::atomic_incr_if_not_zero;
-pub use inspector::*;
 pub use prompts::*;
 
 pub(crate) const DEFAULT_WINDOW_SIZE: Size<Pixels> = size(px(1536.), px(864.));
@@ -892,6 +890,9 @@ pub struct Window {
     pub(crate) focus_lost_listeners: SubscriberSet<(), AnyObserver>,
     default_prevented: bool,
     mouse_position: Point<Pixels>,
+    /// Whether the pointer has left the window (since it last moved in it):
+    /// then nothing in it is under the pointer, wherever it was last.
+    pointer_outside: bool,
     mouse_hit_test: HitTest,
     modifiers: Modifiers,
     capslock: Capslock,
@@ -1305,6 +1306,7 @@ impl Window {
             focus_lost_listeners: SubscriberSet::new(),
             default_prevented: true,
             mouse_position,
+            pointer_outside: false,
             mouse_hit_test: HitTest::default(),
             modifiers,
             capslock,
@@ -2055,6 +2057,14 @@ impl Window {
             .find(|display| Some(display.id()) == self.display_id)
     }
 
+    /// How many times a second the display the window is on refreshes, if
+    /// the platform says: what to pace drawing of one's own at (a video, or
+    /// another process's frames). On Wayland, the current mode of the
+    /// output the window is mostly on.
+    pub fn refresh_rate(&self) -> Option<f32> {
+        self.platform_window.display()?.refresh_rate()
+    }
+
     /// The scale factor of the display associated with the window. For example, it could
     /// return 2.0 for a "retina" display, indicating that each logical pixel should actually
     /// be rendered as two pixels on screen.
@@ -2376,7 +2386,7 @@ impl Window {
             tooltip_element = self.prepaint_tooltip(cx);
         }
 
-        self.mouse_hit_test = self.next_frame.hit_test(self.mouse_position);
+        self.mouse_hit_test = self.pointer_hit_test(&self.next_frame);
 
         // Now actually paint the elements.
         self.invalidator.set_phase(DrawPhase::Paint);
@@ -4055,6 +4065,7 @@ impl Window {
             PlatformInput::KeyDown(KeyDownEvent {
                 keystroke: keystroke.clone(),
                 is_held: false,
+                keycode: None,
             }),
             cx,
         );
@@ -4174,6 +4185,19 @@ impl Window {
             },
             PlatformInput::KeyDown(_) | PlatformInput::KeyUp(_) => event,
         };
+        // Left, the pointer is over nothing in the window: what it was over
+        // unlights, and hover listeners hear it's gone.
+        match &event {
+            PlatformInput::MouseExited(_) | PlatformInput::FileDrop(FileDropEvent::Exited) => {
+                self.pointer_outside = true;
+                self.refresh();
+            }
+            PlatformInput::MouseMove(_)
+            | PlatformInput::MouseDown(_)
+            | PlatformInput::MouseUp(_)
+            | PlatformInput::ScrollWheel(_) => self.pointer_outside = false,
+            _ => {}
+        }
 
         if let Some(any_mouse_event) = event.mouse_event() {
             self.dispatch_mouse_event(any_mouse_event, cx);
@@ -4187,8 +4211,18 @@ impl Window {
         }
     }
 
+    /// What's under the pointer in `frame`: nothing once it has left the
+    /// window.
+    fn pointer_hit_test(&self, frame: &Frame) -> HitTest {
+        if self.pointer_outside {
+            HitTest::default()
+        } else {
+            frame.hit_test(self.mouse_position)
+        }
+    }
+
     fn dispatch_mouse_event(&mut self, event: &dyn Any, cx: &mut App) {
-        let hit_test = self.rendered_frame.hit_test(self.mouse_position());
+        let hit_test = self.pointer_hit_test(&self.rendered_frame);
         if hit_test != self.mouse_hit_test {
             self.mouse_hit_test = hit_test;
             self.reset_cursor_style(cx);
@@ -4456,6 +4490,7 @@ impl Window {
             let event = KeyDownEvent {
                 keystroke: replay.keystroke.clone(),
                 is_held: false,
+                keycode: None,
             };
 
             cx.propagate_event = true;
@@ -5590,11 +5625,65 @@ mod text_shadow_tests {
 }
 
 #[cfg(test)]
+mod pointer_tests {
+    use crate::{
+        self as skaero, Context, InteractiveElement, IntoElement, Modifiers, MouseExitEvent,
+        MouseMoveEvent, ParentElement, Render, StatefulInteractiveElement, Styled, TestAppContext,
+        Window, div, point, px,
+    };
+    use std::{cell::RefCell, rc::Rc};
+
+    /// A box that says when the pointer comes and goes.
+    struct Watched(Rc<RefCell<Vec<bool>>>);
+
+    impl Render for Watched {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let heard = self.0.clone();
+            div().size_full().child(
+                div()
+                    .id("watched")
+                    .debug_selector(|| "watched".into())
+                    .size(px(100.))
+                    .on_hover(move |hovered, _, _| heard.borrow_mut().push(*hovered)),
+            )
+        }
+    }
+
+    #[skaero::test]
+    fn the_pointer_leaving_the_window_leaves_what_it_was_over(cx: &mut TestAppContext) {
+        let heard = Rc::new(RefCell::new(Vec::new()));
+        let (_, cx) = cx.add_window_view(|_, _| Watched(heard.clone()));
+        cx.run_until_parked();
+        let at = point(px(50.), px(50.));
+        cx.simulate_mouse_move(at, None, Modifiers::default());
+        assert_eq!(*heard.borrow(), [true]);
+        cx.simulate_event(MouseExitEvent {
+            position: at,
+            ..Default::default()
+        });
+        assert_eq!(*heard.borrow(), [true, false], "left with the window");
+        // Nothing is under the pointer where it last was, drawn again.
+        cx.update(|window, _| {
+            assert!(window.mouse_hit_test.ids.is_empty());
+            window.refresh();
+        });
+        cx.run_until_parked();
+        cx.update(|window, _| assert!(window.mouse_hit_test.ids.is_empty()));
+        // Back in, it's over the box again.
+        cx.simulate_event(MouseMoveEvent {
+            position: at,
+            ..Default::default()
+        });
+        assert_eq!(*heard.borrow(), [true, false, true]);
+    }
+}
+
+#[cfg(test)]
 mod inert_tests {
     use crate::{
         self as skaero, AnyElement, App, Bounds, Context, Element, ElementId, GlobalElementId,
-        InspectorElementId, InteractiveElement, IntoElement, LayoutId, Modifiers, ParentElement,
-        Pixels, Render, StatefulInteractiveElement, Styled, TestAppContext, Window, div, px,
+        InteractiveElement, IntoElement, LayoutId, Modifiers, ParentElement, Pixels, Render,
+        StatefulInteractiveElement, Styled, TestAppContext, Window, div, px,
     };
     use std::{cell::Cell, rc::Rc};
 
@@ -5614,13 +5703,9 @@ mod inert_tests {
         fn id(&self) -> Option<ElementId> {
             None
         }
-        fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
-            None
-        }
         fn request_layout(
             &mut self,
             _: Option<&GlobalElementId>,
-            _: Option<&InspectorElementId>,
             window: &mut Window,
             cx: &mut App,
         ) -> (LayoutId, ()) {
@@ -5629,7 +5714,6 @@ mod inert_tests {
         fn prepaint(
             &mut self,
             _: Option<&GlobalElementId>,
-            _: Option<&InspectorElementId>,
             _: Bounds<Pixels>,
             _: &mut (),
             window: &mut Window,
@@ -5641,7 +5725,6 @@ mod inert_tests {
         fn paint(
             &mut self,
             _: Option<&GlobalElementId>,
-            _: Option<&InspectorElementId>,
             _: Bounds<Pixels>,
             _: &mut (),
             _: &mut (),
@@ -5750,6 +5833,13 @@ mod display_colour_tests {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             div().size_full().child(img(self.image.clone()).size(px(20.)))
         }
+    }
+
+    #[skaero::test]
+    fn a_window_says_its_displays_refresh_rate(cx: &mut TestAppContext) {
+        let (_, cx) = cx.add_window_view(|_, _| skaero::Empty);
+        // The test display's, as a Wayland output's current mode gives it.
+        assert_eq!(cx.update(|window, _| window.refresh_rate()), Some(60.));
     }
 
     #[skaero::test]

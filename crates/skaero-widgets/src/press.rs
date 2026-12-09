@@ -52,13 +52,8 @@ struct FillFade {
     rest: Hsla,
 }
 
-/// A button's state between frames: its press, if any, and whether the
-/// pointer has left the window.
-type ButtonState = (
-    Rc<Cell<Option<Press>>>,
-    Rc<Cell<bool>>,
-    Rc<Cell<Option<FillFade>>>,
-);
+/// A button's state between frames: its press, if any, and its fill's fade.
+type ButtonState = (Rc<Cell<Option<Press>>>, Rc<Cell<Option<FillFade>>>);
 
 /// One press: when it went down, and when (and from where) it let go.
 #[derive(Clone, Copy)]
@@ -166,7 +161,7 @@ pub fn rimmed_press_fill(
         |bounds, window, _| window.insert_hitbox(bounds, skaero::HitboxBehavior::Normal),
         move |bounds, hitbox, window, cx| {
             let animate = motion::animate(cx);
-            let (state, outside, fade) = window.with_global_id(
+            let (state, fade) = window.with_global_id(
                 skaero::SharedString::from(id.clone()).into(),
                 |global, window| {
                     window.with_element_state(global, |state: Option<ButtonState>, _| {
@@ -175,23 +170,17 @@ pub fn rimmed_press_fill(
                     })
                 },
             );
-            // Skaero keeps the pointer's last place when it leaves the window,
-            // so a button it left from would stay lit: leaving, it unlights
-            // (and lets go of a press it won't hear released), until the
-            // pointer moves inside again.
-            let hovered = hitbox.is_hovered(window) && !outside.get();
-            let (watched, back) = (hitbox.clone(), outside.clone());
+            let hovered = hitbox.is_hovered(window);
+            let watched = hitbox.clone();
             window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, _| {
-                if phase.bubble() {
-                    back.set(false);
-                    if watched.is_hovered(window) != hovered {
-                        window.refresh();
-                    }
+                if phase.bubble() && watched.is_hovered(window) != hovered {
+                    window.refresh();
                 }
             });
-            let (left, dropped) = (outside, state.clone());
+            // The pointer leaving the window lets go of a press it won't
+            // hear released (Skaero unlights what it was over itself).
+            let dropped = state.clone();
             window.on_mouse_event(move |_: &MouseExitEvent, _, window, _| {
-                left.set(true);
                 if let Some(mut press) = dropped.get() {
                     press.release(motion::now());
                     dropped.set(Some(press));

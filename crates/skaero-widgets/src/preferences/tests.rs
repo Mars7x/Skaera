@@ -246,7 +246,7 @@ fn screen_readers_hear_each_row_for_what_it_is(cx: &mut TestAppContext) {
 
 #[skaero::test]
 fn the_keyboard_works_each_row(cx: &mut TestAppContext) {
-    use crate::a11y_tests::{focused, press};
+    use crate::a11y_tests::focused;
     use skaero::Role;
     let (heard, _, window) = open(cx);
     let next = |window: &mut VisualTestContext| {
@@ -254,16 +254,16 @@ fn the_keyboard_works_each_row(cx: &mut TestAppContext) {
         focused(window)
     };
     assert_eq!(next(window), Some((Role::Switch, "Wi-Fi".into())));
-    press(window, "space");
+    window.simulate_keystrokes("space");
     assert_eq!(heard.borrow().toggled, [true]);
     assert_eq!(
         next(window),
         Some((Role::ComboBox, "Download speed".into()))
     );
-    press(window, "enter");
+    window.simulate_keystrokes("enter");
     assert_eq!(heard.borrow().opened.len(), 1);
     assert_eq!(next(window), Some((Role::Button, "Store page".into())));
-    press(window, "enter");
+    window.simulate_keystrokes("enter");
     assert_eq!(heard.borrow().clicks, 1);
     // The entry row's field is a Tab stop, named by the row.
     assert_eq!(
@@ -272,7 +272,7 @@ fn the_keyboard_works_each_row(cx: &mut TestAppContext) {
     );
     // The value row has nothing to do, so isn't a stop.
     assert_eq!(next(window), Some((Role::Button, "Clear".into())));
-    press(window, "space");
+    window.simulate_keystrokes("space");
     assert_eq!(heard.borrow().cleared, 1);
 }
 

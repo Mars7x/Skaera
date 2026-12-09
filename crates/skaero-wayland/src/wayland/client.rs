@@ -203,6 +203,9 @@ pub struct InProgressOutput {
     scale: Option<i32>,
     position: Option<Point<DevicePixels>>,
     size: Option<Size<DevicePixels>>,
+    /// The current mode's refresh rate, in millihertz; 0 if the compositor
+    /// gives none (a virtual output).
+    refresh: i32,
 }
 
 impl InProgressOutput {
@@ -212,6 +215,7 @@ impl InProgressOutput {
             Some(Output {
                 scale,
                 bounds: Bounds::new(position, size),
+                refresh: self.refresh,
             })
         } else {
             None
@@ -223,6 +227,15 @@ impl InProgressOutput {
 pub struct Output {
     pub scale: i32,
     pub bounds: Bounds<DevicePixels>,
+    /// The current mode's refresh rate, in millihertz; 0 if unknown.
+    pub refresh: i32,
+}
+
+impl Output {
+    /// The refresh rate in hertz, if the compositor gave one.
+    pub fn refresh_rate(&self) -> Option<f32> {
+        (self.refresh > 0).then(|| self.refresh as f32 / 1000.)
+    }
 }
 
 static PORTAL_TRANSFERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -993,6 +1006,7 @@ impl LinuxClient for WaylandClient {
                 Rc::new(WaylandDisplay {
                     id: id.clone(),
                     bounds: output.bounds.to_pixels(output.scale as f32),
+                    refresh_rate: output.refresh_rate(),
                 }) as Rc<dyn PlatformDisplay>
             })
             .collect()
@@ -1475,8 +1489,14 @@ impl Dispatch<wl_output::WlOutput, ()> for WaylandClientStatePtr {
             wl_output::Event::Geometry { x, y, .. } => {
                 in_progress_output.position = Some(point(DevicePixels(x), DevicePixels(y)))
             }
-            wl_output::Event::Mode { width, height, .. } => {
-                in_progress_output.size = Some(size(DevicePixels(width), DevicePixels(height)))
+            wl_output::Event::Mode {
+                width,
+                height,
+                refresh,
+                ..
+            } => {
+                in_progress_output.size = Some(size(DevicePixels(width), DevicePixels(height)));
+                in_progress_output.refresh = refresh;
             }
             wl_output::Event::Done => {
                 if let Some(complete) = in_progress_output.complete() {
@@ -1849,6 +1869,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                         let input = PlatformInput::KeyDown(KeyDownEvent {
                             keystroke: keystroke.clone(),
                             is_held: false,
+                            keycode: Some(keycode.raw()),
                         });
 
                         state.repeat.current_id += 1;
@@ -1862,6 +1883,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                                 let input = PlatformInput::KeyDown(KeyDownEvent {
                                     keystroke,
                                     is_held: true,
+                                    keycode: Some(keycode.raw()),
                                 });
                                 move |_event, _metadata, this| {
                                     let client = this.get_client();
@@ -1891,6 +1913,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                     wl_keyboard::KeyState::Released if !keysym.is_modifier() => {
                         let input = PlatformInput::KeyUp(KeyUpEvent {
                             keystroke: keystroke_from_xkb(keymap_state, state.modifiers, keycode),
+                            keycode: Some(keycode.raw()),
                         });
 
                         if state.repeat.current_keycode == Some(keycode) {
@@ -1946,6 +1969,7 @@ impl Dispatch<zwp_text_input_v3::ZwpTextInputV3, ()> for WaylandClientStatePtr {
                                 key_char: Some(commit_text),
                             },
                             is_held: false,
+                            keycode: None,
                         }));
                     } else {
                         window.handle_ime(ImeInput::InsertText(commit_text));

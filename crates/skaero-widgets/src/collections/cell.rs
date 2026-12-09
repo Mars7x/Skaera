@@ -14,11 +14,9 @@
 use super::view::{DrawnItem, FillState, OnIndex, paint_fill};
 use crate::press::Fill;
 use skaero::{
-    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, HitboxBehavior,
-    InspectorElementId, IntoElement, LayoutId, Pixels, Refineable, Role, Style, StyleRefinement,
-    Styled, Window, accesskit,
+    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, HitboxBehavior, IntoElement,
+    LayoutId, Pixels, Refineable, Role, Style, StyleRefinement, Styled, Window, accesskit,
 };
-use std::panic::Location;
 
 /// What screen readers hear of a cell, besides its role.
 #[derive(Default)]
@@ -141,10 +139,6 @@ impl Element for Cell {
         Some(self.id.clone())
     }
 
-    fn source_location(&self) -> Option<&'static Location<'static>> {
-        None
-    }
-
     fn a11y_role(&self) -> Option<accesskit::Role> {
         Some(self.role)
     }
@@ -178,7 +172,6 @@ impl Element for Cell {
     fn request_layout(
         &mut self,
         _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, ()) {
@@ -195,7 +188,6 @@ impl Element for Cell {
     fn prepaint(
         &mut self,
         _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         _: &mut (),
         window: &mut Window,
@@ -219,7 +211,6 @@ impl Element for Cell {
     fn paint(
         &mut self,
         id: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         _: &mut (),
         hitbox: &mut Option<skaero::Hitbox>,

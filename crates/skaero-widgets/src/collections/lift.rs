@@ -7,8 +7,8 @@
 
 use crate::motion::{Fade, HOVER_IN, HOVER_OUT, animate, next_frame};
 use skaero::{
-    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement,
-    LayoutId, Pixels, Window, px,
+    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, IntoElement, LayoutId, Pixels,
+    Window, px,
 };
 
 /// How far, in points, a cover lifts under the pointer ([`lift`]).
@@ -46,14 +46,9 @@ impl Element for Lift {
         Some(self.id.clone())
     }
 
-    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
-        None
-    }
-
     fn request_layout(
         &mut self,
         _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, ()) {
@@ -63,7 +58,6 @@ impl Element for Lift {
     fn prepaint(
         &mut self,
         id: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         _: &mut (),
         window: &mut Window,
@@ -97,7 +91,6 @@ impl Element for Lift {
     fn paint(
         &mut self,
         id: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
         _: Bounds<Pixels>,
         _: &mut (),
         (hitbox, _): &mut (skaero::Hitbox, f32),

@@ -1284,6 +1284,7 @@ impl PlatformWindow for WaylandWindow {
             Rc::new(WaylandDisplay {
                 id: id.clone(),
                 bounds: display.bounds.to_pixels(state.scale),
+                refresh_rate: display.refresh_rate(),
             }) as Rc<dyn PlatformDisplay>
         })
     }

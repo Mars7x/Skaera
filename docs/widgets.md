@@ -76,6 +76,13 @@ tokens and the `Style` palette), `desktop` (what's read from the desktop),
 `motion` (durations, easing, springs and fades), `press` (hover and press
 fills), `focus` (the focus ring) and `icons`.
 
+The `Style` palette is a global (`cx.global::<Style>()`). A view's helpers
+that only draw, with no `cx`, read the same palette with `Style::current()`
+(or `Style::with_current(|style| ...)`, without a copy), on the thread the
+windows draw on. It follows the global from the first `Style::install`,
+which `skaero::widgets::init` makes; an app that builds its palette itself
+installs it with `style.install(cx)` rather than `cx.set_global(style)`.
+
 ## Structure and navigation
 
 `skaero::widgets::navigation` holds group a: the widgets a window is laid

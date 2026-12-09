@@ -29,16 +29,3 @@ pub(crate) fn focused(window: &mut skaero::VisualTestContext) -> Option<(Role, S
         .a11y_focused()
         .map(|node| (node.role(), node.label().unwrap_or_default().to_owned()))
 }
-
-/// Presses and lets go of `key`, as a keyboard does: Skaero's tests send
-/// only the press with `simulate_keystrokes`, and a focused control acts
-/// on Enter or Space as it's let go.
-///
-/// Workaround: it can go once `simulate_keystrokes` sends each key's
-/// release too.
-pub(crate) fn press(window: &mut skaero::VisualTestContext, key: &str) {
-    window.simulate_keystrokes(key);
-    let keystroke = skaero::Keystroke::parse(key).expect("a key");
-    window.simulate_event(skaero::KeyUpEvent { keystroke });
-    window.run_until_parked();
-}

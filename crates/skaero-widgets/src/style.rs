@@ -3,16 +3,19 @@
 //!
 //! [`Style`] is a Skaero global holding the palette for the desktop's colour
 //! scheme and accent (`cx.global::<Style>()`), kept current by
-//! [`crate::init`]. The palette's values are in [`Colours`], one table for
-//! the dark scheme and one for the light, so code drawing without a `cx` to
-//! hand can read the same values. The scales that don't change with the
+//! [`crate::init`]. Code drawing without a `cx` to hand reads the same
+//! palette through [`Style::current`] (or [`Style::with_current`]), which
+//! follows the global once it's set with [`Style::install`]. The palette's
+//! values are in [`Colours`], one table for the dark scheme and one for the
+//! light. The scales that don't change with the
 //! scheme (type, radii, spacing, control sizes) are constants in the
 //! [`text`], [`radius`], [`space`] and [`size`] modules.
 //!
 //! Anything drawn from values that aren't on these scales is a bug, not a
 //! variant.
 
-use skaero::{Global, Hsla, SharedString, WindowAppearance, rgb};
+use skaero::{App, Global, Hsla, SharedString, WindowAppearance, rgb};
+use std::cell::RefCell;
 
 /// GNOME's default blue, used until (or unless) the desktop gives an accent.
 pub const DEFAULT_ACCENT: u32 = 0x3584e4;
@@ -281,6 +284,18 @@ pub struct Style {
 
 impl Global for Style {}
 
+thread_local! {
+    /// The [`Style`] global as last set, for [`Style::current`]: kept for
+    /// the thread the app's windows draw on (so each test thread has its
+    /// own), and `None` until [`Style::install`] first runs there.
+    static CURRENT: RefCell<Option<Style>> = const { RefCell::new(None) };
+}
+
+/// Marks an app whose [`Style`] global [`Style::current`] follows.
+struct Followed;
+
+impl Global for Followed {}
+
 /// `colour` (`0xRRGGBB`) lighter by about `lift` levels a channel, its
 /// tint kept: a channel above the darkest rises a little more, as the
 /// darkest's share of the colour shrinks.
@@ -304,6 +319,45 @@ pub fn is_light(appearance: WindowAppearance) -> bool {
 }
 
 impl Style {
+    /// Makes this the app's palette: sets the [`Style`] global, and from
+    /// then on keeps [`Style::current`] in step with it, however the global
+    /// is set or changed later (`cx.set_global`, [`Style::follow_window`],
+    /// the desktop's accent and contrast). [`crate::init`] calls it; an app
+    /// that sets up its palette itself calls it instead of `set_global`.
+    pub fn install(self, cx: &mut App) {
+        if !cx.has_global::<Followed>() {
+            cx.set_global(Followed);
+            cx.observe_global::<Style>(|cx| {
+                let style = cx.global::<Style>().clone();
+                CURRENT.with(|current| *current.borrow_mut() = Some(style));
+            })
+            .detach();
+        }
+        CURRENT.with(|current| *current.borrow_mut() = Some(self.clone()));
+        cx.set_global(self);
+    }
+
+    /// The app's palette, the [`Style`] global, for code with no `cx` to
+    /// read it from: a view's helpers that only draw. Read on the thread
+    /// the app's windows draw on; before [`Style::install`] has run there,
+    /// it's the dark palette with the default accent.
+    /// [`Style::with_current`] reads it without a copy.
+    pub fn current() -> Style {
+        Style::with_current(Style::clone)
+    }
+
+    /// `read` given the app's palette, as [`Style::current`] has it.
+    pub fn with_current<R>(read: impl FnOnce(&Style) -> R) -> R {
+        CURRENT.with(|current| {
+            if current.borrow().is_none() {
+                let usual = Style::for_scheme("Inter".into(), false, DEFAULT_ACCENT);
+                *current.borrow_mut() = Some(usual);
+            }
+            // Borrowed only to read, so `read` may read it again itself.
+            read(current.borrow().as_ref().expect("set above"))
+        })
+    }
+
     /// The palette for the window's `appearance`, with the desktop's
     /// `accent` as 0xRRGGBB.
     pub fn new(font: SharedString, appearance: WindowAppearance, accent: u32) -> Style {
@@ -804,6 +858,21 @@ mod tests {
 
     fn hsla(colour: u32) -> Hsla {
         rgb(colour).into()
+    }
+
+    #[skaero::test]
+    fn the_current_palette_follows_the_global(cx: &mut skaero::TestAppContext) {
+        assert!(!Style::with_current(|style| style.light), "dark before any");
+        cx.update(|cx| Style::for_scheme("Inter".into(), true, DEFAULT_ACCENT).install(cx));
+        assert!(Style::current().light);
+        // Set later as any global is, it's followed all the same.
+        cx.update(|cx| {
+            let style = cx.global::<Style>().with_accent(0xe62d42);
+            cx.set_global(style);
+        });
+        cx.run_until_parked();
+        assert_eq!(Style::with_current(Style::accent_rgb), 0xe62d42);
+        assert!(Style::current().light);
     }
 
     #[test]
