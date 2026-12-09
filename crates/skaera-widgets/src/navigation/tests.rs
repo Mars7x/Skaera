@@ -997,3 +997,34 @@ fn a_bars_long_label_takes_more_of_its_width_than_a_short_one(cx: &mut TestAppCo
     let news = window.debug_bounds("many-5").unwrap();
     assert!(achievements.size.width > news.size.width, "{achievements:?} {news:?}");
 }
+
+/// A game page's five tabs along a phone's foot.
+struct FiveTabs;
+
+impl Render for FiveTabs {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        let names = ["Overview", "Settings", "Saves", "Achievements", "News"];
+        let bar = names.iter().fold(
+            ViewSwitcherBar::new("five").label("Game page"),
+            |bar, name| bar.item(ViewSwitcherItem::new(*name, *name).icon("library")),
+        );
+        ToolbarView::new("five-view")
+            .content(div())
+            .bottom_bar(bar.build_with(&style, |index, tab| {
+                tab.debug_selector(move || format!("five-{index}"))
+            }))
+            .build(&style)
+    }
+}
+
+#[skaera::test]
+fn five_tabs_words_fit_a_phones_foot_whole(cx: &mut TestAppContext) {
+    // At a phone's narrowest, every tab still has room for its whole label:
+    // "Achievements" as wide as it needs beside the rest.
+    let (_, window) = open(cx, 330., |_, _| FiveTabs);
+    let squeezed = window.debug_bounds("five-3").unwrap().size.width;
+    let last = window.debug_bounds("five-4").unwrap();
+    assert!(last.right() <= px(330.), "{last:?}");
+    assert!(squeezed >= px(80.), "Achievements is {squeezed:?} wide");
+}

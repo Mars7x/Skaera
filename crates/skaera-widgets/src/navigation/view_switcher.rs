@@ -155,7 +155,7 @@ impl Switcher {
                 .h(px(height))
                 .px(px(match look {
                     Look::Inline => 14.,
-                    _ if stacked => 4.,
+                    _ if stacked => 2.,
                     _ => 16.,
                 }))
                 .flex()
@@ -164,7 +164,11 @@ impl Switcher {
                 .justify_center()
                 .gap(px(if stacked { 0. } else { 8. }))
                 .rounded_full()
-                .text_size(if look == Look::Inline || stacked {
+                // Under its icon, a label as small as libadwaita's bar's, so
+                // five tabs' words fit a phone's width.
+                .text_size(if stacked {
+                    text::CAPTION.px()
+                } else if look == Look::Inline {
                     text::SECONDARY.px()
                 } else {
                     text::BODY.px()
@@ -260,8 +264,8 @@ impl Switcher {
                 .flex_none()
                 .w_full()
                 .h(px(size::header_height(touch)))
-                .px(px(8.))
-                .gap(px(4.))
+                .px(px(4.))
+                .gap(px(2.))
                 .children(tabs.collect::<Vec<_>>()),
             Look::Inline => list
                 .flex_none()
