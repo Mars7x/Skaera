@@ -20,6 +20,10 @@ test-support = [
     "leak-detection",
     "rand",
 ]
+# The motion clock (`clock::now`) stands still on every thread until a test
+# moves it on, so what tests see doesn't hang on how fast they run. For an
+# app's tests only; never for a build that runs.
+frozen-clock = []
 
 [dependencies]
 accesskit = "0.24.0"

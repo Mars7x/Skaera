@@ -2017,7 +2017,7 @@ impl Interactivity {
             if asked != Point::default() {
                 match self.wheel_motion.as_ref() {
                     Some(motion) if cx.animations_enabled() => {
-                        let now = motion.borrow_mut().input(asked, std::time::Instant::now());
+                        let now = motion.borrow_mut().input(asked, crate::clock::now());
                         scroll_offset.x += now.x;
                         scroll_offset.y += now.y;
                         window.request_animation_frame();
@@ -2030,7 +2030,7 @@ impl Interactivity {
             }
             if let Some(motion) = self.wheel_motion.as_ref() {
                 let mut motion = motion.borrow_mut();
-                if let Some(step) = motion.step(std::time::Instant::now()) {
+                if let Some(step) = motion.step(crate::clock::now()) {
                     scroll_offset.x += step.x;
                     scroll_offset.y += step.y;
                     if motion.is_moving() {
@@ -2056,7 +2056,7 @@ impl Interactivity {
                 let settling = if scroll_to_bottom || !cx.animations_enabled() {
                     None
                 } else {
-                    motion.settle(unclamped, *scroll_offset, bounds.size, std::time::Instant::now())
+                    motion.settle(unclamped, *scroll_offset, bounds.size, crate::clock::now())
                 };
                 if let Some(settling) = settling {
                     *scroll_offset = settling;
@@ -2692,14 +2692,14 @@ impl Interactivity {
                     let mut gliding = false;
                     if let Some(motion) = wheel_motion.as_ref() {
                         let mut motion = motion.borrow_mut();
-                        let now = std::time::Instant::now();
+                        let now = crate::clock::now();
                         if event.touch_phase == crate::TouchPhase::Ended {
                             gliding = cx.animations_enabled() && motion.fling(now);
                         } else if event.delta.precise() {
                             motion.precise_input(point(delta_x, delta_y), now);
                         } else {
                             let now =
-                                motion.input(point(delta_x, delta_y), std::time::Instant::now());
+                                motion.input(point(delta_x, delta_y), crate::clock::now());
                             delta_x = now.x;
                             delta_y = now.y;
                             gliding = motion.is_moving();

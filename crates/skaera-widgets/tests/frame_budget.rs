@@ -318,13 +318,13 @@ fn library_of_covers(cx: &mut TestAppContext) {
     window.simulate_resize(skaera::size(px(1280.), px(800.)));
     window.run_until_parked();
     let cost = measure(window, redraw(&view));
-    report("library", "redrawn", &cost, 1_150);
+    report("library", "redrawn", &cost, 950);
     let cost = measure(window, |window, frame| {
         // A notch of a wheel a frame, down the page.
         page.set_offset(point(px(0.), px(-40. * frame as f32)));
         window.update(|window, _| window.refresh());
     });
-    report("library", "scrolled", &cost, 1_150);
+    report("library", "scrolled", &cost, 950);
     assert_idle(window, &view, &renders);
 }
 
@@ -363,13 +363,13 @@ fn list_of_fifty_thousand_files(cx: &mut TestAppContext) {
     install_style(cx, false);
     let (view, window, scroll, renders) = open_files(cx);
     let cost = measure(window, redraw(&view));
-    report("files", "redrawn", &cost, 650);
+    report("files", "redrawn", &cost, 500);
     let base = scroll.0.borrow().base_handle.clone();
     let cost = measure(window, |window, frame| {
         base.set_offset(point(px(0.), px(-40. * frame as f32)));
         window.update(|window, _| window.refresh());
     });
-    report("files", "scrolled", &cost, 1_300);
+    report("files", "scrolled", &cost, 900);
     assert_idle(window, &view, &renders);
 }
 
@@ -384,7 +384,7 @@ fn preferences_page(cx: &mut TestAppContext) {
     window.simulate_resize(skaera::size(px(820.), px(900.)));
     window.run_until_parked();
     let cost = measure(window, redraw(&view));
-    report("preferences", "redrawn", &cost, 1_100);
+    report("preferences", "redrawn", &cost, 940);
     assert_idle(window, &view, &renders);
 }
 
@@ -393,7 +393,7 @@ fn list_of_fifty_thousand_files_for_a_screen_reader(cx: &mut TestAppContext) {
     install_style(cx, true);
     let (view, window, _, _) = open_files(cx);
     let cost = measure(window, redraw(&view));
-    report("files with a screen reader", "redrawn", &cost, 750);
+    report("files with a screen reader", "redrawn", &cost, 590);
 }
 
 /// A bar sweeping across for work of unknown length, in a box scrolled

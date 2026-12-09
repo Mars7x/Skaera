@@ -118,7 +118,7 @@ impl Fade {
         Fade {
             from: value,
             to: value,
-            start: Instant::now(),
+            start: crate::clock::now(),
         }
     }
 
@@ -126,7 +126,7 @@ impl Fade {
         if self.to != to {
             self.from = self.now().0;
             self.to = to;
-            self.start = Instant::now();
+            self.start = crate::clock::now();
         }
     }
 
@@ -135,7 +135,7 @@ impl Fade {
         if self.from == self.to {
             return (self.to, false);
         }
-        let t = (self.start.elapsed().as_secs_f32() / SHADOW_FADE.as_secs_f32()).clamp(0., 1.);
+        let t = (crate::clock::elapsed(self.start).as_secs_f32() / SHADOW_FADE.as_secs_f32()).clamp(0., 1.);
         let eased = 1. - (1. - t).powi(3);
         (self.from + (self.to - self.from) * eased, t < 1.)
     }

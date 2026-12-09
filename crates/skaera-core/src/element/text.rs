@@ -524,13 +524,17 @@ struct TextLayoutInner {
     bounds: Option<Bounds<Pixels>>,
     /// The runs the lines were shaped with, colours and all: a layout kept
     /// from the last frame for text now in other colours is shaped again.
-    runs: Vec<TextRun>,
+    runs: Runs,
 }
+
+/// A text's runs. Nearly every text has one, kept inline so laying it out
+/// each frame takes no allocation for them.
+type Runs = SmallVec<[TextRun; 1]>;
 
 /// What a text is measured from.
 struct TextInputs {
     text: SharedString,
-    runs: Vec<TextRun>,
+    runs: Runs,
     text_style: TextStyle,
     font_size: Pixels,
     line_height: Pixels,
@@ -542,7 +546,7 @@ struct TextInputs {
 struct TextKey {
     text: SharedString,
     /// Each run's length and font; its colour and decorations take no room.
-    runs: Vec<(usize, crate::Font)>,
+    runs: SmallVec<[(usize, crate::Font); 1]>,
     font_size: Pixels,
     line_height: Pixels,
     white_space: WhiteSpace,
@@ -564,10 +568,9 @@ impl TextLayout {
             .line_height
             .to_pixels(font_size.into(), window.rem_size());
 
-        let runs = if let Some(runs) = runs {
-            runs
-        } else {
-            vec![text_style.to_run(text.len())]
+        let runs: Runs = match runs {
+            Some(runs) => SmallVec::from_vec(runs),
+            None => smallvec::smallvec![text_style.to_run(text.len())],
         };
         let key = TextKey {
             text: text.clone(),
@@ -694,7 +697,11 @@ impl TextLayout {
         let shaped_from = runs.clone();
         let mut runs = runs.clone();
         let text = if let Some(truncate_width) = truncate_width {
-            line_wrapper.truncate_line(text.clone(), truncate_width, &truncation_suffix, &mut runs)
+            let mut cut = runs.to_vec();
+            let text =
+                line_wrapper.truncate_line(text.clone(), truncate_width, &truncation_suffix, &mut cut);
+            runs = SmallVec::from_vec(cut);
+            text
         } else {
             text.clone()
         };

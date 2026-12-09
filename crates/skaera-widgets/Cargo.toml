@@ -21,7 +21,7 @@ test-support = []
 # Motion's clock stands still on every thread until a test moves it on
 # (`motion::advance`), so what tests see doesn't hang on how fast they run.
 # For an app's tests only; never for a build that runs.
-frozen-clock = []
+frozen-clock = ["skaera-core/frozen-clock"]
 
 [dependencies]
 skaera-core = { path = "../skaera-core" }
