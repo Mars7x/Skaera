@@ -493,6 +493,12 @@ impl WaylandWindow {
         parent: Option<WaylandWindowStatePtr>,
         popup_serial: Option<u32>,
     ) -> anyhow::Result<(Self, ObjectId)> {
+        let mut params = params;
+        if params.kind == WindowKind::Normal
+            && let Some(size) = window_size_override()
+        {
+            params.bounds.size = size;
+        }
         let surface = globals.compositor.create_surface(&globals.qh, ());
         let xdg_surface = globals
             .wm_base
@@ -2028,6 +2034,17 @@ mod blur_region_tests {
         assert!(rects.iter().all(|(_, y, _, h)| *y >= 20 && y + h <= 30));
         assert!(rounded_area(area(0, 10), [4.0; 4]).is_empty());
     }
+}
+
+/// `SKAERA_WINDOW_SIZE=<width>x<height>`: the size an app's windows open
+/// at, whatever it asks for, to check how its views adapt (a phone's, say)
+/// without resizing a window by hand. A size that doesn't read is ignored.
+fn window_size_override() -> Option<Size<Pixels>> {
+    let value = std::env::var("SKAERA_WINDOW_SIZE").ok()?;
+    let (width, height) = value.split_once('x')?;
+    let width = width.trim().parse::<f32>().ok()?;
+    let height = height.trim().parse::<f32>().ok()?;
+    (width > 0. && height > 0.).then(|| size(px(width), px(height)))
 }
 
 /// Writes the window's newest frame to `SKAERA_DUMP_FRAMES/<surface>.png`
