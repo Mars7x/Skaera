@@ -1654,7 +1654,16 @@ fn fs_backdrop(input: BackdropVarying) -> @location(0) vec4<f32> {
     }
 
     let atlas_position = input.position.xy - backdrop.frame_origin + backdrop.atlas_origin;
-    let original = textureLoad(t_backdrop_copy, vec2<i32>(floor(atlas_position)), 0);
+    // The quad reaches a pixel past the box for its antialiased edge; a
+    // pixel there that the box's copy doesn't hold is left as it is. (Read,
+    // it took the atlas's next row: another backdrop's copy, or nothing,
+    // drawn as a line along the box's edge.)
+    let texel = floor(atlas_position);
+    if (any(texel < backdrop.atlas_origin)
+        || any(texel >= backdrop.atlas_origin + backdrop.region_size)) {
+        discard;
+    }
+    let original = textureLoad(t_backdrop_copy, vec2<i32>(texel), 0);
 
     let scale = backdrop_params.scale;
     let lo = backdrop.atlas_origin * scale;
