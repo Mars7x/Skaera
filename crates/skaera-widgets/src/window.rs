@@ -467,33 +467,23 @@ impl RenderOnce for Glyph {
 
 /// A window button's disc (option A, from mockups): a soft tint of the
 /// text colour, as a phone's sheet's close, stronger under the pointer
-/// and pressed, when it also draws in a little. Over a view that blurs
-/// ([`Style::blurred`]) it's glass (option C): fainter, inside a rim.
+/// and pressed, when it also draws in a little. The same over every
+/// surface, art and blur included (a rim over blur was tried, and
+/// dropped).
 #[derive(Clone, Copy)]
 struct Disc {
     rest: Hsla,
     hover: Hsla,
     pressed: Hsla,
-    rim: Option<Hsla>,
 }
 
 impl Disc {
     fn of(style: &Style) -> Disc {
         let tint = |amount: f32| style.text.opacity(amount);
-        if style.blurred {
-            Disc {
-                rest: tint(0.05),
-                hover: tint(0.12),
-                pressed: tint(0.2),
-                rim: Some(tint(0.16)),
-            }
-        } else {
-            Disc {
-                rest: tint(0.1),
-                hover: tint(0.17),
-                pressed: tint(0.24),
-                rim: None,
-            }
+        Disc {
+            rest: tint(0.1),
+            hover: tint(0.17),
+            pressed: tint(0.24),
         }
     }
 }
@@ -511,7 +501,6 @@ fn disc(id: SharedString, disc: Disc, still: bool) -> impl IntoElement {
         rest,
         hover,
         pressed,
-        rim,
     } = disc;
     skaera::canvas(
         |bounds, window, _| window.insert_hitbox(bounds, skaera::HitboxBehavior::Normal),
@@ -576,8 +565,8 @@ fn disc(id: SharedString, disc: Disc, still: bool) -> impl IntoElement {
                         Bounds::new(origin, skaera::size(px(edge), px(edge))),
                         px(edge / 2.),
                         colour,
-                        px(if rim.is_some() { 1.5 } else { 0. }),
-                        rim.unwrap_or_else(skaera::transparent_black),
+                        px(0.),
+                        skaera::transparent_black(),
                         skaera::BorderStyle::default(),
                     ));
                     ((), (fade, down))
