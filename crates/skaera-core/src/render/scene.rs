@@ -208,7 +208,137 @@ pub(crate) enum Primitive {
     Backdrop(Backdrop),
 }
 
+/// Scaling about a point, in device pixels: a point `p` is drawn at
+/// `p * factor + offset`. What a layer grows or shrinks by while it
+/// animates ([`crate::Window::with_element_zoom`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Zoom {
+    pub(crate) factor: f32,
+    pub(crate) offset: Point<ScaledPixels>,
+}
+
+impl Zoom {
+    /// Scaling by `factor` about `centre`.
+    pub(crate) fn about(centre: Point<ScaledPixels>, factor: f32) -> Zoom {
+        Zoom {
+            factor,
+            offset: point(
+                ScaledPixels(centre.x.0 * (1. - factor)),
+                ScaledPixels(centre.y.0 * (1. - factor)),
+            ),
+        }
+    }
+
+    /// This zoom, then `outer` (one it's inside).
+    pub(crate) fn then(self, outer: Zoom) -> Zoom {
+        Zoom {
+            factor: self.factor * outer.factor,
+            offset: outer.point(self.offset),
+        }
+    }
+
+    fn point(&self, p: Point<ScaledPixels>) -> Point<ScaledPixels> {
+        point(
+            ScaledPixels(p.x.0 * self.factor + self.offset.x.0),
+            ScaledPixels(p.y.0 * self.factor + self.offset.y.0),
+        )
+    }
+
+    fn length(&self, length: ScaledPixels) -> ScaledPixels {
+        ScaledPixels(length.0 * self.factor)
+    }
+
+    fn bounds(&self, bounds: Bounds<ScaledPixels>) -> Bounds<ScaledPixels> {
+        Bounds {
+            origin: self.point(bounds.origin),
+            size: Size {
+                width: self.length(bounds.size.width),
+                height: self.length(bounds.size.height),
+            },
+        }
+    }
+
+    fn mask(&self, mask: &ContentMask<ScaledPixels>) -> ContentMask<ScaledPixels> {
+        ContentMask {
+            bounds: self.bounds(mask.bounds),
+            corner_radii: self.corners(mask.corner_radii),
+            corner_bounds: self.bounds(mask.corner_bounds),
+        }
+    }
+
+    fn corners(&self, corners: Corners<ScaledPixels>) -> Corners<ScaledPixels> {
+        Corners {
+            top_left: self.length(corners.top_left),
+            top_right: self.length(corners.top_right),
+            bottom_right: self.length(corners.bottom_right),
+            bottom_left: self.length(corners.bottom_left),
+        }
+    }
+
+    fn edges(&self, edges: Edges<ScaledPixels>) -> Edges<ScaledPixels> {
+        Edges {
+            top: self.length(edges.top),
+            right: self.length(edges.right),
+            bottom: self.length(edges.bottom),
+            left: self.length(edges.left),
+        }
+    }
+}
+
 impl Primitive {
+    /// Drawn scaled by `zoom`: where it is, its size, its corners, edges
+    /// and blur, and what clips it. A glyph's or picture's raster is
+    /// stretched, not drawn afresh: it's for something growing into place.
+    pub(crate) fn zoom(&mut self, zoom: Zoom) {
+        match self {
+            Primitive::Shadow(shadow) => {
+                shadow.bounds = zoom.bounds(shadow.bounds);
+                shadow.element_bounds = zoom.bounds(shadow.element_bounds);
+                shadow.content_mask = zoom.mask(&shadow.content_mask);
+                shadow.corner_radii = zoom.corners(shadow.corner_radii);
+                shadow.blur_radius = zoom.length(shadow.blur_radius);
+            }
+            Primitive::Quad(quad) => {
+                quad.bounds = zoom.bounds(quad.bounds);
+                quad.content_mask = zoom.mask(&quad.content_mask);
+                quad.corner_radii = zoom.corners(quad.corner_radii);
+                quad.border_widths = zoom.edges(quad.border_widths);
+            }
+            Primitive::Path(path) => {
+                path.bounds = zoom.bounds(path.bounds);
+                path.content_mask = zoom.mask(&path.content_mask);
+                for vertex in &mut path.vertices {
+                    vertex.xy_position = zoom.point(vertex.xy_position);
+                    vertex.content_mask = zoom.mask(&vertex.content_mask);
+                }
+            }
+            Primitive::Underline(underline) => {
+                underline.bounds = zoom.bounds(underline.bounds);
+                underline.content_mask = zoom.mask(&underline.content_mask);
+                underline.thickness = zoom.length(underline.thickness);
+            }
+            Primitive::MonochromeSprite(sprite) => {
+                sprite.bounds = zoom.bounds(sprite.bounds);
+                sprite.content_mask = zoom.mask(&sprite.content_mask);
+            }
+            Primitive::PolychromeSprite(sprite) => {
+                sprite.bounds = zoom.bounds(sprite.bounds);
+                sprite.content_mask = zoom.mask(&sprite.content_mask);
+                sprite.corner_radii = zoom.corners(sprite.corner_radii);
+            }
+            Primitive::Surface(surface) => {
+                surface.bounds = zoom.bounds(surface.bounds);
+                surface.content_mask = zoom.mask(&surface.content_mask);
+            }
+            Primitive::Backdrop(backdrop) => {
+                backdrop.bounds = zoom.bounds(backdrop.bounds);
+                backdrop.content_mask = zoom.mask(&backdrop.content_mask);
+                backdrop.corner_radii = zoom.corners(backdrop.corner_radii);
+                backdrop.blur_radius = zoom.length(backdrop.blur_radius);
+            }
+        }
+    }
+
     pub fn bounds(&self) -> &Bounds<ScaledPixels> {
         match self {
             Primitive::Shadow(shadow) => &shadow.bounds,
@@ -1139,5 +1269,28 @@ mod tests {
                 ("backdrops", 1)
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod zoom_tests {
+    use super::*;
+
+    fn at(x: f32, y: f32) -> Point<ScaledPixels> {
+        point(ScaledPixels(x), ScaledPixels(y))
+    }
+
+    #[test]
+    fn a_zoom_scales_about_its_centre_and_composes() {
+        let half = Zoom::about(at(100., 100.), 0.5);
+        // The centre stays; a point 100 to its right comes halfway in.
+        assert_eq!(half.point(at(100., 100.)), at(100., 100.));
+        assert_eq!(half.point(at(200., 100.)), at(150., 100.));
+        assert_eq!(half.length(ScaledPixels(10.)), ScaledPixels(5.));
+        // Inside another zoom: this one first, then that.
+        let double = Zoom::about(at(0., 0.), 2.);
+        let both = half.then(double);
+        assert_eq!(both.point(at(200., 100.)), double.point(half.point(at(200., 100.))));
+        assert_eq!(both.factor, 1.);
     }
 }

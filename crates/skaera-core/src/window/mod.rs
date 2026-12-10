@@ -874,6 +874,8 @@ pub struct Window {
     pub(crate) rendered_entity_stack: Vec<EntityId>,
     pub(crate) element_offset_stack: Vec<Point<Pixels>>,
     pub(crate) element_opacity: f32,
+    /// What what's painted now is scaled by ([`Window::with_element_zoom`]).
+    pub(crate) element_zoom: Option<crate::render::scene::Zoom>,
     /// How many [`Window::with_inert`] scopes are open.
     inert_depth: usize,
     pub(crate) content_mask_stack: Vec<ContentMask<Pixels>>,
@@ -1293,6 +1295,7 @@ impl Window {
             element_offset_stack: Vec::new(),
             content_mask_stack: Vec::new(),
             element_opacity: 1.0,
+            element_zoom: None,
             inert_depth: 0,
             requested_autoscroll: None,
             rendered_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
@@ -2798,6 +2801,42 @@ impl Window {
         result
     }
 
+    /// Draws what `f` paints scaled by `factor` about `centre`, within any
+    /// scaling already applied: for something growing into place as it
+    /// opens (a dialog). Only how it's drawn: its layout and where it takes
+    /// the pointer stay as they are at full size. At 1 it's drawn as is.
+    ///
+    /// This method should only be called as part of the paint phase of
+    /// element drawing.
+    pub fn with_element_zoom<R>(
+        &mut self,
+        centre: Point<Pixels>,
+        factor: f32,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        if factor == 1. {
+            return f(self);
+        }
+        let zoom = crate::render::scene::Zoom::about(centre.scale(self.scale_factor()), factor);
+        let previous = self.element_zoom;
+        self.element_zoom = Some(match previous {
+            Some(outer) => zoom.then(outer),
+            None => zoom,
+        });
+        let result = f(self);
+        self.element_zoom = previous;
+        result
+    }
+
+    /// Puts what's painted into the next frame, scaled as it's drawn now.
+    fn insert_zoomed(&mut self, primitive: impl Into<crate::render::scene::Primitive>) {
+        let mut primitive = primitive.into();
+        if let Some(zoom) = self.element_zoom {
+            primitive.zoom(zoom);
+        }
+        self.next_frame.scene.insert_primitive(primitive);
+    }
+
     /// Draws what `f` draws without letting it be used: its hitboxes
     /// aren't hit-tested (so they're never hovered and block nothing), and
     /// its focusable elements are no tab stops. For something still shown
@@ -3195,7 +3234,7 @@ impl Window {
         let opacity = self.element_opacity();
         for shadow in shadows {
             let shadow_bounds = (bounds + shadow.offset).dilate(shadow.spread_radius);
-            self.next_frame.scene.insert_primitive(Shadow {
+            self.insert_zoomed(Shadow {
                 order: 0,
                 blur_radius: shadow.blur_radius.scale(scale_factor),
                 bounds: shadow_bounds.scale(scale_factor),
@@ -3231,7 +3270,7 @@ impl Window {
         let scale_factor = self.scale_factor();
         let content_mask = self.content_mask();
         let opacity = self.element_opacity();
-        self.next_frame.scene.insert_primitive(Backdrop {
+        self.insert_zoomed(Backdrop {
             order: 0,
             blur_radius: blur_radius.scale(scale_factor),
             bounds: bounds.scale(scale_factor),
@@ -3256,7 +3295,7 @@ impl Window {
         let scale_factor = self.scale_factor();
         let content_mask = self.content_mask();
         let opacity = self.element_opacity();
-        self.next_frame.scene.insert_primitive(Quad {
+        self.insert_zoomed(Quad {
             order: 0,
             bounds: quad.bounds.scale(scale_factor),
             content_mask: content_mask.scale(scale_factor),
@@ -3280,9 +3319,7 @@ impl Window {
         path.content_mask = content_mask;
         let color: Background = color.into();
         path.color = color.opacity(opacity);
-        self.next_frame
-            .scene
-            .insert_primitive(path.scale(scale_factor));
+        self.insert_zoomed(path.scale(scale_factor));
     }
 
     /// Paint an underline into the scene for the next frame at the current z-index.
@@ -3309,7 +3346,7 @@ impl Window {
         let content_mask = self.content_mask();
         let element_opacity = self.element_opacity();
 
-        self.next_frame.scene.insert_primitive(Underline {
+        self.insert_zoomed(Underline {
             order: 0,
             pad: 0,
             bounds: bounds.scale(scale_factor),
@@ -3340,7 +3377,7 @@ impl Window {
         let content_mask = self.content_mask();
         let opacity = self.element_opacity();
 
-        self.next_frame.scene.insert_primitive(Underline {
+        self.insert_zoomed(Underline {
             order: 0,
             pad: 0,
             bounds: bounds.scale(scale_factor),
@@ -3415,7 +3452,7 @@ impl Window {
             size: tile.bounds.size.map(Into::into),
         };
         let content_mask = self.content_mask().scale(scale_factor);
-        self.next_frame.scene.insert_primitive(MonochromeSprite {
+        self.insert_zoomed(MonochromeSprite {
             order: 0,
             pad: 0,
             bounds,
@@ -3480,7 +3517,7 @@ impl Window {
                 size: tile.bounds.size.map(Into::into),
             };
             let content_mask = self.content_mask().scale(scale_factor);
-            self.next_frame.scene.insert_primitive(MonochromeSprite {
+            self.insert_zoomed(MonochromeSprite {
                 order: 0,
                 pad: 0,
                 bounds,
@@ -3539,7 +3576,7 @@ impl Window {
             let content_mask = self.content_mask().scale(scale_factor);
             let opacity = self.element_opacity();
 
-            self.next_frame.scene.insert_primitive(PolychromeSprite {
+            self.insert_zoomed(PolychromeSprite {
                 order: 0,
                 hdr_peak: 0.0,
                 grayscale: false,
@@ -3603,7 +3640,7 @@ impl Window {
             size: tile_size.map(ScaledPixels),
         };
 
-        self.next_frame.scene.insert_primitive(MonochromeSprite {
+        self.insert_zoomed(MonochromeSprite {
             order: 0,
             pad: 0,
             bounds: svg_bounds,
@@ -3663,7 +3700,7 @@ impl Window {
         let corner_radii = corner_radii.scale(scale_factor);
         let opacity = self.element_opacity();
 
-        self.next_frame.scene.insert_primitive(PolychromeSprite {
+        self.insert_zoomed(PolychromeSprite {
             order: 0,
             hdr_peak: hdr_peak.unwrap_or(0.0),
             grayscale,
@@ -3687,7 +3724,7 @@ impl Window {
         let scale_factor = self.scale_factor();
         let bounds = bounds.scale(scale_factor);
         let content_mask = self.content_mask().scale(scale_factor);
-        self.next_frame.scene.insert_primitive(PaintSurface {
+        self.insert_zoomed(PaintSurface {
             order: 0,
             bounds,
             content_mask,

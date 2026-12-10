@@ -40,6 +40,11 @@ pub const HOVER_IN: f32 = 0.1;
 pub const HOVER_OUT: f32 = QUICK;
 /// How far, in points, something coming in rises.
 pub const RISE: f32 = 10.;
+/// How far, in points, a dialog rises as it opens, growing from
+/// [`GROW_FROM`] of its size (option K, "rise and grow", from mockups).
+pub const DIALOG_RISE: f32 = 16.;
+/// How large a dialog starts as it opens, growing to its size.
+pub const GROW_FROM: f32 = 0.94;
 /// How long something takes to snap into place as it opens (a dialog, a
 /// sheet, a popover, the search bar): the [`snap`] spring's time to settle.
 pub const SNAP: f32 = 0.4;
@@ -467,9 +472,11 @@ impl Phase {
         layer(child).opacity(self.opacity()).inert(self.leaving)
     }
 
-    /// Rising as it comes, inside something [`Phase::fading`].
+    /// Rising [`DIALOG_RISE`] and growing from [`GROW_FROM`] as it comes,
+    /// on the spring, inside something [`Phase::fading`]: a dialog.
     pub fn rising(self, child: impl IntoElement) -> Layer {
-        layer(child).rise(self.motion())
+        let eased = self.motion();
+        layer(child).rise_by(DIALOG_RISE, eased).grow(eased)
     }
 }
 
@@ -529,6 +536,8 @@ pub struct Layer {
     child: AnyElement,
     opacity: f32,
     offset: Point<Pixels>,
+    /// How large it's drawn, about its centre (1: as laid out).
+    scale: f32,
     inert: bool,
 }
 
@@ -538,6 +547,7 @@ pub fn layer(child: impl IntoElement) -> Layer {
         child: child.into_any_element(),
         opacity: 1.,
         offset: Point::default(),
+        scale: 1.,
         inert: false,
     }
 }
@@ -551,6 +561,20 @@ impl Layer {
     /// Risen `eased` of the way up from [`RISE`] below.
     pub fn rise(mut self, eased: f32) -> Self {
         self.offset.y = px(RISE * (1. - eased));
+        self
+    }
+
+    /// Risen `eased` of the way up from `distance` below.
+    pub fn rise_by(mut self, distance: f32, eased: f32) -> Self {
+        self.offset.y = px(distance * (1. - eased));
+        self
+    }
+
+    /// Grown `eased` of the way from [`GROW_FROM`] of its size to its size,
+    /// about its centre: only how it's drawn (Skaera's element zoom), its
+    /// layout and pointer area stay at full size.
+    pub fn grow(mut self, eased: f32) -> Self {
+        self.scale = GROW_FROM + (1. - GROW_FROM) * eased;
         self
     }
 
@@ -617,16 +641,22 @@ impl Element for Layer {
     fn paint(
         &mut self,
         _: Option<&GlobalElementId>,
-        _: Bounds<Pixels>,
+        bounds: Bounds<Pixels>,
         _: &mut (),
         _: &mut (),
         window: &mut Window,
         cx: &mut App,
     ) {
         let faded = self.faded();
+        // About its centre where it's drawn: moved as it was in prepaint.
+        let offset = self.offset.map(|distance| crate::pixels::whole(distance, window));
+        let centre = bounds.center() + offset;
+        let scale = self.scale;
         let child = &mut self.child;
         window.with_inert(self.inert, |window| {
-            window.with_element_opacity(faded, |window| child.paint(window, cx))
+            window.with_element_opacity(faded, |window| {
+                window.with_element_zoom(centre, scale, |window| child.paint(window, cx))
+            })
         });
     }
 }
