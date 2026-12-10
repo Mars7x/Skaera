@@ -118,9 +118,9 @@ impl ToolbarView {
     }
 
     /// The shadow over the bottom bars, set by `shadow` in place of
-    /// [`ToolbarView::scroll`]'s. Given, it's drawn along the content's
-    /// foot whether or not the view has bottom bars of its own: content
-    /// running on past the window's foot shows it there.
+    /// [`ToolbarView::scroll`]'s. Only ever under a bottom bar, as
+    /// libadwaita's: content running on past the window's own foot casts
+    /// none (it read as a stray shadow with no bar to cast it).
     pub fn bottom_shadow(mut self, shadow: EdgeShadow) -> Self {
         self.bottom_shadow = Some(shadow);
         self
@@ -238,8 +238,9 @@ impl ToolbarView {
                 .filter(|_| above.is_some())
                 .map(EdgeShadow::Scroll)
         });
-        let bottom_shadow =
-            bottom_shadow.or_else(|| scroll.filter(|_| has_bottom).map(EdgeShadow::Scroll));
+        let bottom_shadow = bottom_shadow
+            .or_else(|| scroll.map(EdgeShadow::Scroll))
+            .filter(|_| has_bottom);
         let edge = |source: EdgeShadow, edge: skaera::ShadowEdge| {
             let name = part(match edge {
                 skaera::ShadowEdge::Top => "top-shadow",

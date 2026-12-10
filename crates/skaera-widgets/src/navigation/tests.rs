@@ -1028,3 +1028,33 @@ fn five_tabs_words_fit_a_phones_foot_whole(cx: &mut TestAppContext) {
     assert!(last.right() <= px(330.), "{last:?}");
     assert!(squeezed >= px(80.), "Achievements is {squeezed:?} wide");
 }
+
+/// A view with no bottom bar, asked for a shadow along its foot anyway.
+struct NoFootBar {
+    bar: bool,
+}
+
+impl Render for NoFootBar {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        let view = ToolbarView::new("foot")
+            .top_bar(div().h(px(56.)))
+            .content(div().size_full())
+            .bottom_shadow(EdgeShadow::Strength(1.));
+        if self.bar {
+            view.bottom_bar(div().h(px(56.))).build(&style)
+        } else {
+            view.build(&style)
+        }
+    }
+}
+
+#[skaera::test]
+fn a_shadow_falls_on_the_foot_only_under_a_bottom_bar(cx: &mut TestAppContext) {
+    // As libadwaita's: content running on past the window's foot casts
+    // none; a bottom bar over it does.
+    let (_, window) = open(cx, 600., |_, _| NoFootBar { bar: false });
+    assert!(window.debug_bounds("foot-bottom-shadow").is_none());
+    let (_, window) = open(cx, 600., |_, _| NoFootBar { bar: true });
+    assert!(window.debug_bounds("foot-bottom-shadow").is_some());
+}
