@@ -556,6 +556,10 @@ fn the_search_bar_slides_open(cx: &mut TestAppContext) {
         partway > px(0.) && partway < px(search::BAR_HEIGHT),
         "{partway:?}"
     );
+    // On whole pixels mid-slide, so the field's text doesn't jitter in it.
+    let scale = window.update(|window, _| window.scale_factor());
+    let device = f32::from(partway) * scale;
+    assert!((device - device.round()).abs() < 0.001, "{partway:?}");
     crate::motion::advance(Duration::from_millis(1000));
     redraw(window);
     assert_eq!(

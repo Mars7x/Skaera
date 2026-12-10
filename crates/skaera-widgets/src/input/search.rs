@@ -314,6 +314,11 @@ impl RenderOnce for SearchBar {
             return div().id(id);
         }
         let selector = id.clone();
+        // How much of it shows, on whole pixels, and its content moved up by
+        // what doesn't: both by whole pixels together, so the field's text
+        // keeps its place in the field as it slides (moved by fractions, the
+        // text, drawn on whole pixels, jittered against it).
+        let showing = crate::pixels::whole(px(BAR_HEIGHT * eased.max(0.)), window);
         // It takes a growing share of its height, the bar sliding down
         // into it from under the header, its field fading in as it comes.
         div()
@@ -321,12 +326,12 @@ impl RenderOnce for SearchBar {
             .debug_selector(move || selector.to_string())
             .flex_none()
             .w_full()
-            .h(px(BAR_HEIGHT * eased.max(0.)))
+            .h(showing)
             .overflow_hidden()
             .child(
                 div()
                     .relative()
-                    .top(px(-BAR_HEIGHT * (1. - eased)))
+                    .top(showing - px(BAR_HEIGHT))
                     .h(px(BAR_HEIGHT))
                     .px(px(inset))
                     .pt(px(8.))
