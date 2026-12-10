@@ -28,7 +28,7 @@ use super::entry::Field;
 use crate::button::{Button, ButtonSize};
 use crate::focus::Ring;
 use crate::icons::icon;
-use crate::motion::{self, Fade};
+use crate::motion;
 use crate::style::{Style, text};
 use crate::text_input::{TEXT_INPUT_CONTEXT, TextInput};
 use skaera::prelude::*;
@@ -252,9 +252,10 @@ impl SearchBar {
 
     /// How far open it is, 0 to 1, from the app's own slide, in place of
     /// the bar's: for an app that times the slide itself (holding it
-    /// still during a drag, say) or reads where it is.
+    /// still during a drag, say) or reads where it is. Shaped as the app
+    /// likes: a spring's ([`motion::snap`]) rebound past 1 is kept.
     pub fn progress(mut self, progress: f32) -> Self {
-        self.progress = Some(progress.clamp(0., 1.));
+        self.progress = Some(progress.max(0.));
         self
     }
 
@@ -268,7 +269,7 @@ impl SearchBar {
 
 /// A bar's slide between frames.
 struct BarState {
-    shown: Fade,
+    shown: motion::Track,
 }
 
 impl RenderOnce for SearchBar {
@@ -281,30 +282,37 @@ impl RenderOnce for SearchBar {
             inset,
             progress,
         } = self;
-        let shown = match progress {
+        // How far open: the app's own, shaped as it likes; or Skaera's,
+        // snapping open on the spring and closing quickly.
+        let eased = match progress {
             Some(progress) => progress,
             None => {
                 let animate = motion::animate(cx);
                 let state = window.use_keyed_state(id.clone(), cx, |_, _| BarState {
                     // Open from the start, it's there at once.
-                    shown: Fade::new(motion::MOVE, if open { 1. } else { 0. }),
+                    // Snapping open over SNAP, closing over EXIT; even in
+                    // time, the curve its own (below).
+                    shown: motion::Track::new(
+                        motion::SNAP,
+                        motion::EXIT,
+                        if open { 1. } else { 0. },
+                    ),
                 });
-                state.update(cx, |state, _| {
-                    state.shown.head_for(if open { 1. } else { 0. }, animate);
-                });
+                state.update(cx, |state, _| state.shown.set(open, animate));
                 let (shown, moving) = state.read(cx).shown.sample();
                 if moving {
                     motion::next_frame(window);
                 }
-                shown
+                if open {
+                    motion::snap(shown)
+                } else {
+                    1. - motion::ease_out(1. - shown)
+                }
             }
         };
-        if shown <= 0. && !open {
+        if eased <= 0. && !open {
             return div().id(id);
         }
-        // Eased in and out, no jump in speed at either end: the page below
-        // moves with it, and a quick start (ease out) read as a jolt.
-        let eased = motion::ease_in_out(shown);
         let selector = id.clone();
         // It takes a growing share of its height, the bar sliding down
         // into it from under the header, its field fading in as it comes.
@@ -313,7 +321,7 @@ impl RenderOnce for SearchBar {
             .debug_selector(move || selector.to_string())
             .flex_none()
             .w_full()
-            .h(px(BAR_HEIGHT * eased))
+            .h(px(BAR_HEIGHT * eased.max(0.)))
             .overflow_hidden()
             .child(
                 div()
@@ -326,7 +334,7 @@ impl RenderOnce for SearchBar {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .opacity(eased)
+                    .opacity(eased.min(1.))
                     .children(entry)
                     .children(end),
             )

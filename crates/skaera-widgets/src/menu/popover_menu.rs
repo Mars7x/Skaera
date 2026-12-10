@@ -112,7 +112,7 @@ impl MenuState {
             pointer: None,
             moved: false,
             slide: None,
-            track: Track::new(motion::ENTER, motion::EXIT, 0.),
+            track: Track::new(motion::SNAP, motion::EXIT, 0.),
             open: false,
             restore: None,
             scroll: ScrollHandle::new(),

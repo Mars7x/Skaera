@@ -39,7 +39,10 @@ pub const HOVER_IN: f32 = 0.1;
 /// How long such hover takes to fade back.
 pub const HOVER_OUT: f32 = QUICK;
 /// How far, in points, something coming in rises.
-pub const RISE: f32 = 8.;
+pub const RISE: f32 = 10.;
+/// How long something takes to snap into place as it opens (a dialog, a
+/// sheet, a popover, the search bar): the [`snap`] spring's time to settle.
+pub const SNAP: f32 = 0.4;
 
 /// Whether motion plays: off when the desktop's animations are, and then
 /// everything happens at once.
@@ -86,6 +89,22 @@ pub fn frames_requested() -> u64 {
 pub fn ease_out(t: f32) -> f32 {
     let t = t.clamp(0., 1.);
     1. - (1. - t).powi(3)
+}
+
+/// The spring things open on (option E, "stiff snap", chosen from mockups):
+/// quick and firm, one small rebound past their place and back, no wobble.
+/// `t` runs from 0 to 1 over [`SNAP`]; past 1 it's settled at 1.
+pub fn snap(t: f32) -> f32 {
+    // Damping ratio and natural frequency (radians a second).
+    const ZETA: f32 = 0.68;
+    const OMEGA: f32 = 23.;
+    if t >= 1. {
+        return 1.;
+    }
+    let time = t.max(0.) * SNAP;
+    let damped = OMEGA * (1. - ZETA * ZETA).sqrt();
+    let decay = (-ZETA * OMEGA * time).exp();
+    1. - decay * ((damped * time).cos() + ZETA * OMEGA / damped * (damped * time).sin())
 }
 
 /// Symmetric ease-in-out (smootherstep): no jump in speed at either end.
@@ -412,19 +431,34 @@ impl Phase {
         }
     }
 
+    /// How far into place it's moved: snapping in on the [`snap`] spring as
+    /// it comes (a little past, and back), eased out as it goes, quickly.
+    pub fn motion(self) -> f32 {
+        if self.leaving {
+            1. - ease_out(1. - self.t)
+        } else {
+            snap(self.t)
+        }
+    }
+
     /// A panel coming or going: faded, rising as it comes, inert as it goes.
     pub fn panel(self, child: impl IntoElement) -> Layer {
-        let eased = self.opacity();
-        layer(child).opacity(eased).rise(eased).inert(self.leaving)
+        layer(child)
+            .opacity(self.opacity())
+            .rise(self.motion())
+            .inert(self.leaving)
     }
 
     /// A popover coming from what opened it: dropping down into place when
     /// it opens below (`below`), rising when above, so it always moves away
     /// from its button. Faded, and inert as it goes.
     pub fn popover(self, child: impl IntoElement, below: bool) -> Layer {
-        let eased = self.opacity();
-        let layer = layer(child).opacity(eased).inert(self.leaving);
-        if below { layer.drop(eased) } else { layer.rise(eased) }
+        let layer = layer(child).opacity(self.opacity()).inert(self.leaving);
+        if below {
+            layer.drop(self.motion())
+        } else {
+            layer.rise(self.motion())
+        }
     }
 
     /// Faded, and inert as it goes, without moving: a dialog's dimmed layer
@@ -435,7 +469,7 @@ impl Phase {
 
     /// Rising as it comes, inside something [`Phase::fading`].
     pub fn rising(self, child: impl IntoElement) -> Layer {
-        layer(child).rise(self.opacity())
+        layer(child).rise(self.motion())
     }
 }
 
@@ -453,11 +487,11 @@ impl<T: Clone> Default for Presence<T> {
 }
 
 impl<T: Clone> Presence<T> {
-    /// Nothing shown, coming in over [`ENTER`] and going over [`EXIT`].
+    /// Nothing shown, snapping in over [`SNAP`] and going over [`EXIT`].
     pub fn new() -> Self {
         Presence {
             last: None,
-            track: Track::new(ENTER, EXIT, 0.),
+            track: Track::new(SNAP, EXIT, 0.),
         }
     }
 
@@ -599,6 +633,19 @@ impl Element for Layer {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn things_snap_in_a_little_past_their_place_and_settle() {
+        assert_eq!(snap(0.), 0.);
+        // Past its place on the way...
+        let peak = (1..100).map(|i| snap(i as f32 / 100.)).fold(0f32, f32::max);
+        assert!(peak > 1.02 && peak < 1.12, "{peak}");
+        // ...settled by the end, and still after.
+        assert!((snap(0.99) - 1.).abs() < 0.01, "{}", snap(0.99));
+        assert_eq!(snap(1.), 1.);
+        assert_eq!(snap(2.), 1.);
+    }
+
     use super::*;
     use std::time::Duration;
 

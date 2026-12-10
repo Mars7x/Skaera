@@ -1000,7 +1000,8 @@ impl RenderOnce for Dialog {
                 let t = 1. - phase.t;
                 t * t
             } else {
-                1. - eased
+                // Snapping up into place on the spring, a little past.
+                1. - phase.motion()
             };
             // By whole pixels, as everything that moves (`pixels::whole`).
             let card = card.top(crate::pixels::whole(px(sunk * (height - SHEET_GAP)), window));

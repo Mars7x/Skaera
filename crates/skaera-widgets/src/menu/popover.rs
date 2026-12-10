@@ -146,7 +146,7 @@ impl RenderOnce for Popover {
             focus: cx.focus_handle(),
             open: false,
             restore: None,
-            track: Track::new(motion::ENTER, motion::EXIT, 0.),
+            track: Track::new(motion::SNAP, motion::EXIT, 0.),
             height: Rc::default(),
         });
         let animate = motion::animate(cx);
