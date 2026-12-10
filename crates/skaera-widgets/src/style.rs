@@ -507,10 +507,11 @@ impl Style {
     /// This palette for a view that already blurs what's behind it (a
     /// frosted header over a game's art): the menus and popovers opened
     /// over it are frosted too ([`Style::blurred`]). A view without blur
-    /// never sets this, so its menus stay solid.
+    /// never sets this, so its menus stay solid; nor does anything while
+    /// the app has blur turned off ([`allow_blur`]).
     pub fn over_blur(&self) -> Style {
         Style {
-            blurred: true,
+            blurred: blur_allowed(),
             ..self.clone()
         }
     }
@@ -820,6 +821,22 @@ pub mod text {
     };
 }
 
+/// Whether anything is frosted glass ([`allow_blur`]).
+static BLUR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Lets frosted glass be drawn, or not: off, every frosted surface (a
+/// dialog, menu, sheet or toast over a view that blurs, and toasts
+/// anywhere) is drawn solid instead, as an app's own setting asks. On by
+/// default. Redraw the windows after changing it.
+pub fn allow_blur(on: bool) {
+    BLUR.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether frosted glass is drawn ([`allow_blur`]).
+pub fn blur_allowed() -> bool {
+    BLUR.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Corner radii, in points.
 pub mod radius {
     /// Small rounded rectangles that aren't controls: settings rows, list
@@ -873,6 +890,17 @@ pub mod size {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn with_blur_turned_off_nothing_is_frosted() {
+        let style = Style::for_scheme("Inter".into(), false, DEFAULT_ACCENT);
+        assert!(style.over_blur().blurred);
+        allow_blur(false);
+        assert!(!style.over_blur().blurred);
+        allow_blur(true);
+        assert!(style.over_blur().blurred);
+    }
+
     use super::*;
 
     fn hsla(colour: u32) -> Hsla {

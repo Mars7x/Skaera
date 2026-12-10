@@ -700,8 +700,15 @@ impl Strip {
             .items_center()
             .gap(px(space::M))
             .rounded(px(radius::SURFACE))
-            // Frosted, as the menus are: the page shows through.
-            .glass(glass.main)
+            // Frosted, as the menus are, the page showing through; solid
+            // with blur turned off (`style::allow_blur`).
+            .map(|strip| {
+                if crate::style::blur_allowed() {
+                    strip.glass(glass.main)
+                } else {
+                    strip.bg(glass.surface).border_1().border_color(glass.edge)
+                }
+            })
             .shadow(vec![crate::dialog::shadow(glass)])
             .text_color(glass.text)
             .text_size(text::SECONDARY.px())
