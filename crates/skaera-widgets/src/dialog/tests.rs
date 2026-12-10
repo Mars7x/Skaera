@@ -433,3 +433,15 @@ fn the_shortcuts_close_button_closes_them(cx: &mut TestAppContext) {
     let nodes = window.a11y_tree();
     find(&nodes, Role::Button, "Close");
 }
+
+#[test]
+fn a_sheet_rises_smoothly_into_place_without_overshooting() {
+    let samples: Vec<f32> = (0..=100).map(|i| super::sheet_rise(i as f32 / 100.)).collect();
+    // Never past its place, always moving up.
+    assert!(samples.iter().all(|&v| v <= 1.), "{samples:?}");
+    assert!(samples.windows(2).all(|w| w[1] >= w[0]));
+    // Still on its way a third of the way through: not shot up at once...
+    assert!(samples[33] < 0.95, "{}", samples[33]);
+    // ...and settled by the end.
+    assert_eq!(super::sheet_rise(1.), 1.);
+}
