@@ -192,6 +192,13 @@ pub fn sheet_backing(
         |_, _, _| {},
         move |sheet, _, window, _| {
             let shown = window.content_mask().bounds;
+            // Down to the window's foot always: rising past its place on the
+            // spring, the sheet's own foot lifts off it, and what's behind
+            // showed under it.
+            let sheet = skaera::Bounds::from_corners(
+                sheet.origin,
+                point(sheet.right(), sheet.bottom().max(shown.bottom())),
+            );
             let visible = sheet.intersect(&shown);
             if visible.is_empty() {
                 return;
