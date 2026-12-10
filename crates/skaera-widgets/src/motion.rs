@@ -40,18 +40,17 @@ pub const HOVER_IN: f32 = 0.1;
 pub const HOVER_OUT: f32 = QUICK;
 /// How far, in points, something coming in rises.
 pub const RISE: f32 = 10.;
-/// How far, in points, a dialog rises as it opens, growing from
-/// [`GROW_FROM`] of its size (option K, "rise and grow", from mockups).
-pub const DIALOG_RISE: f32 = 14.;
-/// How large a dialog starts as it opens, growing to its size: far enough
-/// that the spring's rebound past full size shows.
-pub const GROW_FROM: f32 = 0.92;
+/// How large a dialog starts as it opens, growing to its size about its
+/// centre on the spring, as GNOME's does (measured from a screencast of
+/// Files' Preferences: from about 80%, a touch past full size, settled in
+/// about a quarter of a second, no rise).
+pub const GROW_FROM: f32 = 0.8;
 /// The share of something's coming over which it fades in: a little over
 /// a tenth of a second over [`SNAP`].
 pub const FADE_IN_SHARE: f32 = 0.4;
 /// How long something takes to snap into place as it opens (a dialog, a
 /// sheet, a popover, the search bar): the [`snap`] spring's time to settle.
-pub const SNAP: f32 = 0.32;
+pub const SNAP: f32 = 0.3;
 
 /// Whether motion plays: off when the desktop's animations are, and then
 /// everything happens at once.
@@ -100,14 +99,13 @@ pub fn ease_out(t: f32) -> f32 {
     1. - (1. - t).powi(3)
 }
 
-/// The spring things open on (option E, "stiff snap", chosen from mockups,
-/// then made snappier and springier): quick and firm, about a sixth past
-/// their place and back, no wobble.
+/// The spring things open on, as GNOME's: quick and firm, about a twelfth
+/// past their place and back, no wobble.
 /// `t` runs from 0 to 1 over [`SNAP`]; past 1 it's settled at 1.
 pub fn snap(t: f32) -> f32 {
     // Damping ratio and natural frequency (radians a second).
-    const ZETA: f32 = 0.5;
-    const OMEGA: f32 = 30.;
+    const ZETA: f32 = 0.62;
+    const OMEGA: f32 = 28.;
     if t >= 1. {
         return 1.;
     }
@@ -479,11 +477,10 @@ impl Phase {
         layer(child).opacity(self.opacity()).inert(self.leaving)
     }
 
-    /// Rising [`DIALOG_RISE`] and growing from [`GROW_FROM`] as it comes,
-    /// on the spring, inside something [`Phase::fading`]: a dialog.
+    /// Growing from [`GROW_FROM`] about its centre as it comes, on the
+    /// spring, as GNOME's dialogs do: a dialog, inside its dim.
     pub fn rising(self, child: impl IntoElement) -> Layer {
-        let eased = self.motion();
-        layer(child).rise_by(DIALOG_RISE, eased).grow(eased)
+        layer(child).grow(self.motion())
     }
 }
 
@@ -568,12 +565,6 @@ impl Layer {
     /// Risen `eased` of the way up from [`RISE`] below.
     pub fn rise(mut self, eased: f32) -> Self {
         self.offset.y = px(RISE * (1. - eased));
-        self
-    }
-
-    /// Risen `eased` of the way up from `distance` below.
-    pub fn rise_by(mut self, distance: f32, eased: f32) -> Self {
-        self.offset.y = px(distance * (1. - eased));
         self
     }
 
@@ -676,7 +667,7 @@ mod tests {
         assert_eq!(snap(0.), 0.);
         // Past its place on the way...
         let peak = (1..100).map(|i| snap(i as f32 / 100.)).fold(0f32, f32::max);
-        assert!(peak > 1.1 && peak < 1.2, "{peak}");
+        assert!(peak > 1.05 && peak < 1.12, "{peak}");
         // ...settled by the end, and still after.
         assert!((snap(0.99) - 1.).abs() < 0.01, "{}", snap(0.99));
         assert_eq!(snap(1.), 1.);
