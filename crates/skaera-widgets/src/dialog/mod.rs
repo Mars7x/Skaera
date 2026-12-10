@@ -174,13 +174,20 @@ pub fn sheet_handle(style: &Style) -> Div {
 /// A sheet's own colour, painted up to the window's visible foot, even
 /// while it travels below it, with a shadow over its top edge only. Its
 /// top corners are [`radius::SHEET`], its bottom ones `bottom_radius` (the
-/// window's, when it floats).
+/// window's, when it floats). `frosted`, over a view that blurs, it's the
+/// floating dialog's glass: what's behind blurred, `colour` over it at
+/// [`DIALOG_GLASS_TINT`], inside a faint rim.
 ///
 /// Workaround: painted rather than given as the sheet's background, as a
 /// full box shadow darkened the clear pixels outside the window's bottom
 /// corners, even with the window clipping its content to its rectangle. It
 /// can go once Skaera clips shadows to the window surface's rounded corners.
-pub fn sheet_backing(bottom_radius: f32, colour: skaera::Hsla, shadow: BoxShadow) -> impl IntoElement {
+pub fn sheet_backing(
+    bottom_radius: f32,
+    colour: skaera::Hsla,
+    shadow: BoxShadow,
+    frosted: bool,
+) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |sheet, _, window, _| {
@@ -207,8 +214,30 @@ pub fn sheet_backing(bottom_radius: f32, colour: skaera::Hsla, shadow: BoxShadow
                     window.paint_shadows(sheet, corners, std::slice::from_ref(&shadow));
                 });
             }
-            let mut backing = skaera::fill(visible, colour);
+            if frosted {
+                window.paint_backdrop_blur(visible, corners, px(48.));
+            }
+            let mut backing = skaera::fill(
+                visible,
+                if frosted {
+                    colour.opacity(DIALOG_GLASS_TINT)
+                } else {
+                    colour
+                },
+            );
             backing.corner_radii = corners;
+            if frosted {
+                // The glass's rim, as `Styled::glass` draws it, along the
+                // sides and top (its foot is the window's).
+                backing.border_widths = skaera::Edges {
+                    top: px(1.),
+                    left: px(1.),
+                    right: px(1.),
+                    bottom: px(0.),
+                };
+                backing.border_color =
+                    skaera::white().opacity(if colour.l > 0.5 { 0.55 } else { 0.12 });
+            }
             window.paint_quad(backing);
         },
     )
@@ -874,7 +903,12 @@ impl RenderOnce for Dialog {
                 .pt(px(if has_header { 8. } else { PADDING + 8. }))
                 .rounded_t(px(radius::SHEET))
                 .rounded_b(px(window_radius))
-                .child(sheet_backing(window_radius, style.main, sheet_shadow(&style)))
+                .child(sheet_backing(
+                    window_radius,
+                    style.main,
+                    sheet_shadow(&style),
+                    frosted,
+                ))
                 .child(sheet_handle(&style))
         } else {
             let tallest = height - 2. * MARGIN;
