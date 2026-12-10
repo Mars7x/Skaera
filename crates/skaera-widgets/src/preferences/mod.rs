@@ -62,12 +62,12 @@ pub const CARD_PADDING: f32 = 20.;
 /// An inset group's card ([`PreferencesGroup::inset`]): rounder, with a
 /// little room round its rows, which light as rounded pills inside it.
 pub const INSET_CARD_PADDING: f32 = 6.;
-pub const INSET_CARD_RADIUS: f32 = 20.;
+pub const INSET_CARD_RADIUS: f32 = crate::style::radius::SURFACE;
 /// An inset row ([`ActionRow::inset`]): its own room, its height and the
 /// corners its highlight takes.
 pub const INSET_ROW_PADDING: f32 = 14.;
 pub const INSET_ROW_HEIGHT: f32 = 44.;
-pub const INSET_ROW_RADIUS: f32 = 14.;
+pub const INSET_ROW_RADIUS: f32 = crate::style::radius::ROW;
 /// A row's least height, the room above and below its text, and the space
 /// between its parts.
 pub const ROW_HEIGHT: f32 = 60.;

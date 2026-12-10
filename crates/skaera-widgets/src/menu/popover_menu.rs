@@ -725,7 +725,8 @@ fn draw_row(
                 .flex()
                 .items_center()
                 .gap(px(ROW_GAP))
-                .rounded_full()
+                // Concentric with the menu's corners.
+                .rounded(px(crate::style::radius::ROW))
                 .when(place.lit, |row| row.bg(style.fill));
             el = if back {
                 el.role(skaera::Role::MenuItem)
@@ -813,7 +814,7 @@ fn draw_row(
                     div()
                         .absolute()
                         .inset_0()
-                        .rounded_full()
+                        .rounded(px(crate::style::radius::ROW))
                         .border_2()
                         .border_color(style.text.opacity(focus::OPACITY)),
                 );

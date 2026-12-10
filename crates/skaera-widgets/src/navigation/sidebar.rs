@@ -23,7 +23,7 @@
 
 use crate::feedback::Badge;
 use crate::icons::icon;
-use crate::press::{Fill, ROUND, press_fill};
+use crate::press::{Fill, press_fill};
 use crate::style::{Style, size, text};
 use skaera::prelude::*;
 use skaera::{
@@ -396,7 +396,8 @@ fn row(
         .flex()
         .items_center()
         .gap(px(12.))
-        .rounded_full()
+        // Concentric with the window's corners, as a group's rows are.
+        .rounded(px(crate::style::radius::ROW))
         .text_size(text::BODY.px())
         .font_weight(FontWeight::MEDIUM)
         .text_color(ink)
@@ -426,7 +427,7 @@ fn row(
                 } else {
                     style.window_button_hover
                 },
-                radius: ROUND,
+                radius: crate::style::radius::ROW,
                 spring: false,
             },
         ))

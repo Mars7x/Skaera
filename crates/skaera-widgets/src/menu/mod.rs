@@ -51,8 +51,9 @@ use std::rc::Rc;
 
 /// The room round a menu's rows, and round a popover's content.
 pub const PADDING: f32 = 6.;
-/// A menu's corners: its rows' pills, and the room round them.
-pub const RADIUS: f32 = 18.;
+/// A menu's corners: the shared surface roundness, its rows concentric
+/// inside it ([`crate::style::radius::ROW`]).
+pub const RADIUS: f32 = crate::style::radius::SURFACE;
 /// A popover card's corners.
 pub const CARD_RADIUS: f32 = 22.;
 

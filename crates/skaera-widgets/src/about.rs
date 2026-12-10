@@ -56,7 +56,7 @@ use skaera::{
 use std::rc::Rc;
 
 /// The dialog's corners: rounder than other dialogs', as its rows are.
-pub const RADIUS: f32 = 24.;
+pub const RADIUS: f32 = crate::style::radius::SURFACE;
 
 /// How far the first page drifts back under a page sliding in, as a part
 /// of its width, and how much it dims.

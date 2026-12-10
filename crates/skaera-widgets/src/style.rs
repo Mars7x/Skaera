@@ -842,8 +842,13 @@ pub mod radius {
     /// Small rounded rectangles that aren't controls: settings rows, list
     /// rows, a picture's box.
     pub const CONTROL: f32 = 8.;
-    /// Menus, dialogs, groups, notices and the window.
-    pub const SURFACE: f32 = 12.;
+    /// Menus, dialogs, groups, notices and the window: one roundness for
+    /// all of them (About's row card's, chosen 2026-12-10).
+    pub const SURFACE: f32 = 20.;
+    /// A row lit inside a surface (a sidebar's, a menu's, a group's):
+    /// concentric with it, the surface's corners less the 6 points round
+    /// its rows, so the two curves run side by side.
+    pub const ROW: f32 = SURFACE - 6.;
     /// A sheet's top corners at phone width: rounder than a dialog's, as a
     /// phone's sheets are.
     pub const SHEET: f32 = 20.;
