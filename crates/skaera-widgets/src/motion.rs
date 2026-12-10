@@ -42,12 +42,16 @@ pub const HOVER_OUT: f32 = QUICK;
 pub const RISE: f32 = 10.;
 /// How far, in points, a dialog rises as it opens, growing from
 /// [`GROW_FROM`] of its size (option K, "rise and grow", from mockups).
-pub const DIALOG_RISE: f32 = 16.;
-/// How large a dialog starts as it opens, growing to its size.
-pub const GROW_FROM: f32 = 0.94;
+pub const DIALOG_RISE: f32 = 14.;
+/// How large a dialog starts as it opens, growing to its size: far enough
+/// that the spring's rebound past full size shows.
+pub const GROW_FROM: f32 = 0.92;
+/// The share of something's coming over which it fades in: a little over
+/// a tenth of a second over [`SNAP`].
+pub const FADE_IN_SHARE: f32 = 0.4;
 /// How long something takes to snap into place as it opens (a dialog, a
 /// sheet, a popover, the search bar): the [`snap`] spring's time to settle.
-pub const SNAP: f32 = 0.4;
+pub const SNAP: f32 = 0.32;
 
 /// Whether motion plays: off when the desktop's animations are, and then
 /// everything happens at once.
@@ -96,13 +100,14 @@ pub fn ease_out(t: f32) -> f32 {
     1. - (1. - t).powi(3)
 }
 
-/// The spring things open on (option E, "stiff snap", chosen from mockups):
-/// quick and firm, one small rebound past their place and back, no wobble.
+/// The spring things open on (option E, "stiff snap", chosen from mockups,
+/// then made snappier and springier): quick and firm, about a sixth past
+/// their place and back, no wobble.
 /// `t` runs from 0 to 1 over [`SNAP`]; past 1 it's settled at 1.
 pub fn snap(t: f32) -> f32 {
     // Damping ratio and natural frequency (radians a second).
-    const ZETA: f32 = 0.68;
-    const OMEGA: f32 = 23.;
+    const ZETA: f32 = 0.5;
+    const OMEGA: f32 = 30.;
     if t >= 1. {
         return 1.;
     }
@@ -432,7 +437,9 @@ impl Phase {
         if self.leaving {
             1. - ease_out(1. - self.t)
         } else {
-            ease_out(self.t)
+            // Solid in the first part of its coming, the rest of its motion
+            // made whole: faded all the way, it read as see-through.
+            ease_out((self.t * FADE_IN_SHARE.recip()).min(1.))
         }
     }
 
@@ -669,7 +676,7 @@ mod tests {
         assert_eq!(snap(0.), 0.);
         // Past its place on the way...
         let peak = (1..100).map(|i| snap(i as f32 / 100.)).fold(0f32, f32::max);
-        assert!(peak > 1.02 && peak < 1.12, "{peak}");
+        assert!(peak > 1.1 && peak < 1.2, "{peak}");
         // ...settled by the end, and still after.
         assert!((snap(0.99) - 1.).abs() < 0.01, "{}", snap(0.99));
         assert_eq!(snap(1.), 1.);

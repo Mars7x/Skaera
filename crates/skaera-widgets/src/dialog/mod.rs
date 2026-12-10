@@ -1017,9 +1017,21 @@ impl RenderOnce for Dialog {
             .inert(phase.leaving)
             .into_any_element()
         } else {
-            phase
-                .fading(scrim.build(&style).child(centred(phase.rising(card))))
-                .into_any_element()
+            // The dim fades in; the dialog is solid from its first frame,
+            // rising and growing into place, as the sheet is. Faded as a
+            // whole, each of its shapes faded on its own and its layered
+            // parts (a card on it, an icon's disc) read more solid than its
+            // background: see-through in some places and not others. It
+            // fades only as it goes, quickly.
+            let card_opacity = if phase.leaving { phase.opacity() } else { 1. };
+            motion::layer(
+                scrim
+                    .opacity(phase.opacity())
+                    .build(&style)
+                    .child(centred(phase.rising(card).opacity(card_opacity))),
+            )
+            .inert(phase.leaving)
+            .into_any_element()
         }
     }
 }
