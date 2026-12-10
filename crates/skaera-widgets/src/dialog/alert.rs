@@ -371,8 +371,9 @@ impl AlertDialog {
         self
     }
 
-    /// A bottom sheet (or not) whatever the window's width; an alert is a
-    /// card in the middle without, as libadwaita's.
+    /// A bottom sheet (or not) whatever the window's width; without, it's
+    /// one at a phone's width, as every dialog is, and a card in the
+    /// middle wider.
     pub fn sheet(mut self, sheet: bool) -> Self {
         self.sheet = Some(sheet);
         self
@@ -554,7 +555,7 @@ impl RenderOnce for AlertDialog {
             .label(self.heading)
             .when_some(self.body, |dialog, body| dialog.description(body))
             .phase(self.phase)
-            .sheet(self.sheet.unwrap_or(false))
+            .sheet(self.sheet.unwrap_or(narrow))
             .palette(&palette)
             .content_width(if comparing {
                 COMPARE_WIDTH

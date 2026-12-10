@@ -258,13 +258,13 @@ fn the_two_files_sit_side_by_side_and_stack_on_a_phone(cx: &mut TestAppContext) 
 }
 
 #[skaera::test]
-fn an_alert_stays_in_the_middle_on_a_phone_its_answers_stacked(cx: &mut TestAppContext) {
+fn an_alert_is_a_sheet_on_a_phone_its_answers_stacked(cx: &mut TestAppContext) {
     let (_, window) = open(cx, Showing::Suggested, PHONE);
     let card = window.debug_bounds("confirm").unwrap();
     let scrim = window.debug_bounds("confirm-scrim").unwrap();
-    // In the middle, not along the foot.
-    assert!((card.center().y - scrim.center().y).abs() <= px(1.));
-    assert!(card.size.width < scrim.size.width);
+    // Along the foot, the window's width, as every dialog on a phone.
+    assert!((card.bottom() - scrim.bottom()).abs() <= px(1.), "{card:?} in {scrim:?}");
+    assert_eq!(card.size.width, scrim.size.width);
     let cancel = window.debug_bounds("cancel").unwrap();
     let start = window.debug_bounds("start").unwrap();
     assert_eq!(cancel.left(), start.left());
