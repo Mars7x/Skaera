@@ -13,7 +13,7 @@ use crate::dialog::{Dialog, SHEET_GAP};
 use crate::focus::Ring;
 use crate::icons::icon;
 use crate::motion::Phase;
-use crate::press::{Fill, ROUND, press_fill};
+use crate::press::{Fill, press_fill};
 use crate::style::{Style, radius, size, space, text};
 use crate::window::{DIALOG_CLOSE_INSET, Look, close_button};
 use skaera::prelude::*;
@@ -290,6 +290,9 @@ impl PreferencesDialog {
     ) -> Vec<Stateful<Div>> {
         let (touch, compact, keyboard) = (self.touch, self.compact, self.keyboard);
         let count = self.pages.len();
+        // In the side list, rows concentric with the dialog's corners, as a
+        // sidebar's; along the foot, tabs, pills as every tab.
+        let corners = if tab { radius::PILL } else { radius::ROW };
         self.pages
             .iter()
             .enumerate()
@@ -310,7 +313,7 @@ impl PreferencesDialog {
                         style.selected.opacity(0.55)
                     },
                     pressed: style.selected,
-                    radius: ROUND,
+                    radius: corners,
                     spring: false,
                 };
                 let ink = if chosen || !tab { style.text } else { style.muted };
@@ -325,7 +328,7 @@ impl PreferencesDialog {
                     .relative()
                     .flex()
                     .items_center()
-                    .rounded(px(radius::PILL))
+                    .rounded(px(corners))
                     .child(press_fill(format!("{}-fill", page.id), fill))
                     .child(icon(page.icon.clone(), 18.).text_color(ink));
                 entry = if tab {
@@ -599,7 +602,7 @@ impl RenderOnce for PreferencesDialog {
         let ids: Vec<SharedString> = self.pages.iter().map(|page| page.id.clone()).collect();
         let body = self
             .build_body_with(&style, |index, entry| match &ring {
-                Some(ring) => ring.control(entry, ids[index].clone().into(), radius::PILL, cx),
+                Some(ring) => ring.control(entry, ids[index].clone().into(), radius::ROW, cx),
                 None => entry,
             })
             .child(
