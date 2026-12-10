@@ -171,18 +171,15 @@ pub fn sheet_handle(style: &Style) -> Div {
         )
 }
 
-/// How long a sheet takes to rise into place.
-const SHEET_RISE: f32 = 0.45;
-
-/// How far a sheet has risen `t` (0 to 1) through [`SHEET_RISE`]: a
-/// critically damped spring, quick away and settling gently into place with
-/// no overshoot, as libadwaita's bottom sheets.
+/// How far a sheet has risen `t` (0 to 1) through its coming
+/// ([`motion::SNAP`]): a critically damped spring, quick away and settling
+/// gently into place with no overshoot, as libadwaita's bottom sheets.
 fn sheet_rise(t: f32) -> f32 {
     if t >= 1. {
         return 1.;
     }
-    const RATE: f32 = 14.;
-    let time = t.max(0.) * SHEET_RISE;
+    const RATE: f32 = 18.;
+    let time = t.max(0.) * motion::SNAP;
     1. - (-RATE * time).exp() * (1. + RATE * time)
 }
 
@@ -1018,27 +1015,13 @@ impl RenderOnce for Dialog {
             // comes, slowing into place, and sinks as it goes, starting
             // gently and speeding away.
             let eased = phase.opacity();
-            // Its rise is its own, longer than a dialog's grow: a sheet
-            // travels its whole height, which on the dialog's quick spring
-            // shot up the window. Gone, it's reset to rise again next time.
-            let rise = window.use_keyed_state(
-                SharedString::from(format!("{}-sheet-rise", self.id)),
-                cx,
-                |_, _| motion::Track::new(SHEET_RISE, motion::EXIT, 0.),
-            );
-            let animate = motion::animate(cx);
-            let risen = rise.update(cx, |rise, _| {
-                rise.set(!phase.leaving, animate && !phase.leaving);
-                rise.sample()
-            });
-            if risen.1 {
-                motion::next_frame(window);
-            }
             let sunk = if phase.leaving {
                 let t = 1. - phase.t;
                 t * t
             } else {
-                1. - sheet_rise(risen.0)
+                // Its own curve: a sheet travels its whole height, which on
+                // the dialog's quick spring shot up the window.
+                1. - sheet_rise(phase.t)
             };
             // By whole pixels, as everything that moves (`pixels::whole`).
             let card = card.top(crate::pixels::whole(px(sunk * (height - SHEET_GAP)), window));
