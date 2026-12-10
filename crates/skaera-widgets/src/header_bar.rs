@@ -15,17 +15,17 @@ use skaera::prelude::*;
 use skaera::{AnyElement, App, Div, SharedString, Stateful, StyleRefinement, Window, div, px};
 use std::rc::Rc;
 
-/// How far the window buttons and [`HeaderBar::back`] are from the bar's
-/// edges, in points, as libadwaita's header bar has them.
-const EDGE_INSET: f32 = 6.;
 /// The room between the things on each side, as GTK's header bar spaces
 /// them.
 const SIDE_GAP: f32 = 6.;
 
-/// The room at a header bar's either end, as GNOME's: its window buttons
-/// and Back sit this far from the window's edge in every header of every
-/// app, so Close is always in the same place.
-pub const PADDING: f32 = 6.;
+/// The room at a header bar's either end: as much as above and below its
+/// buttons, so Close sits square in the window's corner, as far from the
+/// top as from the side, as GNOME's does; and in the same place in every
+/// header of every app.
+pub const fn padding(touch: bool) -> f32 {
+    (size::header_height(touch) - size::control_height(touch)) / 2.
+}
 
 /// What a header's Close does instead of closing the window.
 type OnClose = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -84,7 +84,6 @@ impl HeaderBar {
                 .relative()
                 .flex_none()
                 .h(px(size::header_height(false)))
-                .px(px(PADDING))
                 .flex()
                 .items_center(),
             id,
@@ -247,7 +246,6 @@ impl RenderOnce for HeaderBar {
                 .into_any_element()
         });
         let start: Vec<AnyElement> = start.into_iter().chain(back).collect();
-        let (at_start, at_end) = (!start.is_empty(), !end.is_empty());
         // The two sides share the room the title leaves equally (from no
         // width, never under their content's), so the title sits on the
         // bar's middle, as GTK's centre box has it.
@@ -277,9 +275,12 @@ impl RenderOnce for HeaderBar {
             .items_center()
             .justify_center()
             .children(self.title);
+        // Its ends `padding` from its edges, whatever the app asked: Back
+        // and the window buttons in the same place in every header.
+        let padding = px(padding(self.touch));
         self.base
-            .when(at_start, |bar| bar.pl(px(EDGE_INSET)))
-            .when(at_end, |bar| bar.pr(px(EDGE_INSET)))
+            .pl(padding)
+            .pr(padding)
             .child(window::drag_area(self.id))
             .child(start_side)
             .child(title)
@@ -325,6 +326,28 @@ mod tests {
                     .title(div().flex_1().child("Title")),
             )
         }
+    }
+
+    /// A header as apps have them, with nothing set but its title.
+    struct Plain;
+
+    impl Render for Plain {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .child(HeaderBar::new("header").title(div().child("Title")))
+        }
+    }
+
+    #[skaera::test]
+    fn close_sits_square_in_the_windows_corner(cx: &mut TestAppContext) {
+        open(cx, "appmenu:close");
+        let (_, window) = cx.add_window_view(|_, _| Plain);
+        window.run_until_parked();
+        let header = window.debug_bounds("header").unwrap();
+        let close = window.debug_bounds(WindowButton::Close.id()).unwrap();
+        // As far from the side as from the top, as GNOME's.
+        assert_eq!(header.right() - close.right(), close.top() - header.top());
     }
 
     fn open<'a>(cx: &'a mut TestAppContext, layout: &str) -> &'a mut VisualTestContext {
@@ -606,8 +629,9 @@ mod tests {
             let bar = window.debug_bounds("header").unwrap();
             let back = window.debug_bounds("back").unwrap();
             let close = window.debug_bounds("close-window").unwrap();
-            assert_eq!(back.left() - bar.left(), px(EDGE_INSET), "{padding}");
-            assert_eq!(bar.right() - close.right(), px(EDGE_INSET), "{padding}");
+            let edge = px(super::padding(false));
+            assert_eq!(back.left() - bar.left(), edge, "{padding}");
+            assert_eq!(bar.right() - close.right(), edge, "{padding}");
             // The title on the bar's middle, though more is at its end
             // than at its start.
             let title = window.debug_bounds("title").unwrap();

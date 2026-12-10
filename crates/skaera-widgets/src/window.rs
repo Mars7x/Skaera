@@ -489,8 +489,8 @@ impl Disc {
 }
 
 /// How wide a window button's disc is, and pressed.
-const DISC: f32 = 28.;
-const DISC_PRESSED: f32 = 26.;
+const DISC: f32 = 24.;
+const DISC_PRESSED: f32 = 22.;
 
 /// A window button's [`Disc`], [`DISC`] points across in the middle of its
 /// button: stronger under the pointer anywhere on the button, stronger
