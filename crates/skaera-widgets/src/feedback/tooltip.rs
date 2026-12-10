@@ -23,7 +23,8 @@ use crate::style::{Style, text};
 use skaera::prelude::*;
 use skaera::{
     AnyElement, App, Bounds, Context, DispatchPhase, Div, Element, ElementId, Entity, FocusHandle,
-    FontWeight, GlobalElementId, Hitbox, HitboxBehavior, LayoutId, MouseDownEvent, MouseMoveEvent,
+    FontWeight, GlobalElementId, Hitbox, HitboxBehavior, LayoutId, MouseDownEvent, MouseExitEvent,
+    MouseMoveEvent, ScrollWheelEvent,
     Pixels, SharedString, Size, Stateful, Task, Window, canvas, div, px, size,
 };
 use std::cell::{Cell, RefCell};
@@ -158,6 +159,9 @@ struct TipState {
     focused: bool,
     /// Hidden by a press or Escape, until the pointer and focus both leave.
     suppressed: bool,
+    /// Hidden by a press elsewhere or a scroll: it shows again only once
+    /// the pointer moves (and rests), not because it's still over it.
+    awaiting_move: bool,
     shown: bool,
     track: Track,
     timer: Option<Task<()>>,
@@ -175,6 +179,7 @@ impl TipState {
             hovered: false,
             focused: false,
             suppressed: false,
+            awaiting_move: false,
             shown: false,
             track: Track::new(motion::ENTER, motion::EXIT, 0.),
             timer: None,
@@ -270,6 +275,35 @@ impl TipState {
     /// Escape: it goes, until the pointer and focus leave.
     fn dismiss(&mut self, cx: &mut Context<Self>) {
         self.press(cx);
+    }
+
+    /// A press elsewhere, or a scroll: it goes, as GTK's do, and shows again once the pointer rests on the
+    /// widget after it next moves.
+    fn interrupt(&mut self, cx: &mut Context<Self>) {
+        self.timer = None;
+        self.hovered = false;
+        self.awaiting_move = true;
+        let shown = self.shown;
+        self.show(false, cx);
+        // Not a run along the toolbar: the next shows after its rest.
+        if shown {
+            LAST_HIDDEN.with(|last| last.set(None));
+        }
+    }
+
+    /// The pointer moved: over the widget or not.
+    fn moved(&mut self, hovered: bool, cx: &mut Context<Self>) {
+        self.awaiting_move = false;
+        self.hover(hovered, cx);
+    }
+
+    /// Whether the pointer is over the widget, as a frame finds it: heard
+    /// leaving at once; coming on, unless it's waiting for a move.
+    fn seen(&mut self, hovered: bool, cx: &mut Context<Self>) {
+        if hovered && self.awaiting_move {
+            return;
+        }
+        self.hover(hovered, cx);
     }
 }
 
@@ -375,16 +409,18 @@ impl Element for Host {
             let state = state.read(cx);
             (state.focused, state.hovered)
         };
-        if moved || focused != was_focused || (was_hovered && !hovered) {
+        // Hover checked both ways each frame, not only when the pointer
+        // moves: something opening over the widget, or the page scrolling
+        // under a still pointer, without a move over it, left a tooltip up
+        // (or never brought one).
+        if moved || focused != was_focused || hovered != was_hovered {
             let state = state.clone();
             // Changed after this frame, not in the middle of drawing it.
             cx.defer(move |cx| {
                 state.update(cx, |state, cx| {
                     state.anchor = Some(bounds);
                     state.focus(focused, cx);
-                    if !hovered {
-                        state.hover(false, cx);
-                    }
+                    state.seen(hovered, cx);
                 })
             });
         }
@@ -395,12 +431,33 @@ impl Element for Host {
                 return;
             }
             let hovered = over.is_hovered(window);
-            moving.update(cx, |state, cx| state.hover(hovered, cx));
+            moving.update(cx, |state, cx| state.moved(hovered, cx));
         });
+        // The pointer leaving the window leaves the widget too.
+        let leaving = state.clone();
+        window.on_mouse_event(move |_: &MouseExitEvent, phase, _, cx| {
+            if phase == DispatchPhase::Bubble {
+                leaving.update(cx, |state, cx| state.hover(false, cx));
+            }
+        });
+        // A scroll: it goes (the widget may be moving under the pointer).
+        let scrolled = state.clone();
+        window.on_mouse_event(move |_: &ScrollWheelEvent, phase, _, cx| {
+            if phase == DispatchPhase::Capture {
+                scrolled.update(cx, |state, cx| state.interrupt(cx));
+            }
+        });
+        // A press on the widget hides it until the pointer and focus leave;
+        // one anywhere else, just now.
         let pressed = hitbox.clone();
         window.on_mouse_event(move |_: &MouseDownEvent, phase, window, cx| {
-            if phase == DispatchPhase::Capture && pressed.is_hovered(window) {
+            if phase != DispatchPhase::Capture {
+                return;
+            }
+            if pressed.is_hovered(window) {
                 state.update(cx, |state, cx| state.press(cx));
+            } else {
+                state.update(cx, |state, cx| state.interrupt(cx));
             }
         });
     }

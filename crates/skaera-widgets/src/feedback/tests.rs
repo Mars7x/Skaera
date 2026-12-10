@@ -796,3 +796,43 @@ fn an_icon_action_has_its_label_as_a_tooltip(cx: &mut TestAppContext) {
     wait(window, tooltip::DELAY * 2);
     assert_eq!(tooltips(window), ["Pause"]);
 }
+
+#[skaera::test]
+fn a_tooltip_goes_on_a_press_elsewhere_a_scroll_or_the_pointer_leaving(cx: &mut TestAppContext) {
+    use skaera::{MouseExitEvent, ScrollDelta, ScrollWheelEvent};
+    let (_, window) = open(cx, 600., |_, _| Toolbar {
+        searched: Count::default(),
+    });
+    let shown = |window: &mut VisualTestContext| {
+        hover(window, "search");
+        wait(window, tooltip::DELAY * 2);
+        assert_eq!(tooltips(window).len(), 1);
+    };
+    // A press somewhere else.
+    shown(window);
+    window.simulate_click(point(px(20.), px(20.)), Modifiers::default());
+    window.run_until_parked();
+    assert!(tooltips(window).is_empty(), "a press elsewhere");
+    // A scroll, the pointer still on the button.
+    window.simulate_mouse_move(point(px(500.), px(600.)), None, Modifiers::default());
+    wait(window, tooltip::BROWSE * 2);
+    shown(window);
+    let at = window.debug_bounds("search").unwrap().center();
+    window.simulate_event(ScrollWheelEvent {
+        position: at,
+        delta: ScrollDelta::Pixels(point(px(0.), px(-20.))),
+        ..Default::default()
+    });
+    window.run_until_parked();
+    assert!(tooltips(window).is_empty(), "a scroll");
+    // The pointer leaving the window.
+    window.simulate_mouse_move(point(px(500.), px(600.)), None, Modifiers::default());
+    wait(window, tooltip::BROWSE * 2);
+    shown(window);
+    window.simulate_event(MouseExitEvent {
+        position: at,
+        ..Default::default()
+    });
+    window.run_until_parked();
+    assert!(tooltips(window).is_empty(), "the pointer leaving the window");
+}
