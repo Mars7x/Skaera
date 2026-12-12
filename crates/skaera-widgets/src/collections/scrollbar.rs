@@ -197,8 +197,10 @@ struct Bar {
     fade: Fade,
     /// How wide it is: 0 thin, 1 wide.
     width: Fade,
-    /// The offset last drawn, to notice scrolling.
-    offset: f32,
+    /// The offset last drawn, to notice scrolling: none before the first
+    /// draw, when where the area starts (a folder put back where it was
+    /// scrolled to) isn't scrolling, and showed the bar for nothing.
+    offset: Option<f32>,
     active_until: Option<Instant>,
     hovered: bool,
     /// A thumb drag: where the pointer and the offset started.
@@ -224,7 +226,7 @@ impl Default for Bar {
         Bar {
             fade: Fade::new(motion::QUICK, 0.),
             width: Fade::new(motion::QUICK, 0.),
-            offset: 0.,
+            offset: None,
             active_until: None,
             hovered: false,
             drag: None,
@@ -432,9 +434,13 @@ fn paint_bar<S: Scrolled>(
         }
     }
     let reported = scrolled.offset();
-    if (bar.offset - reported).abs() > 0.01 {
-        bar.offset = reported;
-        bar.active_until = Some(now + ACTIVE);
+    match bar.offset {
+        Some(last) if (last - reported).abs() > 0.01 => {
+            bar.offset = Some(reported);
+            bar.active_until = Some(now + ACTIVE);
+        }
+        Some(_) => {}
+        None => bar.offset = Some(reported),
     }
     let viewport = scrolled.viewport();
     let (offset, gliding) = bar.shown_offset(reported, scrolled.reported(), viewport, now);
