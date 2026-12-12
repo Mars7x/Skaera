@@ -608,6 +608,26 @@ fn a_table_says_its_header_rows_and_cells(cx: &mut TestAppContext) {
 
 // Scrolling.
 
+/// A bar made for an area already scrolled (a folder put back where it
+/// was) stays hidden: where the area starts isn't scrolling.
+#[skaera::test]
+fn a_new_scrollbar_over_a_scrolled_area_stays_hidden(cx: &mut TestAppContext) {
+    let (files, window) = open(cx, Shown::List, 500, false);
+    let strip = window.debug_bounds("area-scrollbar").expect("a scrollbar");
+    window.simulate_event(skaera::ScrollWheelEvent {
+        position: strip.center() - point(px(100.), px(0.)),
+        delta: skaera::ScrollDelta::Pixels(point(px(0.), px(-400.))),
+        ..Default::default()
+    });
+    redraw(window);
+    let fresh = files.update(window, |files, _| {
+        files.bar = scrollbar::ScrollBar::default();
+        files.bar.clone()
+    });
+    redraw(window);
+    assert_eq!(fresh.opacity(), 0., "put back where it was: hidden");
+}
+
 #[skaera::test]
 fn the_scrollbar_shows_while_scrolling_and_its_track_takes_the_area_there(cx: &mut TestAppContext) {
     let (files, window) = open(cx, Shown::List, 500, false);
