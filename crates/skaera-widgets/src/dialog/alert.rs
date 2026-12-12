@@ -17,6 +17,13 @@ use std::rc::Rc;
 
 /// An alert comparing two files is this wide, room for both side by side.
 pub const COMPARE_WIDTH: f32 = 460.;
+/// An alert's answers' corners: rounded as the card is, not pills, as
+/// GNOME's alerts are; set in by the card's padding, like its words.
+const ANSWER_RADIUS: f32 = 12.;
+/// The room between the answers side by side.
+const ANSWER_SPACING: f32 = 12.;
+/// The room between an alert's words (or what's under them) and its answers.
+const ANSWER_GAP: f32 = 24.;
 
 type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 type ResponseHandler = Rc<dyn Fn(&SharedString, &mut Window, &mut App)>;
@@ -505,6 +512,7 @@ impl RenderOnce for AlertDialog {
                 let button = Button::new(id.clone())
                     .role(response.appearance.role())
                     .size(ButtonSize::Large)
+                    .corners(ANSWER_RADIUS)
                     .touch(self.touch)
                     .label(label)
                     .disabled(response.disabled)
@@ -539,15 +547,18 @@ impl RenderOnce for AlertDialog {
                         Some(_) => button,
                         None => button.track_focus(&handle),
                     };
-                    wrap(button, response.id, radius::PILL, cx)
+                    wrap(button, response.id, ANSWER_RADIUS, cx)
                 } else {
-                    wrap(button, response.id, radius::PILL, cx)
+                    wrap(button, response.id, ANSWER_RADIUS, cx)
                 }
             })
             .collect();
+        // The answers in from the card's edges by its padding, as its words
+        // are, a clear gap above them so they don't crowd the words.
         let footer = div()
             .flex()
-            .gap(px(space::S))
+            .gap(px(ANSWER_SPACING))
+            .mt(px(ANSWER_GAP - space::L))
             .when(narrow, |footer| footer.flex_col())
             .children(buttons);
         let mut dialog = Dialog::new(self.id)

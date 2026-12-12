@@ -146,6 +146,8 @@ pub struct Button {
     progress: Option<Option<f32>>,
     /// A status dot's colour, before its label.
     indicator: Option<Hsla>,
+    /// Its corner radius, where it isn't a pill ([`Button::corners`]).
+    corners: Option<f32>,
     on_click: Option<ClickHandler>,
 }
 
@@ -171,6 +173,7 @@ impl Button {
             tooltip: None,
             progress: None,
             indicator: None,
+            corners: None,
             on_click: None,
         }
     }
@@ -284,6 +287,14 @@ impl Button {
     /// [`Button::primary`], for one main action beside a game's art). Its
     /// label is what screen readers say and its tooltip, unless it's given
     /// a tooltip of its own.
+    /// Corners of this radius rather than a pill's: for a button that sits
+    /// in a rounded surface's corner, concentric with it (an alert's
+    /// answers).
+    pub fn corners(mut self, radius: f32) -> Self {
+        self.corners = Some(radius);
+        self
+    }
+
     pub fn circular(mut self) -> Self {
         self.circular = true;
         self.role = ButtonRole::Flat;
@@ -413,7 +424,7 @@ impl Button {
                 rest,
                 hover: rest,
                 pressed: rest,
-                radius: ROUND,
+                radius: self.corners.unwrap_or(ROUND),
                 spring: false,
             }
         } else {
@@ -421,7 +432,7 @@ impl Button {
                 rest,
                 hover,
                 pressed,
-                radius: ROUND,
+                radius: self.corners.unwrap_or(ROUND),
                 spring,
             }
         };
@@ -448,7 +459,10 @@ impl Button {
             .justify_center()
             .gap(px(8.))
             .h(px(height))
-            .rounded_full()
+            .map(|button| match self.corners {
+                Some(radius) => button.rounded(px(radius)),
+                None => button.rounded_full(),
+            })
             .text_color(ink)
             .text_size(text::BODY.px())
             .font_weight(FontWeight::MEDIUM);
