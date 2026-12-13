@@ -18,7 +18,9 @@
 //! Apps never place shadows of their own.
 //!
 //! The view itself isn't heard by screen readers: its bars and content
-//! are, in their order, top to bottom. It has no keys of its own.
+//! are, in their order, top to bottom. It has no keys of its own; its top
+//! bars, content and bottom bars are each a focus section, a stop for Tab
+//! ([`skaera::InteractiveElement::focus_section`]).
 
 use crate::style::Style;
 use skaera::prelude::*;
@@ -199,6 +201,7 @@ impl ToolbarView {
             div()
                 .id(ElementId::Name(selector.clone()))
                 .debug_selector(move || selector.to_string())
+                .focus_section()
                 .flex_none()
                 .flex()
                 .flex_col()
@@ -206,6 +209,7 @@ impl ToolbarView {
         };
         let mut body = div()
             .id(ElementId::Name(part("content")))
+            .focus_section()
             .debug_selector({
                 let selector = part("content");
                 move || selector.to_string()
@@ -295,6 +299,7 @@ impl ToolbarView {
                     div()
                         .id(ElementId::Name(selector.clone()))
                         .debug_selector(move || selector.to_string())
+                        .focus_section()
                         .flex_none()
                         .flex()
                         .flex_col()

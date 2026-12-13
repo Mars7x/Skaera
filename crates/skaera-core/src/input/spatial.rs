@@ -56,6 +56,9 @@ pub struct StopPlace {
     /// The scroll area it sits in, innermost (an id for it, and its
     /// viewport): it can be scrolled to though it's out of view now.
     pub area: Option<(usize, Bounds<Pixels>)>,
+    /// The focus section it's in, innermost (an id for it): what Tab
+    /// moves between ([`crate::InteractiveElement::focus_section`]).
+    pub section: Option<u64>,
 }
 
 impl StopPlace {
@@ -277,6 +280,7 @@ mod tests {
             bounds: below,
             clip,
             area: scrolls.then_some((1, clip)),
+            section: None,
         };
         assert!(place(true).reachable());
         assert!(!place(false).reachable());
@@ -287,6 +291,7 @@ mod tests {
             bounds,
             clip: bounds,
             area,
+            section: None,
         }
     }
 

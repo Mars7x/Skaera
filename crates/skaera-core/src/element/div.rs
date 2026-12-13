@@ -643,6 +643,16 @@ pub trait InteractiveElement: Sized {
         self
     }
 
+    /// Makes this element a focus section: one stop for Tab, which moves
+    /// between sections (a sidebar, a header bar, a page) while the arrows
+    /// move within one ([`Window::focus_next_section`]). The innermost
+    /// section round a stop is its own. Needs an id, which keeps it
+    /// across frames.
+    fn focus_section(mut self) -> Self {
+        self.interactivity().focus_section = true;
+        self
+    }
+
     /// Set the keymap context for this element. This will be used to determine
     /// which action to dispatch from the keymap.
     fn key_context<C, E>(mut self, key_context: C) -> Self
@@ -1761,6 +1771,7 @@ pub struct Interactivity {
     pub(crate) tab_index: Option<isize>,
     pub(crate) tab_group: bool,
     pub(crate) tab_stop: bool,
+    pub(crate) focus_section: bool,
 
     pub(crate) a11y_action_listeners:
         Vec<(accesskit::Action, crate::window::a11y::A11yActionListener)>,
@@ -2149,6 +2160,7 @@ impl Interactivity {
                             .scroll_areas
                             .last()
                             .map(|area| (Rc::as_ptr(&area.offset) as usize, area.bounds)),
+                        section: window.focus_sections.last().copied(),
                     };
                     window
                         .next_frame
@@ -2230,6 +2242,24 @@ impl Interactivity {
                                             }
                                         }
 
+                                        // A focus section: what Tab moves
+                                        // between. Its id is its element's,
+                                        // the same from frame to frame.
+                                        let section =
+                                            global_id.filter(|_| self.focus_section).map(|id| {
+                                                use std::hash::{Hash, Hasher};
+                                                let mut hasher =
+                                                    crate::collections::FxHasher::default();
+                                                id.hash(&mut hasher);
+                                                hasher.finish()
+                                            });
+                                        debug_assert!(
+                                            !self.focus_section || section.is_some(),
+                                            "a focus section needs an id"
+                                        );
+                                        if let Some(section) = section {
+                                            window.focus_sections.push(section);
+                                        }
                                         // A scroll area: what's in it can be
                                         // scrolled into view by the keyboard.
                                         match &self.scroll_offset {
@@ -2245,6 +2275,9 @@ impl Interactivity {
                                                 window.scroll_areas.pop();
                                             }
                                             None => f(&style, window, cx),
+                                        }
+                                        if section.is_some() {
+                                            window.focus_sections.pop();
                                         }
 
                                         if hitbox.is_some() {
