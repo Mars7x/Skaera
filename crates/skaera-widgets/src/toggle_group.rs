@@ -8,7 +8,8 @@
 //! Screen readers hear a radio group (named by [`ToggleGroup::label`]) of
 //! radio buttons, each saying whether it's the active one and its place in
 //! the group. Each toggle is a Tab stop; with [`ToggleGroup::on_activate`],
-//! the arrow keys move to the toggle before or after (wrapping round) and
+//! Left and Right move to the toggle before or after (past either end, and
+//! Up and Down, on to what's beside the group, as every arrow not taken) and
 //! make it active, and Home and End go to the first and last, as in a GTK
 //! radio group. Enter and Space activate the focused toggle.
 
@@ -197,21 +198,12 @@ impl ToggleGroup {
                                 return;
                             }
                             let last = count.saturating_sub(1);
+                            // Along the group; past either end, and up or
+                            // down, the arrow goes on to what's beside it
+                            // (`Window::focus_toward`).
                             let to = match event.keystroke.key.as_str() {
-                                "left" | "up" => {
-                                    if index == 0 {
-                                        last
-                                    } else {
-                                        index - 1
-                                    }
-                                }
-                                "right" | "down" => {
-                                    if index == last {
-                                        0
-                                    } else {
-                                        index + 1
-                                    }
-                                }
+                                "left" if index > 0 => index - 1,
+                                "right" if index < last => index + 1,
                                 "home" => 0,
                                 "end" => last,
                                 _ => return,
@@ -461,16 +453,13 @@ mod tests {
             focused(window),
             Some((Role::RadioButton, "Double click".into()))
         );
-        window.simulate_keystrokes("down");
-        assert_eq!(chosen(window), 2);
-        // Past the last, round to the first; before the first, the last.
         window.simulate_keystrokes("right");
-        assert_eq!(chosen(window), 0);
-        assert_eq!(
-            focused(window),
-            Some((Role::RadioButton, "Single click".into()))
-        );
-        window.simulate_keystrokes("left");
+        assert_eq!(chosen(window), 2);
+        assert_eq!(focused(window), Some((Role::RadioButton, "Hover".into())));
+        // Past the last, and up or down, the arrow isn't the group's: it
+        // goes on to what's beside it (nothing, here), choosing nothing.
+        window.simulate_keystrokes("right");
+        window.simulate_keystrokes("down");
         assert_eq!(chosen(window), 2);
         assert_eq!(focused(window), Some((Role::RadioButton, "Hover".into())));
         window.simulate_keystrokes("home");

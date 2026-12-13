@@ -1,0 +1,249 @@
+//! Moving the keyboard's focus by where things are on screen, as a TV's or
+//! a console's interface does with its arrows and a controller's d-pad:
+//! from the focused control to the nearest one that way.
+//!
+//! Each tab stop says where it was painted ([`StopPlace`]). A candidate
+//! lies on the far side of the focused one's centre and starts no nearer
+//! than its near edge; it's scored by the gap along the way plus twice its
+//! offset across, the offset measured from a remembered line, so a run of
+//! moves down a column keeps to the column it started in even past a wider
+//! row.
+
+use crate::{Bounds, Pixels, point, px};
+
+/// Which way focus moves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FocusDirection {
+    /// Toward the left.
+    Left,
+    /// Toward the right.
+    Right,
+    /// Up the window.
+    Up,
+    /// Down the window.
+    Down,
+}
+
+impl FocusDirection {
+    /// Whether it moves up or down, rather than across.
+    pub fn vertical(self) -> bool {
+        matches!(self, FocusDirection::Up | FocusDirection::Down)
+    }
+
+    /// The direction an unmodified arrow key names (`"left"`, `"up"`...).
+    pub fn from_key(key: &str) -> Option<FocusDirection> {
+        Some(match key {
+            "left" => FocusDirection::Left,
+            "right" => FocusDirection::Right,
+            "up" => FocusDirection::Up,
+            "down" => FocusDirection::Down,
+            _ => return None,
+        })
+    }
+}
+
+/// Where a tab stop was painted this frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StopPlace {
+    /// Its bounds, in the window.
+    pub bounds: Bounds<Pixels>,
+    /// What its ancestors clipped it to.
+    pub clip: Bounds<Pixels>,
+    /// Whether it sits in an area that scrolls, so it can be scrolled to
+    /// though it's out of view now.
+    pub scrolls: bool,
+}
+
+impl StopPlace {
+    /// Whether focus can go to it: on screen, or in an area that can
+    /// scroll it there.
+    pub fn reachable(&self) -> bool {
+        self.scrolls || self.bounds.intersects(&self.clip)
+    }
+}
+
+/// The best of `candidates` (each with its place) to move to from `from`
+/// toward `direction`, with `line` the position across to keep to (an x
+/// moving up or down, a y moving across), else `from`'s centre.
+pub fn choose<T: Copy>(
+    from: Bounds<Pixels>,
+    direction: FocusDirection,
+    line: Option<Pixels>,
+    candidates: impl IntoIterator<Item = (T, Bounds<Pixels>)>,
+) -> Option<T> {
+    let centre = from.center();
+    let line = line.unwrap_or(if direction.vertical() {
+        centre.x
+    } else {
+        centre.y
+    });
+    // Rounding lets things that touch, or overlap by a hair, still count
+    // as beyond.
+    let slack = px(1.);
+    candidates
+        .into_iter()
+        .filter_map(|(item, to)| {
+            let middle = to.center();
+            let (along, beyond) = match direction {
+                FocusDirection::Down => (
+                    to.top() - from.bottom(),
+                    middle.y > centre.y && to.top() + slack >= from.top() + from.size.height / 2.,
+                ),
+                FocusDirection::Up => (
+                    from.top() - to.bottom(),
+                    middle.y < centre.y
+                        && to.bottom() - slack <= from.top() + from.size.height / 2.,
+                ),
+                FocusDirection::Right => (
+                    to.left() - from.right(),
+                    middle.x > centre.x && to.left() + slack >= from.left() + from.size.width / 2.,
+                ),
+                FocusDirection::Left => (
+                    from.left() - to.right(),
+                    middle.x < centre.x && to.right() - slack <= from.left() + from.size.width / 2.,
+                ),
+            };
+            if !beyond {
+                return None;
+            }
+            // How far the line passes beside it: nothing when it crosses it.
+            let (low, high) = if direction.vertical() {
+                (to.left(), to.right())
+            } else {
+                (to.top(), to.bottom())
+            };
+            let across = if line < low {
+                low - line
+            } else if line > high {
+                line - high
+            } else {
+                px(0.)
+            };
+            let score = f32::from(along.max(px(0.))) + 2. * f32::from(across);
+            Some((item, score))
+        })
+        .min_by(|(_, a), (_, b)| a.total_cmp(b))
+        .map(|(item, _)| item)
+}
+
+/// The stop to start from when nothing has the focus: the one nearest the
+/// top left.
+pub fn first<T: Copy>(candidates: impl IntoIterator<Item = (T, Bounds<Pixels>)>) -> Option<T> {
+    let corner = point(px(0.), px(0.));
+    candidates
+        .into_iter()
+        .min_by(|(_, a), (_, b)| {
+            let distance = |bounds: &Bounds<Pixels>| {
+                let (x, y) = (bounds.left() - corner.x, bounds.top() - corner.y);
+                f32::from(y) * 2. + f32::from(x)
+            };
+            distance(a).total_cmp(&distance(b))
+        })
+        .map(|(item, _)| item)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::size;
+
+    fn at(x: f32, y: f32, w: f32, h: f32) -> Bounds<Pixels> {
+        Bounds::new(point(px(x), px(y)), size(px(w), px(h)))
+    }
+
+    /// A sidebar of three rows beside a grid of covers, three across.
+    fn screen() -> Vec<(&'static str, Bounds<Pixels>)> {
+        vec![
+            ("all", at(0., 60., 200., 36.)),
+            ("friends", at(0., 100., 200., 36.)),
+            ("downloads", at(0., 140., 200., 36.)),
+            ("a", at(240., 60., 120., 160.)),
+            ("b", at(380., 60., 120., 160.)),
+            ("c", at(520., 60., 120., 160.)),
+            ("d", at(240., 240., 120., 160.)),
+            ("e", at(380., 240., 120., 160.)),
+        ]
+    }
+
+    fn go(from: &str, direction: FocusDirection) -> Option<&'static str> {
+        let items = screen();
+        let here = items.iter().find(|(name, _)| *name == from).unwrap().1;
+        choose(
+            here,
+            direction,
+            None,
+            items.into_iter().filter(|(name, _)| *name != from),
+        )
+    }
+
+    #[test]
+    fn arrows_walk_a_grid() {
+        assert_eq!(go("a", FocusDirection::Right), Some("b"));
+        assert_eq!(go("b", FocusDirection::Down), Some("e"));
+        assert_eq!(go("e", FocusDirection::Up), Some("b"));
+        assert_eq!(go("e", FocusDirection::Left), Some("d"));
+        // Nothing beyond the last column, or below the last row.
+        assert_eq!(go("c", FocusDirection::Right), None);
+        assert_eq!(go("d", FocusDirection::Down), None);
+    }
+
+    #[test]
+    fn across_from_a_sidebar_and_back() {
+        // The cover level with it, not one further down.
+        assert_eq!(go("friends", FocusDirection::Right), Some("a"));
+        assert_eq!(go("downloads", FocusDirection::Right), Some("a"));
+        // Back from a cover: the place level with its middle, or, come
+        // across from a place, that place again (the line kept).
+        assert_eq!(go("a", FocusDirection::Left), Some("downloads"));
+        let items = screen();
+        let friends = items[1].1;
+        let back = choose(
+            items[3].1,
+            FocusDirection::Left,
+            Some(friends.center().y),
+            items[..3].iter().copied(),
+        );
+        assert_eq!(back, Some("friends"));
+        // Down the sidebar stays in it.
+        assert_eq!(go("all", FocusDirection::Down), Some("friends"));
+    }
+
+    #[test]
+    fn a_column_keeps_to_its_line() {
+        // A wide row between two narrow ones: down from the right one and
+        // down again lands under where it started, kept by the line.
+        let items = [
+            ("top-right", at(300., 0., 100., 40.)),
+            ("wide", at(0., 60., 400., 40.)),
+            ("left", at(0., 120., 100., 40.)),
+            ("right", at(300., 120., 100., 40.)),
+        ];
+        let line = Some(items[0].1.center().x);
+        let under = choose(items[1].1, FocusDirection::Down, line, [items[2], items[3]]);
+        assert_eq!(under, Some("right"));
+        let without = choose(items[1].1, FocusDirection::Down, None, [items[2], items[3]]);
+        assert_eq!(
+            without,
+            Some("left"),
+            "from the wide row's centre, the nearer"
+        );
+    }
+
+    #[test]
+    fn out_of_view_counts_only_where_it_scrolls() {
+        let clip = at(0., 0., 400., 300.);
+        let below = at(0., 400., 100., 40.);
+        let place = |scrolls| StopPlace {
+            bounds: below,
+            clip,
+            scrolls,
+        };
+        assert!(place(true).reachable());
+        assert!(!place(false).reachable());
+    }
+
+    #[test]
+    fn the_first_stop_is_top_left() {
+        assert_eq!(first(screen()), Some("all"));
+    }
+}

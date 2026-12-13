@@ -7,18 +7,18 @@ use crate::{
     AsyncWindowContext, AtlasKey, AvailableSpace, Backdrop, Background, BorderStyle, Bounds,
     BoxShadow, Capslock, Context, Corners, CursorStyle, Decorations, DevicePixels,
     DispatchActionListener, DispatchNodeId, DispatchTree, DisplayId, Edges, Effect, Entity,
-    EntityId, EventEmitter, FileDropEvent, FontId, Global, GlobalElementId, GlyphId, GpuSpecs,
-    Hsla, InputHandler, IsZero, KeyBinding, KeyContext, KeyDownEvent, KeyEvent, Keystroke,
-    KeystrokeEvent, LayoutId, LineLayoutIndex, Modifiers, ModifiersChangedEvent, MonochromeSprite,
-    MouseButton, MouseEvent, MouseMoveEvent, MouseUpEvent, Path, Pixels, PlatformAtlas,
-    PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow, Point, PolychromeSprite,
-    PromptButton, PromptLevel, Quad, Render, RenderGlyphParams, RenderImage, RenderImageParams,
-    RenderSvgParams, Replay, ResizeEdge, SUBPIXEL_VARIANTS_X, SUBPIXEL_VARIANTS_Y, ScaledPixels,
-    Scene, Shadow, SharedString, Size, StrikethroughStyle, Style, SubscriberSet, Subscription,
-    TabStopMap, TaffyLayoutEngine, Task, TextShadow, TextStyle, TextStyleRefinement,
-    TransformationMatrix, Underline, UnderlineStyle, WindowAppearance, WindowBackgroundAppearance,
-    WindowBounds, WindowControls, WindowDecorations, WindowOptions, WindowParams, WindowTextSystem,
-    point, prelude::*, px, size, transparent_black,
+    EntityId, EventEmitter, FileDropEvent, FocusDirection, FontId, Global, GlobalElementId,
+    GlyphId, GpuSpecs, Hsla, InputHandler, IsZero, KeyBinding, KeyContext, KeyDownEvent, KeyEvent,
+    Keystroke, KeystrokeEvent, LayoutId, LineLayoutIndex, Modifiers, ModifiersChangedEvent,
+    MonochromeSprite, MouseButton, MouseEvent, MouseMoveEvent, MouseUpEvent, Path, Pixels,
+    PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow, Point,
+    PolychromeSprite, PromptButton, PromptLevel, Quad, Render, RenderGlyphParams, RenderImage,
+    RenderImageParams, RenderSvgParams, Replay, ResizeEdge, SUBPIXEL_VARIANTS_X,
+    SUBPIXEL_VARIANTS_Y, ScaledPixels, Scene, Shadow, SharedString, Size, StrikethroughStyle,
+    Style, SubscriberSet, Subscription, TabStopMap, TaffyLayoutEngine, Task, TextShadow, TextStyle,
+    TextStyleRefinement, TransformationMatrix, Underline, UnderlineStyle, WindowAppearance,
+    WindowBackgroundAppearance, WindowBounds, WindowControls, WindowDecorations, WindowOptions,
+    WindowParams, WindowTextSystem, point, prelude::*, px, size, transparent_black,
 };
 use anyhow::{Context as _, Result, anyhow};
 use derive_more::{Deref, DerefMut};
@@ -716,6 +716,14 @@ pub(crate) struct Frame {
     pub(crate) focused_tab_stop: Option<FocusedTabStop>,
 }
 
+/// A scroll area round what's painting: its viewport, offset, and wheel
+/// glide, to ease a stop the keyboard moved to into view.
+pub(crate) struct ScrollArea {
+    pub bounds: Bounds<Pixels>,
+    pub offset: Rc<RefCell<Point<Pixels>>>,
+    pub motion: Option<Rc<RefCell<crate::element::wheel_motion::WheelMotion>>>,
+}
+
 /// Where the focused tab stop (an element with a `tab_index`) was painted:
 /// for a focus ring drawn over everything, round whatever has the focus.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -880,6 +888,17 @@ pub struct Window {
     inert_depth: usize,
     pub(crate) content_mask_stack: Vec<ContentMask<Pixels>>,
     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
+    /// The scroll areas round what's painting now, innermost last: where a
+    /// stop the keyboard moved to is scrolled into view.
+    pub(crate) scroll_areas: Vec<ScrollArea>,
+    /// Whether the keyboard just moved the focus, so the focused stop is
+    /// scrolled into view as it's next painted.
+    pub(crate) reveal_focus: bool,
+    /// Whether the focus is being moved by the keyboard ([`Window::focus_visible`]).
+    focus_visible: bool,
+    /// The line arrows keep to across ([`Window::focus_toward`]): the stop
+    /// they last moved to, whether they moved up or down, and the line.
+    focus_line: Option<(FocusId, bool, Pixels)>,
     pub(crate) image_cache_stack: Vec<AnyImageCache>,
     pub(crate) rendered_frame: Frame,
     pub(crate) next_frame: Frame,
@@ -1298,6 +1317,10 @@ impl Window {
             element_zoom: None,
             inert_depth: 0,
             requested_autoscroll: None,
+            scroll_areas: Vec::new(),
+            reveal_focus: false,
+            focus_visible: false,
+            focus_line: None,
             rendered_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
             next_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
             next_frame_callbacks,
@@ -1622,7 +1645,9 @@ impl Window {
         }
 
         if let Some(handle) = self.rendered_frame.tab_stops.next(self.focus.as_ref()) {
-            self.focus(&handle)
+            self.focus(&handle);
+            self.reveal_focus = true;
+            self.focus_line = None;
         }
     }
 
@@ -1633,8 +1658,62 @@ impl Window {
         }
 
         if let Some(handle) = self.rendered_frame.tab_stops.prev(self.focus.as_ref()) {
-            self.focus(&handle)
+            self.focus(&handle);
+            self.reveal_focus = true;
+            self.focus_line = None;
         }
+    }
+
+    /// Whether the focus is being moved by the keyboard, as GTK's
+    /// `:focus-visible`: on with any key, off with a press of the pointer.
+    /// While it's on, the focused control shows its ring and its hover state.
+    pub fn focus_visible(&self) -> bool {
+        self.focus_visible
+    }
+
+    /// Sets [`Window::focus_visible`], drawing again when it changes: for a
+    /// controller's input, which turns it on as keys do.
+    pub fn set_focus_visible(&mut self, visible: bool) {
+        if self.focus_visible != visible {
+            self.focus_visible = visible;
+            self.refresh();
+        }
+    }
+
+    /// Moves focus to the nearest tab stop toward `direction` on screen,
+    /// as an arrow key does when nothing focused takes it, or a
+    /// controller's d-pad: scrolled into view if it's out of it. Moves up
+    /// or down keep to the column they started in, moves across to the
+    /// row. With nothing focused, the stop nearest the top left. Whether
+    /// focus moved.
+    pub fn focus_toward(&mut self, direction: FocusDirection) -> bool {
+        if !self.focus_enabled {
+            return false;
+        }
+        let stops = &self.rendered_frame.tab_stops;
+        let line = match self.focus_line {
+            Some((focus, vertical, at))
+                if Some(focus) == self.focus && vertical == direction.vertical() =>
+            {
+                Some(at)
+            }
+            _ => None,
+        };
+        let Some(handle) = stops.toward(self.focus.as_ref(), direction, line) else {
+            return false;
+        };
+        let line = line.or_else(|| {
+            let centre = stops.place(self.focus.as_ref()?)?.bounds.center();
+            Some(if direction.vertical() {
+                centre.x
+            } else {
+                centre.y
+            })
+        });
+        self.focus(&handle);
+        self.reveal_focus = true;
+        self.focus_line = line.map(|at| (handle.id, direction.vertical(), at));
+        true
     }
 
     /// Accessor for the text system.
@@ -4145,6 +4224,12 @@ impl Window {
     #[profiling::function]
     pub fn dispatch_event(&mut self, event: PlatformInput, cx: &mut App) -> DispatchEventResult {
         self.last_input_timestamp.set(Instant::now());
+        // Keys show where the focus is, a press of the pointer hides it.
+        // Not drawn again for this alone: what handles the key or the
+        // press draws the window again.
+        if let PlatformInput::KeyDown(_) = &event {
+            self.focus_visible = true;
+        }
         // Handlers may set this to false by calling `stop_propagation`.
         cx.propagate_event = true;
         // Handlers may set this to true by calling `prevent_default`.
@@ -4162,6 +4247,7 @@ impl Window {
                 self.mouse_position = mouse_down.position;
                 self.modifiers = mouse_down.modifiers;
                 self.press_moved_window.set(false);
+                self.focus_visible = false;
                 PlatformInput::MouseDown(mouse_down)
             }
             PlatformInput::MouseUp(mouse_up) => {
@@ -4440,6 +4526,15 @@ impl Window {
     ) {
         self.dispatch_key_down_up_event(event, &dispatch_path, cx);
         if !cx.propagate_event {
+            return;
+        }
+        // An arrow nothing took moves the focus by where things are.
+        if let Some(KeyDownEvent { keystroke, .. }) = event.downcast_ref::<KeyDownEvent>()
+            && !keystroke.modifiers.modified()
+            && let Some(direction) = FocusDirection::from_key(&keystroke.key)
+            && self.focus_toward(direction)
+        {
+            cx.propagate_event = false;
             return;
         }
 

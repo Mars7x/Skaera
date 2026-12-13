@@ -642,9 +642,10 @@ fn the_keyboard_toggles_checks_and_moves_between_radios(cx: &mut TestAppContext)
         focused(window),
         Some((Role::RadioButton, "The same window".into()))
     );
-    // Only within the group, going round: up from the first is the last
-    // (disabled, but in the group), and down from there the first again.
-    window.simulate_keystrokes("up");
+    // Within the group, not round it: down to the last (disabled, but in
+    // the group), and down from there goes on to what's below the group.
+    window.simulate_keystrokes("down");
+    window.simulate_keystrokes("down");
     assert_eq!(
         focused(window),
         Some((Role::RadioButton, "A new window".into()))
@@ -652,9 +653,10 @@ fn the_keyboard_toggles_checks_and_moves_between_radios(cx: &mut TestAppContext)
     window.simulate_keystrokes("space");
     view.read_with(window, |form, _| assert_eq!(form.window_choice, 1));
     window.simulate_keystrokes("down");
-    assert_eq!(
+    assert_ne!(
         focused(window),
-        Some((Role::RadioButton, "The same window".into()))
+        Some((Role::RadioButton, "A new window".into())),
+        "past the group's end the arrow moved on"
     );
 }
 

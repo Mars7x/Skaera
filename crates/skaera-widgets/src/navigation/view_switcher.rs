@@ -18,7 +18,8 @@
 //! Screen readers hear a tab list (named by its `label`) of tabs, each
 //! saying whether it's the one shown, its place among them, and its count
 //! as its description. Each tab is a Tab stop. With `on_activate`, Left
-//! and Right move to the tab before or after (going round), Home and End
+//! and Right move to the tab before or after (past either end, on to
+//! what's beside the tabs, as every arrow that's not taken), Home and End
 //! to the first and last, and show it; Enter and Space show the focused
 //! tab. Disabled tabs are passed over.
 
@@ -229,21 +230,11 @@ impl Switcher {
                                 return;
                             }
                             let last = enabled.len().saturating_sub(1);
+                            // Past either end the arrow goes on, to what's
+                            // beside the tabs (`Window::focus_toward`).
                             let to = match event.keystroke.key.as_str() {
-                                "left" => {
-                                    if rank == 0 {
-                                        last
-                                    } else {
-                                        rank - 1
-                                    }
-                                }
-                                "right" => {
-                                    if rank == last {
-                                        0
-                                    } else {
-                                        rank + 1
-                                    }
-                                }
+                                "left" if rank > 0 => rank - 1,
+                                "right" if rank < last => rank + 1,
                                 "home" => 0,
                                 "end" => last,
                                 _ => return,

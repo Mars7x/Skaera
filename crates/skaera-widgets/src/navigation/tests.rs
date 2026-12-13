@@ -643,8 +643,10 @@ fn arrows_move_along_a_view_switcher_passing_disabled_tabs(cx: &mut TestAppConte
     window.simulate_keystrokes("right");
     assert_eq!(active(window), 3);
     assert_eq!(focused(window), Some((Role::Tab, "Friends".into())));
+    // Past the last, the arrow isn't the tabs': nothing is beside them.
     window.simulate_keystrokes("right");
-    assert_eq!(active(window), 0);
+    assert_eq!(active(window), 3);
+    assert_eq!(focused(window), Some((Role::Tab, "Friends".into())));
     window.simulate_keystrokes("end");
     assert_eq!(active(window), 3);
     window.simulate_keystrokes("home");
@@ -946,7 +948,8 @@ fn the_ring_follows_a_plain_tab_stop_when_asked(cx: &mut TestAppContext) {
     window.run_until_parked();
     let plain = window.debug_bounds("plain").unwrap();
     let (_, settled) = ring.trajectory().expect("a ring");
-    assert_eq!(settled, plain);
+    // Just outside it, all round.
+    assert_eq!(settled, plain.dilate(skaera::px(3.)));
 }
 
 /// Seven tabs with icons along a phone's foot.

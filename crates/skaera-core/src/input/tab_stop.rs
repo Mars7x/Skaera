@@ -4,7 +4,8 @@ use crate::collections::FxHashMap;
 use crate::sum_tree::Bias;
 use crate::sum_tree::SumTree;
 
-use crate::{FocusHandle, FocusId};
+use super::spatial::{self, FocusDirection, StopPlace};
+use crate::{FocusHandle, FocusId, Pixels};
 
 /// Represents a collection of focus handles using the tab-index APIs.
 #[derive(Debug)]
@@ -17,7 +18,8 @@ pub(crate) struct TabStopMap {
 
 #[derive(Debug, Clone)]
 pub enum TabStopOperation {
-    Insert(FocusHandle),
+    /// A focus handle, and where its element was painted if it says.
+    Insert(FocusHandle, Option<StopPlace>),
     Group(TabIndex),
     GroupEnd,
 }
@@ -25,7 +27,7 @@ pub enum TabStopOperation {
 impl TabStopOperation {
     fn focus_handle(&self) -> Option<&FocusHandle> {
         match self {
-            TabStopOperation::Insert(focus_handle) => Some(focus_handle),
+            TabStopOperation::Insert(focus_handle, _) => Some(focus_handle),
             _ => None,
         }
     }
@@ -75,9 +77,16 @@ impl Default for TabStopMap {
 }
 
 impl TabStopMap {
+    #[cfg(test)]
     pub fn insert(&mut self, focus_handle: &FocusHandle) {
+        self.insert_at(focus_handle, None);
+    }
+
+    /// Inserts a focus handle painted at `place`, for moving focus by where
+    /// things are ([`TabStopMap::toward`]).
+    pub fn insert_at(&mut self, focus_handle: &FocusHandle, place: Option<StopPlace>) {
         self.insertion_history
-            .push(TabStopOperation::Insert(focus_handle.clone()));
+            .push(TabStopOperation::Insert(focus_handle.clone(), place));
         let mut path = self.current_path.clone();
         path.0.push(focus_handle.tab_index);
         let order = TabStopNode {
@@ -185,11 +194,62 @@ impl TabStopMap {
     pub fn replay(&mut self, nodes: &[TabStopOperation]) {
         for node in nodes {
             match node {
-                TabStopOperation::Insert(focus_handle) => self.insert(focus_handle),
+                TabStopOperation::Insert(focus_handle, place) => {
+                    self.insert_at(focus_handle, *place)
+                }
                 TabStopOperation::Group(tab_index) => self.begin_group(*tab_index),
                 TabStopOperation::GroupEnd => self.end_group(),
             }
         }
+    }
+
+    /// Where `focus` was painted this frame, if it's a stop that said.
+    pub fn place(&self, focus: &FocusId) -> Option<StopPlace> {
+        let node = self.by_id.get(focus)?;
+        match &self.insertion_history[node.node_insertion_index] {
+            TabStopOperation::Insert(_, place) => *place,
+            _ => None,
+        }
+    }
+
+    /// The tab stops that can take the focus from the arrows: painted
+    /// somewhere reachable ([`StopPlace::reachable`]).
+    fn reachable(&self) -> impl Iterator<Item = (&FocusHandle, StopPlace)> {
+        self.insertion_history
+            .iter()
+            .filter_map(|operation| match operation {
+                TabStopOperation::Insert(handle, Some(place))
+                    if handle.tab_stop && place.reachable() =>
+                {
+                    Some((handle, *place))
+                }
+                _ => None,
+            })
+    }
+
+    /// The stop to move to from `focused` toward `direction`, keeping to
+    /// `line` across (see [`spatial::choose`]); the one nearest the top left
+    /// when nothing has the focus or the focused one wasn't painted.
+    pub fn toward(
+        &self,
+        focused: Option<&FocusId>,
+        direction: FocusDirection,
+        line: Option<Pixels>,
+    ) -> Option<FocusHandle> {
+        let from = focused.and_then(|focus| Some((*focus, self.place(focus)?)));
+        let stops = self
+            .reachable()
+            .map(|(handle, place)| (handle, place.bounds));
+        let chosen = match from {
+            Some((focus, place)) => spatial::choose(
+                place.bounds,
+                direction,
+                line,
+                stops.filter(|(handle, _)| handle.id != focus),
+            ),
+            None => spatial::first(stops),
+        };
+        chosen.cloned()
     }
 
     pub fn paint_index(&self) -> usize {

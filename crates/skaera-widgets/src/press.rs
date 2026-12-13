@@ -170,10 +170,12 @@ pub fn rimmed_press_fill(
                     })
                 },
             );
-            let hovered = hitbox.is_hovered(window);
+            let pointer = hitbox.is_hovered(window);
+            // The keyboard on it lights it as the pointer does.
+            let hovered = pointer || crate::focus::keyboard_on(bounds, window);
             let watched = hitbox.clone();
             window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, _| {
-                if phase.bubble() && watched.is_hovered(window) != hovered {
+                if phase.bubble() && watched.is_hovered(window) != pointer {
                     window.refresh();
                 }
             });
