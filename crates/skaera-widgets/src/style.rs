@@ -152,7 +152,11 @@ impl Colours {
 
     /// The colours for the light scheme, or the dark.
     pub const fn of(light: bool) -> &'static Colours {
-        if light { &Colours::LIGHT } else { &Colours::DARK }
+        if light {
+            &Colours::LIGHT
+        } else {
+            &Colours::DARK
+        }
     }
 
     /// How dark the dim behind a dialog is, over the window.
@@ -164,7 +168,11 @@ impl Colours {
     /// floating surface shares with it: 7% white, or 12% black in the light
     /// scheme, as (colour, opacity).
     pub const fn edge(light: bool) -> (u32, f32) {
-        if light { (0x000000, 0.12) } else { (0xffffff, 0.07) }
+        if light {
+            (0x000000, 0.12)
+        } else {
+            (0xffffff, 0.07)
+        }
     }
 
     /// How dark a floating surface's shadow is.
@@ -367,7 +375,11 @@ impl Style {
         let hsla = |colour: u32| -> Hsla { rgb(colour).into() };
         let chosen = muted_accent(accent, light);
         // Skaera's own black and white, as `Colours::edge` names them.
-        let edge = if light { skaera::black() } else { skaera::white() };
+        let edge = if light {
+            skaera::black()
+        } else {
+            skaera::white()
+        };
         Style {
             font,
             main: hsla(c.main),
@@ -651,12 +663,23 @@ impl Style {
     pub fn accent_rgb(&self) -> u32 {
         self.desktop_accent
     }
+
+    /// Selected text over another accent of a view's own (a game's colour),
+    /// washed as [`Style::text_selection`] is over the desktop's.
+    pub fn selection_of(&self, accent: Hsla) -> Hsla {
+        accent.opacity(selection_wash(self.light))
+    }
 }
 
 /// Selected text: a wash of the accent, as GNOME's, and the caret's
 /// colour; light enough that the text on it keeps its contrast.
 fn selection(accent: u32, light: bool) -> Hsla {
-    Hsla::from(rgb(accent)).opacity(if light { 0.3 } else { 0.4 })
+    Hsla::from(rgb(accent)).opacity(selection_wash(light))
+}
+
+/// How much of the accent selected text is washed with.
+fn selection_wash(light: bool) -> f32 {
+    if light { 0.3 } else { 0.4 }
 }
 
 /// One of the muted accent colours: the desktop's accent hue it stands for
