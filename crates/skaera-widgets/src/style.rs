@@ -852,6 +852,11 @@ pub mod radius {
     /// A sheet's top corners at phone width: rounder than a dialog's, as a
     /// phone's sheets are.
     pub const SHEET: f32 = 20.;
+    /// Buttons, fields, switchers and bars, everything that was a pill:
+    /// rounded as an alert's answers are (chosen 2026-12-12), GNOME's
+    /// rounded rectangles rather than capsules. What's as wide as it's
+    /// tall (an icon button, an avatar, a dot) stays a circle, [`PILL`].
+    pub const BUTTON: f32 = 12.;
     /// Round at its ends, a pill (or a circle when it's as wide as it's
     /// tall): drawn clamped to half the shorter side.
     pub const PILL: f32 = 9999.;

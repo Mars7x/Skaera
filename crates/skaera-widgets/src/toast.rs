@@ -658,7 +658,7 @@ impl Strip {
                     })
                     .build(glass)
                     .debug_selector(move || selector.to_string());
-                wrap(button, action.id.clone(), radius::PILL, cx)
+                wrap(button, action.id.clone(), radius::BUTTON, cx)
             })
             .collect::<Vec<_>>();
         let dismiss = queued.clone().filter(|_| toast.closes).map(|toasts| {

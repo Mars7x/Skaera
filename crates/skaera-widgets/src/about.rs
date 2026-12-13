@@ -860,7 +860,7 @@ impl AboutDialog {
                 div()
                     .flex()
                     .justify_end()
-                    .child(wrap(&copy_id, copy, radius::PILL, cx)),
+                    .child(wrap(&copy_id, copy, radius::BUTTON, cx)),
             )
     }
 

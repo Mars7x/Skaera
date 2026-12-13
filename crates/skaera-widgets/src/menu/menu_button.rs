@@ -295,6 +295,7 @@ impl MenuButton {
                 },
             )
         };
+        let corners = button.radius();
         let selector = self.id.clone();
         let mut button = button
             .build(style)
@@ -303,7 +304,7 @@ impl MenuButton {
         if let Some(ring) = &self.ring {
             button = button.child(ring.marker(
                 ElementId::Name(self.id.clone()),
-                crate::press::ROUND,
+                corners,
                 Some(focus.clone()),
             ));
         }

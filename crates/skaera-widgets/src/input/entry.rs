@@ -20,7 +20,7 @@
 use crate::button::{Button, ButtonSize};
 use crate::focus::Ring;
 use crate::icons::icon;
-use crate::press::{ROUND, hover_fill};
+use crate::press::hover_fill;
 use crate::style::{Style, size, text};
 use crate::text_input::TextInput;
 use skaera::prelude::*;
@@ -112,7 +112,7 @@ impl Field {
             .flex()
             .items_center()
             .gap(px(8.))
-            .rounded_full()
+            .rounded(px(crate::style::radius::BUTTON))
             .bg(style.fill)
             .text_size(text::BODY.px())
             .when(!inert, |field| {
@@ -121,7 +121,7 @@ impl Field {
                     .child(hover_fill(
                         format!("{field_id}-hover"),
                         style.window_button_hover,
-                        ROUND,
+                        crate::style::radius::BUTTON,
                     ))
                     .cursor_text()
                     // A press anywhere on it puts the caret in it.

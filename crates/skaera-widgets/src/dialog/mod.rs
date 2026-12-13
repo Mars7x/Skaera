@@ -671,7 +671,7 @@ impl Dialog {
         let ring = self.ring.clone();
         let touch = self.touch;
         let wrap = |element: skaera::Stateful<Div>, id: SharedString, cx: &App| match &ring {
-            Some(ring) => ring.control(element, id.into(), radius::PILL, cx),
+            Some(ring) => ring.control(element, id.into(), radius::BUTTON, cx),
             None => element,
         };
         let mut start: Vec<AnyElement> = Vec::new();

@@ -247,7 +247,7 @@ impl Ring {
                     .map(|stop| {
                         // A control with no corners of its own is still
                         // ringed round, never as a box: Skaera's controls
-                        // are pills and discs.
+                        // are rounded, and discs.
                         let radius = if stop.radius > px(0.) {
                             stop.radius
                         } else {

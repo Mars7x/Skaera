@@ -30,6 +30,9 @@ use std::time::{Duration, Instant};
 
 /// How strongly the originals of a drag show where they were.
 pub const LEFT_BEHIND: f32 = 0.45;
+/// How much of a card behind the first shows through the window's colour
+/// dimming it.
+pub const BEHIND_SHOWN: f32 = 0.6;
 /// How far each card behind the first peeks out, up and to the right.
 pub const STACK_STEP: f32 = 6.;
 /// How long a target's ring takes to come or go.
@@ -80,12 +83,50 @@ pub fn pop(t: f32) -> f32 {
     1. + (overshoot + 1.) * (t - 1.).powi(3) + overshoot * (t - 1.).powi(2)
 }
 
+/// One rounded rectangle of a card that doesn't fill its box, in points
+/// within the card: a folder is two, its tab and its body.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CardPart {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub radius: f32,
+}
+
+/// A card in a [`DragIcon`]'s stack: what's drawn, and its shape when it
+/// doesn't fill its box.
+pub struct DragCard {
+    element: AnyElement,
+    shape: Option<Vec<CardPart>>,
+}
+
+impl DragCard {
+    pub fn new(element: impl IntoElement) -> Self {
+        DragCard {
+            element: element.into_any_element(),
+            shape: None,
+        }
+    }
+
+    /// Its shape, where it doesn't fill its box (a folder, its tab rising
+    /// above its body): its shadow is cast from these parts. Cast from the
+    /// box, a shadow ringed the empty corner beside the tab, and it read as
+    /// a pane of glass. A shaped card behind the first comes dimmed as it's
+    /// to be shown ([`BEHIND_SHOWN`] of itself, solid): the veil that dims
+    /// the others is a box too.
+    pub fn shape(mut self, parts: impl IntoIterator<Item = CardPart>) -> Self {
+        self.shape = Some(parts.into_iter().collect());
+        self
+    }
+}
+
 /// What follows the pointer while items are dragged:
 /// `DragIcon::new(card).count(3).label("Move to Trips")`.
 #[derive(IntoElement)]
 pub struct DragIcon {
-    card: AnyElement,
-    behind: Vec<AnyElement>,
+    card: DragCard,
+    behind: Vec<DragCard>,
     size: (f32, f32),
     radius: f32,
     count: usize,
@@ -100,7 +141,7 @@ impl DragIcon {
     /// row), `size` points (width, height).
     pub fn new(card: impl IntoElement, size: (f32, f32)) -> Self {
         DragIcon {
-            card: card.into_any_element(),
+            card: DragCard::new(card),
             behind: Vec::new(),
             size,
             radius: 12.,
@@ -114,12 +155,20 @@ impl DragIcon {
 
     /// Up to two more items' cards, peeking out behind it (more are left
     /// out: the count says how many go).
-    pub fn behind(mut self, cards: impl IntoIterator<Item = impl IntoElement>) -> Self {
-        self.behind = cards
-            .into_iter()
-            .take(2)
-            .map(IntoElement::into_any_element)
-            .collect();
+    pub fn behind(self, cards: impl IntoIterator<Item = impl IntoElement>) -> Self {
+        self.behind_cards(cards.into_iter().map(DragCard::new))
+    }
+
+    /// [`DragIcon::behind`], with cards that may be shaped.
+    pub fn behind_cards(mut self, cards: impl IntoIterator<Item = DragCard>) -> Self {
+        self.behind = cards.into_iter().take(2).collect();
+        self
+    }
+
+    /// The dragged card's shape, where it doesn't fill its box
+    /// ([`DragCard::shape`]).
+    pub fn shape(mut self, parts: impl IntoIterator<Item = CardPart>) -> Self {
+        self.card = self.card.shape(parts);
         self
     }
 
@@ -180,18 +229,47 @@ impl DragIcon {
             blur_radius: px(16.),
             spread_radius: px(0.),
         }];
-        let card_box = |content: AnyElement, step: usize, dim: bool| {
+        let card_box = |card: DragCard, step: usize, dim: bool| {
             let d = STACK_STEP * step as f32;
+            let DragCard { element, shape } = card;
+            let shaped = shape.is_some();
+            let content = div()
+                .absolute()
+                .inset_0()
+                .rounded(px(radius))
+                .overflow_hidden()
+                .when(!shaped, |content| content.shadow(shadow.clone()))
+                .child(element)
+                // Dimmed under a veil of the window's colour, staying
+                // solid: with opacity each of its layers showed through
+                // the next. A shaped card comes dimmed.
+                .when(dim && !shaped, |content| {
+                    content.child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .bg(style.main.opacity(1. - BEHIND_SHOWN)),
+                    )
+                });
+            // A shaped card's shadow, from each of its parts, under it:
+            // where one part's falls on another, that part covers it.
+            let parts = shape.unwrap_or_default().into_iter().map(|part| {
+                div()
+                    .absolute()
+                    .left(px(part.x))
+                    .top(px(part.y))
+                    .w(px(part.width))
+                    .h(px(part.height))
+                    .rounded(px(part.radius))
+                    .shadow(shadow.clone())
+            });
             div()
                 .absolute()
                 .left(px(d))
                 .top(px(-d))
                 .w(px(width))
                 .h(px(height))
-                .rounded(px(radius))
-                .overflow_hidden()
-                .shadow(shadow.clone())
-                .when(dim, |card| card.opacity(0.6))
+                .children(parts)
                 .child(content)
         };
         let mut stack = div()

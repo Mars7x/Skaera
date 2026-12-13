@@ -103,7 +103,8 @@ pub mod window;
 pub use about::AboutDialog;
 pub use button::{Button, ButtonRole, ButtonSize};
 pub use collections::{
-    Column, ColumnView, ColumnViewHeader, DragIcon, DropTarget, DropZone, GridLayout, GridView,
+    CardPart, Column, ColumnView, ColumnViewHeader, DragCard, DragIcon, DropTarget, DropZone,
+    GridLayout, GridView,
     Item, LazyLayout, LazyRows, ListView, ScrollBar, Scrolled, ScrolledWindow, Selection,
     SelectionChange, SelectionMode, SortOrder, Windowing, drop_highlight,
 };

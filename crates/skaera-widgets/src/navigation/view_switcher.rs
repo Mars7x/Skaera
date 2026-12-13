@@ -24,8 +24,8 @@
 
 use crate::feedback::Badge;
 use crate::icons::icon;
-use crate::press::{Fill, ROUND, rimmed_press_fill};
-use crate::style::{Style, size, text};
+use crate::press::{Fill, rimmed_press_fill};
+use crate::style::{Style, radius, size, text};
 use skaera::prelude::*;
 use skaera::{App, Div, FontWeight, SharedString, Stateful, Window, div, px, transparent_black};
 use std::rc::Rc;
@@ -143,6 +143,12 @@ impl Switcher {
             // Along the foot, as libadwaita's bar on a phone: the icon over
             // a smaller label, so many tabs share a narrow window's width.
             let stacked = look == Look::Bar && symbol.is_some();
+            // Inline, concentric with the track round it, inside its 3
+            // points.
+            let corners = match look {
+                Look::Inline => radius::BUTTON - 3.,
+                _ => radius::BUTTON,
+            };
             let mut tab = div()
                 .id(name.clone())
                 .role(skaera::Role::Tab)
@@ -163,7 +169,7 @@ impl Switcher {
                 .items_center()
                 .justify_center()
                 .gap(px(if stacked { 0. } else { 8. }))
-                .rounded_full()
+                .rounded(px(corners))
                 // Under its icon, a label as small as libadwaita's bar's, so
                 // five tabs' words fit a phone's width.
                 .text_size(if stacked {
@@ -192,7 +198,7 @@ impl Switcher {
                         },
                         hover: if chosen { style.selected } else { style.fill },
                         pressed: style.window_button_hover,
-                        radius: ROUND,
+                        radius: corners,
                         spring: false,
                     },
                     style.rim.filter(|_| chosen),
@@ -271,7 +277,7 @@ impl Switcher {
                 .flex_none()
                 .p(px(3.))
                 .gap(px(2.))
-                .rounded_full()
+                .rounded(px(radius::BUTTON))
                 .bg(style.inset)
                 .map(|track| crate::button::rim(track, style))
                 .children(tabs.collect::<Vec<_>>()),

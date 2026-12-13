@@ -302,7 +302,7 @@ impl SpinButton {
             .flex_none()
             .items_center()
             .h(px(height))
-            .rounded_full()
+            .rounded(px(crate::style::radius::BUTTON))
             .bg(style.fill)
             .text_color(style.text)
             .child(minus)

@@ -231,7 +231,7 @@ impl SplitButton {
         };
         let main_id = SharedString::from(format!("{}-main", self.id));
         let mut main = half(main_id.clone())
-            .rounded_l_full()
+            .rounded_l(px(crate::style::radius::BUTTON))
             .pl(px(18.))
             .pr(px(14.))
             .when_some(self.label.clone(), |main, label| main.aria_label(label))
@@ -255,7 +255,7 @@ impl SplitButton {
                 .map(|label| format!("{label} options").into())
         });
         let mut arrow = half(arrow_id.clone())
-            .rounded_r_full()
+            .rounded_r(px(crate::style::radius::BUTTON))
             .pl(px(10.))
             .pr(px(12.))
             .border_l_1()
@@ -293,7 +293,7 @@ impl SplitButton {
             .flex()
             .items_center()
             .h(px(tall))
-            .rounded_full()
+            .rounded(px(crate::style::radius::BUTTON))
             .bg(rest)
             .text_color(ink)
             .text_size(text::BODY.px())

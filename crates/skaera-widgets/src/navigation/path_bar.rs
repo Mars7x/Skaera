@@ -17,8 +17,8 @@
 //! Space press.
 
 use crate::icons::icon;
-use crate::press::{Fill, ROUND, press_fill};
-use crate::style::{Style, size, text};
+use crate::press::{Fill, press_fill};
+use crate::style::{Style, radius, size, text};
 use skaera::prelude::*;
 use skaera::{
     App, Bounds, Div, ElementId, Entity, FontWeight, KeyBinding, SharedString, Stateful, Window,
@@ -183,7 +183,7 @@ impl PathBar {
             .px(px(4.))
             .flex()
             .items_center()
-            .rounded_full()
+            .rounded(px(radius::BUTTON))
             .bg(style.fill)
             .overflow_hidden();
         if let Some(field) = editing {
@@ -203,6 +203,8 @@ impl PathBar {
         }
         let last = segments.len().saturating_sub(1);
         let segment_height = if touch { 40. } else { 28. };
+        // Each segment concentric with the track, inside the room round it.
+        let corners = (radius::BUTTON - (height - segment_height) / 2.).max(4.);
         let mut row = div().flex_none().flex().items_center().gap(px(2.));
         for (index, segment) in segments.into_iter().enumerate() {
             if index > 0 {
@@ -239,7 +241,7 @@ impl PathBar {
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .rounded_full()
+                .rounded(px(corners))
                 .text_size(text::BODY.px())
                 .font_weight(if current {
                     FontWeight::SEMIBOLD
@@ -261,7 +263,7 @@ impl PathBar {
                             style.selected
                         },
                         pressed: style.window_button_hover,
-                        radius: ROUND,
+                        radius: corners,
                         spring: false,
                     },
                 ))
@@ -271,7 +273,7 @@ impl PathBar {
                         div()
                             .absolute()
                             .inset_0()
-                            .rounded_full()
+                            .rounded(px(corners))
                             .border_1()
                             .border_color(accent),
                     )
