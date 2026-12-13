@@ -8,6 +8,10 @@
 //! offset across, the offset measured from a remembered line, so a run of
 //! moves down a column keeps to the column it started in even past a wider
 //! row.
+//!
+//! Up and down keep to the pane they're in: the stops in the same scroll
+//! area first, then anything over that area's column (a header bar over a
+//! page), never a pane beside it (a sidebar). Left and right go anywhere.
 
 use crate::{Bounds, Pixels, point, px};
 
@@ -49,17 +53,53 @@ pub struct StopPlace {
     pub bounds: Bounds<Pixels>,
     /// What its ancestors clipped it to.
     pub clip: Bounds<Pixels>,
-    /// Whether it sits in an area that scrolls, so it can be scrolled to
-    /// though it's out of view now.
-    pub scrolls: bool,
+    /// The scroll area it sits in, innermost (an id for it, and its
+    /// viewport): it can be scrolled to though it's out of view now.
+    pub area: Option<(usize, Bounds<Pixels>)>,
 }
 
 impl StopPlace {
     /// Whether focus can go to it: on screen, or in an area that can
     /// scroll it there.
     pub fn reachable(&self) -> bool {
-        self.scrolls || self.bounds.intersects(&self.clip)
+        self.area.is_some() || self.bounds.intersects(&self.clip)
     }
+}
+
+/// The stop to move to from `from` toward `direction` among `stops`, with
+/// `line` the position across to keep to, keeping up and down to their
+/// pane.
+pub fn toward<T: Copy>(
+    from: StopPlace,
+    direction: FocusDirection,
+    line: Option<Pixels>,
+    stops: &[(T, StopPlace)],
+) -> Option<T> {
+    let best = |keep: &dyn Fn(&StopPlace) -> bool| {
+        choose(
+            from.bounds,
+            direction,
+            line,
+            stops
+                .iter()
+                .enumerate()
+                .filter(|(_, (_, place))| keep(place))
+                .map(|(index, (_, place))| (index, place.bounds)),
+        )
+    };
+    let chosen = if direction.vertical() {
+        let area = |place: &StopPlace| place.area.map(|(id, _)| id);
+        // The pane's column: its scroll area's, else its own.
+        let column = from.area.map_or(from.bounds, |(_, bounds)| bounds);
+        best(&|place| area(place) == area(&from)).or_else(|| {
+            best(&|place| {
+                place.bounds.left() < column.right() && place.bounds.right() > column.left()
+            })
+        })
+    } else {
+        best(&|_| true)
+    }?;
+    Some(stops[chosen].0)
 }
 
 /// The best of `candidates` (each with its place) to move to from `from`
@@ -233,13 +273,52 @@ mod tests {
     fn out_of_view_counts_only_where_it_scrolls() {
         let clip = at(0., 0., 400., 300.);
         let below = at(0., 400., 100., 40.);
-        let place = |scrolls| StopPlace {
+        let place = |scrolls: bool| StopPlace {
             bounds: below,
             clip,
-            scrolls,
+            area: scrolls.then_some((1, clip)),
         };
         assert!(place(true).reachable());
         assert!(!place(false).reachable());
+    }
+
+    fn placed(bounds: Bounds<Pixels>, area: Option<(usize, Bounds<Pixels>)>) -> StopPlace {
+        StopPlace {
+            bounds,
+            clip: bounds,
+            area,
+        }
+    }
+
+    #[test]
+    fn up_and_down_keep_to_their_pane() {
+        // A sidebar (its own scroll area) beside a page (another), a header
+        // bar over the page in neither.
+        let side = (1, at(0., 50., 200., 500.));
+        let page = (2, at(220., 50., 600., 500.));
+        let stops = [
+            ("place", placed(at(0., 60., 200., 36.), Some(side))),
+            ("back", placed(at(230., 8., 34., 34.), None)),
+            ("play", placed(at(400., 120., 110., 40.), Some(page))),
+            ("tab", placed(at(240., 200., 90., 32.), Some(page))),
+        ];
+        let from = |name: &str| stops.iter().find(|(n, _)| *n == name).unwrap().1;
+        // Up from a tab: Play, above in the page, not the place beside it.
+        assert_eq!(
+            toward(from("tab"), FocusDirection::Up, None, &stops),
+            Some("play")
+        );
+        // Up from Play: nothing above in the page, so the header over it,
+        // never the sidebar.
+        assert_eq!(
+            toward(from("play"), FocusDirection::Up, None, &stops),
+            Some("back")
+        );
+        // Across still reaches the sidebar.
+        assert_eq!(
+            toward(from("tab"), FocusDirection::Left, None, &stops),
+            Some("place")
+        );
     }
 
     #[test]
