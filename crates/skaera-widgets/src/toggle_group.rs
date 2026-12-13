@@ -13,7 +13,7 @@
 //! radio group. Enter and Space activate the focused toggle.
 
 use crate::button::rim;
-use crate::press::{Fill, rimmed_press_fill};
+use crate::press::{Fill, ROUND, rimmed_press_fill};
 
 /// A toggle's corners: concentric with its track's, inside its 3 points.
 const INNER: f32 = radius::BUTTON - 3.;
@@ -50,6 +50,7 @@ pub struct ToggleGroup {
     toggles: Vec<Toggle>,
     active: usize,
     on_activate: Option<ActivateHandler>,
+    round: bool,
 }
 
 impl ToggleGroup {
@@ -60,7 +61,15 @@ impl ToggleGroup {
             toggles: Vec::new(),
             active: 0,
             on_activate: None,
+            round: false,
         }
+    }
+
+    /// libadwaita's `.round` style: a capsule track holding capsule
+    /// toggles, rather than rounded as every control is.
+    pub fn round(mut self) -> Self {
+        self.round = true;
+        self
     }
 
     /// Adds a toggle, after any earlier one.
@@ -112,7 +121,21 @@ impl ToggleGroup {
             toggles,
             active,
             on_activate,
+            round,
         } = self;
+        // A toggle's corners and the track's.
+        let (inner, outer) = if round {
+            (ROUND, ROUND)
+        } else {
+            (INNER, radius::BUTTON)
+        };
+        let rounded = |element: Stateful<Div>, corners: f32| {
+            if corners == ROUND {
+                element.rounded_full()
+            } else {
+                element.rounded(px(corners))
+            }
+        };
         let count = toggles.len();
         let toggles = toggles.into_iter().enumerate().map(|(index, toggle)| {
             let Toggle { name, label } = toggle;
@@ -140,13 +163,9 @@ impl ToggleGroup {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(INNER))
+                .map(|toggle| rounded(toggle, inner))
                 .text_size(text::SECONDARY.px())
-                .text_color(if chosen {
-                    style.text
-                } else {
-                    style.muted
-                })
+                .text_color(if chosen { style.text } else { style.muted })
                 .when(!chosen, |toggle| {
                     let text = style.text;
                     toggle.hover(move |toggle| toggle.text_color(text))
@@ -161,13 +180,9 @@ impl ToggleGroup {
                         } else {
                             transparent_black()
                         },
-                        hover: if chosen {
-                            style.selected
-                        } else {
-                            style.fill
-                        },
+                        hover: if chosen { style.selected } else { style.fill },
                         pressed: style.window_button_hover,
-                        radius: INNER,
+                        radius: inner,
                         spring: true,
                     },
                     style.rim.filter(|_| chosen),
@@ -215,7 +230,7 @@ impl ToggleGroup {
             .p(px(3.))
             .flex()
             .gap(px(2.))
-            .rounded(px(radius::BUTTON))
+            .map(|track| rounded(track, outer))
             // The palette's inset and selected fills: on glass they're
             // washes, so the blur behind shows through the track.
             .bg(style.inset)

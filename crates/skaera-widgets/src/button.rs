@@ -288,6 +288,12 @@ impl Button {
         self
     }
 
+    /// libadwaita's `.pill` style: fully round ends, a capsule, for the
+    /// one main action of a view (a game's Play, Install or Update).
+    pub fn pill(self) -> Self {
+        self.corners(ROUND)
+    }
+
     /// Its corners' radius: [`radius::BUTTON`], an icon alone's too (a
     /// rounded square, as GNOME's), unless [`Button::corners`] says
     /// otherwise. A focus ring round it takes the same.
