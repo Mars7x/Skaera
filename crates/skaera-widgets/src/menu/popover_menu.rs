@@ -22,7 +22,6 @@
 use super::model::{Activate, ItemKind, Menu, MenuItem, Row, end, level_rows, step, type_ahead};
 use super::placement::{self, Align};
 use super::{Anchor, PADDING, RADIUS, outside_closes, shadows};
-use crate::focus;
 use crate::icons::icon;
 use crate::motion::{self, Phase, Track};
 use crate::shortcut_label::{self, ShortcutLabel};
@@ -815,8 +814,10 @@ fn draw_row(
                         .absolute()
                         .inset_0()
                         .rounded(px(crate::style::radius::ROW))
+                        // The focus ring's accent, inside the row: a menu's
+                        // rows reach its edges, where one outside is cut off.
                         .border_2()
-                        .border_color(style.text.opacity(focus::OPACITY)),
+                        .border_color(style.accent),
                 );
             }
             if !back && item.disabled {

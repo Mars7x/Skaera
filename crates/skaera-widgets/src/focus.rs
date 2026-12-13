@@ -1,6 +1,8 @@
-//! One paint-only keyboard focus ring for a window, as GNOME draws its focus
-//! outline: a 2-point line in the text colour at half strength, lying on its
-//! item's edge.
+//! One paint-only keyboard focus ring for a window: a 2-point line in the
+//! accent, just outside its item and following its item's own corners
+//! (option C, chosen from mockups), while the item shows its hover state
+//! ([`Window::focus_visible`]: a row or tab fills, a cover lifts), so it
+//! reads from across a room, as a console's does.
 //!
 //! The window keeps one [`Ring`]. Each frame it's told where the focused
 //! control is ([`Ring::control`], or [`Ring::marker`] for items such as a
@@ -18,14 +20,23 @@ use skaera::{
 };
 use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Duration, time::Instant};
 
-/// How strongly the ring is drawn: half strength, as libadwaita draws its
-/// focus outline, so softer edge pixels keep the curve smooth at 1x.
-/// Keyboard focus, drop targets and long presses share this outline.
-pub const OPACITY: f32 = 0.55;
+/// Whether the keyboard's focus is on the control at `bounds`: the focused
+/// tab stop, while focus is visible ([`Window::focus_visible`]). A fill or
+/// a lift inside a control (or a fill reaching past a row's edges) shows
+/// its hover state then, so a focused control looks as one under the
+/// pointer does, its ring round it. Each one's centre in the other counts.
+pub fn keyboard_on(bounds: Bounds<Pixels>, window: &Window) -> bool {
+    window.focus_visible()
+        && window.focused_tab_stop().is_some_and(|stop| {
+            stop.bounds.contains(&bounds.center()) && bounds.contains(&stop.bounds.center())
+        })
+}
+
 /// The ring fades with the selection highlight's timing.
 const GLIDE: Duration = Duration::from_millis((motion::QUICK * 1000.) as u64);
-/// The ring lies on its item's edge, so ring and highlight read as one shape.
-const OFFSET: f32 = 0.;
+/// How far outside its item the ring lies, its corners concentric with the
+/// item's.
+const OFFSET: f32 = 3.;
 /// How far out a ring starts as it appears, and ends as it leaves.
 const SPREAD: f32 = 4.;
 
@@ -207,13 +218,13 @@ impl Ring {
 
     /// The ring itself, placed last in the window so it draws over all:
     /// shown while `keyboard` says the keyboard is in use, gliding when
-    /// `animations` are on. Its colour is the [`Style`]'s text colour.
+    /// `animations` are on. Its colour is the [`Style`]'s accent.
     pub fn overlay(&self, keyboard: bool, animations: bool) -> impl IntoElement + use<> {
         let ring = self.clone();
         canvas(
             |_, _, _| {},
             move |_, _, w, cx| {
-                let colour = cx.global::<Style>().text;
+                let colour = cx.global::<Style>().accent;
                 let paint = |w: &mut Window, shape: Shape| {
                     // One 2 px line with its edges on whole device pixels, so
                     // the anti-aliased corners stay clean at any scale.
@@ -230,7 +241,7 @@ impl Ring {
                             shape.radius,
                             transparent_black(),
                             px(2.),
-                            colour.opacity(OPACITY * shape.alpha),
+                            colour.opacity(shape.alpha),
                             BorderStyle::Solid,
                         ))
                     });
@@ -245,13 +256,13 @@ impl Ring {
                     .then(|| w.focused_tab_stop())
                     .flatten()
                     .map(|stop| {
-                        // A control with no corners of its own is still
-                        // ringed round, never as a box: Skaera's controls
-                        // are rounded, and discs.
+                        // A control with no corners of its own is ringed as
+                        // a control's are rounded: never as a box, and never
+                        // a capsule round a card.
                         let radius = if stop.radius > px(0.) {
                             stop.radius
                         } else {
-                            px(crate::style::radius::PILL)
+                            px(crate::style::radius::BUTTON)
                         };
                         let radius = radius
                             .min(stop.bounds.size.height / 2.)

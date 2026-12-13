@@ -258,7 +258,8 @@ fn picture_indicator(id: &SharedString, on: bool, edge: f32, style: &Style) -> D
 }
 
 /// Moves the keyboard to the next radio in its group (or back) on an arrow
-/// key, going round, as GTK's radio buttons do: only within the group
+/// key, as GTK's radio buttons do, past either end going on to what's
+/// beside the group (`Window::focus_toward`): only within the group
 /// (`place`, its position from 1 of its size), whose radios are Tab stops
 /// one after another. A radio without a place in a group stays put.
 fn radio_arrows(element: Stateful<Div>, place: Option<(usize, usize)>) -> Stateful<Div> {
@@ -273,8 +274,8 @@ fn radio_arrows(element: Stateful<Div>, place: Option<(usize, usize)>) -> Statef
             return;
         }
         let to = match keys.key.as_str() {
-            "down" | "right" => (from + 1) % size,
-            "up" | "left" => (from + size - 1) % size,
+            "down" | "right" if from + 1 < size => from + 1,
+            "up" | "left" if from > 0 => from - 1,
             _ => return,
         };
         cx.stop_propagation();

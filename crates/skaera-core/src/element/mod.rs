@@ -45,7 +45,7 @@ mod svg;
 mod text;
 mod uniform_list;
 mod view;
-mod wheel_motion;
+pub(crate) mod wheel_motion;
 
 pub use anchored::*;
 pub use animation::*;

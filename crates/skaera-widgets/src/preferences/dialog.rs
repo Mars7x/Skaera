@@ -397,10 +397,12 @@ impl PreferencesDialog {
                             } else {
                                 return;
                             };
-                            cx.stop_propagation();
+                            // At an end the arrow goes on, to what's beside
+                            // the list (`Window::focus_toward`).
                             if to == index {
                                 return;
                             }
+                            cx.stop_propagation();
                             // The pages are Tab stops one after another.
                             if to > index {
                                 (index..to).for_each(|_| window.focus_next());

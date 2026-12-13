@@ -2140,7 +2140,22 @@ impl Interactivity {
                 if let Some(focus_handle) = &self.tracked_focus_handle
                     && !window.is_inert()
                 {
-                    window.next_frame.tab_stops.insert(focus_handle);
+                    // Where it is, for the arrows to move the focus by
+                    // (`Window::focus_toward`).
+                    let place = crate::StopPlace {
+                        bounds,
+                        clip: window.content_mask().bounds,
+                        scrolls: !window.scroll_areas.is_empty(),
+                    };
+                    window
+                        .next_frame
+                        .tab_stops
+                        .insert_at(focus_handle, Some(place));
+                    // Just moved to by the keyboard: scrolled into view.
+                    if window.reveal_focus && focus_handle.is_focused(window) {
+                        window.reveal_focus = false;
+                        reveal(bounds, window, cx);
+                    }
                     // A tab stop with the focus says where it is, for a
                     // focus ring drawn over everything.
                     if self.tab_index.is_some() && focus_handle.is_focused(window) {
@@ -2212,7 +2227,22 @@ impl Interactivity {
                                             }
                                         }
 
-                                        f(&style, window, cx);
+                                        // A scroll area: what's in it can be
+                                        // scrolled into view by the keyboard.
+                                        match &self.scroll_offset {
+                                            Some(offset) => {
+                                                window.scroll_areas.push(
+                                                    crate::window::ScrollArea {
+                                                        bounds,
+                                                        offset: offset.clone(),
+                                                        motion: self.wheel_motion.clone(),
+                                                    },
+                                                );
+                                                f(&style, window, cx);
+                                                window.scroll_areas.pop();
+                                            }
+                                            None => f(&style, window, cx),
+                                        }
 
                                         if hitbox.is_some() {
                                             if let Some(group) = self.group.as_ref() {
@@ -3647,4 +3677,49 @@ impl ScrollHandle {
     pub fn children_count(&self) -> usize {
         self.0.borrow().child_bounds.len()
     }
+}
+
+/// Eases the scroll area round `bounds` (the innermost one) by as little as
+/// brings it into view, with room for the focus ring round it: a stop the
+/// keyboard moved to. Something taller than the area shows its start.
+fn reveal(bounds: Bounds<Pixels>, window: &mut Window, cx: &App) {
+    let Some(area) = window.scroll_areas.last() else {
+        return;
+    };
+    // Room for the focus ring, and a little of what's beside it.
+    let margin = px(16.);
+    let by = |start: Pixels, end: Pixels, view_start: Pixels, view_end: Pixels| {
+        let (start, end) = (start - margin, end + margin);
+        if start < view_start || end - start > view_end - view_start {
+            view_start - start
+        } else if end > view_end {
+            view_end - end
+        } else {
+            px(0.)
+        }
+    };
+    let view = area.bounds;
+    let delta = point(
+        by(bounds.left(), bounds.right(), view.left(), view.right()),
+        by(bounds.top(), bounds.bottom(), view.top(), view.bottom()),
+    );
+    if delta == Point::default() {
+        return;
+    }
+    let (offset, motion) = (area.offset.clone(), area.motion.clone());
+    match motion {
+        Some(motion) if cx.animations_enabled() => {
+            let now = motion.borrow_mut().input(delta, crate::clock::now());
+            let mut offset = offset.borrow_mut();
+            offset.x += now.x;
+            offset.y += now.y;
+            window.request_animation_frame();
+        }
+        _ => {
+            let mut offset = offset.borrow_mut();
+            offset.x += delta.x;
+            offset.y += delta.y;
+        }
+    }
+    window.refresh();
 }

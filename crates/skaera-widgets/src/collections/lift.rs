@@ -92,7 +92,7 @@ impl Element for Lift {
     fn paint(
         &mut self,
         id: Option<&GlobalElementId>,
-        _: Bounds<Pixels>,
+        bounds: Bounds<Pixels>,
         _: &mut (),
         (hitbox, _): &mut (skaera::Hitbox, f32),
         window: &mut Window,
@@ -101,7 +101,9 @@ impl Element for Lift {
         // Whether the pointer is over it now: kept for the next frame, which
         // is asked for when that changed, and whenever the pointer moves in
         // or out.
-        let hovered = hitbox.is_hovered(window);
+        let pointer = hitbox.is_hovered(window);
+        // The keyboard's focus on its cover lifts it as the pointer does.
+        let hovered = pointer || crate::focus::keyboard_on(bounds, window);
         let id = id.expect("a lift has an id");
         let changed = window.with_element_state(id, |state: Option<LiftState>, _| {
             let mut state = state.unwrap_or_else(|| LiftState {
@@ -119,7 +121,7 @@ impl Element for Lift {
         }
         let watched = hitbox.clone();
         window.on_mouse_event(move |_: &skaera::MouseMoveEvent, phase, window, _| {
-            if phase.bubble() && watched.is_hovered(window) != hovered {
+            if phase.bubble() && watched.is_hovered(window) != pointer {
                 window.refresh();
             }
         });
