@@ -288,17 +288,13 @@ impl Button {
         self
     }
 
-    /// Its corners' radius: [`radius::BUTTON`], or a circle for an icon
-    /// alone, unless [`Button::corners`] says otherwise. A focus ring round
-    /// it takes the same.
+    /// Its corners' radius: [`radius::BUTTON`], an icon alone's too (a
+    /// rounded square, as GNOME's), or a circle for [`Button::circular`],
+    /// unless [`Button::corners`] says otherwise. A focus ring round it
+    /// takes the same.
     pub fn radius(&self) -> f32 {
-        self.corners.unwrap_or(
-            if self.size == ButtonSize::Icon || self.circular {
-                ROUND
-            } else {
-                radius::BUTTON
-            },
-        )
+        self.corners
+            .unwrap_or(if self.circular { ROUND } else { radius::BUTTON })
     }
 
     /// libadwaita's `.circular` style: a circle as high as its size

@@ -1118,7 +1118,7 @@ impl AboutDialog {
                     // Back sits where the title starts, its glyph lined up
                     // with the text below.
                     .ml(px(-8.))
-                    .child(wrap(&back_id, back, radius::PILL, cx))
+                    .child(wrap(&back_id, back, radius::BUTTON, cx))
                     .child(title(page.title()))
                     .into_any_element()
             }
