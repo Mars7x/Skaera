@@ -253,6 +253,87 @@ impl TabStopMap {
         chosen.cloned()
     }
 
+    /// The stop Tab (or, `back`, Shift+Tab) moves to from `focused`: where
+    /// the next focus section is entered, the sections in the tab order of
+    /// their first stops, round from the last to the first. A section is
+    /// entered at `remembered(section)` if that's still a stop in it, else
+    /// at its first stop on screen. A stop in no section is a section of
+    /// its own. None when there's no other.
+    pub fn next_section(
+        &self,
+        focused: Option<&FocusId>,
+        back: bool,
+        remembered: impl Fn(u64) -> Option<FocusId>,
+    ) -> Option<FocusHandle> {
+        /// A section, or a stop in none.
+        #[derive(Clone, Copy, PartialEq)]
+        enum Unit {
+            Section(u64),
+            Lone(FocusId),
+        }
+        let mut units: Vec<(Unit, FocusHandle)> = Vec::new();
+        for node in self.order.iter().filter(|node| node.tab_stop) {
+            let Some(handle) = self.focus_handle_for_order(node) else {
+                continue;
+            };
+            let Some(place) = self.place(&handle.id).filter(StopPlace::reachable) else {
+                continue;
+            };
+            let unit = place.section.map_or(Unit::Lone(handle.id), Unit::Section);
+            if !units.iter().any(|(seen, _)| *seen == unit) {
+                units.push((unit, handle));
+            }
+        }
+        let here = focused.map(|id| self.section(id).map_or(Unit::Lone(*id), Unit::Section));
+        let count = units.len();
+        let next = match here.and_then(|here| units.iter().position(|(unit, _)| *unit == here)) {
+            Some(_) if count < 2 => return None,
+            Some(index) if back => (index + count - 1) % count,
+            Some(index) => (index + 1) % count,
+            None if back => count.checked_sub(1)?,
+            None => 0,
+        };
+        let (unit, first) = units.get(next)?.clone();
+        Some(match unit {
+            Unit::Section(section) => self.entry(section, remembered(section)).unwrap_or(first),
+            Unit::Lone(_) => first,
+        })
+    }
+
+    /// Where focus enters `section`: `remembered` if it's still a stop in
+    /// it, else the first of its stops in tab order that's on screen, else
+    /// its first.
+    fn entry(&self, section: u64, remembered: Option<FocusId>) -> Option<FocusHandle> {
+        let inside = |place: &StopPlace| place.section == Some(section) && place.reachable();
+        if let Some(id) = remembered
+            && self.place(&id).is_some_and(|place| inside(&place))
+        {
+            return self
+                .by_id
+                .get(&id)
+                .and_then(|node| self.focus_handle_for_order(node));
+        }
+        let mut first = None;
+        for node in self.order.iter().filter(|node| node.tab_stop) {
+            let Some(handle) = self.focus_handle_for_order(node) else {
+                continue;
+            };
+            let Some(place) = self.place(&handle.id).filter(inside) else {
+                continue;
+            };
+            if place.bounds.intersects(&place.clip) {
+                return Some(handle);
+            }
+            first.get_or_insert(handle);
+        }
+        first
+    }
+
+    /// The focus section `focus` is in, innermost.
+    pub fn section(&self, focus: &FocusId) -> Option<u64> {
+        self.place(focus).and_then(|place| place.section)
+    }
+
     pub fn paint_index(&self) -> usize {
         self.insertion_history.len()
     }
@@ -378,6 +459,61 @@ mod tests {
 
     use crate::{FocusHandle, FocusId, FocusMap, TabStopMap};
     use std::sync::Arc;
+
+    /// A sidebar of three rows (section 1), a header's two buttons
+    /// (section 2), a lone button in no section, then a grid of three
+    /// covers (section 3) whose first is scrolled out of view.
+    fn sections() -> (Vec<FocusHandle>, TabStopMap) {
+        use crate::{Bounds, StopPlace, point, px, size};
+        let focus_map = Arc::new(FocusMap::default());
+        let mut map = TabStopMap::default();
+        let screen = Bounds::new(point(px(0.), px(0.)), size(px(800.), px(600.)));
+        let sections = [1, 1, 1, 2, 2, 0, 3, 3, 3];
+        let handles: Vec<_> = sections
+            .iter()
+            .map(|_| FocusHandle::new(&focus_map).tab_stop(true).tab_index(0))
+            .collect();
+        for (index, (handle, section)) in handles.iter().zip(sections).enumerate() {
+            let top = if index == 6 {
+                -200.
+            } else {
+                index as f32 * 40.
+            };
+            map.insert_at(
+                handle,
+                Some(StopPlace {
+                    bounds: Bounds::new(point(px(0.), px(top)), size(px(30.), px(30.))),
+                    clip: screen,
+                    area: (section == 3).then_some((9, screen)),
+                    section: (section != 0).then_some(section),
+                }),
+            );
+        }
+        (handles, map)
+    }
+
+    #[test]
+    fn tab_moves_between_sections() {
+        let (handles, map) = sections();
+        let id = |index: usize| Some(handles[index].id);
+        let step = |from: usize, back: bool, remembered: Option<FocusId>| {
+            let next = map.next_section(id(from).as_ref(), back, |_| remembered)?;
+            handles.iter().position(|handle| handle.id == next.id)
+        };
+        // From any sidebar row to the header's first button, then the lone
+        // one, then the grid's first cover on screen (not the one above).
+        assert_eq!(step(1, false, None), Some(3));
+        assert_eq!(step(3, false, None), Some(5));
+        assert_eq!(step(5, false, None), Some(7));
+        // Round from the grid to the sidebar's first row.
+        assert_eq!(step(8, false, None), Some(0));
+        // Back from the lone button: the header, at its first.
+        assert_eq!(step(5, true, None), Some(3));
+        // Into a section where the focus was last: there again.
+        assert_eq!(step(5, false, id(8)), Some(8));
+        // A remembered stop that isn't in the section is passed over.
+        assert_eq!(step(5, false, id(1)), Some(7));
+    }
 
     #[test]
     fn test_tab_handles() {

@@ -891,6 +891,12 @@ pub struct Window {
     /// The scroll areas round what's painting now, innermost last: where a
     /// stop the keyboard moved to is scrolled into view.
     pub(crate) scroll_areas: Vec<ScrollArea>,
+    /// The focus sections round what's painting now, innermost last
+    /// ([`crate::InteractiveElement::focus_section`]).
+    pub(crate) focus_sections: Vec<u64>,
+    /// The stop each focus section had the focus at last as the keyboard
+    /// left it, where Tab enters it again.
+    section_focus: FxHashMap<u64, FocusId>,
     /// Whether the keyboard just moved the focus, so the focused stop is
     /// scrolled into view as it's next painted.
     pub(crate) reveal_focus: bool,
@@ -1318,6 +1324,8 @@ impl Window {
             inert_depth: 0,
             requested_autoscroll: None,
             scroll_areas: Vec::new(),
+            focus_sections: Vec::new(),
+            section_focus: FxHashMap::default(),
             reveal_focus: false,
             focus_visible: false,
             focus_line: None,
@@ -1664,6 +1672,46 @@ impl Window {
         }
     }
 
+    /// Moves focus to the next focus section, as Tab does: past the rest
+    /// of the one it's in (a sidebar, a header bar, a page) to where the
+    /// next is entered, the stop it had last or its first on screen. The
+    /// arrows move within a section ([`Window::focus_toward`]).
+    pub fn focus_next_section(&mut self) {
+        self.step_section(false);
+    }
+
+    /// Moves focus to the previous focus section, as Shift+Tab does,
+    /// entered as [`Window::focus_next_section`] enters one.
+    pub fn focus_prev_section(&mut self) {
+        self.step_section(true);
+    }
+
+    fn step_section(&mut self, back: bool) {
+        if !self.focus_enabled {
+            return;
+        }
+        self.remember_section();
+        let stops = &self.rendered_frame.tab_stops;
+        let remembered = &self.section_focus;
+        if let Some(handle) = stops.next_section(self.focus.as_ref(), back, |section| {
+            remembered.get(&section).copied()
+        }) {
+            self.focus(&handle);
+            self.reveal_focus = true;
+            self.focus_line = None;
+        }
+    }
+
+    /// Notes the focused stop as its section's, as the keyboard moves the
+    /// focus on, for Tab to come back to.
+    fn remember_section(&mut self) {
+        if let Some(focus) = self.focus
+            && let Some(section) = self.rendered_frame.tab_stops.section(&focus)
+        {
+            self.section_focus.insert(section, focus);
+        }
+    }
+
     /// Whether the focus is being moved by the keyboard, as GTK's
     /// `:focus-visible`: on with any key, off with a press of the pointer.
     /// While it's on, the focused control shows its ring and its hover state.
@@ -1702,6 +1750,8 @@ impl Window {
         let Some(handle) = stops.toward(self.focus.as_ref(), direction, line) else {
             return false;
         };
+        self.remember_section();
+        let stops = &self.rendered_frame.tab_stops;
         let line = line.or_else(|| {
             let centre = stops.place(self.focus.as_ref()?)?.bounds.center();
             Some(if direction.vertical() {
