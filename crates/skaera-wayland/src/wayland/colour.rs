@@ -19,7 +19,7 @@ use super::client::{WaylandClientStatePtr, get_window};
 use super::window::WaylandWindowStatePtr;
 use crate::display_colour::{
     Feedback, FeedbackRequest, HdrPolicy, InfoEvent, Luminances, Transfer, decide,
-    output_luminances,
+    output_luminances, without_hdr,
 };
 use skaera_core::DisplayColour;
 use skaera_render::OutputColour;
@@ -115,6 +115,12 @@ pub(crate) struct WindowColour {
     described: bool,
     /// What the window is drawn in now.
     applied: DisplayColour,
+    /// Whether its last frame showed an HDR picture: only then is it drawn
+    /// in HDR, as GTK's windows are. The interface alone is plain sRGB
+    /// frames, which every part of the desktop shows right (GNOME's
+    /// overview showed a window's HDR frames over-saturated, seen on
+    /// GNOME 51.1), at half the memory.
+    hdr_pictures: bool,
 }
 
 enum SurfaceChange {
@@ -175,6 +181,7 @@ impl WindowColour {
             pending: None,
             described: false,
             applied: DisplayColour::SDR,
+            hdr_pictures: false,
         };
         colour.request(first, &surface.id(), qh);
         colour
@@ -189,6 +196,14 @@ impl WindowColour {
     /// description isn't ready.
     pub fn deciding(&self) -> bool {
         self.policy.may_be_hdr() && (!self.feedback.settled() || self.building.is_some())
+    }
+
+    /// Notes whether the frame being drawn shows an HDR picture; whether
+    /// that's a change, for the window's colour to be worked out again.
+    pub fn set_hdr_pictures(&mut self, shown: bool) -> bool {
+        let changed = self.hdr_pictures != shown;
+        self.hdr_pictures = shown;
+        changed
     }
 
     /// Whether the surface carries an image description.
@@ -385,7 +400,7 @@ impl WaylandWindowStatePtr {
     /// Works out the window's colour from its display, and moves to it:
     /// at once for SDR; for HDR, once the compositor has the description
     /// its frames will carry.
-    fn reconsider_colour(&self) {
+    pub(super) fn reconsider_colour(&self) {
         let mut state = self.state.borrow_mut();
         let qh = state.globals.qh.clone();
         let manager = state.globals.colour_manager.clone();
@@ -393,7 +408,10 @@ impl WaylandWindowStatePtr {
         let Some(colour) = state.colour.as_mut() else {
             return;
         };
-        let wanted = decide(colour.feedback.preferred(), colour.policy);
+        let mut wanted = decide(colour.feedback.preferred(), colour.policy);
+        if !colour.hdr_pictures {
+            wanted = without_hdr(wanted);
+        }
         if !wanted.hdr {
             if let Some((description, ..)) = colour.building.take() {
                 description.destroy();

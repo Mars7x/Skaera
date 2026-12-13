@@ -126,6 +126,15 @@ impl Scene {
         }
     }
 
+    /// Whether an HDR picture is drawn, in its HDR frame or its
+    /// tone-mapped one: a window on an HDR display is drawn in HDR only
+    /// while one is.
+    pub fn shows_hdr_pictures(&self) -> bool {
+        self.polychrome_sprites
+            .iter()
+            .any(|sprite| sprite.hdr_peak != 0.0)
+    }
+
     pub(crate) fn finish(&mut self) {
         self.shadows.sort_by_key(|shadow| shadow.order);
         self.quads.sort_by_key(|quad| quad.order);
@@ -848,8 +857,11 @@ pub struct PolychromeSprite {
     /// Its place in drawing order.
     pub order: DrawOrder,
     /// For an HDR picture's frame (linear light, 16-bit float), its peak
-    /// over reference white; 0 for an 8-bit sRGB one. Also aligns to 8
-    /// bytes.
+    /// over reference white; 0 for an 8-bit sRGB one. An HDR picture drawn
+    /// from its 8-bit, tone-mapped frame (in a window drawn in SDR) has its
+    /// peak negated: drawn as 8-bit, it still tells the platform an HDR
+    /// picture is showing ([`Scene::shows_hdr_pictures`]). Also aligns to
+    /// 8 bytes.
     pub hdr_peak: f32,
     /// Whether it's drawn in grey.
     pub grayscale: bool,

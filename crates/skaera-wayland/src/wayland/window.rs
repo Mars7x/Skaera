@@ -1557,6 +1557,22 @@ impl PlatformWindow for WaylandWindow {
 
     fn draw(&self, scene: &Scene) {
         let mut state = self.borrow_mut();
+        // An HDR picture coming into view, or the last going, moves the
+        // window to HDR or back, after this frame: the app hears of it
+        // (`display_colour_changed`) outside its drawing.
+        let pictures = scene.shows_hdr_pictures();
+        if state
+            .colour
+            .as_mut()
+            .is_some_and(|colour| colour.set_hdr_pictures(pictures))
+        {
+            let window = self.0.clone();
+            state
+                .globals
+                .executor
+                .spawn(async move { window.reconsider_colour() })
+                .detach();
+        }
         state.renderer.draw(scene);
         state.attach_drawn();
         self.0.pacing.presented.set(true);
