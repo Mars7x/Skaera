@@ -22,6 +22,9 @@ pub enum TabStopOperation {
     Insert(FocusHandle, Option<StopPlace>),
     Group(TabIndex),
     GroupEnd,
+    /// A focus section begins painting: Tab goes through sections in the
+    /// order they're painted.
+    Section(u64),
 }
 
 impl TabStopOperation {
@@ -102,6 +105,12 @@ impl TabStopMap {
         self.insertion_history
             .push(TabStopOperation::Group(tab_index));
         self.current_path.0.push(tab_index);
+    }
+
+    /// Notes a focus section, with this id, beginning to paint.
+    pub fn begin_section(&mut self, section: u64) {
+        self.insertion_history
+            .push(TabStopOperation::Section(section));
     }
 
     pub fn end_group(&mut self) {
@@ -199,6 +208,7 @@ impl TabStopMap {
                 }
                 TabStopOperation::Group(tab_index) => self.begin_group(*tab_index),
                 TabStopOperation::GroupEnd => self.end_group(),
+                TabStopOperation::Section(section) => self.begin_section(*section),
             }
         }
     }
@@ -254,8 +264,9 @@ impl TabStopMap {
     }
 
     /// The stop Tab (or, `back`, Shift+Tab) moves to from `focused`: where
-    /// the next focus section is entered, the sections in the tab order of
-    /// their first stops, round from the last to the first. A section is
+    /// the next focus section is entered, the sections in the order they're
+    /// painted (a stop in none where it is), round from the last to the
+    /// first. A section is
     /// entered at `remembered(section)` if that's still a stop in it, else
     /// at its first stop on screen. A stop in no section is a section of
     /// its own. None when there's no other.
@@ -271,7 +282,8 @@ impl TabStopMap {
             Section(u64),
             Lone(FocusId),
         }
-        let mut units: Vec<(Unit, FocusHandle)> = Vec::new();
+        // Each with where it begins painting, and its first stop.
+        let mut units: Vec<(Unit, usize, FocusHandle)> = Vec::new();
         for node in self.order.iter().filter(|node| node.tab_stop) {
             let Some(handle) = self.focus_handle_for_order(node) else {
                 continue;
@@ -280,20 +292,30 @@ impl TabStopMap {
                 continue;
             };
             let unit = place.section.map_or(Unit::Lone(handle.id), Unit::Section);
-            if !units.iter().any(|(seen, _)| *seen == unit) {
-                units.push((unit, handle));
+            if units.iter().any(|(seen, ..)| *seen == unit) {
+                continue;
             }
+            let begins = place
+                .section
+                .and_then(|section| {
+                    self.insertion_history.iter().position(|operation| {
+                        matches!(operation, TabStopOperation::Section(id) if *id == section)
+                    })
+                })
+                .unwrap_or(node.node_insertion_index);
+            units.push((unit, begins, handle));
         }
+        units.sort_by_key(|(_, begins, _)| *begins);
         let here = focused.map(|id| self.section(id).map_or(Unit::Lone(*id), Unit::Section));
         let count = units.len();
-        let next = match here.and_then(|here| units.iter().position(|(unit, _)| *unit == here)) {
+        let next = match here.and_then(|here| units.iter().position(|(unit, ..)| *unit == here)) {
             Some(_) if count < 2 => return None,
             Some(index) if back => (index + count - 1) % count,
             Some(index) => (index + 1) % count,
             None if back => count.checked_sub(1)?,
             None => 0,
         };
-        let (unit, first) = units.get(next)?.clone();
+        let (unit, _, first) = units.get(next)?.clone();
         Some(match unit {
             Unit::Section(section) => self.entry(section, remembered(section)).unwrap_or(first),
             Unit::Lone(_) => first,
@@ -301,8 +323,8 @@ impl TabStopMap {
     }
 
     /// Where focus enters `section`: `remembered` if it's still a stop in
-    /// it, else the first of its stops in tab order that's on screen, else
-    /// its first.
+    /// it, else its stop on screen nearest the top left, else its first in
+    /// tab order.
     fn entry(&self, section: u64, remembered: Option<FocusId>) -> Option<FocusHandle> {
         let inside = |place: &StopPlace| place.section == Some(section) && place.reachable();
         if let Some(id) = remembered
@@ -313,20 +335,24 @@ impl TabStopMap {
                 .get(&id)
                 .and_then(|node| self.focus_handle_for_order(node));
         }
-        let mut first = None;
-        for node in self.order.iter().filter(|node| node.tab_stop) {
-            let Some(handle) = self.focus_handle_for_order(node) else {
-                continue;
-            };
-            let Some(place) = self.place(&handle.id).filter(inside) else {
-                continue;
-            };
-            if place.bounds.intersects(&place.clip) {
-                return Some(handle);
-            }
-            first.get_or_insert(handle);
-        }
-        first
+        let stops: Vec<_> = self
+            .order
+            .iter()
+            .filter(|node| node.tab_stop)
+            .filter_map(|node| {
+                let handle = self.focus_handle_for_order(node)?;
+                let place = self.place(&handle.id).filter(inside)?;
+                Some((handle, place))
+            })
+            .collect();
+        spatial::first(
+            stops
+                .iter()
+                .filter(|(_, place)| place.bounds.intersects(&place.clip))
+                .map(|(handle, place)| (handle, place.bounds)),
+        )
+        .or_else(|| stops.first().map(|(handle, _)| handle))
+        .cloned()
     }
 
     /// The focus section `focus` is in, innermost.
@@ -462,32 +488,37 @@ mod tests {
 
     /// A sidebar of three rows (section 1), a header's two buttons
     /// (section 2), a lone button in no section, then a grid of three
-    /// covers (section 3) whose first is scrolled out of view.
+    /// covers (section 3) whose first is scrolled out of view; a third
+    /// header button, right of the others, comes first in tab order, as a
+    /// path bar can.
     fn sections() -> (Vec<FocusHandle>, TabStopMap) {
         use crate::{Bounds, StopPlace, point, px, size};
         let focus_map = Arc::new(FocusMap::default());
         let mut map = TabStopMap::default();
         let screen = Bounds::new(point(px(0.), px(0.)), size(px(800.), px(600.)));
         let sections = [1, 1, 1, 2, 2, 0, 3, 3, 3];
-        let handles: Vec<_> = sections
-            .iter()
+        let handles: Vec<_> = (0..=sections.len())
             .map(|_| FocusHandle::new(&focus_map).tab_stop(true).tab_index(0))
             .collect();
+        let place = |x: f32, y: f32, section: u64| StopPlace {
+            bounds: Bounds::new(point(px(x), px(y)), size(px(30.), px(30.))),
+            clip: screen,
+            area: (section == 3).then_some((9, screen)),
+            section: (section != 0).then_some(section),
+        };
+        map.insert_at(&handles[9], Some(place(100., 100., 2)));
+        let mut painting = 0;
         for (index, (handle, section)) in handles.iter().zip(sections).enumerate() {
+            if section != 0 && section != painting {
+                map.begin_section(section);
+                painting = section;
+            }
             let top = if index == 6 {
                 -200.
             } else {
                 index as f32 * 40.
             };
-            map.insert_at(
-                handle,
-                Some(StopPlace {
-                    bounds: Bounds::new(point(px(0.), px(top)), size(px(30.), px(30.))),
-                    clip: screen,
-                    area: (section == 3).then_some((9, screen)),
-                    section: (section != 0).then_some(section),
-                }),
-            );
+            map.insert_at(handle, Some(place(0., top, section)));
         }
         (handles, map)
     }
@@ -500,13 +531,16 @@ mod tests {
             let next = map.next_section(id(from).as_ref(), back, |_| remembered)?;
             handles.iter().position(|handle| handle.id == next.id)
         };
-        // From any sidebar row to the header's first button, then the lone
-        // one, then the grid's first cover on screen (not the one above).
+        // From any sidebar row to the header's top left button (though
+        // another comes first in tab order), then the lone one, then the
+        // grid's first cover on screen (not the one above).
         assert_eq!(step(1, false, None), Some(3));
         assert_eq!(step(3, false, None), Some(5));
         assert_eq!(step(5, false, None), Some(7));
-        // Round from the grid to the sidebar's first row.
+        // Round from the grid to the sidebar's first row, and from the
+        // header's other button on as from its first.
         assert_eq!(step(8, false, None), Some(0));
+        assert_eq!(step(9, false, None), Some(5));
         // Back from the lone button: the header, at its first.
         assert_eq!(step(5, true, None), Some(3));
         // Into a section where the focus was last: there again.
