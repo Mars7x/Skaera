@@ -289,17 +289,15 @@ impl Button {
     }
 
     /// Its corners' radius: [`radius::BUTTON`], an icon alone's too (a
-    /// rounded square, as GNOME's), or a circle for [`Button::circular`],
-    /// unless [`Button::corners`] says otherwise. A focus ring round it
-    /// takes the same.
+    /// rounded square, as GNOME's), unless [`Button::corners`] says
+    /// otherwise. A focus ring round it takes the same.
     pub fn radius(&self) -> f32 {
-        self.corners
-            .unwrap_or(if self.circular { ROUND } else { radius::BUTTON })
+        self.corners.unwrap_or(radius::BUTTON)
     }
 
-    /// libadwaita's `.circular` style: a circle as high as its size
-    /// (34, 36 or 40 points), holding its icon alone, flat until the
-    /// pointer is over it (give it another role after, such as
+    /// libadwaita's `.circular` style, in Skaera's shape: a square as high
+    /// as its size (34, 36 or 40 points), rounded as every control is,
+    /// holding its icon alone, flat until the pointer is over it (give it another role after, such as
     /// [`Button::primary`], for one main action beside a game's art). Its
     /// label is what screen readers say and its tooltip, unless it's given
     /// a tooltip of its own.
@@ -356,7 +354,10 @@ impl Button {
     }
 
     /// What a click does, unless the button's [`Button::disabled`].
-    pub fn on_click(mut self, handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
+    pub fn on_click(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
         self.on_click = Some(Box::new(handler));
         self
     }
@@ -599,7 +600,9 @@ pub fn rim<E: Styled>(element: E, style: &Style) -> E {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use skaera::{Context, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Render, TestAppContext};
+    use skaera::{
+        Context, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Render, TestAppContext,
+    };
     use std::cell::Cell;
     use std::rc::Rc;
 
@@ -681,7 +684,10 @@ mod tests {
         let (fill, _) = Button::new("x").primary().disabled(true).colours(&style);
         assert_eq!((fill.hover, fill.pressed), (fill.rest, fill.rest));
         assert!(!fill.spring);
-        let (fill, ink) = Button::new("x").flat().size(ButtonSize::Medium).colours(&style);
+        let (fill, ink) = Button::new("x")
+            .flat()
+            .size(ButtonSize::Medium)
+            .colours(&style);
         assert_eq!(fill.rest, transparent_black());
         assert_eq!(ink, style.muted);
     }
