@@ -291,8 +291,8 @@ impl PreferencesDialog {
         let (touch, compact, keyboard) = (self.touch, self.compact, self.keyboard);
         let count = self.pages.len();
         // In the side list, rows concentric with the dialog's corners, as a
-        // sidebar's; along the foot, tabs, pills as every tab.
-        let corners = if tab { radius::PILL } else { radius::ROW };
+        // sidebar's; along the foot, tabs, rounded as every tab.
+        let corners = if tab { radius::BUTTON } else { radius::ROW };
         self.pages
             .iter()
             .enumerate()

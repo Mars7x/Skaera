@@ -42,7 +42,7 @@
 use crate::icons::icon;
 use crate::press::{Fill, ROUND, rimmed_press_fill};
 use crate::progress::{Spinner, progress_fill, sweep_fill};
-use crate::style::{Style, size, text};
+use crate::style::{Style, radius, size, text};
 use skaera::prelude::*;
 use skaera::{
     App, ClickEvent, Div, ElementId, FontWeight, Hsla, SharedString, Stateful, Window, div, px,
@@ -281,20 +281,32 @@ impl Button {
         self
     }
 
+    /// Corners of this radius rather than [`radius::BUTTON`]'s: for a
+    /// button that sits in a rounded surface's corner, concentric with it.
+    pub fn corners(mut self, radius: f32) -> Self {
+        self.corners = Some(radius);
+        self
+    }
+
+    /// Its corners' radius: [`radius::BUTTON`], or a circle for an icon
+    /// alone, unless [`Button::corners`] says otherwise. A focus ring round
+    /// it takes the same.
+    pub fn radius(&self) -> f32 {
+        self.corners.unwrap_or(
+            if self.size == ButtonSize::Icon || self.circular {
+                ROUND
+            } else {
+                radius::BUTTON
+            },
+        )
+    }
+
     /// libadwaita's `.circular` style: a circle as high as its size
     /// (34, 36 or 40 points), holding its icon alone, flat until the
     /// pointer is over it (give it another role after, such as
     /// [`Button::primary`], for one main action beside a game's art). Its
     /// label is what screen readers say and its tooltip, unless it's given
     /// a tooltip of its own.
-    /// Corners of this radius rather than a pill's: for a button that sits
-    /// in a rounded surface's corner, concentric with it (an alert's
-    /// answers).
-    pub fn corners(mut self, radius: f32) -> Self {
-        self.corners = Some(radius);
-        self
-    }
-
     pub fn circular(mut self) -> Self {
         self.circular = true;
         self.role = ButtonRole::Flat;
@@ -424,7 +436,7 @@ impl Button {
                 rest,
                 hover: rest,
                 pressed: rest,
-                radius: self.corners.unwrap_or(ROUND),
+                radius: self.radius(),
                 spring: false,
             }
         } else {
@@ -432,7 +444,7 @@ impl Button {
                 rest,
                 hover,
                 pressed,
-                radius: self.corners.unwrap_or(ROUND),
+                radius: self.radius(),
                 spring,
             }
         };
@@ -459,9 +471,9 @@ impl Button {
             .justify_center()
             .gap(px(8.))
             .h(px(height))
-            .map(|button| match self.corners {
-                Some(radius) => button.rounded(px(radius)),
-                None => button.rounded_full(),
+            .map(|button| match self.radius() {
+                ROUND => button.rounded_full(),
+                corners => button.rounded(px(corners)),
             })
             .text_color(ink)
             .text_size(text::BODY.px())

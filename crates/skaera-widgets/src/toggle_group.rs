@@ -13,8 +13,11 @@
 //! radio group. Enter and Space activate the focused toggle.
 
 use crate::button::rim;
-use crate::press::{Fill, ROUND, rimmed_press_fill};
-use crate::style::{Style, text};
+use crate::press::{Fill, rimmed_press_fill};
+
+/// A toggle's corners: concentric with its track's, inside its 3 points.
+const INNER: f32 = radius::BUTTON - 3.;
+use crate::style::{Style, radius, text};
 use skaera::prelude::*;
 use skaera::{App, Div, SharedString, Stateful, Window, div, px, transparent_black};
 use std::rc::Rc;
@@ -137,7 +140,7 @@ impl ToggleGroup {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_full()
+                .rounded(px(INNER))
                 .text_size(text::SECONDARY.px())
                 .text_color(if chosen {
                     style.text
@@ -164,7 +167,7 @@ impl ToggleGroup {
                             style.fill
                         },
                         pressed: style.window_button_hover,
-                        radius: ROUND,
+                        radius: INNER,
                         spring: true,
                     },
                     style.rim.filter(|_| chosen),
@@ -212,7 +215,7 @@ impl ToggleGroup {
             .p(px(3.))
             .flex()
             .gap(px(2.))
-            .rounded_full()
+            .rounded(px(radius::BUTTON))
             // The palette's inset and selected fills: on glass they're
             // washes, so the blur behind shows through the track.
             .bg(style.inset)

@@ -30,10 +30,8 @@ type Handler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 pub const INSET: f32 = 16.;
 /// How tall a one-line banner is, before it's measured.
 const HEIGHT: f32 = 52.;
-/// Its corners: a pill while it's one line.
-const RADIUS: f32 = 26.;
-/// Its corners at a phone's width, where it's two lines or more.
-const NARROW_RADIUS: f32 = 20.;
+/// Its corners: concentric with its buttons', 8 points in from its edge.
+const RADIUS: f32 = crate::style::radius::BUTTON + 8.;
 
 /// What a banner tells of, which sets its icon's colour and how screen
 /// readers are told.
@@ -331,7 +329,7 @@ impl Banner {
             .flex()
             .when(narrow, |pill| pill.flex_col().gap(px(8.)).py(px(12.)))
             .when(!narrow, |pill| pill.items_center().gap(px(14.)))
-            .rounded(px(if narrow { NARROW_RADIUS } else { RADIUS }))
+            .rounded(px(RADIUS))
             .bg(style.surface)
             .border_1()
             .border_color(style.edge)

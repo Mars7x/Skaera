@@ -17,9 +17,9 @@ use std::rc::Rc;
 
 /// An alert comparing two files is this wide, room for both side by side.
 pub const COMPARE_WIDTH: f32 = 460.;
-/// An alert's answers' corners: rounded as the card is, not pills, as
-/// GNOME's alerts are; set in by the card's padding, like its words.
-const ANSWER_RADIUS: f32 = 12.;
+/// An alert's answers' corners: every button's, set in by the card's
+/// padding, like its words.
+const ANSWER_RADIUS: f32 = radius::BUTTON;
 /// The room between the answers side by side.
 const ANSWER_SPACING: f32 = 12.;
 /// The room between an alert's words (or what's under them) and its answers.

@@ -23,7 +23,7 @@ use super::selection::{SelectionChange, SelectionMode};
 use super::view::{Config, GridLayout, Item, Kind, Windowing, build};
 use crate::focus::Ring;
 use crate::icons::icon;
-use crate::press::{Fill, ROUND, press_fill};
+use crate::press::{Fill, press_fill};
 use crate::style::{Style, text};
 use skaera::prelude::*;
 use skaera::{
@@ -202,7 +202,7 @@ fn title(
         .flex()
         .items_center()
         .gap(px(4.))
-        .rounded_full()
+        .rounded(px(crate::style::radius::BUTTON))
         .text_color(if order.is_some() {
             style.text
         } else {
@@ -222,7 +222,7 @@ fn title(
                     rest: style.fill.opacity(0.),
                     hover: style.fill,
                     pressed: style.window_button_hover,
-                    radius: ROUND,
+                    radius: crate::style::radius::BUTTON,
                     spring: false,
                 },
             ))
