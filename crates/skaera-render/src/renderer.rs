@@ -420,10 +420,12 @@ impl BladePipelines {
                 fragment: Some(shader.at("fs_path")),
                 color_targets: &[gpu::ColorTargetState {
                     format: surface_info.format,
-                    blend: Some(gpu::BlendState {
-                        color: gpu::BlendComponent::OVER,
-                        alpha: gpu::BlendComponent::ADDITIVE,
-                    }),
+                    // Over what's there, alpha too. Added, as GPUI's was,
+                    // a path's alpha went past 1 wherever it lay on
+                    // something opaque: an 8-bit frame clamps it, but an
+                    // HDR frame (half floats) kept it, and the compositor
+                    // drew a play mark's triangle as a hole in the window.
+                    blend: Some(gpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                     write_mask: gpu::ColorWrites::default(),
                 }],
                 multisample_state: gpu::MultisampleState::default(),
