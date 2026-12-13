@@ -1,10 +1,13 @@
 # HDR
 
-On a display the desktop runs in HDR, Skaera draws windows in HDR: 16 bits a
-channel in linear light, described to the compositor through Wayland's
-colour-management protocol. The interface stays at SDR reference white and
-looks as it does in SDR; only HDR pictures go brighter, up to the display's
-peak. Everywhere else, frames are 8-bit sRGB as before.
+On a display the desktop runs in HDR, Skaera draws a window in HDR while it
+shows an HDR picture: 16 bits a channel in linear light, described to the
+compositor through Wayland's colour-management protocol. The interface stays
+at SDR reference white and looks as it does in SDR; only HDR pictures go
+brighter, up to the display's peak. Otherwise, as GTK does, frames are 8-bit
+sRGB, which the compositor shows at the display's SDR brightness: every part
+of the desktop shows those right (GNOME 51.1's overview showed HDR frames
+over-saturated), and they take half the memory.
 
 The research behind this is `docs/research/hdr-and-image-decoders.md`
 (section A).
@@ -29,7 +32,7 @@ The research behind this is `docs/research/hdr-and-image-decoders.md`
 
 | `SKAERA_HDR` | |
 | --- | --- |
-| unset | HDR on HDR displays, where the compositor, GPU and driver allow it |
+| unset | HDR on HDR displays while an HDR picture shows, where the compositor, GPU and driver allow it |
 | `off` | always SDR |
 | `on` | HDR wherever the compositor and GPU can draw it: on NVIDIA's proprietary driver too, and on an SDR display (with no headroom, where everything should look exactly as with `off`: a check of the HDR path) |
 
@@ -60,6 +63,11 @@ about each window's display, and what each window is drawn in.
 5. `decide` makes that the window's `DisplayColour`, under the policy:
    the compositor's support, whether the window's frames can be 16-bit float
    (below), the driver, and `SKAERA_HDR`.
+6. A window stays in SDR (`without_hdr`) unless its last frame showed an HDR
+   picture (`Scene::shows_hdr_pictures`: a picture drawn from its
+   tone-mapped frame in an SDR window carries its peak negated, so it's
+   known). An HDR picture coming into view moves the window to HDR after
+   that frame; the last one going moves it back.
 
 All of this is pure logic, tested in `display_colour.rs`.
 

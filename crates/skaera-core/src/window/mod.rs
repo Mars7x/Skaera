@@ -3799,10 +3799,13 @@ impl Window {
         let scale_factor = self.scale_factor();
         let bounds = bounds.scale(scale_factor);
         // An HDR picture's HDR frame in a window drawn in HDR; its 8-bit,
-        // tone-mapped frame everywhere else.
-        let hdr_peak = data
+        // tone-mapped frame everywhere else, its peak negated so the
+        // platform knows an HDR picture is showing
+        // (`Scene::shows_hdr_pictures`).
+        let picture_peak = data
             .hdr_peak()
-            .filter(|_| self.display_colour.hdr && data.hdr_bytes(frame_index).is_some());
+            .filter(|_| data.hdr_bytes(frame_index).is_some());
+        let hdr_peak = picture_peak.filter(|_| self.display_colour.hdr);
         let params = RenderImageParams {
             image_id: data.id,
             frame_index,
@@ -3831,7 +3834,11 @@ impl Window {
 
         self.insert_zoomed(PolychromeSprite {
             order: 0,
-            hdr_peak: hdr_peak.unwrap_or(0.0),
+            hdr_peak: match (hdr_peak, picture_peak) {
+                (Some(peak), _) => peak,
+                (None, Some(peak)) => -peak.max(1.0),
+                (None, None) => 0.0,
+            },
             grayscale,
             bounds,
             content_mask,
@@ -6054,9 +6061,11 @@ mod display_colour_tests {
                     .collect::<Vec<_>>()
             })
         };
-        // SDR: the picture's 8-bit, tone-mapped frame.
+        // SDR: the picture's 8-bit, tone-mapped frame, marked as an HDR
+        // picture's.
         assert_eq!(cx.update(|window, _| window.display_colour()), DisplayColour::SDR);
-        assert_eq!(peaks(cx), [0.0]);
+        assert_eq!(peaks(cx), [-4.0]);
+        assert!(cx.update(|window, _| window.rendered_frame.scene.shows_hdr_pictures()));
 
         // The window moves to an HDR display: observers hear of it once,
         // and the picture draws its HDR frame, with its peak.
@@ -6071,7 +6080,7 @@ mod display_colour_tests {
         assert_eq!(changes.get(), 1);
         cx.simulate_display_colour(DisplayColour::SDR);
         assert_eq!(changes.get(), 2);
-        assert_eq!(peaks(cx), [0.0]);
+        assert_eq!(peaks(cx), [-4.0]);
     }
 
     #[skaera::test]
@@ -6093,5 +6102,6 @@ mod display_colour_tests {
                 .collect()
         });
         assert_eq!(peaks, [0.0]);
+        assert!(!cx.update(|window, _| window.rendered_frame.scene.shows_hdr_pictures()));
     }
 }
