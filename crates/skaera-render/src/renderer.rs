@@ -598,6 +598,8 @@ pub struct BladeRenderer {
     /// SDR frame would hold them (16-bit float, the frame's size), before
     /// the output pass converts it into the frame.
     hdr_scene: Option<(gpu::Texture, gpu::TextureView)>,
+    /// With `SKAERA_MEASUREMENTS`, the frames' times so far.
+    frame_times: Option<FrameTimes>,
 }
 
 impl BladeRenderer {
@@ -691,6 +693,7 @@ impl BladeRenderer {
             frame_count: 0,
             output: OutputColour::Sdr,
             hdr_scene: None,
+            frame_times: skaera_core::measurements_enabled().then(FrameTimes::default),
         })
     }
 
@@ -1203,6 +1206,7 @@ impl BladeRenderer {
         let Some(index) = self.surface.acquire() else {
             return;
         };
+        let started = std::time::Instant::now();
         // Imports no producer has handed over for a while are done
         // on the GPU (it's never more than a frame behind): freed.
         {
@@ -1222,6 +1226,10 @@ impl BladeRenderer {
             }
         }
         self.command_encoder.start();
+        if let Some(times) = self.frame_times.as_mut() {
+            // The GPU's times for this encoder's last frame, now done.
+            times.gpu(self.command_encoder.timings());
+        }
         self.atlas.before_frame(&mut self.command_encoder);
         // Dma-bufs new this frame are imported before any drawing,
         // so their textures can be readied for sampling.
@@ -1523,6 +1531,69 @@ impl BladeRenderer {
             self.surface.finish(index);
         }
         self.last_sync_point = Some(sync_point);
+        if let Some(times) = self.frame_times.as_mut() {
+            times.cpu(started.elapsed());
+        }
+    }
+}
+
+/// With `SKAERA_MEASUREMENTS`, frames' times, printed to standard error
+/// every two seconds of drawing: how long the CPU took to build and submit
+/// each frame (and wait, where it does), and how long the GPU took over
+/// each pass, on average and at worst.
+#[derive(Default)]
+struct FrameTimes {
+    since: Option<std::time::Instant>,
+    frames: u32,
+    cpu: std::time::Duration,
+    cpu_worst: std::time::Duration,
+    gpu_frames: u32,
+    gpu: std::time::Duration,
+    gpu_worst: std::time::Duration,
+    passes: std::collections::BTreeMap<String, std::time::Duration>,
+}
+
+impl FrameTimes {
+    fn gpu(&mut self, timings: &gpu::Timings) {
+        if timings.is_empty() {
+            return;
+        }
+        let mut frame = std::time::Duration::ZERO;
+        for (pass, time) in timings {
+            *self.passes.entry(pass.clone()).or_default() += *time;
+            frame += *time;
+        }
+        self.gpu_frames += 1;
+        self.gpu += frame;
+        self.gpu_worst = self.gpu_worst.max(frame);
+    }
+
+    fn cpu(&mut self, time: std::time::Duration) {
+        let since = *self.since.get_or_insert_with(std::time::Instant::now);
+        self.frames += 1;
+        self.cpu += time;
+        self.cpu_worst = self.cpu_worst.max(time);
+        if since.elapsed() < std::time::Duration::from_secs(2) {
+            return;
+        }
+        let ms = |time: std::time::Duration| time.as_secs_f64() * 1000.;
+        let gpu_frames = self.gpu_frames.max(1);
+        let passes = self
+            .passes
+            .iter()
+            .map(|(pass, time)| format!("{pass} {:.2}", ms(*time) / f64::from(gpu_frames)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        eprintln!(
+            "frames: {} in {:.1} s, cpu {:.2} ms (worst {:.2}), gpu {:.2} ms (worst {:.2}): {passes}",
+            self.frames,
+            since.elapsed().as_secs_f64(),
+            ms(self.cpu) / f64::from(self.frames),
+            ms(self.cpu_worst),
+            ms(self.gpu) / f64::from(gpu_frames),
+            ms(self.gpu_worst),
+        );
+        *self = Self::default();
     }
 }
 

@@ -29,6 +29,9 @@ impl BladeContext {
                     // handed to the compositor as dma-bufs or shared memory.
                     presentation: false,
                     validation: false,
+                    // Each pass timed on the GPU, for `SKAERA_MEASUREMENTS`
+                    // (the renderer's `FrameTimes`).
+                    timing: skaera_core::measurements_enabled(),
                     device_id: device_id_forced.unwrap_or(0),
                     ..Default::default()
                 })
