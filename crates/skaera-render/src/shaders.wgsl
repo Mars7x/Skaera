@@ -974,10 +974,17 @@ fn fs_quad(input: QuadVarying) -> @location(0) vec4<f32> {
         }
 
         // Blend the border on top of the background and then linearly interpolate
-        // between the two as we slide inside the background.
+        // between the two as we slide inside the background. Mixed
+        // premultiplied: mixed straight, a border over a clear fill (a focus
+        // ring, an outline) took the clear fill's black as well as its
+        // alpha, so its inner edge came out as the square of its coverage, a
+        // dark, stepped fringe round every rounded corner.
         let blended_border = over(background_color, border_color);
-        color = mix(background_color, blended_border,
-                    saturate(antialias_threshold - inner_sdf));
+        let mixed = mix(
+            vec4<f32>(background_color.rgb * background_color.a, background_color.a),
+            vec4<f32>(blended_border.rgb * blended_border.a, blended_border.a),
+            saturate(antialias_threshold - inner_sdf));
+        color = vec4<f32>(select(vec3<f32>(0.0), mixed.rgb / mixed.a, mixed.a > 0.0), mixed.a);
     }
 
     return blend_color(color, saturate(antialias_threshold - outer_sdf) * clip);
