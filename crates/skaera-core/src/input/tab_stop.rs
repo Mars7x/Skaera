@@ -237,17 +237,18 @@ impl TabStopMap {
         line: Option<Pixels>,
     ) -> Option<FocusHandle> {
         let from = focused.and_then(|focus| Some((*focus, self.place(focus)?)));
-        let stops = self
-            .reachable()
-            .map(|(handle, place)| (handle, place.bounds));
         let chosen = match from {
-            Some((focus, place)) => spatial::choose(
-                place.bounds,
-                direction,
-                line,
-                stops.filter(|(handle, _)| handle.id != focus),
+            Some((focus, place)) => {
+                let stops: Vec<_> = self
+                    .reachable()
+                    .filter(|(handle, _)| handle.id != focus)
+                    .collect();
+                spatial::toward(place, direction, line, &stops)
+            }
+            None => spatial::first(
+                self.reachable()
+                    .map(|(handle, place)| (handle, place.bounds)),
             ),
-            None => spatial::first(stops),
         };
         chosen.cloned()
     }

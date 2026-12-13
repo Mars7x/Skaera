@@ -2145,7 +2145,10 @@ impl Interactivity {
                     let place = crate::StopPlace {
                         bounds,
                         clip: window.content_mask().bounds,
-                        scrolls: !window.scroll_areas.is_empty(),
+                        area: window
+                            .scroll_areas
+                            .last()
+                            .map(|area| (Rc::as_ptr(&area.offset) as usize, area.bounds)),
                     };
                     window
                         .next_frame
