@@ -2259,6 +2259,7 @@ impl Interactivity {
                                         );
                                         if let Some(section) = section {
                                             window.focus_sections.push(section);
+                                            window.next_frame.tab_stops.begin_section(section);
                                         }
                                         // A scroll area: what's in it can be
                                         // scrolled into view by the keyboard.
