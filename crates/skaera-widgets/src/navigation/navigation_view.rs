@@ -309,7 +309,7 @@ pub fn back_button(
         .build(style)
         .debug_selector(move || selector.to_string());
     match ring {
-        Some(ring) => ring.control(button, ElementId::Name(id), radius::PILL, cx),
+        Some(ring) => ring.control(button, ElementId::Name(id), radius::BUTTON, cx),
         None => button,
     }
 }

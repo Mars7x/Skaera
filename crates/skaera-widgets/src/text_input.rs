@@ -132,7 +132,8 @@ pub struct TextInputStyle {
     /// The caret's colour; else the accent ([`crate::Style::accent`]), as
     /// GNOME's text caret takes it, or the text's without a palette.
     pub caret: Option<Hsla>,
-    /// The selection's colour; else a translucent blue.
+    /// The selection's colour; else the palette's ([`crate::Style::text_selection`]),
+    /// or a translucent blue without one.
     pub selection: Option<Hsla>,
 }
 
@@ -161,6 +162,8 @@ fn blink_at(t: Duration, period: Duration, fade: Duration) -> (f32, Duration, bo
 const CARET_FADE: Duration = Duration::from_millis(150);
 /// How wide the caret is.
 const CARET_WIDTH: f32 = 2.;
+/// A selection's corners.
+const SELECTION_RADIUS: f32 = 5.;
 
 /// What a password field shows for each character.
 const DOT: char = '•';
@@ -1512,17 +1515,23 @@ impl Element for TextElement {
             )
         } else {
             let x = |i| origin_x + line.x_for_index(input.shown(i));
+            // Rounded, so it holds the words rather than cutting a box out
+            // of the field. Inside the line: the field clips what's past it.
             (
-                Some(fill(
-                    pixel_rect(
-                        point(x(selected_range.start), bounds.top()),
-                        point(x(selected_range.end), bounds.bottom()),
-                        scale,
-                    ),
-                    colours
-                        .selection
-                        .unwrap_or_else(|| hsla(212. / 360., 0.75, 0.55, 0.35)),
-                )),
+                Some(
+                    fill(
+                        pixel_rect(
+                            point(x(selected_range.start), bounds.top()),
+                            point(x(selected_range.end), bounds.bottom()),
+                            scale,
+                        ),
+                        colours
+                            .selection
+                            .or_else(|| cx.try_global::<crate::Style>().map(|s| s.text_selection))
+                            .unwrap_or_else(|| hsla(212. / 360., 0.75, 0.55, 0.35)),
+                    )
+                    .corner_radii(px(SELECTION_RADIUS)),
+                ),
                 None,
             )
         };

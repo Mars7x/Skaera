@@ -1257,13 +1257,36 @@ fn band_overlay(config: &Rc<Config>, state: &Shared, style: &Style) -> Option<An
     }
     let on_select = config.on_select.clone()?;
     let (config, state) = (config.clone(), state.clone());
-    let (fill, edge) = (style.accent.opacity(0.18), style.accent);
+    // A light wash of the accent, edged in a lighter accent (a deeper one
+    // on the light palette) and set off by a soft glow round it: edged in
+    // the accent alone, it was lost over the accent's own folders.
+    let edge = if style.light {
+        Hsla {
+            l: style.accent.l * 0.7,
+            ..style.accent
+        }
+    } else {
+        Hsla {
+            l: style.accent.l + (1. - style.accent.l) * 0.45,
+            ..style.accent
+        }
+    };
+    let fill = edge.opacity(0.12);
+    let glow = skaera::black().opacity(if style.light { 0.18 } else { 0.5 });
     let margin = px(config.band_margin);
     Some(
         canvas(
             |_, _, _| {},
             move |bounds, _, window, cx| {
-                paint_band(&config, &state, &on_select, bounds, fill, edge, window, cx)
+                paint_band(
+                    &config,
+                    &state,
+                    &on_select,
+                    bounds,
+                    (fill, edge, glow),
+                    window,
+                    cx,
+                )
             },
         )
         .absolute()
@@ -1275,14 +1298,12 @@ fn band_overlay(config: &Rc<Config>, state: &Shared, style: &Style) -> Option<An
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 fn paint_band(
     config: &Rc<Config>,
     state: &Shared,
     on_select: &OnSelect,
     bounds: Bounds<Pixels>,
-    fill: Hsla,
-    edge: Hsla,
+    (fill, edge, glow): (Hsla, Hsla, Hsla),
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -1344,6 +1365,17 @@ fn paint_band(
             let radius = px(BAND_RADIUS)
                 .min(clipped.size.width / 2.)
                 .min(clipped.size.height / 2.);
+            // Drawn outside it only, as every shadow.
+            window.paint_shadows(
+                clipped,
+                skaera::Corners::all(radius),
+                &[skaera::BoxShadow {
+                    color: glow,
+                    offset: point(px(0.), px(0.)),
+                    blur_radius: px(10.),
+                    spread_radius: px(0.),
+                }],
+            );
             window.paint_quad(quad(
                 clipped,
                 radius,

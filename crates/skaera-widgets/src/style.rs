@@ -81,8 +81,6 @@ pub struct Colours {
     pub success: u32,
     /// A menu over a dialog: a step above the dialog, so it floats.
     pub menu_over_dialog: u32,
-    /// Selected text in fields: 2.1:1 against the field, its text 7:1.
-    pub text_selection: u32,
 }
 
 impl Colours {
@@ -117,7 +115,6 @@ impl Colours {
         destructive_hover: 0xc03228,
         success: 0x26a269,
         menu_over_dialog: 0x232323,
-        text_selection: 0x505050,
     };
 
     /// The light scheme's colours.
@@ -151,7 +148,6 @@ impl Colours {
         destructive_hover: 0xa93226,
         success: 0x26a269,
         menu_over_dialog: 0xffffff,
-        text_selection: 0xc6c6c6,
     };
 
     /// The colours for the light scheme, or the dark.
@@ -415,7 +411,7 @@ impl Style {
             destructive_hover: hsla(c.destructive_hover),
             success: hsla(c.success),
             menu_over_dialog: hsla(c.menu_over_dialog),
-            text_selection: hsla(c.text_selection),
+            text_selection: selection(chosen, light),
             high_contrast: false,
             blurred: false,
         }
@@ -645,6 +641,7 @@ impl Style {
             accent_hover: rgb(blend(chosen, 0xffffff, 0.12)).into(),
             desktop_accent: accent,
             knob_on: rgb(blend(0xffffff, chosen, 0.14)).into(),
+            text_selection: selection(chosen, self.light),
             ..self.clone()
         }
     }
@@ -654,6 +651,12 @@ impl Style {
     pub fn accent_rgb(&self) -> u32 {
         self.desktop_accent
     }
+}
+
+/// Selected text: a wash of the accent, as GNOME's, and the caret's
+/// colour; light enough that the text on it keeps its contrast.
+fn selection(accent: u32, light: bool) -> Hsla {
+    Hsla::from(rgb(accent)).opacity(if light { 0.3 } else { 0.4 })
 }
 
 /// One of the muted accent colours: the desktop's accent hue it stands for
@@ -854,8 +857,9 @@ pub mod radius {
     pub const SHEET: f32 = 20.;
     /// Buttons, fields, switchers and bars, everything that was a pill:
     /// rounded as an alert's answers are (chosen 2026-12-12), GNOME's
-    /// rounded rectangles rather than capsules. What's as wide as it's
-    /// tall (an icon button, an avatar, a dot) stays a circle, [`PILL`].
+    /// rounded rectangles rather than capsules; an icon button is a rounded
+    /// square. A circular button, an avatar and a dot stay circles,
+    /// [`PILL`].
     pub const BUTTON: f32 = 12.;
     /// Round at its ends, a pill (or a circle when it's as wide as it's
     /// tall): drawn clamped to half the shorter side.
