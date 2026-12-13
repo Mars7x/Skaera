@@ -199,7 +199,8 @@ impl Switcher {
                         hover: if chosen { style.selected } else { style.fill },
                         pressed: style.window_button_hover,
                         radius: corners,
-                        spring: false,
+                        // Tabs spring on a press, as a toggle group's do.
+                        spring: true,
                     },
                     style.rim.filter(|_| chosen),
                 ))
