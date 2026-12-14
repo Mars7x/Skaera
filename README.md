@@ -33,8 +33,12 @@ crates/
 examples/         skaera-examples: cargo run -p skaera-examples --example <name>
 vendor/           blade-graphics (Vulkan only), blade-util, blade-macros, kbvm, taffy
 docs/             architecture.md: how the core is laid out and how a frame is made;
-                  images.md, sandboxing.md, hdr.md, widgets.md
+                  images.md, sandboxing.md, hdr.md, widgets.md;
+                  hig.md: how to design an app on Skaera
 ```
+
+[`docs/hig.md`](docs/hig.md) is the Human Interface Guidelines: the design
+rules Aera and Skiff are built to, for any app built on Skaera.
 
 [`docs/architecture.md`](docs/architecture.md) describes the core's folders
 (`app/`, `window/`, `element/`, `layout/`, `text/`, `render/`, `input/`,
