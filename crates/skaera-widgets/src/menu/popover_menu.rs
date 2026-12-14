@@ -50,6 +50,15 @@ fn row_height(touch: bool) -> f32 {
         (text::BODY.line_px().to_f64() as f32 + 14.).max(34.)
     }
 }
+/// How much taller a row is with a subtitle under its label: the
+/// subtitle's line and a little room above it.
+fn subtitle_height() -> f32 {
+    text::CAPTION.line_px().to_f64() as f32 + 2.
+}
+/// An item's row height, with its subtitle if it has one.
+fn item_height(item: &MenuItem, touch: bool) -> f32 {
+    row_height(touch) + item.subtitle.as_ref().map_or(0., |_| subtitle_height())
+}
 /// A separator's height, its line and the room either side.
 const SEPARATOR: f32 = 11.;
 /// A section heading's height.
@@ -476,8 +485,14 @@ pub(crate) fn width(config: &Config, style: &Style, window: &Window) -> f32 {
                             // The detail's box is always there, empty or
                             // not, pushing what follows to the end: the gap
                             // before it counts either way.
+                            // A subtitle sits under the label, so the
+                            // wider of the two counts.
+                            let label = measure(&item.label, body, weight, style, window);
+                            let subtitle = item.subtitle.as_ref().map_or(0., |subtitle| {
+                                measure(subtitle, caption, FontWeight::NORMAL, style, window)
+                            });
                             start
-                                + measure(&item.label, body, weight, style, window)
+                                + label.max(subtitle)
                                 + ROW_GAP
                                 + item.detail.as_ref().map_or(0., |detail| {
                                     measure(
@@ -524,7 +539,8 @@ fn level_height(rows: &[Row<'_>], touch: bool) -> f32 {
         .map(|row| match row {
             Row::Separator => SEPARATOR,
             Row::Heading(_) => heading_height(),
-            _ => row_height(touch),
+            Row::Item(item, _) => item_height(item, touch),
+            Row::Back(_) => row_height(touch),
         })
         .sum::<f32>()
         + 2. * (PADDING + 1.)
@@ -678,7 +694,10 @@ fn draw_row(
     finish: &Finish,
     style: &Style,
 ) -> AnyElement {
-    let height = row_height(config.touch);
+    let height = match row {
+        Row::Item(item, _) => item_height(item, config.touch),
+        _ => row_height(config.touch),
+    };
     match row {
         Row::Separator => div()
             .flex_none()
@@ -765,9 +784,15 @@ fn draw_row(
                     .when_some(item.shortcut.clone(), |row, shortcut| {
                         row.aria_keyboard_shortcut(shortcut_label::spoken(&shortcut))
                     })
-                    .when_some(item.detail.clone(), |row, detail| {
-                        row.aria_description(detail)
-                    })
+                    .when_some(
+                        match (&item.detail, &item.subtitle) {
+                            (Some(detail), Some(subtitle)) => {
+                                Some(SharedString::from(format!("{detail}. {subtitle}")))
+                            }
+                            (detail, subtitle) => detail.clone().or_else(|| subtitle.clone()),
+                        },
+                        |row, description| row.aria_description(description),
+                    )
                     .when(submenu, |row| {
                         row.aria_has_popup(skaera::HasPopup::Menu)
                             .aria_expanded(false)
@@ -782,8 +807,18 @@ fn draw_row(
                         div()
                             .flex_none()
                             .max_w_full()
-                            .truncate()
-                            .child(item.label.clone()),
+                            .flex()
+                            .flex_col()
+                            .child(div().truncate().child(item.label.clone()))
+                            .children(item.subtitle.clone().map(|subtitle| {
+                                div()
+                                    .truncate()
+                                    .text_size(text::CAPTION.px())
+                                    .line_height(text::CAPTION.line_px())
+                                    .font_weight(FontWeight::NORMAL)
+                                    .text_color(style.muted)
+                                    .child(subtitle)
+                            })),
                     )
                     .child(
                         div()

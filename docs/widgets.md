@@ -25,6 +25,8 @@ keyboard.
 | `PreferencesGroup` | `AdwPreferencesGroup` | A list named by its heading, and the heading as a level 2 heading, to jump between groups by. | None of its own. |
 | `ActionRow` | `AdwActionRow`; `selected`, a `GtkListBoxRow` chosen in its list (filled grey) | Named by its title, its subtitle as its description. With `on_click` a button. Otherwise a list item, with its value. Selected when it is. | With `on_click`, a Tab stop that Enter and Space press. |
 | `SwitchRow` | `AdwSwitchRow` | A switch named by its title, on or off, its subtitle as its description. | A Tab stop with `on_toggle`. Enter and Space turn it over (unless `keyboard(false)`). |
+| `ColourRow` | None: GTK's `GtkColorDialogButton` opens a dialog; this keeps the choice in the row | A radio group named by its title, of radio buttons named by each colour's name, the last "A colour of your own". Its sliders, open, are sliders (Hue in degrees, Saturation and Lightness in percent). | Each swatch a Tab stop; Enter and Space choose it. |
+| `SurfaceView` | `GtkGraphicsOffload` holding a `GtkPicture` | A picture named by its label. | None. |
 | `ComboRow` | `AdwComboRow` | A combo box named by its title, its value what's chosen, saying whether its menu is open (`open`) and that it opens a list. | A Tab stop with `on_open`. Enter and Space open the menu (unless `keyboard(false)`). |
 | `EntryRow`, `PasswordEntryRow` | `AdwEntryRow`, `AdwPasswordEntryRow` | A group named by its title (or subtitle) round the `TextInput` it holds, which is named so too, its error (or the Caps Lock warning) as its description, invalid while it has an error. A password row's eye is a toggle button, "Show password". | The field is a Tab stop (unless disabled), with the `TextInput`'s keys. A press anywhere on the field focuses it. The eye isn't a Tab stop. |
 | `ButtonRow` | None: an `AdwActionRow` with a button at its end (libadwaita's `AdwButtonRow` is a row that's all button) | A list item named by its title. Its button says which row it's on, in its description. | The button's. |
@@ -190,7 +192,9 @@ the pointer. `examples/menus.rs` has every one of them.
 
 - **The model** (`Menu`, `MenuItem`), as GTK's `GMenu`: items, each with
   an icon, a shortcut (`"ctrl-n"` or `"Ctrl+N"`, drawn as key caps; the
-  app's keys bind it, not the menu), a quieter detail, a kind (plain,
+  app's keys bind it, not the menu), a quieter detail beside its label, a `subtitle` under it (a second
+  line saying what an action does, "Steam deletes its files": the item
+  grows to hold it, and screen readers hear it as the description), a kind (plain,
   `check` or `radio`), and disabled, destructive (red) or default (bold);
   `section(label, menu)` sets items apart between separators, under a
   heading if it has one; `submenu(item, menu)` opens `menu` in the menu's
@@ -346,6 +350,18 @@ without ids) that describes it, dropped while that isn't drawn, and
 `skaera::widgets::input` holds group d: what's typed, chosen and set.
 `examples/inputs.rs` has every one of them, and narrows to a phone's width.
 
+- **`ColourRow`** (in `preferences`): a colour setting as a row, its
+  swatches round at its end, the chosen one ringed in the accent; the
+  last is a colour of your own, opening hue, saturation and lightness
+  `Scale`s under the row (the app keeps whether they're open,
+  `custom_open` and `on_custom`). A colour matching no swatch shows in
+  that last one, ringed.
+- **`SurfaceView`** (`skaera::widgets::surface_view`): a live frame from
+  another process (a wallpaper engine, a video decoder), shared as a
+  dma-buf and drawn without copying, placed by `Fit::Fit` (all of it,
+  bars where the shapes differ) or `Fit::Fill` (covering the view,
+  cropped); `surface_view::placed` is the arithmetic. It's the app's
+  content, not a control: mark it so for the nothing-custom check.
 - **Fields** (`Entry`, `PasswordEntry`, `SearchEntry`, and the rows
   `EntryRow` and `PasswordEntryRow`): the app's `TextInput`, which it keeps
   and hears as before, in a filled pill (36 points, 40 to touch;
@@ -402,6 +418,11 @@ rows take the width they're given, so they work at a phone's width.
 `examples/collections.rs` has 800 files as a grid, a list and a column
 view, 300 covers in a page that scrolls as a whole, and drag and drop.
 
+- **The current item** (`Item::current`): one item marked as current
+  apart from what's selected (the wallpaper on the desktop, the song
+  playing), with a thin accent ring just outside its corners, inside
+  where the focus ring goes. Only words say what current means, so the
+  app gives them as the item's `description` too.
 - **`ScrolledWindow`**: content scrolling under an overlay `ScrollBar`,
   with a soft shadow along an edge content has scrolled past (the top once
   it's scrolled down, the foot while there's more below; `shadows` turns

@@ -29,9 +29,11 @@
 //! item, with its value. Each row that does something is a Tab stop, and
 //! Enter and Space do it.
 
+pub mod colour;
 pub mod dialog;
 pub(crate) mod rows;
 
+pub use colour::ColourRow;
 pub use dialog::{PageTab, PreferencesDialog, compact, header_height, page_height, sheet_height};
 pub use rows::{
     ActionRow, Anchor, ButtonRow, ComboRow, EntryRow, PasswordEntryRow, SwitchRow, row_value,

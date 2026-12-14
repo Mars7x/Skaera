@@ -784,3 +784,37 @@ fn a_native_popup_is_sized_to_the_level_shown() {
     assert!(sub < root, "{sub} {root}");
     assert!(sub > 0.);
 }
+
+#[test]
+fn a_subtitle_makes_its_item_taller_and_only_its_item() {
+    let config = |subtitled: bool| popover_menu::Config {
+        id: "menu".into(),
+        label: None,
+        menu: Rc::new(
+            Menu::new()
+                .item(MenuItem::new("hide", "Hide from results"))
+                .item(if subtitled {
+                    MenuItem::new("unsubscribe", "Unsubscribe…").subtitle("Steam deletes its files")
+                } else {
+                    MenuItem::new("unsubscribe", "Unsubscribe…")
+                }),
+        ),
+        touch: false,
+        min_width: 200.,
+    };
+    let plain = popover_menu::height(&config(false), &[]);
+    let subtitled = popover_menu::height(&config(true), &[]);
+    // One caption line more, and no more: the plain item keeps its height.
+    let line = crate::style::text::CAPTION.line_px().to_f64() as f32;
+    assert!(
+        (subtitled - plain - (line + 2.)).abs() < 0.5,
+        "{plain} {subtitled}"
+    );
+    // An empty subtitle is none.
+    assert!(
+        MenuItem::new("a", "A")
+            .subtitle("")
+            .subtitle_text()
+            .is_none()
+    );
+}
