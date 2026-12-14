@@ -24,7 +24,7 @@ use crate::style::Style;
 use skaera::collections::FxHashMap;
 use skaera::prelude::*;
 use skaera::{
-    AnyElement, App, BorderStyle, Bounds, DispatchPhase, ElementId, FocusHandle, Hitbox,
+    AnyElement, App, BorderStyle, Bounds, DispatchPhase, Div, ElementId, FocusHandle, Hitbox,
     HitboxBehavior, Hsla, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
     MouseUpEvent, Pixels, Point, ScrollHandle, SharedString, UniformListScrollHandle, Window,
     canvas, div, point, px, quad, transparent_black, uniform_list,
@@ -192,6 +192,7 @@ pub struct Item {
     pub(crate) selected: bool,
     pub(crate) dimmed: bool,
     pub(crate) drop_target: bool,
+    pub(crate) current: bool,
     pub(crate) description: Option<SharedString>,
     /// A column view's cells, laid out by its columns.
     pub(crate) cells: Vec<AnyElement>,
@@ -206,6 +207,7 @@ impl Item {
             selected: false,
             dimmed: false,
             drop_target: false,
+            current: false,
             description: None,
             cells: Vec::new(),
         }
@@ -242,6 +244,16 @@ impl Item {
     /// ring and tint.
     pub fn drop_target(mut self, target: bool) -> Item {
         self.drop_target = target;
+        self
+    }
+
+    /// Whether it's the current one, apart from what's selected (the
+    /// wallpaper on the desktop, the song playing): a thin accent ring just
+    /// outside it, at its corners, whatever the selection. Only the words
+    /// say what current means, so give them with
+    /// [`Item::description`] ("On your desktop"); screen readers hear them.
+    pub fn current(mut self, current: bool) -> Item {
+        self.current = current;
         self
     }
 
@@ -857,6 +869,7 @@ fn item_element(
         selected,
         dimmed,
         drop_target,
+        current,
         description,
         cells,
     } = (config.item)(index, window, cx);
@@ -936,6 +949,9 @@ fn item_element(
         .child(content)
         .when(drop_target, |item| {
             item.child(drop_highlight(config.fill_radius.unwrap_or(12.), style))
+        })
+        .when(current, |item| {
+            item.child(current_ring(config.fill_radius.unwrap_or(12.), style))
         });
     match (config.ring.as_ref(), config.focus.as_ref()) {
         (Some(ring), Some(focus)) if config.cursor == Some(index) => item.child(ring.marker(
@@ -945,6 +961,28 @@ fn item_element(
         )),
         _ => item,
     }
+}
+
+/// How far outside its item the current item's ring sits: clear of its
+/// edge, inside the focus ring (`crate::focus`), which is 3 points out.
+pub(crate) const CURRENT_OFFSET: f32 = 1.;
+/// The current item's ring's width.
+pub(crate) const CURRENT_WIDTH: f32 = 2.;
+
+/// The ring marking the current item ([`Item::current`]): the accent, just
+/// outside its corners of `radius`, over its content.
+pub(crate) fn current_ring(radius: f32, style: &Style) -> Div {
+    let out = -(CURRENT_OFFSET + CURRENT_WIDTH);
+    div()
+        .debug_selector(|| "current-ring".into())
+        .absolute()
+        .top(px(out))
+        .left(px(out))
+        .right(px(out))
+        .bottom(px(out))
+        .rounded(px(radius - out))
+        .border(px(CURRENT_WIDTH))
+        .border_color(style.accent)
 }
 
 /// Paints an item's fill, under its content: lit under the pointer, darker

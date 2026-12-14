@@ -94,6 +94,7 @@ pub mod progress;
 pub mod scrim;
 pub mod shortcut_label;
 pub mod style;
+pub mod surface_view;
 pub mod switch;
 pub mod text_input;
 pub mod toast;
@@ -133,7 +134,7 @@ pub use navigation::{
     ToolbarView, ViewSwitcher, ViewSwitcherBar, ViewSwitcherItem,
 };
 pub use preferences::{
-    ActionRow, ButtonRow, ComboRow, EntryRow, Footnote, PasswordEntryRow, PreferencesDialog,
+    ActionRow, ButtonRow, ColourRow, ComboRow, EntryRow, Footnote, PasswordEntryRow, PreferencesDialog,
     PreferencesGroup, PreferencesPage, SwitchRow,
 };
 pub use level_bar::{LevelBar, LevelSegment, LevelTone};
@@ -141,6 +142,7 @@ pub use progress::{ProgressBar, Spinner};
 pub use scrim::Scrim;
 pub use shortcut_label::ShortcutLabel;
 pub use style::{Style, text};
+pub use surface_view::{Fit, SurfaceView};
 pub use switch::Switch;
 pub use text_input::{TEXT_INPUT_CONTEXT, TextInput, TextInputEvent, TextInputStyle};
 pub use toast::{Toast, ToastOverlay, Toasts};

@@ -90,7 +90,10 @@ impl Render for Files {
                     ],
                 )
                 .selected(selected),
-                _ => Item::new(label.clone(), div().child(label)).selected(selected),
+                // The third is current, whatever's selected.
+                _ => Item::new(label.clone(), div().child(label))
+                    .selected(selected)
+                    .current(index == 2),
             }
         });
         let names = self.names.clone();
@@ -903,3 +906,22 @@ fn an_uneven_lazy_list_scrolls_steadily(cx: &mut TestAppContext) {
     scrolls_steadily(cx, 8).unwrap();
 }
 
+#[skaera::test]
+fn the_current_item_is_ringed_whatever_is_selected(cx: &mut TestAppContext) {
+    let (files, window) = open(cx, Shown::Grid, 8, false);
+    let ring = window
+        .debug_bounds("current-ring")
+        .expect("the current item's ring");
+    let middle = item_at(window, &files, 2);
+    assert!(ring.contains(&middle), "{ring:?} round {middle:?}");
+    // Just outside the item: a cell and a little more.
+    let out = view::CURRENT_OFFSET + view::CURRENT_WIDTH;
+    assert!(
+        (ring.size.width.to_f64() as f32 - (CELL + 2. * out)).abs() < 0.5,
+        "{ring:?}"
+    );
+    // Selecting another leaves it where it was.
+    click_item(window, &files, 5, Modifiers::default());
+    assert_eq!(chosen(window, &files), vec![5]);
+    assert_eq!(window.debug_bounds("current-ring"), Some(ring));
+}

@@ -35,6 +35,7 @@ pub struct MenuItem {
     pub(crate) icon: Option<SharedString>,
     pub(crate) shortcut: Option<SharedString>,
     pub(crate) detail: Option<SharedString>,
+    pub(crate) subtitle: Option<SharedString>,
     pub(crate) kind: ItemKind,
     pub(crate) disabled: bool,
     pub(crate) destructive: bool,
@@ -52,6 +53,7 @@ impl MenuItem {
             icon: None,
             shortcut: None,
             detail: None,
+            subtitle: None,
             kind: ItemKind::Plain,
             disabled: false,
             destructive: false,
@@ -94,6 +96,16 @@ impl MenuItem {
     /// room left on a drive.
     pub fn detail(mut self, detail: impl Into<SharedString>) -> Self {
         self.detail = Some(detail.into());
+        self
+    }
+
+    /// A second, quieter line under its label, saying what it does
+    /// ("Steam deletes its files"): the item grows to hold it. Unlike
+    /// [`MenuItem::detail`], the few words beside a label, it's for an
+    /// action whose result isn't plain from its name.
+    pub fn subtitle(mut self, subtitle: impl Into<SharedString>) -> Self {
+        let subtitle = subtitle.into();
+        self.subtitle = (!subtitle.is_empty()).then_some(subtitle);
         self
     }
 
@@ -150,6 +162,11 @@ impl MenuItem {
     /// Its quieter words after its label.
     pub fn detail_text(&self) -> Option<&SharedString> {
         self.detail.as_ref()
+    }
+
+    /// Its line under its label.
+    pub fn subtitle_text(&self) -> Option<&SharedString> {
+        self.subtitle.as_ref()
     }
 }
 

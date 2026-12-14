@@ -244,6 +244,8 @@ else. A highlight or a focus ring follows its control's own corners.
   ("Frame rate overlay", with MangoHud in the small print).
 - Many items are `ListView`, `GridView` or `ColumnView`: windowed, so only
   what's on screen is built. A selected item is filled grey, in place.
+- Mark what's current (the wallpaper on the desktop) with
+  `Item::current`, apart from selection, and say it in words too.
 - A grid of pictures with `fill(None)` draws its own look: Skiff's covers
   lift 3 points under the pointer (`collections::lift`) and carry no
   buttons or marks.
@@ -258,6 +260,9 @@ else. A highlight or a focus ring follows its control's own corners.
   with no arrow, at least 8 points from the window's edge, above when
   there's no room below. It's as wide as its longest row, 200 to 420
   points.
+- An action whose result isn't plain from its name gets a `subtitle`, a
+  second line saying what happens ("Steam deletes its files"). Keep
+  `detail` for the few words beside a label.
 - Group items into sections between separators. A current choice is a
   radio item; an on/off option a check item. The default action may be
   bold, a destructive one red.
