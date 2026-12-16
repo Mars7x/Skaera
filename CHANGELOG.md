@@ -2,249 +2,194 @@
 
 ## 0.1.0 (2026-12-16)
 
-The first release. Skaera is a UI toolkit for Linux Wayland and the widget
-set Skiff and Aera share. It began as a fork of Zed's GPUI 0.2.2 (tagged
-`upstream/gpui-0.2.2`, the first commit) and is now its own project. This
-entry is everything that differs from GPUI 0.2.2;
-`git log upstream/gpui-0.2.2..v0.1.0` has each change as its own commit.
+The first release of Skaera, a UI toolkit for Linux Wayland and the widget
+set that Skiff and Aera share.
 
-### Platform: Linux Wayland only
+Skaera started as a fork of Zed's GPUI 0.2.2 and is now its own project.
+These notes list everything that differs from GPUI 0.2.2. Every change is
+also its own commit: `git log upstream/gpui-0.2.2..v0.1.0`.
 
-- **Removed:**
-  - macOS, Windows and X11 platforms
-  - the Metal renderer, and blade-graphics' Metal, WebGL and GLES backends
-  - screen capture (`scap`)
-  - the HTTP client, `stacksafe` and the inspector
-  - Zed's leftovers for other platforms
+### Removed
 
-  The headless client stays, for `Application::headless` and for running
-  without a display.
-- **Pure Rust:**
-  - The Wayland protocol backend.
-  - The keyboard, through kbvm instead of libxkbcommon.
-  - Fonts, matched without font-kit.
+Skaera runs on Linux Wayland only, so everything for other systems is gone:
 
-  A built app links only libc; Vulkan is loaded at run time.
+- **Platforms:**
+  - macOS, Windows and X11
+  - Android and the web (wasm), which came through blade-graphics' GLES
+    and EGL backend
+  - FreeBSD code paths
+- **Rendering:** the Metal renderer, blade-graphics' Metal and GLES
+  backends, and screen capture (`scap`).
+- **macOS-only pieces:** the Surface element, YCbCr video frames, title bar
+  options such as traffic-light position, and `App::window_stack` and
+  `App::app_path`.
+- **Cargo features:** `x11`, `macos-blade`, `screen-capture`,
+  `windows-manifest` and `runtime_shaders`.
+
+Skaera also no longer depends on:
+
+- **Networking:** the HTTP client, which took reqwest, rustls and ring with
+  it. Images load from files and bundled assets only, and
+  `App::http_client` is gone.
+- **Native libraries:** font-kit, with FreeType and fontconfig (fonts are
+  matched in Rust), and libxkbcommon (the keyboard uses kbvm). A built app
+  links only libc, and Vulkan is loaded when it starts.
+- **Zed-only tools:**
+  - `stacksafe`
+  - the inspector
+  - action schemas
+  - Zed's `perf`, `util_macros` and `semantic_version` crates
+  - the `.ZedSans` and `.ZedMono` font names
+  - GPUI's own examples
+
+### New name and layout
+
+- **Names:** GPUI is now **Skaera**. Apps depend on one crate, `skaera`,
+  which includes the widgets as `skaera::widgets`.
+- **Crates behind it:**
+  - `skaera-core`: the toolkit, with Zed's helper crates folded in
+  - `skaera-wayland`: the platform
+  - `skaera-render`: the Vulkan renderer
+  - `skaera-decode`: picture decoding
+  - `skaera-macros`
+  - `skaera-widgets`
+- **Third-party code** Skaera changes lives in `vendor/`: blade, kbvm and
+  taffy, each with a `PATCHES.md`.
+- **Startup:** apps start with `skaera::sandbox::dispatch()` and then
+  `skaera::Application::new()`.
+
+### Wayland
+
+- **Pure Rust:** the Wayland protocol code is now pure Rust.
 - **Frames:**
-  - Frames reach the compositor as dma-bufs in the GPU's own tiled layout,
-    handed over with a sync file rather than waiting on the GPU.
-  - `wl_shm` is the fallback where dma-bufs can't be used.
-  - The compositor is told only the rectangles that changed.
-  - An idle window asks the compositor for nothing: no frame callbacks and
-    no commits until something changes.
-  - A suspended (hidden) window draws nothing.
-  - A window keeps drawing when the compositor withholds frame callbacks.
-- **Windows and popups:**
-  - Popups are native `xdg_popup`s, placed by `WindowOptions::popup_anchor`.
-  - Toplevels get their app id and title at creation.
-  - The input region is the window plus a resize band.
-  - `Window` comes forward with an `xdg_activation` token another program
-    hands over, and the launcher's startup notification completes.
-- **Monitors:** scale, resolution and refresh changes after startup reach
-  windows, and unplugged monitors go away.
-- **Drag and drop and clipboard:**
-  - Native file drag and drop, offering Copy and Move.
-  - Offers are accepted or declined live, and an app can draw its own drag
-    image.
-  - The clipboard writes without blocking, reads byte-exact text within
-    limits, and never panics on a full socket.
-- **Input:** touchscreens work as a pointer.
-- **Desktop settings, through the portal:**
-  - the colour scheme, from the first frame
-  - reduced motion
-  - the caret blink
-  - the interface font
-
-  Links open only through the portal.
-- **HDR:** Wayland colour management and 16-bit output. A window is drawn
-  in HDR only while it shows an HDR picture; the interface itself stays
-  plain sRGB. Apps can read the display's brightness (`docs/hdr.md`).
-- **No GPU:** without Vulkan, or after losing the GPU, the app stops with a
-  plain message rather than panicking or hanging.
+  - They go to the compositor as GPU buffers (dma-bufs) in the GPU's own
+    memory layout, without waiting for the GPU to finish. Shared memory is
+    the fallback.
+  - Only the parts of a window that changed are sent.
+  - A window that isn't changing uses no CPU, and a hidden window doesn't
+    draw.
+- **Popups and menus** are real Wayland popups, placed where the app asks.
+- **Drag and drop:** files drag in and out with copy or move, and apps can
+  draw their own drag image.
+- **Clipboard:** copying and pasting no longer stall or crash when the
+  compositor is busy.
+- **Touch:** touchscreens work as a pointer.
+- **Monitors:** changes and unplugging are followed while the app runs.
+- **Launching:** windows can be raised with an activation token, and the
+  launcher's busy cursor ends when the app is ready.
+- **Desktop settings:** the light or dark style, reduced motion, caret
+  blink and interface font come from the desktop. Links open through the
+  desktop.
+- **HDR:** on an HDR screen, HDR pictures show in HDR while the rest of the
+  window stays normal.
+- **No GPU:** without a working GPU, the app exits with a clear message
+  instead of crashing or freezing.
 
 ### Drawing
 
-- **Vulkan through Blade only**, with the renderer in its own crate.
-- **New effects:**
-  - Backdrop blur (frosted glass), without banding, with a switch to turn
-    it off (`style::allow_blur`).
-  - Soft text shadows.
-  - Box shadows drawn only outside their element.
-- **Masks and shapes:**
-  - Rounded content masks whose corners keep their curve when cut.
-  - Path gradients that span the whole path.
-  - Paths blended over what's under them.
-- **Embedding:** `SurfaceView` draws another process's live dma-buf frames,
-  clipped to rounded masks.
-- **Sharper edges:**
-  - The far edges of quads and images are antialiased.
-  - Sprites sample only their own atlas tile.
-  - Borders mix into their fill premultiplied.
-  - SVG icons are rasterized at their exact device-pixel size.
-  - Moving things move by whole pixels.
-- **Zoom:** `Window::with_element_zoom` scales a layer about its centre.
-- **Memory:**
-  - Windows share one sprite atlas.
-  - Removing a picture frees its tile.
-  - Path textures are made only when a path is drawn.
-  - Resizing reallocates frames in 128-pixel steps.
-  - Upload buffers give memory back.
-- **Debugging aids:**
-  - `SKAERA_DUMP_FRAMES` writes each window's newest frame to a PNG.
-  - `SKAERA_WINDOW_SIZE` opens windows at a given size.
-  - `SKAERA_MEASUREMENTS` prints CPU and GPU times per frame.
+- **Renderer:** Vulkan only, through Blade.
+- **Effects:** frosted-glass blur behind windows and dialogs, which can be
+  turned off; soft text shadows; and box shadows only outside their box.
+- **Rounded corners:** they clip content cleanly, even when cut by
+  scrolling.
+- **Sharpness:**
+  - Edges are smoother.
+  - Icons are drawn at their exact pixel size.
+  - Moving things land on whole pixels, so text doesn't shimmer.
+- **Embedding:** `SurfaceView` shows another program's live window inside
+  yours.
+- **Zoom:** `Window::with_element_zoom` scales part of the window about its
+  centre, used for dialog animations.
+- **Memory:** windows share one texture cache, and GPU memory is freed when
+  it's no longer needed.
+- **Debugging:**
+  - `SKAERA_DUMP_FRAMES` saves each frame as a PNG.
+  - `SKAERA_WINDOW_SIZE` opens windows at a set size.
+  - `SKAERA_MEASUREMENTS` prints how long frames take.
 
 ### Text
 
-- **Shaping:**
-  - cosmic-text 0.19 shapes text, with Inter as the bundled design font.
-  - Text is drawn as GTK draws it.
-  - libadwaita's title levels are in the type scale.
-- **Font selection:**
-  - `.SystemUIFont` is the desktop's interface font.
-  - `Font::fallbacks` is honoured.
-  - Colour emoji work in any colour font.
-- **Layout:**
-  - Text is laid out for the window's scale, so letters sit evenly at
-    fractional scales.
-  - Lines wrap by Unicode's rules (UAX #14) in every script.
-  - Caret placement and hit testing work in right-to-left text.
-- **Truncation:** truncated lines keep their runs and are cached per width.
-- **Speed:** shaped words are reused across lines and frames.
+- **Fonts:**
+  - Text is shaped by cosmic-text, with Inter included as the design font,
+    and drawn the way GTK draws it.
+  - The default interface font is the desktop's.
+  - Fallback fonts are honoured, and colour emoji work in any colour emoji
+    font.
+- **Wrapping:** lines wrap correctly in every language.
+- **Right-to-left:** the caret and clicking work in right-to-left text.
+- **Scaling:** letters are evenly spaced at fractional scales such as 150%.
+- **Shortened text:** long text cut with "…" keeps its styling.
 
 ### Pictures
 
-- **A shared loader:** `img()` decodes at the size shown, off the main
-  thread, with a cache that keeps to a memory budget (`docs/images.md`).
-- **Sandboxed decoding (`skaera-decode`):**
-  - Pictures from outside the app decode in sandboxed worker processes:
-    seccomp, Landlock, `no_new_privs`, resource limits, a cleared
-    environment and one source per worker (`docs/sandboxing.md`).
-  - A release build that doesn't call `sandbox::dispatch()` refuses them.
-- **Formats:**
-  - PNG, JPEG, WebP, GIF, SVG, Windows icons, and JPEG XL (through jxl-rs).
-  - HDR JPEG XL and PNG.
-  - The `image` crate is built with only the formats used.
+- **Loading:** pictures load off the main thread at the size they're shown,
+  within a memory budget.
+- **Safety:** pictures from outside the app are decoded in locked-down
+  helper processes, so a malicious file can't take over the app
+  (`docs/sandboxing.md`).
+- **Formats:** PNG, JPEG, WebP, GIF, SVG, Windows icons and JPEG XL,
+  including HDR JPEG XL and PNG.
 
-### Layout, scrolling and motion
+### Scrolling, motion and layout
 
-- **Layout:** it's kept from one frame to the next; a changed text keeps
-  its nodes and its ancestors'.
-- **Scrolling:**
-  - Mouse-wheel notches glide.
-  - Touchpads fling.
-  - Scrolling settles over 240 ms, on whole device pixels.
-  - Scroll shadows fall from a scrolled area's edges.
-  - `div` gains `capture_scroll_wheel`.
-- **Motion:** one motion clock drives scrolling, animations and widgets,
-  following the desktop's reduced-motion setting. Off-screen animations
-  idle.
+- **Scrolling:** mouse wheels glide, touchpads fling, scrolling settles
+  smoothly, and shadows show at a scrolled edge.
+- **Motion:** one clock drives all motion, follows the desktop's
+  reduced-motion setting, and stops when nothing is moving or visible.
+- **Layout:** it's kept between frames, so only what changed is laid out
+  again.
 
-### Accessibility, focus and keys
+### Accessibility and keyboard
 
-- **AccessKit (backported from GPUI):**
-  - Widgets use libadwaita's names.
-  - The screen reader gets only the nodes that changed.
-  - Cached views keep their nodes.
-  - Fields give their text, caret and selection (`aria_text`, `A11yText`).
-- **Arrow keys:** they move the focus by where things are on screen
-  (`Window::focus_toward`), keeping to the pane they're in, ready for a
-  controller's d-pad.
-- **Tab:** moves between focus sections in the order they're painted.
+- **Screen readers:** they work through AccessKit, with widgets named as in
+  libadwaita. Text fields report their text, caret and selection.
+- **Arrow keys:** they move focus to what's next on screen, staying in the
+  pane you're in (ready for game-controller d-pads).
+- **Tab:** it moves between parts of the window in a sensible order.
 
-### Widgets (`skaera-widgets`, as `skaera::widgets`)
+### Widgets
 
-libadwaita-style, following the Human Interface Guidelines in `docs/hig.md`:
+A libadwaita-style widget set, following the design rules in `docs/hig.md`:
 
-- **Navigation:**
-  - ToolbarView, NavigationView, split views and view switchers
-  - Sidebar, Clamp, PathBar and ActionBar
-  - HeaderBar
-  - adapting to phone widths
-- **Menus:** PopoverMenu (with native context popups), MenuButton,
-  SplitButton, Popover and ShortcutLabel.
-- **Inputs:**
-  - Button (with `pill`), TextInput, Entry, PasswordEntry, SearchBar (with
-    `SearchDelay`)
-  - CheckButton and rows, Switch, ToggleGroup (with `round`), LinkButton
-  - SpinButton, Scale, ExpanderRow
-- **Collections:**
-  - ScrolledWindow with kinetic scrolling and an opt-in keyboard
-  - windowed ListView, GridView and ColumnView, with selection
-  - drag-and-drop visuals and lazy rows
-- **Dialogs:**
-  - Dialog, AlertDialog, ShortcutsDialog and the Preferences dialog (with
-    ColourRow)
-  - bottom sheets on phones
-  - an About window
-- **Feedback:**
-  - Toast, Banner, Tooltip, StatusPage, ProgressRow, StatusIndicator,
-    LevelBar
-  - Avatar, Badge and Tag
+- **Windows and navigation:**
+  - header bar, toolbar view, navigation view, split views
+  - sidebar, view switcher, path bar, action bar, clamp
+  - layouts that adapt to phone widths
+- **Buttons and inputs:**
+  - buttons, menu and split buttons, switches, toggle groups, check
+    buttons, link buttons
+  - text entries, password entries, search bars, spin buttons, sliders,
+    expander rows
+- **Lists:** scrolled windows with kinetic scrolling, list, grid and column
+  views with selection and drag and drop, and lazy lists for long content.
+- **Menus and popovers:** popover menus, context menus and keyboard
+  shortcut labels.
+- **Dialogs:** dialogs, alerts, a shortcuts dialog, a preferences dialog
+  with a colour picker row, and an About window. On phones they become
+  bottom sheets.
+- **Feedback:** toasts, banners, tooltips, status pages, progress rows,
+  level bars, status indicators, avatars, badges and tags.
 
-### Faster and lighter
+### Bugs fixed from GPUI 0.2.2
 
-The same program on this release, on Skaera just before its pre-release
-review, and on GPUI 0.2.2: release builds in a headless sway (1920×1080) on
-an AMD GPU (radv), several runs each.
+- A dashed line with a zero-length dash no longer freezes the app.
+- Removing an image from the texture cache no longer crashes.
+- A missing fallback font no longer crashes.
+- Clicks no longer go to stale handlers when a click causes a redraw.
 
-| | GPUI 0.2.2 | Skaera before review | 0.1.0 |
-| --- | --- | --- | --- |
-| CPU per frame, 1,500 changing text cells | 43.2 ms | 31.7 ms | 25.8 ms |
-| Frames a second, same | 23 | 31 | 38 |
-| CPU per frame, 200 cells (display-paced) | 5.3 ms | 3.95 ms | 2.67 ms |
-| CPU while idle | 3.8 ms/s | 3.3 ms/s | 0 |
-| First frame | 63 ms | 37 ms | 34 ms |
-| Memory, 1,500 cells | 116 MB | 131 MB | 121 MB |
+### For developers
 
-Besides what's above:
-- **Element ids** are an 8-byte hash rather than a path of up to 32 ids.
-- **The scene keeps each primitive once.**
-- **Pipelines and fonts:** GPU pipelines are made lazily, and fonts and
-  portal settings load alongside the GPU's start.
-- **Lazy lists** build only what's near the screen.
-- **Release builds** use thin LTO and one codegen unit.
-
-### Fixed from GPUI 0.2.2
-
-- A dash array of zero or negative lengths no longer loops forever.
-- The texture atlas no longer panics on a removed texture's pending
-  uploads, nor destroys a texture a frame in flight reads.
-- A missing fallback font no longer panics, and `line_clamp(0)` no longer
-  underflows.
-- Mouse listeners are no longer overwritten when a listener draws a frame.
-
-### Project
-
-- **Crates:**
-  - `skaera` is the crate apps depend on.
-  - `skaera-core` (with Zed's helper crates folded in), `skaera-wayland`,
-    `skaera-render`, `skaera-decode`, `skaera-macros` and `skaera-widgets`
-    sit behind it.
-  - Third-party code with our patches is in `vendor/`, each crate with a
-    `PATCHES.md`.
-- **Macros:** they give spanned compile errors, with compile-fail tests.
-- **Builds:** CI on GitHub Actions (clippy with `-D warnings`, tests), and
-  `rust-version = "1.100"`.
-- **Docs:** `docs/` has the architecture, the HIG, and pictures,
-  sandboxing, HDR and widget references. `ROADMAP.md` lists what isn't done
-  yet.
-
-### API changes from GPUI 0.2.2
-
-- **Renamed:**
+- **Performance:** Skaera draws the same scene with about 40% less CPU than
+  GPUI 0.2.2, and an idle window uses none.
+- **Docs:** `docs/` explains the architecture, design guidelines, pictures,
+  sandboxing, HDR and widgets. `ROADMAP.md` lists what's planned.
+- **Checks:**
+  - CI runs clippy and the tests on every push.
+  - The minimum Rust version is 1.100.
+  - Macro mistakes give clear compile errors.
+- **API changes from GPUI:**
   - `gpui` is `skaera`.
-  - `gpui::platform` is `skaera::platform`.
-  - `gpui_macros` is `skaera-macros`.
-- **Entry point:** apps call `skaera::sandbox::dispatch()` first in `main`,
-  then `skaera::Application::new()`.
-- **Changed signatures:**
-  - `Application::on_open_urls` and `on_reopen` take and return the app.
-  - `PlatformWindow::completed_frame` takes `wants_another`.
-  - `PlatformWindow::a11y_tree_update` takes an `A11yUpdate`.
-- **`GlobalElementId`** is a hash and no longer derefs to its path.
-- **Removed:**
-  - `App::window_stack` and `App::app_path`
-  - `TitlebarOptions`' macOS fields
-  - the Zed font aliases (`.ZedSans`, `.ZedMono`)
-  - action schemas and the inspector
+  - `Application::on_open_urls` and `on_reopen` return the app.
+  - `GlobalElementId` is a hash.
+  - Platform code implements `completed_frame(wants_another)` and receives
+    an `A11yUpdate`.
