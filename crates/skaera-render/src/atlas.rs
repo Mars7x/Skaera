@@ -471,7 +471,6 @@ mod tests {
             // Glyph ids aren't made outside the core; one is enough here.
             glyph_id: unsafe { std::mem::transmute::<u32, GlyphId>(0) },
             font_size: px(10.),
-            subpixel_variant: Point::default(),
             scale_factor: 1.,
             is_emoji: false,
         })
