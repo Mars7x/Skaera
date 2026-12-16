@@ -63,6 +63,9 @@ impl BladeAtlas {
                 memory: gpu::Memory::Upload,
                 min_chunk_size: 0x10000,
                 alignment: 64, // Vulkan `optimalBufferCopyOffsetAlignment` on Intel XE
+                // A picture is uploaded once: its staging isn't kept after.
+                dedicated_size: 0x100000,
+                max_idle_flushes: 120,
             }),
             storage: BladeAtlasStorage::default(),
             tiles_by_key: Default::default(),
@@ -86,6 +89,10 @@ impl BladeAtlas {
     pub fn after_frame(&self, sync_point: &gpu::SyncPoint) {
         let mut lock = self.0.lock();
         lock.upload_belt.flush(sync_point);
+        let BladeAtlasState {
+            gpu, upload_belt, ..
+        } = &mut *lock;
+        upload_belt.trim(gpu);
         // Textures emptied before this submission: every frame that may
         // sample them is done by its sync point.
         for (_, retired_at) in &mut lock.retired {

@@ -17,3 +17,15 @@ trimmed"), so nothing comes from blade on crates.io.
   `publish = false`. Upstream's `log` dependency is left out, as `src/`
   never uses it.
 - Upstream's `README.md` and `Cargo.lock` are not included.
+
+**The belt gives memory back** (`src/belt.rs`). Upstream's `BufferBelt`
+only ever grows: every chunk it makes is kept for the belt's life, a
+one-off upload of a large picture included.
+- `BufferBeltDescriptor::dedicated_size`: an allocation bigger than this
+  gets a buffer of its own, destroyed once the GPU is past the sync point
+  it was flushed with, rather than kept as a chunk (0 for none).
+- `BufferBeltDescriptor::max_idle_flushes`: `BufferBelt::trim` destroys
+  free chunks unused for this many flushes (0 keeps them). Each chunk
+  remembers the flush it was last used in.
+- `BufferBelt::trim(&mut self, gpu)` does both; call it after `flush`.
+- A test (`belt::tests`) on a GPU where there is one.
