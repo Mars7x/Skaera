@@ -754,6 +754,34 @@ fn a_spin_button_takes_keys_typing_and_the_wheel(cx: &mut TestAppContext) {
     view.read_with(window, |form, _| assert_eq!(form.downloads, 6.));
 }
 
+/// A number typed is set on leaving, as on Enter; Enter on what isn't a
+/// number keeps it, marked invalid, and leaving puts the value back.
+#[skaera::test]
+fn a_spin_button_sets_what_was_typed_on_leaving(cx: &mut TestAppContext) {
+    let (view, window) = form(cx, 600., false);
+    focus_on(window, Role::SpinButton, "Downloads at once");
+    window.simulate_keystrokes("6");
+    window.update(|window, _| window.blur());
+    window.run_until_parked();
+    window.update(|window, _| window.refresh());
+    window.run_until_parked();
+    view.read_with(window, |form, _| assert_eq!(form.downloads, 6.));
+    focus_on(window, Role::SpinButton, "Downloads at once");
+    window.simulate_keystrokes("- . enter");
+    let nodes = window.a11y_tree();
+    assert!(find(&nodes, Role::SpinButton, "Downloads at once").invalid().is_some());
+    view.read_with(window, |form, _| assert_eq!(form.downloads, 6.));
+    window.update(|window, _| window.blur());
+    window.run_until_parked();
+    window.update(|window, _| window.refresh());
+    window.run_until_parked();
+    view.read_with(window, |form, _| assert_eq!(form.downloads, 6.));
+    let nodes = window.a11y_tree();
+    let spin = find(&nodes, Role::SpinButton, "Downloads at once");
+    assert!(spin.invalid().is_none());
+    assert_eq!(spin.value(), Some("6"));
+}
+
 #[skaera::test]
 fn the_wheel_leaves_a_spin_button_without_the_keyboard_alone(cx: &mut TestAppContext) {
     let (view, window) = form(cx, 600., false);
