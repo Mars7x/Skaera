@@ -12,7 +12,10 @@
 //! once.
 //!
 //! Screen readers hear only its content; the keyboard scrolls it by
-//! moving through what's in it.
+//! moving through what's in it. Content with nothing to move through (a
+//! page of text, a picture) is given a focus handle
+//! ([`ScrolledWindow::keyboard`]): the area is then a Tab stop that the
+//! arrows, Page Up and Page Down, Home and End scroll.
 //!
 //! The area holds children laid out in a column ([`ScrolledWindow::child`]),
 //! or a list that scrolls itself ([`ScrolledWindow::list`]: a
@@ -23,11 +26,37 @@ use super::scrollbar::{ScrollBar, Scrolled};
 use crate::style::Style;
 use skaera::prelude::*;
 use skaera::{
-    AnyElement, App, Div, ElementId, ScrollHandle, SharedString, Stateful, Window, div, px,
+    AnyElement, App, Div, ElementId, FocusHandle, ScrollHandle, SharedString, Stateful, Window,
+    div, point, px,
 };
 
 /// How tall an edge's shadow is.
 pub const SHADOW_HEIGHT: f32 = 14.;
+/// How far an arrow scrolls an area that has the keyboard.
+pub const ARROW_STEP: f32 = 40.;
+/// How much of the area Page Up and Page Down scroll it, so a line of what
+/// was shown stays in sight.
+pub const PAGE_SHARE: f32 = 0.9;
+
+/// Where a key on an area that has the keyboard scrolls it to (0 at the
+/// top, negative scrolled down), from `offset`, for an area `viewport`
+/// tall that scrolls `range`; `None` for a key it leaves alone, or one that
+/// can't scroll it further that way (an arrow there goes on, to the next
+/// control that way).
+pub fn key_offset(key: &str, offset: f32, viewport: f32, range: f32) -> Option<f32> {
+    let page = (viewport * PAGE_SHARE).max(ARROW_STEP);
+    let to = match key {
+        "up" => offset + ARROW_STEP,
+        "down" => offset - ARROW_STEP,
+        "pageup" => offset + page,
+        "pagedown" | "space" => offset - page,
+        "home" => 0.,
+        "end" => -range,
+        _ => return None,
+    }
+    .clamp(-range.max(0.), 0.);
+    ((to - offset).abs() > 0.5).then_some(to)
+}
 
 enum Content {
     /// Children of the area, which scrolls them.
@@ -46,6 +75,7 @@ pub struct ScrolledWindow {
     shadows: (bool, bool),
     horizontal: bool,
     palette: Option<Style>,
+    focus: Option<FocusHandle>,
 }
 
 impl ScrolledWindow {
@@ -62,6 +92,7 @@ impl ScrolledWindow {
             shadows: (true, true),
             horizontal: false,
             palette: None,
+            focus: None,
         }
     }
 
@@ -102,6 +133,15 @@ impl ScrolledWindow {
         self
     }
 
+    /// Takes the keyboard with `focus` (the view keeps it), for content
+    /// with nothing of its own the keyboard can move to: the area is a Tab
+    /// stop, and the arrows, Page Up and Page Down (and Space), Home and
+    /// End scroll it while it has the keyboard itself.
+    pub fn keyboard(mut self, focus: &FocusHandle) -> Self {
+        self.focus = Some(focus.clone());
+        self
+    }
+
     /// Draws it in this palette rather than the window's.
     pub fn palette(mut self, style: &Style) -> Self {
         self.palette = Some(style.clone());
@@ -118,6 +158,7 @@ impl ScrolledWindow {
             shadows: (top, bottom),
             horizontal,
             palette,
+            focus,
         } = self;
         let style = palette.as_ref().unwrap_or(style);
         let part = |name: &str| SharedString::from(format!("{id}-{name}"));
@@ -156,7 +197,28 @@ impl ScrolledWindow {
             .when(bottom, |area| {
                 area.child(edge("bottom-shadow", skaera::ShadowEdge::Bottom).bottom_0())
             })
-            .children(bar.overlay(scroll, part("scrollbar"), style))
+            .children(bar.overlay(scroll.clone(), part("scrollbar"), style))
+            .when_some(focus, |area, focus| {
+                let own = focus.clone();
+                area.track_focus(&focus.tab_stop(true))
+                    .on_key_down(move |event, window, cx| {
+                        let keys = &event.keystroke;
+                        if !own.is_focused(window) || keys.modifiers.modified() {
+                            return;
+                        }
+                        let (offset, viewport, range) = (
+                            Scrolled::offset(&scroll),
+                            scroll.viewport(),
+                            Scrolled::range(&scroll),
+                        );
+                        if let Some(to) = key_offset(&keys.key, offset, viewport, range) {
+                            cx.stop_propagation();
+                            let at = scroll.offset();
+                            scroll.glide_to(point(at.x, px(to)));
+                            window.refresh();
+                        }
+                    })
+            })
     }
 }
 
