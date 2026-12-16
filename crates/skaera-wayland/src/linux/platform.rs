@@ -454,17 +454,46 @@ pub(crate) fn get_xkb_compose_state() -> Option<xkb::Compose> {
     xkb::Compose::from_locale()
 }
 
-pub(crate) unsafe fn read_fd(fd: filedescriptor::FileDescriptor) -> Result<Vec<u8>> {
+/// How long a transfer may go without data before it's given up: for one
+/// read on the UI thread (a paste), not long, so a source that never
+/// answers stalls the app only briefly; and in all.
+#[derive(Clone, Copy)]
+pub(crate) struct ReadLimits {
+    pub stall: std::time::Duration,
+    pub total: std::time::Duration,
+}
+
+impl ReadLimits {
+    /// A paste, read on the UI thread.
+    pub const PASTE: Self = Self {
+        stall: std::time::Duration::from_millis(300),
+        total: std::time::Duration::from_secs(2),
+    };
+    /// A read on a background thread (a drag's file list).
+    pub const BACKGROUND: Self = Self {
+        stall: std::time::Duration::from_secs(2),
+        total: std::time::Duration::from_secs(10),
+    };
+}
+
+/// Reads `fd` to its end, waiting in `poll` (not spinning) for data, within
+/// `limits`.
+pub(crate) unsafe fn read_fd(
+    fd: filedescriptor::FileDescriptor,
+    limits: ReadLimits,
+) -> Result<Vec<u8>> {
     // Duplicate rather than making two owning wrappers for the same fd.
     let raw = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 0) };
     if raw < 0 {
         return Err(std::io::Error::last_os_error().into());
     }
     let mut file = unsafe { File::from_raw_fd(raw) };
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    let deadline = std::time::Instant::now() + limits.total;
     let mut bytes = Vec::new();
     loop {
-        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        let left = deadline
+            .saturating_duration_since(std::time::Instant::now())
+            .min(limits.stall);
         if left.is_zero() {
             anyhow::bail!("Clipboard/file transfer timed out");
         }
@@ -473,7 +502,7 @@ pub(crate) unsafe fn read_fd(fd: filedescriptor::FileDescriptor) -> Result<Vec<u
             events: libc::POLLIN,
             revents: 0,
         };
-        let ready = unsafe { libc::poll(&mut pollfd, 1, left.as_millis().min(2000) as i32) };
+        let ready = unsafe { libc::poll(&mut pollfd, 1, left.as_millis().max(1) as i32) };
         if ready < 0 {
             let e = std::io::Error::last_os_error();
             if e.kind() == std::io::ErrorKind::Interrupted {

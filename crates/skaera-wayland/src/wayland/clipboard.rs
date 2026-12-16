@@ -11,7 +11,7 @@ use strum::IntoEnumIterator;
 use wayland_client::{Connection, protocol::wl_data_offer::WlDataOffer};
 use wayland_protocols::wp::primary_selection::zv1::client::zwp_primary_selection_offer_v1::ZwpPrimarySelectionOfferV1;
 
-use crate::{WaylandClientStatePtr, read_fd};
+use crate::{ReadLimits, WaylandClientStatePtr, read_fd};
 use skaera_core::{ClipboardItem, Image, ImageFormat};
 
 /// Text mime types that we'll offer to other programs.
@@ -78,16 +78,19 @@ impl<T: ReceiveData> DataOffer<T> {
     }
 
     fn read_bytes(&self, connection: &Connection, mime_type: &str) -> Option<Vec<u8>> {
-        let pipe = Pipe::new().unwrap();
+        let pipe = Pipe::new().log_err()?;
         self.inner.receive_data(mime_type.to_string(), unsafe {
             BorrowedFd::borrow_raw(pipe.write.as_raw_fd())
         });
         let fd = pipe.read;
         drop(pipe.write);
 
-        connection.flush().unwrap();
+        // The request must reach the source before there's anything to read.
+        if !flush(connection) {
+            return None;
+        }
 
-        match unsafe { read_fd(fd) } {
+        match unsafe { read_fd(fd, ReadLimits::PASTE) } {
             Ok(bytes) => Some(bytes),
             Err(err) => {
                 log::error!("error reading clipboard pipe: {err:?}");
@@ -171,6 +174,33 @@ impl<T: ReceiveData> DataOffer<T> {
             }
         }
         None
+    }
+}
+
+/// Sends what's queued for the compositor, waiting (in `poll`, briefly)
+/// while its socket is full rather than failing.
+fn flush(connection: &Connection) -> bool {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
+    loop {
+        match connection.flush() {
+            Ok(()) => return true,
+            Err(wayland_backend::client::WaylandError::Io(error))
+                if error.kind() == ErrorKind::WouldBlock
+                    && std::time::Instant::now() < deadline =>
+            {
+                let backend = connection.backend();
+                let mut pollfd = libc::pollfd {
+                    fd: backend.poll_fd().as_raw_fd(),
+                    events: libc::POLLOUT,
+                    revents: 0,
+                };
+                unsafe { libc::poll(&mut pollfd, 1, 50) };
+            }
+            Err(error) => {
+                log::error!("Couldn't send a clipboard request to the compositor: {error}");
+                return false;
+            }
+        }
     }
 }
 
