@@ -162,13 +162,16 @@ pub enum KeyAction {
 }
 
 /// What `keystroke` does in a list or grid of `shape` in `mode`, the cursor
-/// at `cursor`; `None` for a key it leaves alone (typed letters go to
-/// [`TypeAhead`]).
+/// at `cursor`, with something selected or not (`has_selection`); `None`
+/// for a key it leaves alone (typed letters go to [`TypeAhead`]). Escape
+/// clears a selection, and with nothing selected goes on (back, closing a
+/// dialog, emptying a search).
 pub fn key_action(
     keystroke: &Keystroke,
     cursor: Option<usize>,
     shape: Shape,
     mode: SelectionMode,
+    has_selection: bool,
 ) -> Option<KeyAction> {
     let modifiers = &keystroke.modifiers;
     if modifiers.alt || modifiers.platform || modifiers.function {
@@ -185,9 +188,10 @@ pub fn key_action(
         "a" if modifiers.control && !modifiers.shift && multiple => {
             return Some(KeyAction::Select(SelectionChange::All));
         }
-        "escape" if !modifiers.modified() && mode != SelectionMode::None => {
+        "escape" if !modifiers.modified() && mode != SelectionMode::None && has_selection => {
             return Some(KeyAction::Select(SelectionChange::Clear));
         }
+        "escape" => return None,
         "space" if modifiers.control && !modifiers.shift && multiple => {
             return cursor
                 .filter(|at| *at < shape.count)
@@ -598,42 +602,44 @@ mod tests {
         let key = |text: &str| Keystroke::parse(text).unwrap();
         let multiple = SelectionMode::Multiple;
         assert_eq!(
-            key_action(&key("down"), Some(1), shape, multiple),
+            key_action(&key("down"), Some(1), shape, multiple, true),
             Some(KeyAction::Select(SelectionChange::Only(2)))
         );
         assert_eq!(
-            key_action(&key("shift-down"), Some(1), shape, multiple),
+            key_action(&key("shift-down"), Some(1), shape, multiple, true),
             Some(KeyAction::Select(SelectionChange::Range {
                 to: 2,
                 add: false
             }))
         );
         assert_eq!(
-            key_action(&key("ctrl-down"), Some(1), shape, multiple),
+            key_action(&key("ctrl-down"), Some(1), shape, multiple, true),
             Some(KeyAction::Select(SelectionChange::Cursor(2)))
         );
         assert_eq!(
-            key_action(&key("ctrl-space"), Some(1), shape, multiple),
+            key_action(&key("ctrl-space"), Some(1), shape, multiple, true),
             Some(KeyAction::Select(SelectionChange::Toggle(1)))
         );
         assert_eq!(
-            key_action(&key("ctrl-a"), Some(1), shape, multiple),
+            key_action(&key("ctrl-a"), Some(1), shape, multiple, true),
             Some(KeyAction::Select(SelectionChange::All))
         );
         assert_eq!(
-            key_action(&key("enter"), Some(3), shape, multiple),
+            key_action(&key("enter"), Some(3), shape, multiple, true),
             Some(KeyAction::Activate(3))
         );
         assert_eq!(
-            key_action(&key("escape"), Some(3), shape, multiple),
+            key_action(&key("escape"), Some(3), shape, multiple, true),
             Some(KeyAction::Select(SelectionChange::Clear))
         );
+        // With nothing selected, Escape goes on.
+        assert_eq!(key_action(&key("escape"), Some(3), shape, multiple, false), None);
         // Without a selection the keyboard only moves.
         assert_eq!(
-            key_action(&key("shift-down"), Some(1), shape, SelectionMode::None),
+            key_action(&key("shift-down"), Some(1), shape, SelectionMode::None, true),
             Some(KeyAction::Select(SelectionChange::Cursor(2)))
         );
-        assert_eq!(key_action(&key("x"), Some(1), shape, multiple), None);
+        assert_eq!(key_action(&key("x"), Some(1), shape, multiple, true), None);
     }
 
     #[test]

@@ -46,6 +46,14 @@ macro_rules! collection_methods {
             self
         }
 
+        /// Whether anything is selected (off unless said): Escape then
+        /// clears it; with nothing selected, Escape goes on, to go back,
+        /// close a dialog or empty a search.
+        pub fn has_selection(mut self, any: bool) -> Self {
+            self.config.has_selection = any;
+            self
+        }
+
         /// The focus handle the view takes the keyboard with (the app keeps
         /// it): without one the view has no keyboard.
         pub fn focus(mut self, focus: &FocusHandle) -> Self {
