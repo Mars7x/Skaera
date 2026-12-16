@@ -935,6 +935,10 @@ pub struct Window {
     pub(crate) root: Option<AnyView>,
     pub(crate) element_id_stack: crate::ElementIdStack,
     pub(crate) text_style_stack: Vec<TextStyleRefinement>,
+    /// The text style each level of `text_style_stack` makes, for as many
+    /// levels as have been asked for ([`Window::text_style`]); cut back as
+    /// the stack is.
+    text_styles: RefCell<Vec<TextStyle>>,
     pub(crate) rendered_entity_stack: Vec<EntityId>,
     pub(crate) element_offset_stack: Vec<Point<Pixels>>,
     pub(crate) element_opacity: f32,
@@ -1373,6 +1377,7 @@ impl Window {
             root: None,
             element_id_stack: Default::default(),
             text_style_stack: Vec::new(),
+            text_styles: RefCell::default(),
             rendered_entity_stack: Vec::new(),
             element_offset_stack: Vec::new(),
             content_mask_stack: Vec::new(),
@@ -1848,11 +1853,14 @@ impl Window {
 
     /// The current text style. Which is composed of all the style refinements provided to `with_text_style`.
     pub fn text_style(&self) -> TextStyle {
-        let mut style = TextStyle::default();
-        for refinement in &self.text_style_stack {
-            style.refine(refinement);
+        let mut styles = self.text_styles.borrow_mut();
+        // Only the levels pushed since it was last asked are refined.
+        while styles.len() < self.text_style_stack.len() {
+            let mut style = styles.last().cloned().unwrap_or_default();
+            style.refine(&self.text_style_stack[styles.len()]);
+            styles.push(style);
         }
-        style
+        styles.last().cloned().unwrap_or_default()
     }
 
     /// Check if the platform window is maximized
@@ -2757,6 +2765,7 @@ impl Window {
                 .reset_to(deferred_draw.element_id.as_ref());
             self.text_style_stack
                 .clone_from(&deferred_draw.text_style_stack);
+            self.text_styles.get_mut().clear();
             self.next_frame
                 .dispatch_tree
                 .set_active_node(deferred_draw.parent_node);
@@ -2782,6 +2791,7 @@ impl Window {
         self.next_frame.deferred_draws = deferred_draws;
         self.element_id_stack.clear();
         self.text_style_stack.clear();
+        self.text_styles.get_mut().clear();
     }
 
     fn paint_deferred_draws(&mut self, deferred_draw_indices: &[usize], cx: &mut App) {
@@ -2939,6 +2949,9 @@ impl Window {
             self.text_style_stack.push(style);
             let result = f(self);
             self.text_style_stack.pop();
+            self.text_styles
+                .get_mut()
+                .truncate(self.text_style_stack.len());
             result
         } else {
             f(self)
