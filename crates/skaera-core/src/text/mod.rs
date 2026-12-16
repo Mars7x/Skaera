@@ -17,8 +17,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::collections::FxHashMap;
 use crate::{
-    Bounds, DevicePixels, Hsla, Pixels, PlatformTextSystem, Point, Result, Size,
-    StrikethroughStyle, UnderlineStyle, px,
+    Bounds, DevicePixels, Hsla, Pixels, PlatformTextSystem, Result, Size, StrikethroughStyle,
+    UnderlineStyle, px,
 };
 use anyhow::{Context as _, anyhow};
 use core::fmt;
@@ -135,10 +135,6 @@ pub fn whole_pixel_shifts(advances: impl Iterator<Item = f32>) -> Vec<f32> {
     }
     shifts
 }
-
-pub(crate) const SUBPIXEL_VARIANTS_X: u8 = 4;
-
-pub(crate) const SUBPIXEL_VARIANTS_Y: u8 = 1;
 
 /// The id `TextSystem::resolve_font` gives when no font can be loaded at
 /// all; no font has it.
@@ -920,9 +916,6 @@ pub struct RenderGlyphParams {
     pub glyph_id: GlyphId,
     /// The font's size, in logical pixels.
     pub font_size: Pixels,
-    /// Where within a device pixel it starts: in quarters of a pixel
-    /// across, 0 down.
-    pub subpixel_variant: Point<u8>,
     /// Device pixels per logical pixel.
     pub scale_factor: f32,
     /// Whether it's a colour emoji (drawn in colour rather than as a mask).
@@ -936,7 +929,6 @@ impl Hash for RenderGlyphParams {
         self.font_id.0.hash(state);
         self.glyph_id.0.hash(state);
         self.font_size.0.to_bits().hash(state);
-        self.subpixel_variant.hash(state);
         self.scale_factor.to_bits().hash(state);
         self.is_emoji.hash(state);
     }
