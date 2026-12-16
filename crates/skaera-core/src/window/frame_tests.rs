@@ -56,6 +56,17 @@ fn a_listener_drawing_the_window_keeps_the_new_frames_listeners(cx: &mut TestApp
     assert_eq!(*heard.borrow(), [first, latest]);
 }
 
+#[test]
+fn a_global_element_id_is_a_number_or_two() {
+    // Copied for every element with an id, several times a frame.
+    assert!(std::mem::size_of::<GlobalElementId>() <= 16);
+    let root = GlobalElementId::default();
+    let a = root.child(&ElementId::from("a"));
+    assert_eq!(a, root.child(&ElementId::from("a")));
+    assert_ne!(a, root.child(&ElementId::from("b")));
+    assert_ne!(a.child(&ElementId::from("b")), root.child(&ElementId::from("b")));
+}
+
 /// A button with a name, a focus handle and a screen reader's click.
 fn button(name: &'static str, focus: &FocusHandle, clicks: Rc<RefCell<u32>>) -> AnyElement {
     div()
