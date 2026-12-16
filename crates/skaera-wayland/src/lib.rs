@@ -14,7 +14,6 @@ mod wayland;
 
 use std::rc::Rc;
 
-use skaera_core::BackgroundExecutor;
 use skaera_core::platform::Platform;
 
 pub(crate) use headless::*;
@@ -47,9 +46,4 @@ pub fn guess_compositor() -> &'static str {
     let use_wayland = wayland_display.is_some_and(|display| !display.is_empty());
 
     if use_wayland { "Wayland" } else { "Headless" }
-}
-
-/// Returns a background executor for the current platform.
-pub fn background_executor() -> BackgroundExecutor {
-    current_platform(true).background_executor()
 }
