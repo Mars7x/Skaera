@@ -295,7 +295,7 @@ impl Ring {
                         if t < 1. {
                             let k = motion::ease_out(t);
                             paint(w, from.spread(SPREAD * k, from.alpha * (1. - k)));
-                            w.request_animation_frame();
+                            motion::next_frame(w);
                         } else {
                             s.fading = None;
                         }
@@ -319,7 +319,7 @@ impl Ring {
                     }
                     let glide = s.glide.as_ref().expect("a glide was just set");
                     if now.duration_since(glide.start) < GLIDE {
-                        w.request_animation_frame();
+                        motion::next_frame(w);
                     }
                     (glide.sample(now), glide.sample_leaving(now))
                 } else {

@@ -680,6 +680,26 @@ fn a_popover_card_opens_below_its_button_and_keeps_the_keyboard(cx: &mut TestApp
     view.read_with(window, |account, _| assert!(!account.open));
 }
 
+/// A menu opening asks for frames through motion, and none once it's
+/// settled.
+#[skaera::test]
+fn an_opening_menu_asks_for_frames_only_while_it_moves(cx: &mut TestAppContext) {
+    let (_, _, window) = header(cx, 800., 20.);
+    window.update(|_, cx| cx.set_animations_enabled(true));
+    crate::motion::freeze_clock(Some(crate::motion::now()));
+    let before = crate::motion::frames_requested();
+    click(window, "main");
+    assert!(crate::motion::frames_requested() > before, "opening");
+    crate::motion::advance(std::time::Duration::from_millis(600));
+    window.update(|window, _| window.refresh());
+    window.run_until_parked();
+    let settled = crate::motion::frames_requested();
+    window.update(|window, _| window.refresh());
+    window.run_until_parked();
+    assert_eq!(crate::motion::frames_requested(), settled, "open, still");
+    crate::motion::freeze_clock(None);
+}
+
 #[skaera::test]
 fn with_animations_on_a_menu_fades_out_as_it_closes(cx: &mut TestAppContext) {
     let (_, _, window) = header(cx, 800., 20.);

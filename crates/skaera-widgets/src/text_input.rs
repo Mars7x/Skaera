@@ -1565,7 +1565,7 @@ impl Element for TextElement {
             interactive && input.dragging.is_some() && input.step_drag_scroll(cx)
         });
         if animating {
-            window.request_animation_frame();
+            crate::motion::next_frame(window);
         }
         if interactive && self.input.read(cx).dragging.is_some() {
             // Follow the drag anywhere in the window, not only over the field.

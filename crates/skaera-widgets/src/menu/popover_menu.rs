@@ -577,7 +577,7 @@ pub(crate) fn panel(
     });
     let (eased, forward, sliding) = slide;
     if sliding {
-        window.request_animation_frame();
+        motion::next_frame(window);
     }
     let rows: Vec<AnyElement> = {
         let path = state.read(cx).path.clone();
@@ -1229,7 +1229,7 @@ impl RenderOnce for PopoverMenu {
         }
         let (t, moving) = state.read(cx).track.sample();
         if moving {
-            window.request_animation_frame();
+            motion::next_frame(window);
         }
         if t == 0. && !open {
             return div().into_any_element();
