@@ -588,6 +588,37 @@ impl TextInput {
         cx.notify()
     }
 
+    /// The text's offset of character `index` as screen readers count
+    /// them (AccessKit's characters: graphemes, or a password's dots, one
+    /// a letter), the end past the last.
+    fn offset_of_character(&self, index: usize) -> usize {
+        let found = if self.masked() {
+            self.content.char_indices().nth(index).map(|(at, _)| at)
+        } else {
+            self.content
+                .grapheme_indices(true)
+                .nth(index)
+                .map(|(at, _)| at)
+        };
+        found.unwrap_or(self.content.len())
+    }
+
+    /// Selects from character `anchor` to `focus` (counted as
+    /// [`Self::offset_of_character`]), the caret at `focus`: as a screen
+    /// reader moves the caret or selects.
+    fn select_characters(&mut self, anchor: usize, focus: usize, cx: &mut Context<'_, Self>) {
+        let (anchor, focus) = (
+            self.offset_of_character(anchor),
+            self.offset_of_character(focus),
+        );
+        self.selected_range = anchor.min(focus)..anchor.max(focus);
+        self.selection_reversed = focus < anchor;
+        self.last_edit = None;
+        self.restart_blink();
+        self.share_selection(cx);
+        cx.notify();
+    }
+
     /// The selection's moving end to `offset`, its other end staying.
     fn select_to(&mut self, offset: usize, cx: &mut Context<'_, Self>) {
         if self.selection_reversed {
@@ -1253,12 +1284,31 @@ impl Render for TextInput {
             )
             .aria_value(value)
             // A screen reader setting its text, as typing all of it would.
-            .on_a11y_action(skaera::AccessibleAction::SetValue, move |data, _, cx| {
-                if let Some(skaera::accesskit::ActionData::Value(text)) = data {
-                    let text = SharedString::from(text.to_string());
-                    field.update(cx, |field, cx| field.set_text(text, cx)).ok();
+            .on_a11y_action(skaera::AccessibleAction::SetValue, {
+                let field = field.clone();
+                move |data, _, cx| {
+                    if let Some(skaera::accesskit::ActionData::Value(text)) = data {
+                        let text = SharedString::from(text.to_string());
+                        field.update(cx, |field, cx| field.set_text(text, cx)).ok();
+                    }
                 }
             })
+            // A screen reader moving the caret or selecting. The field is
+            // one line, one text run: a position's character is the text's.
+            .on_a11y_action(
+                skaera::AccessibleAction::SetTextSelection,
+                move |data, _, cx| {
+                    if let Some(skaera::accesskit::ActionData::SetTextSelection(selection)) = data {
+                        let (anchor, focus) = (
+                            selection.anchor.character_index,
+                            selection.focus.character_index,
+                        );
+                        field
+                            .update(cx, |field, cx| field.select_characters(anchor, focus, cx))
+                            .ok();
+                    }
+                },
+            )
             .flex_1()
             .min_w_0()
             .h_full()
@@ -2124,6 +2174,7 @@ mod tests {
             "the focused field is the focused node"
         );
         assert!(node.supports_action(skaera::AccessibleAction::SetValue));
+        assert!(node.supports_action(skaera::AccessibleAction::SetTextSelection));
         // Typing is heard as its new value; a label names it.
         cx.simulate_input("!");
         input.update(cx, |input, cx| input.set_label("Find files", cx));
@@ -2140,5 +2191,19 @@ mod tests {
         let nodes = cx.a11y_tree();
         let secret = find(&nodes, Role::PasswordInput, "Find files");
         assert_eq!(secret.value(), Some("•••••••"));
+    }
+
+    /// A screen reader's selection, by characters (graphemes), sets the
+    /// field's, the caret at its focus.
+    #[skaera::test]
+    fn a_screen_reader_moves_the_caret_and_selects_by_characters(cx: &mut TestAppContext) {
+        let (input, cx) = field("e\u{301}tude", cx);
+        input.update(cx, |input, cx| input.select_characters(3, 1, cx));
+        // The accented e is one character of three bytes.
+        let (_, range) = state(&input, cx);
+        assert_eq!(range, 3..5);
+        assert!(input.read_with(cx, |input, _| input.selection_reversed));
+        input.update(cx, |input, cx| input.select_characters(9, 9, cx));
+        assert_eq!(state(&input, cx).1, 7..7);
     }
 }
