@@ -25,7 +25,7 @@
 //! at that box's edges, so a batch costs one copy and `levels + 2` small
 //! passes however many backdrops it holds, and the work follows the blurred
 //! area, not the window. Frames without backdrops do none of this, and the
-//! scratch textures are released after a while without them.
+//! scratch textures are released at the first frame without them.
 
 use super::renderer::{PodBounds, PodContentMask};
 use blade_graphics as gpu;
@@ -43,8 +43,6 @@ const ATLAS_WIDTH: u32 = 2048;
 const MAX_ATLAS_HEIGHT: u32 = 4096;
 /// Scratch textures grow in steps of this many texels.
 const GROWTH: u32 = 128;
-/// Drawn frames without backdrops before the scratch textures are freed.
-const IDLE_FRAMES: u32 = 120;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -275,7 +273,6 @@ pub(crate) struct BackdropTextures {
     retired: Vec<Level>,
     /// Textures replaced last frame.
     retired_before: Vec<Level>,
-    idle_frames: u32,
     used: bool,
 }
 
@@ -289,7 +286,6 @@ impl BackdropTextures {
             blurred: None,
             retired: Vec::new(),
             retired_before: Vec::new(),
-            idle_frames: 0,
             used: false,
         }
     }
@@ -437,17 +433,14 @@ impl BackdropTextures {
     }
 
     /// Call once a frame, after waiting for the previous frame: textures
-    /// replaced during it are no longer in use, and after a while without
-    /// backdrops the rest go too.
+    /// replaced during it are no longer in use. A frame without backdrops
+    /// frees them all at once: the frames that used them are done, and a
+    /// window that stops blurring (a popover closed) then goes idle would
+    /// otherwise keep them for as long as it stays idle.
     pub(crate) fn after_frame(&mut self, gpu: &gpu::Context) {
-        if std::mem::take(&mut self.used) {
-            self.idle_frames = 0;
-        } else if self.idle_frames < IDLE_FRAMES {
-            self.idle_frames += 1;
-            if self.idle_frames == IDLE_FRAMES {
-                let all = self.take_all();
-                self.retired.extend(all);
-            }
+        if !std::mem::take(&mut self.used) {
+            self.destroy(gpu);
+            return;
         }
         for level in self.retired_before.drain(..) {
             gpu.destroy_texture_view(level.view);
