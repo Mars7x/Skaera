@@ -105,6 +105,8 @@ pub struct WaylandWindowState {
     /// new size ([`PopupPlacement`]).
     popup_placement: Option<PopupPlacement>,
     viewport: Option<wp_viewport::WpViewport>,
+    /// What the compositor sends the window's preferred fractional scale on.
+    fractional_scale: Option<wp_fractional_scale_v1::WpFractionalScaleV1>,
     outputs: HashMap<ObjectId, Output>,
     display: Option<(ObjectId, Output)>,
     pub(super) globals: Globals,
@@ -348,6 +350,7 @@ impl WaylandWindowState {
             toplevel,
             popup,
             viewport,
+            fractional_scale: None,
             globals,
             outputs: HashMap::default(),
             display: None,
@@ -451,6 +454,9 @@ impl Drop for WaylandWindow {
         }
         if let Some(viewport) = &state.viewport {
             viewport.destroy();
+        }
+        if let Some(fractional_scale) = &state.fractional_scale {
+            fractional_scale.destroy();
         }
         state.xdg_surface.destroy();
         state.surface.destroy();
@@ -561,9 +567,10 @@ impl WaylandWindow {
             (Some(toplevel), None)
         };
 
-        if let Some(fractional_scale_manager) = globals.fractional_scale_manager.as_ref() {
-            fractional_scale_manager.get_fractional_scale(&surface, &globals.qh, surface.id());
-        }
+        let fractional_scale = globals
+            .fractional_scale_manager
+            .as_ref()
+            .map(|manager| manager.get_fractional_scale(&surface, &globals.qh, surface.id()));
 
         // Attempt to set up window decorations based on the requested configuration
         let decoration = toplevel.as_ref().and_then(|toplevel| {
@@ -602,7 +609,11 @@ impl WaylandWindow {
             }),
         });
 
-        this.borrow_mut().popup_placement = popup_placement;
+        {
+            let mut state = this.borrow_mut();
+            state.popup_placement = popup_placement;
+            state.fractional_scale = fractional_scale;
+        }
 
         // The initial commit waits for `map_window`, which runs after the app
         // ID is set: the shell matches a window to its app when it is created.
