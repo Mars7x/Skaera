@@ -61,12 +61,14 @@ impl LineWrapper {
         let mut last_wrap_ix = 0;
         let mut prev_c = '\0';
         let mut index = 0;
+        let breaks = break_before_candidates(fragments);
         let mut candidates = fragments
             .iter()
             .flat_map(move |fragment| fragment.wrap_boundary_candidates())
+            .zip(breaks)
             .peekable();
         iter::from_fn(move || {
-            for candidate in candidates.by_ref() {
+            for (candidate, may_break) in candidates.by_ref() {
                 let ix = index;
                 index += candidate.len_utf8();
                 let mut new_prev_c = prev_c;
@@ -76,17 +78,12 @@ impl LineWrapper {
                             continue;
                         }
 
-                        if Self::is_word_char(c) {
-                            if prev_c == ' ' && c != ' ' && first_non_whitespace_ix.is_some() {
-                                last_candidate_ix = ix;
-                                last_candidate_width = width;
-                            }
-                        } else {
-                            // CJK may not be space separated, e.g.: `Hello world你好世界`
-                            if c != ' ' && first_non_whitespace_ix.is_some() {
-                                last_candidate_ix = ix;
-                                last_candidate_width = width;
-                            }
+                        // Where Unicode's line breaking (UAX #14) allows:
+                        // after spaces, between ideographs, after hyphens,
+                        // never inside a word of any script.
+                        if may_break && first_non_whitespace_ix.is_some() {
+                            last_candidate_ix = ix;
+                            last_candidate_width = width;
                         }
 
                         if c != ' ' && first_non_whitespace_ix.is_none() {
@@ -153,33 +150,23 @@ impl LineWrapper {
     /// layout asks a text for to know how far it can shrink.
     pub fn min_content_width(&mut self, text: &str) -> Pixels {
         let mut widest = px(0.);
-        let mut width = px(0.);
-        let mut prev_c = '\0';
-        let mut started = false;
-        for c in text.chars() {
-            if c == '\n' {
-                widest = widest.max(width);
-                width = px(0.);
-                prev_c = '\0';
-                started = false;
-                continue;
+        for line in text.split('\n') {
+            let mut breaks = break_opportunities(line).peekable();
+            let mut width = px(0.);
+            let mut started = false;
+            for (ix, c) in line.char_indices() {
+                while breaks.next_if(|at| *at < ix).is_some() {}
+                // Where `wrap_line` may break, before `c`.
+                if started && breaks.next_if_eq(&ix).is_some() {
+                    widest = widest.max(width);
+                    width = px(0.);
+                }
+                started |= c != ' ';
+                width += self.width_for_char(c);
             }
-            // Where `wrap_line` may break, before `c`.
-            let candidate = started
-                && if Self::is_word_char(c) {
-                    prev_c == ' ' && c != ' '
-                } else {
-                    c != ' '
-                };
-            if candidate {
-                widest = widest.max(width);
-                width = px(0.);
-            }
-            started |= c != ' ';
-            width += self.width_for_char(c);
-            prev_c = c;
+            widest = widest.max(width);
         }
-        widest.max(width)
+        widest
     }
 
     /// Truncate a line of text to the given width with this wrapper's font and font size.
@@ -244,32 +231,6 @@ impl LineWrapper {
         )
     }
 
-    /// Any character in this list should be treated as a word character,
-    /// meaning it can be part of a word that should not be wrapped.
-    pub(crate) fn is_word_char(c: char) -> bool {
-        // ASCII alphanumeric characters, for English, numbers: `Hello123`, etc.
-        c.is_ascii_alphanumeric() ||
-        // Latin script in Unicode for French, German, Spanish, etc.
-        // Latin-1 Supplement
-        // https://en.wikipedia.org/wiki/Latin-1_Supplement
-        matches!(c, '\u{00C0}'..='\u{00FF}') ||
-        // Latin Extended-A
-        // https://en.wikipedia.org/wiki/Latin_Extended-A
-        matches!(c, '\u{0100}'..='\u{017F}') ||
-        // Latin Extended-B
-        // https://en.wikipedia.org/wiki/Latin_Extended-B
-        matches!(c, '\u{0180}'..='\u{024F}') ||
-        // Cyrillic for Russian, Ukrainian, etc.
-        // https://en.wikipedia.org/wiki/Cyrillic_script_in_Unicode
-        matches!(c, '\u{0400}'..='\u{04FF}') ||
-        // Some other known special characters that should be treated as word characters,
-        // e.g. `a-b`, `var_name`, `I'm`, '@mention`, `#hashtag`, `100%`, `3.1415`,
-        // `2^3`, `a~b`, `a=1`, `Self::new`, etc.
-        matches!(c, '-' | '_' | '.' | '\'' | '$' | '%' | '@' | '#' | '^' | '~' | ',' | '=' | ':') ||
-        // `⋯` character is special used in Zed, to keep this at the end of the line.
-        matches!(c, '⋯')
-    }
-
     #[inline(always)]
     fn width_for_char(&mut self, c: char) -> Pixels {
         if (c as u32) < 128 {
@@ -315,6 +276,54 @@ impl LineWrapper {
             self.scale_factor,
         )
     }
+}
+
+/// The byte indices in `text` before which Unicode's line breaking
+/// algorithm (UAX #14) allows a line to break, in order: after a space,
+/// between ideographs, after a hyphen, but not inside a word, whatever its
+/// script. Its end, and the forced breaks after newlines, aren't included.
+pub(crate) fn break_opportunities(text: &str) -> impl Iterator<Item = usize> + '_ {
+    unicode_linebreak::linebreaks(text).filter_map(move |(ix, opportunity)| {
+        (opportunity == unicode_linebreak::BreakOpportunity::Allowed && ix < text.len())
+            .then_some(ix)
+    })
+}
+
+/// For each of `fragments`' wrap candidates in turn (characters, and
+/// elements), whether a line may break before it: by UAX #14 for a
+/// character, an element taken as an object in the text (U+FFFC), with a
+/// break before an element only after a space.
+fn break_before_candidates(fragments: &[LineFragment]) -> Vec<bool> {
+    let mut text = String::new();
+    let mut starts = Vec::new();
+    let mut elements = Vec::new();
+    for fragment in fragments {
+        for candidate in fragment.wrap_boundary_candidates() {
+            starts.push(text.len());
+            match candidate {
+                WrapBoundaryCandidate::Char { character } => {
+                    elements.push(false);
+                    text.push(character);
+                }
+                WrapBoundaryCandidate::Element { .. } => {
+                    elements.push(true);
+                    text.push('\u{FFFC}');
+                }
+            }
+        }
+    }
+    let breaks: Vec<usize> = break_opportunities(&text).collect();
+    starts
+        .iter()
+        .zip(&elements)
+        .map(|(start, element)| {
+            if *element {
+                text[..*start].ends_with(' ')
+            } else {
+                breaks.binary_search(start).is_ok()
+            }
+        })
+        .collect()
 }
 
 /// Where a line is cut to fit `truncate_width` with a suffix
@@ -791,61 +800,40 @@ mod tests {
         perform_test("abcdefgh…", &[4, 4, 4], &[4, 4, 3]);
     }
 
+    /// Lines break where UAX #14 allows, in any script: between words
+    /// of Greek, Hebrew and Devanagari (never inside one, as for scripts
+    /// the old list of word characters didn't know), and between any two
+    /// ideographs.
     #[test]
-    fn test_is_word_char() {
-        #[track_caller]
-        fn assert_word(word: &str) {
-            for c in word.chars() {
-                assert!(LineWrapper::is_word_char(c), "assertion failed for '{}'", c);
-            }
-        }
+    fn lines_break_between_words_in_any_script() {
+        let mut wrapper = build_wrapper();
+        let mut breaks = |text: &str, width: f32| -> Vec<usize> {
+            wrapper
+                .wrap_line(&[LineFragment::text(text)], px(width))
+                .map(|boundary| boundary.ix)
+                .collect()
+        };
+        // Each character is 9.6 wide in the test font.
+        assert_eq!(breaks("αβγδ εζηθ", 60.), ["αβγδ ".len()]);
+        assert_eq!(breaks("שלום עולם", 60.), ["שלום ".len()]);
+        assert_eq!(breaks("क नमस्ते", 60.), ["क ".len()]);
+        assert_eq!(breaks("你好世界你好", 40.), ["你好世界".len()]);
+        // Hyphens and the end of a sentence break after them.
+        assert_eq!(breaks("well-known", 60.), ["well-".len()]);
+        assert_eq!(
+            break_opportunities("Hello, world! 你好").collect::<Vec<_>>(),
+            [7, 14, 17]
+        );
 
-        #[track_caller]
-        fn assert_not_word(word: &str) {
-            let found = word.chars().any(|c| !LineWrapper::is_word_char(c));
-            assert!(found, "assertion failed for '{}'", word);
-        }
-
-        assert_word("Hello123");
-        assert_word("non-English");
-        assert_word("var_name");
-        assert_word("123456");
-        assert_word("3.1415");
-        assert_word("10^2");
-        assert_word("1~2");
-        assert_word("100%");
-        assert_word("@mention");
-        assert_word("#hashtag");
-        assert_word("$variable");
-        assert_word("a=1");
-        assert_word("Self::is_word_char");
-        assert_word("more⋯");
-
-        // Space
-        assert_not_word("foo bar");
-
-        // URL case
-        assert_word("github.com");
-        assert_not_word("zed-industries/zed");
-        assert_not_word("zed-industries\\zed");
-        assert_not_word("a=1&b=2");
-        assert_not_word("foo?b=2");
-
-        // Latin-1 Supplement
-        assert_word("ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏ");
-        // Latin Extended-A
-        assert_word("ĀāĂăĄąĆćĈĉĊċČčĎď");
-        // Latin Extended-B
-        assert_word("ƀƁƂƃƄƅƆƇƈƉƊƋƌƍƎƏ");
-        // Cyrillic
-        assert_word("АБВГДЕЖЗИЙКЛМНОП");
-
-        // non-word characters
-        assert_not_word("你好");
-        assert_not_word("안녕하세요");
-        assert_not_word("こんにちは");
-        assert_not_word("😀😁😂");
-        assert_not_word("()[]{}<>");
+        // The narrowest a text gets is its widest word, whatever its script.
+        let word = |wrapper: &mut LineWrapper, word: &str| {
+            word.chars()
+                .fold(px(0.), |width, c| width + wrapper.width_for_char(c))
+        };
+        let widest = word(&mut wrapper, "नमस्ते");
+        assert_eq!(wrapper.min_content_width("क नमस्ते"), widest);
+        let one = word(&mut wrapper, "你");
+        assert_eq!(wrapper.min_content_width("你好世界"), one);
     }
 
     // For compatibility with the test macro

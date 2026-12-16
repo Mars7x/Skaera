@@ -2689,6 +2689,7 @@ dependencies = [
  "sys-locale",
  "taffy",
  "thiserror 2.0.21",
+ "unicode-linebreak",
  "unicode-segmentation",
  "usvg",
  "waker-fn",
