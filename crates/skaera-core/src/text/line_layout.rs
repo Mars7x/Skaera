@@ -55,63 +55,124 @@ pub struct ShapedGlyph {
 }
 
 impl LineLayout {
+    /// The line's clusters (a glyph, or a letter's glyphs and its marks,
+    /// or a ligature) in the order they're drawn, left to right: its text
+    /// is `start..end`, it's drawn from `left` to `right`, and `rtl` says
+    /// its text runs right to left (its start at its right edge).
+    ///
+    /// Glyphs are in visual order, so in a right-to-left run (Hebrew,
+    /// Arabic) the text's indices fall going right; a cluster is taken as
+    /// right to left when the nearest cluster beside it with another index
+    /// says so. A lone right-to-left letter between left-to-right ones
+    /// reads as left to right, its edges swapped.
+    fn visual_clusters(&self) -> SmallVec<[VisualCluster; 32]> {
+        let mut clusters: SmallVec<[VisualCluster; 32]> = SmallVec::new();
+        for glyph in self.runs.iter().flat_map(|run| &run.glyphs) {
+            match clusters.last_mut() {
+                Some(last) if last.start == glyph.index => {}
+                _ => clusters.push(VisualCluster {
+                    start: glyph.index,
+                    end: self.len,
+                    left: glyph.position.x,
+                    right: self.width,
+                    rtl: false,
+                }),
+            }
+        }
+        let mut starts: SmallVec<[usize; 32]> = clusters.iter().map(|c| c.start).collect();
+        starts.sort_unstable();
+        starts.dedup();
+        for ix in 0..clusters.len() {
+            if let Some(next) = clusters.get(ix + 1) {
+                clusters[ix].right = next.left;
+            }
+            let start = clusters[ix].start;
+            if let Some(&end) = starts.iter().find(|&&other| other > start) {
+                clusters[ix].end = end;
+            }
+            let after = clusters.get(ix + 1).map(|next| next.start < start);
+            let before = ix
+                .checked_sub(1)
+                .map(|previous| clusters[previous].start > start);
+            clusters[ix].rtl = after.or(before).unwrap_or(false);
+        }
+        clusters
+    }
+
     /// The index for the character at the given x coordinate
     pub fn index_for_x(&self, x: Pixels) -> Option<usize> {
         if x >= self.width {
-            None
-        } else {
-            for run in self.runs.iter().rev() {
-                for glyph in run.glyphs.iter().rev() {
-                    if glyph.position.x <= x {
-                        return Some(glyph.index);
-                    }
-                }
-            }
-            Some(0)
+            return None;
         }
+        Some(
+            self.visual_clusters()
+                .iter()
+                .rev()
+                .find(|cluster| cluster.left <= x)
+                .map_or(0, |cluster| cluster.start),
+        )
     }
 
     /// closest_index_for_x returns the character boundary closest to the given x coordinate
-    /// (e.g. to handle aligning up/down arrow keys)
+    /// (e.g. to handle aligning up/down arrow keys). In a right-to-left run,
+    /// a character's start is at its right.
     pub fn closest_index_for_x(&self, x: Pixels) -> usize {
-        let mut prev_index = 0;
-        let mut prev_x = px(0.);
-
-        for run in self.runs.iter() {
-            for glyph in run.glyphs.iter() {
-                if glyph.position.x >= x {
-                    if glyph.position.x - x < x - prev_x {
-                        return glyph.index;
-                    } else {
-                        return prev_index;
-                    }
-                }
-                prev_index = glyph.index;
-                prev_x = glyph.position.x;
-            }
-        }
-
-        if self.len == 1 {
-            if x > self.width / 2. {
-                return 1;
+        let clusters = self.visual_clusters();
+        if clusters.is_empty() {
+            return if self.len == 1 && x <= self.width / 2. {
+                0
             } else {
-                return 0;
+                self.len
+            };
+        }
+        let mut closest = (Pixels::MAX, 0);
+        for cluster in &clusters {
+            let (at_left, at_right) = if cluster.rtl {
+                (cluster.end, cluster.start)
+            } else {
+                (cluster.start, cluster.end)
+            };
+            for (edge, index) in [(cluster.left, at_left), (cluster.right, at_right)] {
+                let distance = (edge - x).abs();
+                if distance < closest.0 {
+                    closest = (distance, index);
+                }
             }
         }
-
-        self.len
+        closest.1
     }
 
-    /// The x position of the character at the given index
+    /// The x position of the character at the given index: the edge its
+    /// text starts at (its right, in a right-to-left run), or for the end
+    /// of the line, where the last character's text ends.
     pub fn x_for_index(&self, index: usize) -> Pixels {
-        for run in &self.runs {
-            for glyph in &run.glyphs {
-                if glyph.index >= index {
-                    return glyph.position.x;
-                }
+        let clusters = self.visual_clusters();
+        let start_edge = |cluster: &VisualCluster| {
+            if cluster.rtl {
+                cluster.right
+            } else {
+                cluster.left
             }
+        };
+        if let Some(cluster) = clusters.iter().find(|cluster| cluster.start == index) {
+            return start_edge(cluster);
         }
-        self.width
+        // Inside a ligature, or the end of the line: where its text ends.
+        if let Some(cluster) = clusters
+            .iter()
+            .find(|cluster| cluster.start < index && index <= cluster.end)
+        {
+            return if cluster.rtl {
+                cluster.left
+            } else {
+                cluster.right
+            };
+        }
+        if index == 0 {
+            clusters.first().map_or(Pixels::ZERO, start_edge)
+        } else {
+            self.width
+        }
     }
 
     /// The corresponding Font at the given index
@@ -205,6 +266,16 @@ impl LineLayout {
 
         boundaries
     }
+}
+
+/// A cluster of a line's glyphs, as `LineLayout::visual_clusters` gives.
+#[derive(Clone, Copy, Debug)]
+struct VisualCluster {
+    start: usize,
+    end: usize,
+    left: Pixels,
+    right: Pixels,
+    rtl: bool,
 }
 
 /// A line of text that has been wrapped to fit a given width
@@ -784,5 +855,62 @@ mod tests {
                 .map(|boundary| layout.runs[0].glyphs[boundary.glyph_ix].index);
             assert_eq!(at, Some(first_word.len()), "{text}");
         }
+    }
+
+    /// `glyphs` (index, x) laid out on a line `width` wide over `len` bytes.
+    fn laid_out(glyphs: &[(usize, f32)], width: f32, len: usize) -> LineLayout {
+        LineLayout {
+            font_size: px(10.),
+            width: px(width),
+            runs: vec![ShapedRun {
+                font_id: FontId(0),
+                glyphs: glyphs
+                    .iter()
+                    .map(|&(index, x)| ShapedGlyph {
+                        id: GlyphId(1),
+                        position: point(px(x), px(0.)),
+                        index,
+                        is_emoji: false,
+                    })
+                    .collect(),
+            }],
+            len,
+            ..LineLayout::default()
+        }
+    }
+
+    /// In a right-to-left run (here "abאבג", drawn a b ג ב א), each
+    /// letter's text starts at its right: the caret, hit testing and the
+    /// nearest boundary follow the letters, not their order on screen.
+    #[test]
+    fn carets_and_hits_follow_right_to_left_text() {
+        let line = laid_out(&[(0, 0.), (1, 10.), (6, 20.), (4, 30.), (2, 40.)], 50., 8);
+        assert_eq!(line.x_for_index(0), px(0.));
+        assert_eq!(line.x_for_index(1), px(10.));
+        // א starts at its right, ב at its right (א's left), ג likewise.
+        assert_eq!(line.x_for_index(2), px(50.));
+        assert_eq!(line.x_for_index(4), px(40.));
+        assert_eq!(line.x_for_index(6), px(30.));
+        // The text ends after ג, at its left.
+        assert_eq!(line.x_for_index(8), px(20.));
+
+        assert_eq!(line.index_for_x(px(5.)), Some(0));
+        assert_eq!(line.index_for_x(px(35.)), Some(4));
+        assert_eq!(line.index_for_x(px(45.)), Some(2));
+        assert_eq!(line.index_for_x(px(50.)), None);
+
+        assert_eq!(line.closest_index_for_x(px(49.)), 2);
+        assert_eq!(line.closest_index_for_x(px(42.)), 4);
+        assert_eq!(line.closest_index_for_x(px(28.)), 6);
+        assert_eq!(line.closest_index_for_x(px(11.)), 1);
+
+        // Left to right alone, nothing changes.
+        let ltr = laid_out(&[(0, 0.), (1, 10.), (2, 20.)], 30., 3);
+        assert_eq!(ltr.x_for_index(2), px(20.));
+        assert_eq!(ltr.x_for_index(3), px(30.));
+        assert_eq!(ltr.closest_index_for_x(px(14.)), 1);
+        assert_eq!(ltr.closest_index_for_x(px(16.)), 2);
+        assert_eq!(ltr.closest_index_for_x(px(99.)), 3);
+        assert_eq!(ltr.index_for_x(px(25.)), Some(2));
     }
 }
