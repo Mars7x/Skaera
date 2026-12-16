@@ -1080,4 +1080,38 @@ mod tests {
         assert_eq!(atlas_pixels(mask(), true), [0, 0, 0, 9]);
         assert_eq!(atlas_pixels(mask(), false), [9]);
     }
+
+    /// At a fractional scale, a letter repeated is the same whole number
+    /// of device pixels from the one before every time, so each draws on
+    /// the pixel grid and evenly spaced, not 11, 10, 11, 10 apart.
+    #[test]
+    fn advances_are_whole_device_pixels_at_any_scale() {
+        let (text_system, id) = inter();
+        for scale in [1., 1.25, 1.5, 2.] {
+            let text = "iiiiiiii";
+            let line = crate::layout_line_scaled(
+                &text_system,
+                text,
+                px(13.),
+                &[FontRun {
+                    len: text.len(),
+                    font_id: id,
+                }],
+                scale,
+            );
+            let xs: Vec<f32> = line.runs[0]
+                .glyphs
+                .iter()
+                .map(|glyph| f32::from(glyph.position.x) * scale)
+                .collect();
+            let steps: Vec<f32> = xs.windows(2).map(|pair| pair[1] - pair[0]).collect();
+            for step in &steps {
+                assert!((step - step.round()).abs() < 1e-3, "{scale}: {steps:?}");
+                assert!((step - steps[0]).abs() < 1e-3, "{scale}: {steps:?}");
+            }
+            let width = f32::from(line.width) * scale;
+            assert!((width - width.round()).abs() < 1e-3, "{scale}: {width}");
+            assert_eq!(line.font_size, px(13.));
+        }
+    }
 }

@@ -1115,7 +1115,10 @@ impl Window {
         let scale_factor = platform_window.scale_factor();
         let appearance = platform_window.appearance();
         let display_colour = platform_window.display_colour();
-        let text_system = Arc::new(WindowTextSystem::new(cx.text_system().clone()));
+        let text_system = Arc::new(WindowTextSystem::new(
+            cx.text_system().clone(),
+            scale_factor,
+        ));
         let invalidator = WindowInvalidator::new();
         invalidator.set_waker(platform_window.redraw_waker());
         let active = Rc::new(Cell::new(platform_window.is_active()));
@@ -2102,6 +2105,7 @@ impl Window {
 
     fn bounds_changed(&mut self, cx: &mut App) {
         self.scale_factor = self.platform_window.scale_factor();
+        self.text_system.set_scale_factor(self.scale_factor);
         self.viewport_size = self.platform_window.content_size();
         self.display_id = self.platform_window.display().map(|display| display.id());
 

@@ -6,7 +6,10 @@ use std::{
     borrow::Borrow,
     hash::{Hash, Hasher},
     ops::Range,
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    },
 };
 
 use super::LineWrapper;
@@ -394,6 +397,8 @@ pub(crate) struct LineLayoutCache {
     previous_frame: Mutex<FrameCache>,
     current_frame: RwLock<FrameCache>,
     platform_text_system: Arc<dyn PlatformTextSystem>,
+    /// The window's scale factor (`f32` bits), which lines are laid out for.
+    scale_factor: AtomicU32,
 }
 
 #[derive(Default)]
@@ -411,12 +416,22 @@ pub(crate) struct LineLayoutIndex {
 }
 
 impl LineLayoutCache {
-    pub fn new(platform_text_system: Arc<dyn PlatformTextSystem>) -> Self {
+    pub fn new(platform_text_system: Arc<dyn PlatformTextSystem>, scale_factor: f32) -> Self {
         Self {
             previous_frame: Mutex::default(),
             current_frame: RwLock::default(),
             platform_text_system,
+            scale_factor: AtomicU32::new(scale_factor.to_bits()),
         }
+    }
+
+    pub fn scale_factor(&self) -> f32 {
+        f32::from_bits(self.scale_factor.load(Ordering::Relaxed))
+    }
+
+    pub fn set_scale_factor(&self, scale_factor: f32) {
+        self.scale_factor
+            .store(scale_factor.to_bits(), Ordering::Relaxed);
     }
 
     pub fn layout_index(&self) -> LineLayoutIndex {
@@ -478,9 +493,11 @@ impl LineLayoutCache {
         Text: AsRef<str>,
         SharedString: From<Text>,
     {
+        let scale_factor = self.scale_factor();
         let key = &CacheKeyRef {
             text: text.as_ref(),
             font_size,
+            scale_factor: scale_factor.to_bits(),
             runs,
             wrap_width,
             force_width: None,
@@ -516,6 +533,7 @@ impl LineLayoutCache {
             let key = Arc::new(CacheKey {
                 text,
                 font_size,
+                scale_factor: scale_factor.to_bits(),
                 runs: SmallVec::from(runs),
                 wrap_width,
                 force_width: None,
@@ -542,9 +560,11 @@ impl LineLayoutCache {
         Text: AsRef<str>,
         SharedString: From<Text>,
     {
+        let scale_factor = self.scale_factor();
         let key = &CacheKeyRef {
             text: text.as_ref(),
             font_size,
+            scale_factor: scale_factor.to_bits(),
             runs,
             wrap_width: None,
             force_width,
@@ -562,9 +582,13 @@ impl LineLayoutCache {
             layout
         } else {
             let text = SharedString::from(text);
-            let mut layout = self
-                .platform_text_system
-                .layout_line(&text, font_size, runs);
+            let mut layout = super::layout_line_scaled(
+                self.platform_text_system.as_ref(),
+                &text,
+                font_size,
+                runs,
+                scale_factor,
+            );
 
             if let Some(force_width) = force_width {
                 let mut glyph_pos = 0;
@@ -581,6 +605,7 @@ impl LineLayoutCache {
             let key = Arc::new(CacheKey {
                 text,
                 font_size,
+                scale_factor: scale_factor.to_bits(),
                 runs: SmallVec::from(runs),
                 wrap_width: None,
                 force_width,
@@ -608,6 +633,7 @@ trait AsCacheKeyRef {
 struct CacheKey {
     text: SharedString,
     font_size: Pixels,
+    scale_factor: u32,
     runs: SmallVec<[FontRun; 1]>,
     wrap_width: Option<Pixels>,
     force_width: Option<Pixels>,
@@ -617,6 +643,7 @@ struct CacheKey {
 struct CacheKeyRef<'a> {
     text: &'a str,
     font_size: Pixels,
+    scale_factor: u32,
     runs: &'a [FontRun],
     wrap_width: Option<Pixels>,
     force_width: Option<Pixels>,
@@ -641,6 +668,7 @@ impl AsCacheKeyRef for CacheKey {
         CacheKeyRef {
             text: &self.text,
             font_size: self.font_size,
+            scale_factor: self.scale_factor,
             runs: self.runs.as_slice(),
             wrap_width: self.wrap_width,
             force_width: self.force_width,
