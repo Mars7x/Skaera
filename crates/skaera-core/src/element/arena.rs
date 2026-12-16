@@ -69,12 +69,23 @@ impl Chunk {
     }
 }
 
+/// How many clears the arena keeps the chunks the busiest frame among them
+/// needed, before freeing any more than that: a window shows a big page for
+/// a moment, then a smaller one, and gives the memory back a couple of
+/// seconds later at 60 frames a second.
+const SHRINK_AFTER_CLEARS: u32 = 120;
+
 pub struct Arena {
     chunks: Vec<Chunk>,
     elements: Vec<ArenaElement>,
     valid: Rc<Cell<bool>>,
     current_chunk_index: usize,
     chunk_size: NonZeroUsize,
+    /// The most chunks and elements used between clears, since it last
+    /// shrank, and how many clears ago that was.
+    recent_chunks: usize,
+    recent_elements: usize,
+    clears: u32,
 }
 
 impl Drop for Arena {
@@ -92,6 +103,9 @@ impl Arena {
             valid: Rc::new(Cell::new(true)),
             current_chunk_index: 0,
             chunk_size,
+            recent_chunks: 0,
+            recent_elements: 0,
+            clears: 0,
         }
     }
 
@@ -102,11 +116,29 @@ impl Arena {
     pub fn clear(&mut self) {
         self.valid.set(false);
         self.valid = Rc::new(Cell::new(true));
+        self.recent_chunks = self.recent_chunks.max(self.current_chunk_index + 1);
+        self.recent_elements = self.recent_elements.max(self.elements.len());
         self.elements.clear();
         for chunk_index in 0..=self.current_chunk_index {
             self.chunks[chunk_index].reset();
         }
         self.current_chunk_index = 0;
+
+        // Down to what the busiest of the last frames needed.
+        self.clears += 1;
+        if self.clears >= SHRINK_AFTER_CLEARS {
+            if self.chunks.len() > self.recent_chunks {
+                self.chunks.truncate(self.recent_chunks.max(1));
+                log::trace!(
+                    "decreased element arena capacity to {}kb",
+                    self.capacity() / 1024,
+                );
+            }
+            self.elements.shrink_to(self.recent_elements);
+            self.recent_chunks = 0;
+            self.recent_elements = 0;
+            self.clears = 0;
+        }
     }
 
     #[inline(always)]
@@ -255,6 +287,35 @@ mod tests {
         arena.alloc(|| 3u32);
         arena.alloc(|| 4u32);
 
+        assert_eq!(arena.capacity(), 24);
+    }
+
+    #[test]
+    fn test_arena_shrinks_after_frames_using_less() {
+        let mut arena = Arena::new(8);
+        for value in 0..4u64 {
+            arena.alloc(|| value);
+        }
+        assert_eq!(arena.capacity(), 32);
+        arena.clear();
+        // Kept while the busy frame is among the last few.
+        for _ in 1..SHRINK_AFTER_CLEARS {
+            arena.alloc(|| 1u64);
+            arena.alloc(|| 2u64);
+            arena.clear();
+        }
+        assert_eq!(arena.capacity(), 32);
+        // A while of frames needing two chunks frees the other two.
+        for _ in 0..SHRINK_AFTER_CLEARS {
+            arena.alloc(|| 1u64);
+            arena.alloc(|| 2u64);
+            arena.clear();
+        }
+        assert_eq!(arena.capacity(), 16);
+        // It grows again when it needs to.
+        for value in 0..3u64 {
+            assert_eq!(*arena.alloc(|| value), value);
+        }
         assert_eq!(arena.capacity(), 24);
     }
 
