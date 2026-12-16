@@ -6,7 +6,7 @@ use std::{
     ops::{Deref, DerefMut},
     path::{Path, PathBuf},
     rc::{Rc, Weak},
-    sync::{Arc, atomic::Ordering::SeqCst},
+    sync::Arc,
     time::Duration,
 };
 
@@ -17,7 +17,6 @@ use futures::{
     channel::oneshot,
     future::{LocalBoxFuture, Shared},
 };
-use parking_lot::RwLock;
 use slotmap::SlotMap;
 
 use crate::collections::{FxHashMap, FxHashSet, VecDeque};
@@ -324,7 +323,7 @@ impl App {
                 windows: SlotMap::with_key(),
                 window_update_stack: Vec::new(),
                 window_handles: FxHashMap::default(),
-                focus_handles: Arc::new(RwLock::new(SlotMap::with_key())),
+                focus_handles: Arc::new(FocusMap::default()),
                 keymap: Rc::new(RefCell::new(Keymap::default())),
                 keyboard_layout,
                 keyboard_mapper,
@@ -873,27 +872,22 @@ impl App {
         }
     }
 
-    /// Repeatedly called during `flush_effects` to handle a focused handle being dropped.
+    /// Repeatedly called during `flush_effects` to handle a focused handle being dropped:
+    /// releases the handles dropped since, blurring any window they had focused.
     fn release_dropped_focus_handles(&mut self) {
-        self.focus_handles
-            .clone()
-            .write()
-            .retain(|handle_id, focus| {
-                if focus.ref_count.load(SeqCst) == 0 {
-                    for window_handle in self.windows() {
-                        window_handle
-                            .update(self, |_, window, _| {
-                                if window.focus == Some(handle_id) {
-                                    window.blur();
-                                }
-                            })
-                            .unwrap();
+        let released = self.focus_handles.release_dropped();
+        if released.is_empty() {
+            return;
+        }
+        for window_handle in self.windows() {
+            window_handle
+                .update(self, |_, window, _| {
+                    if window.focus.is_some_and(|focus| released.contains(&focus)) {
+                        window.blur();
                     }
-                    false
-                } else {
-                    true
-                }
-            });
+                })
+                .unwrap();
+        }
     }
 
     fn apply_notify_effect(&mut self, emitter: EntityId) {

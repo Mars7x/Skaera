@@ -247,7 +247,53 @@ impl ArenaClearNeeded {
     }
 }
 
-pub(crate) type FocusMap = RwLock<SlotMap<FocusId, FocusRef>>;
+/// Every focus handle's count of references, and the ids whose count has
+/// fallen to zero since the app last released them.
+#[derive(Default)]
+pub(crate) struct FocusMap {
+    handles: RwLock<SlotMap<FocusId, FocusRef>>,
+    /// Pushed to as a handle's last reference drops, so the app releases
+    /// only those rather than looking through every handle.
+    dropped: parking_lot::Mutex<Vec<FocusId>>,
+}
+
+impl FocusMap {
+    pub(crate) fn read(
+        &self,
+    ) -> parking_lot::RwLockReadGuard<'_, SlotMap<FocusId, FocusRef>> {
+        self.handles.read()
+    }
+
+    pub(crate) fn write(
+        &self,
+    ) -> parking_lot::RwLockWriteGuard<'_, SlotMap<FocusId, FocusRef>> {
+        self.handles.write()
+    }
+
+    /// Removes the handles whose last reference has dropped, returning
+    /// their ids.
+    pub(crate) fn release_dropped(&self) -> Vec<FocusId> {
+        let dropped = mem::take(&mut *self.dropped.lock());
+        if dropped.is_empty() {
+            return dropped;
+        }
+        let mut handles = self.handles.write();
+        let mut released = Vec::with_capacity(dropped.len());
+        for id in dropped {
+            // Still at zero: a handle at zero can't be revived
+            // (`FocusHandle::for_id`), so this only skips one removed already.
+            if handles
+                .get(id)
+                .is_some_and(|focus| focus.ref_count.load(SeqCst) == 0)
+            {
+                handles.remove(id);
+                released.push(id);
+            }
+        }
+        released
+    }
+}
+
 pub(crate) struct FocusRef {
     pub(crate) ref_count: AtomicUsize,
     pub(crate) tab_index: isize,
@@ -413,12 +459,17 @@ impl Eq for FocusHandle {}
 
 impl Drop for FocusHandle {
     fn drop(&mut self) {
-        self.handles
+        let last = self
+            .handles
             .read()
             .get(self.id)
             .unwrap()
             .ref_count
-            .fetch_sub(1, SeqCst);
+            .fetch_sub(1, SeqCst)
+            == 1;
+        if last {
+            self.handles.dropped.lock().push(self.id);
+        }
     }
 }
 
