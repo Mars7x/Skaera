@@ -466,6 +466,12 @@ impl TextInput {
         cx.notify();
     }
 
+    /// Empties it as an edit, so undo brings back what was there: Escape
+    /// or Clear in a search field.
+    pub fn clear(&mut self, cx: &mut Context<'_, Self>) {
+        self.edit(0..self.content.len(), "", EditKind::Other, cx);
+    }
+
     /// Replaces what it shows while empty.
     pub fn set_placeholder(&mut self, placeholder: impl Into<SharedString>, cx: &mut Context<'_, Self>) {
         self.placeholder = placeholder.into();
@@ -1854,6 +1860,19 @@ mod tests {
         assert_eq!(state(&input, cx).0, "abx y");
         cx.simulate_keystrokes("ctrl-z");
         assert_eq!(state(&input, cx).0, "ab");
+    }
+
+    /// Emptied (Escape or Clear in a search field), undo brings the text
+    /// back.
+    #[skaera::test]
+    fn emptying_a_field_can_be_undone(cx: &mut TestAppContext) {
+        let (input, cx) = field("harbour", cx);
+        input.update(cx, |input, cx| input.clear(cx));
+        assert_eq!(state(&input, cx).0, "");
+        cx.simulate_keystrokes("ctrl-z");
+        assert_eq!(state(&input, cx).0, "harbour");
+        cx.simulate_keystrokes("ctrl-shift-z");
+        assert_eq!(state(&input, cx).0, "");
     }
 
     #[skaera::test]
