@@ -29,6 +29,7 @@ use wayland_protocols::xdg::shell::client::xdg_toplevel::{self};
 use wayland_protocols::xdg::shell::client::{xdg_popup, xdg_positioner, xdg_surface};
 use wayland_protocols_plasma::blur::client::org_kde_kwin_blur;
 
+use super::pacing::{Completion, Fire, Next, Pacer};
 use super::{display::WaylandDisplay, serial::SerialKind};
 use crate::{Globals, Output, WaylandClientStatePtr};
 use skaera_core::Capslock;
@@ -44,28 +45,18 @@ use skaera_core::{
 };
 use skaera_render::{ARGB8888, BladeContext, BladeRenderer, BladeSurfaceConfig, XRGB8888};
 
-/// Frames come when the compositor asks for them, and it stops asking while
-/// it considers the window hidden: covered, on another workspace, or only
-/// shown in an overview. A window that needs drawing then draws on a timer,
-/// so it is current whenever it is seen.
+/// When the window draws (`pacing.rs`): frames come when the compositor
+/// answers a frame callback, which the window asks for only while it wants
+/// frames, or when the core wakes an idle window.
 pub(crate) struct Pacing {
-    last_frame: Cell<Option<Instant>>,
-    scheduled: Cell<bool>,
+    pacer: RefCell<Pacer>,
     loop_handle: LoopHandle<'static, WaylandClientStatePtr>,
-    /// A frame was drawn since the last frame callback.
+    /// A frame was drawn since the frame began.
     presented: Cell<bool>,
-    /// An idle frame (nothing drawn) wasn't committed, so its request for
-    /// the next frame callback waits to be (see `completed_frame`).
-    held_commit: Cell<bool>,
     /// The first frame waits for the window's colour to be known
     /// (`hold_first_frame`).
     first_frame_held: Cell<bool>,
 }
-/// How long without a frame before the compositor counts as holding them
-/// back; it asks every refresh while the window shows.
-const FRAMES_WITHHELD: Duration = Duration::from_millis(50);
-/// The pace of frames drawn while the compositor holds them back.
-const WITHHELD_FRAME: Duration = Duration::from_millis(33);
 /// The longest a window's first frame waits for its colour to be known.
 const FIRST_FRAME_WAIT: Duration = Duration::from_millis(100);
 
@@ -600,11 +591,9 @@ impl WaylandWindow {
             )?)),
             callbacks: Rc::new(RefCell::new(Callbacks::default())),
             pacing: Rc::new(Pacing {
-                last_frame: Cell::new(None),
-                scheduled: Cell::new(false),
+                pacer: RefCell::new(Pacer::default()),
                 loop_handle,
                 presented: Cell::new(false),
-                held_commit: Cell::new(false),
                 first_frame_held: Cell::new(false),
             }),
         });
@@ -656,7 +645,7 @@ impl WaylandWindowStatePtr {
         let skipped = self.state.borrow_mut().release_frame(drawn);
         if skipped {
             // The frame skipped while every image was held, drawn now.
-            self.withheld_frame();
+            self.run_frame(false);
         }
     }
 
@@ -676,17 +665,125 @@ impl WaylandWindowStatePtr {
         Rc::ptr_eq(&self.state, &other.state)
     }
 
+    /// The compositor answered the frame callback.
     pub fn frame(&self) {
-        let mut state = self.state.borrow_mut();
-        state.surface.frame(&state.globals.qh, state.surface.id());
-        state.resize_throttle = false;
-        drop(state);
-        self.pacing.last_frame.set(Some(Instant::now()));
+        self.run_frame(true);
+    }
 
-        let mut cb = self.callbacks.borrow_mut();
+    /// Draws a frame: for a frame callback, or one the compositor hasn't
+    /// sent (the first, or drawn without one).
+    fn run_frame(&self, from_callback: bool) {
+        if let Ok(mut state) = self.state.try_borrow_mut() {
+            state.resize_throttle = false;
+        }
+        let Ok(mut cb) = self.callbacks.try_borrow_mut() else {
+            return;
+        };
+        self.pacing
+            .pacer
+            .borrow_mut()
+            .begin_frame(Instant::now(), from_callback);
         if let Some(fun) = cb.request_frame.as_mut() {
             fun(Default::default());
         }
+        drop(cb);
+        // The core completes its frames (`completed_frame`); one it didn't
+        // (no frame callback set, or its window gone) ends here.
+        if self.pacing.pacer.borrow().in_frame() {
+            self.finish_frame(false);
+        }
+    }
+
+    /// Ends the frame: commits what it drew, with a request for the next
+    /// frame callback if the core `wants_another`. A frame that drew
+    /// nothing and wants nothing commits nothing, so an idle window costs
+    /// nothing until the core wakes it.
+    fn finish_frame(&self, wants_another: bool) {
+        let presented = self.pacing.presented.take();
+        let Completion {
+            request_callback,
+            commit,
+            next,
+        } = self
+            .pacing
+            .pacer
+            .borrow_mut()
+            .end_frame(Instant::now(), presented, wants_another);
+        if let Ok(state) = self.state.try_borrow() {
+            if request_callback {
+                state.surface.frame(&state.globals.qh, state.surface.id());
+            }
+            if commit {
+                state.surface.commit();
+            }
+        }
+        self.schedule(next);
+    }
+
+    /// The core wants a frame.
+    fn wake(&self) {
+        let next = self.pacing.pacer.borrow_mut().wake(Instant::now());
+        self.schedule(next);
+    }
+
+    /// Runs the pacer's timer, if it asks for one.
+    fn schedule(&self, next: Next) {
+        let Next::Schedule(wait, timer) = next else {
+            return;
+        };
+        let (state, callbacks, pacing) = (
+            Rc::downgrade(&self.state),
+            Rc::downgrade(&self.callbacks),
+            Rc::downgrade(&self.pacing),
+        );
+        let _ = self
+            .pacing
+            .loop_handle
+            .insert_source(Timer::from_duration(wait), move |_, _, _| {
+                if let (Some(state), Some(callbacks), Some(pacing)) =
+                    (state.upgrade(), callbacks.upgrade(), pacing.upgrade())
+                {
+                    WaylandWindowStatePtr {
+                        state,
+                        callbacks,
+                        pacing,
+                    }
+                    .timer_fired(timer);
+                }
+                TimeoutAction::Drop
+            });
+    }
+
+    fn timer_fired(&self, timer: u64) {
+        let refresh = self.refresh_interval();
+        let fire = self
+            .pacing
+            .pacer
+            .borrow_mut()
+            .fire(timer, Instant::now(), refresh);
+        match fire {
+            Fire::Nothing => {}
+            Fire::Draw => self.run_frame(false),
+            Fire::RequestCallback => {
+                if let Ok(state) = self.state.try_borrow() {
+                    state.surface.frame(&state.globals.qh, state.surface.id());
+                    state.surface.commit();
+                }
+            }
+            Fire::Schedule(wait, timer) => self.schedule(Next::Schedule(wait, timer)),
+        }
+    }
+
+    /// A refresh of the display the window is on.
+    fn refresh_interval(&self) -> Duration {
+        self.state
+            .try_borrow()
+            .ok()
+            .and_then(|state| state.display.as_ref()?.1.refresh_rate())
+            .filter(|hz| *hz > 1.)
+            .map_or(super::pacing::DEFAULT_REFRESH, |hz| {
+                Duration::from_secs_f32(1. / hz)
+            })
     }
 
     /// Holds the first frame until the window's colour is known (at most
@@ -722,73 +819,28 @@ impl WaylandWindowStatePtr {
     /// Draws the first frame, if it's held.
     pub(super) fn release_first_frame(&self) {
         if self.pacing.first_frame_held.take() {
-            self.frame();
+            self.run_frame(false);
         }
     }
 
-    /// Draws a frame the compositor hasn't asked for, its own request still
-    /// waiting.
-    fn withheld_frame(&self) {
-        let Ok(mut cb) = self.callbacks.try_borrow_mut() else {
-            return;
-        };
-        if let Some(fun) = cb.request_frame.as_mut() {
-            fun(Default::default());
-        }
-    }
-
-    /// Schedules a frame when the window needs one and the compositor is
-    /// holding them back.
+    /// The waker the core calls when the window needs drawing.
     fn redraw_waker(&self) -> Rc<dyn Fn()> {
-        let pacing = Rc::downgrade(&self.pacing);
-        let state = Rc::downgrade(&self.state);
-        let callbacks = Rc::downgrade(&self.callbacks);
+        let (state, callbacks, pacing) = (
+            Rc::downgrade(&self.state),
+            Rc::downgrade(&self.callbacks),
+            Rc::downgrade(&self.pacing),
+        );
         Rc::new(move || {
-            let Some(pacing) = pacing.upgrade() else {
-                return;
-            };
-            // An idle frame held back from the compositor goes now, with
-            // its request for a frame callback.
-            if pacing.held_commit.take()
-                && let Some(state) = state.upgrade()
-                && let Ok(state) = state.try_borrow()
+            if let (Some(state), Some(callbacks), Some(pacing)) =
+                (state.upgrade(), callbacks.upgrade(), pacing.upgrade())
             {
-                state.surface.commit();
+                WaylandWindowStatePtr {
+                    state,
+                    callbacks,
+                    pacing,
+                }
+                .wake();
             }
-            let withheld = pacing
-                .last_frame
-                .get()
-                .is_some_and(|at| at.elapsed() >= FRAMES_WITHHELD);
-            if pacing.scheduled.get() || !withheld {
-                return;
-            }
-            pacing.scheduled.set(true);
-            let (state, callbacks, waiting) = (state.clone(), callbacks.clone(), Rc::downgrade(&pacing));
-            let _ = pacing
-                .loop_handle
-                .insert_source(Timer::from_duration(WITHHELD_FRAME), move |_, _, _| {
-                    let (Some(state), Some(callbacks), Some(pacing)) =
-                        (state.upgrade(), callbacks.upgrade(), waiting.upgrade())
-                    else {
-                        return TimeoutAction::Drop;
-                    };
-                    pacing.scheduled.set(false);
-                    // A frame the compositor sent in the meantime drew it.
-                    if pacing
-                        .last_frame
-                        .get()
-                        .is_some_and(|at| at.elapsed() < FRAMES_WITHHELD)
-                    {
-                        return TimeoutAction::Drop;
-                    }
-                    WaylandWindowStatePtr {
-                        state,
-                        callbacks,
-                        pacing,
-                    }
-                    .withheld_frame();
-                    TimeoutAction::Drop
-                });
         })
     }
 
@@ -871,8 +923,14 @@ impl WaylandWindowStatePtr {
                 if deciding {
                     self.hold_first_frame();
                 } else {
-                    self.frame();
+                    self.run_frame(false);
                 }
+            } else {
+                // The acknowledgement takes effect on a commit: the next
+                // frame makes one even if it draws nothing.
+                drop(state);
+                self.pacing.pacer.borrow_mut().want_commit();
+                self.wake();
             }
         }
     }
@@ -1578,30 +1636,13 @@ impl PlatformWindow for WaylandWindow {
         self.0.pacing.presented.set(true);
     }
 
-    fn completed_frame(&self) {
-        let state = self.borrow();
-        let presented = self.0.pacing.presented.take();
-        // Workaround: Mutter 51 repaints a surface that has an image
-        // description on every commit, even one that changes nothing, and
-        // so sends its next frame callback at once. The empty commit an
-        // idle frame makes to ask for the next callback then kept an idle
-        // HDR window committing at the display's refresh rate (about 500 a
-        // second, seen on Mutter 51). While the surface is described, an
-        // idle frame isn't committed: the redraw waker commits it when the
-        // window next needs drawing. Can go when Mutter stops repainting
-        // for empty commits, or when idle frames stop asking for callbacks
-        // altogether (not done for SDR, whose pacing this would change).
-        if !presented
-            && state
-                .colour
-                .as_ref()
-                .is_some_and(|colour| colour.described())
-        {
-            self.0.pacing.held_commit.set(true);
-            return;
-        }
-        self.0.pacing.held_commit.set(false);
-        state.surface.commit();
+    fn completed_frame(&self, wants_another: bool) {
+        // An idle frame commits nothing, and asks for no callback: no empty
+        // commits. (Mutter 51 repaints a surface with an image description
+        // on every commit, even an empty one, and answers its frame
+        // callback at once, so empty commits kept an idle HDR window
+        // drawing at the display's refresh rate.)
+        self.0.finish_frame(wants_another);
     }
 
     fn redraw_waker(&self) -> Option<Rc<dyn Fn()>> {

@@ -206,11 +206,6 @@ impl WindowColour {
         changed
     }
 
-    /// Whether the surface carries an image description.
-    pub fn described(&self) -> bool {
-        self.described
-    }
-
     fn request(
         &mut self,
         request: FeedbackRequest,
