@@ -289,10 +289,17 @@ impl LineWrapper {
         }
     }
 
+    /// How far `c` advances a line: the width of two of it less one's.
+    /// A line's laid-out width (`laid_out_width`) has room added past its
+    /// last letter for that letter drawn on the pixel grid; summed for each
+    /// letter of a word, that made `min_content_width` about a pixel a
+    /// letter too wide.
     fn compute_width_for_char(&self, c: char) -> Pixels {
-        let mut buffer = [0; 4];
-        let buffer = c.encode_utf8(&mut buffer);
-        self.layout(buffer).width
+        let mut buffer = [0; 8];
+        let one = c.encode_utf8(&mut buffer).len();
+        c.encode_utf8(&mut buffer[one..]);
+        let two = std::str::from_utf8(&buffer[..2 * one]).unwrap_or_default();
+        (self.layout(two).width - self.layout(&two[..one]).width).max(px(0.))
     }
 
     /// `text` laid out in the wrapper's font, as a window lays it out.
