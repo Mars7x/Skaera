@@ -18,6 +18,11 @@ members = [
 exclude = ["vendor/kbvm", "vendor/taffy"]
 resolver = "2"
 
+# Our crates' oldest Rust: the one rust-toolchain.toml pins. The vendored
+# crates keep their own.
+[workspace.package]
+rust-version = "1.100"
+
 # Zed's lints, shared by every crate here.
 [workspace.lints.clippy]
 dbg_macro = "deny"
