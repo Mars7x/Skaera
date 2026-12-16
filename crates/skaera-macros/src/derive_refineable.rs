@@ -43,12 +43,26 @@ pub fn derive_refineable(input: TokenStream) -> TokenStream {
             fields: syn::Fields::Named(FieldsNamed { named, .. }),
             ..
         }) => named.into_iter().collect::<Vec<Field>>(),
-        _ => panic!("This derive macro only supports structs with named fields"),
+        _ => {
+            return syn::Error::new_spanned(
+                &ident,
+                "#[derive(Refineable)] only supports structs with named fields",
+            )
+            .to_compile_error()
+            .into();
+        }
     };
 
     let field_names: Vec<_> = fields.iter().map(|f| f.ident.as_ref().unwrap()).collect();
     let field_visibilities: Vec<_> = fields.iter().map(|f| &f.vis).collect();
-    let wrapped_types: Vec<_> = fields.iter().map(|f| get_wrapper_type(f, &f.ty)).collect();
+    let wrapped_types = match fields
+        .iter()
+        .map(|f| get_wrapper_type(f, &f.ty))
+        .collect::<syn::Result<Vec<_>>>()
+    {
+        Ok(wrapped_types) => wrapped_types,
+        Err(error) => return error.to_compile_error().into(),
+    };
 
     let field_attributes: Vec<TokenStream2> = fields
         .iter()
@@ -384,23 +398,23 @@ fn is_optional_field(f: &Field) -> bool {
     false
 }
 
-fn get_wrapper_type(field: &Field, ty: &Type) -> syn::Type {
+fn get_wrapper_type(field: &Field, ty: &Type) -> syn::Result<syn::Type> {
     if is_refineable_field(field) {
-        let struct_name = if let Type::Path(tp) = ty {
-            tp.path.segments.last().unwrap().ident.clone()
-        } else {
-            panic!("Expected struct type for a refineable field");
+        let Some(last) = (match ty {
+            Type::Path(tp) => tp.path.segments.last(),
+            _ => None,
+        }) else {
+            return Err(syn::Error::new_spanned(
+                ty,
+                "a #[refineable] field's type must name a struct that derives Refineable",
+            ));
         };
-        let refinement_struct_name = format_ident!("{}Refinement", struct_name);
-        let generics = if let Type::Path(tp) = ty {
-            &tp.path.segments.last().unwrap().arguments
-        } else {
-            &syn::PathArguments::None
-        };
-        parse_quote!(#refinement_struct_name #generics)
+        let refinement_struct_name = format_ident!("{}Refinement", last.ident);
+        let generics = &last.arguments;
+        Ok(parse_quote!(#refinement_struct_name #generics))
     } else if is_optional_field(field) {
-        ty.clone()
+        Ok(ty.clone())
     } else {
-        parse_quote!(Option<#ty>)
+        Ok(parse_quote!(Option<#ty>))
     }
 }

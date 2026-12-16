@@ -1,0 +1,5 @@
+error: `name = "editor::Undo"` must not contain `::`, give the part before it as `namespace` instead
+ --> tests/compile-fail/action_name_with_path.rs:4:17
+  |
+4 | #[action(name = "editor::Undo")]
+  |                 ^^^^^^^^^^^^^^

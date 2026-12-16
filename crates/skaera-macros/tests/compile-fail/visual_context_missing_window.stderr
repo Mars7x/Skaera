@@ -1,0 +1,5 @@
+error: the derive needs a struct whose `&mut Window` field is marked #[window]
+ --> tests/compile-fail/visual_context_missing_window.rs:5:8
+  |
+5 | struct MyContext<'a, 'b> {
+  |        ^^^^^^^^^

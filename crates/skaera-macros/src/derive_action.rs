@@ -1,7 +1,7 @@
 use crate::register_action::generate_register_action;
 use proc_macro::TokenStream;
 use proc_macro2::Ident;
-use quote::quote;
+use quote::{ToTokens, quote};
 use syn::{Data, DeriveInput, LitStr, Token};
 
 pub(crate) fn derive_action(input: TokenStream) -> TokenStream {
@@ -22,14 +22,14 @@ pub(crate) fn derive_action(input: TokenStream) -> TokenStream {
     */
     for attr in &input.attrs {
         if attr.path().is_ident("action") {
-            attr.parse_nested_meta(|meta| {
+            let parsed = attr.parse_nested_meta(|meta| {
                 if meta.path.is_ident("name") {
                     if name_argument.is_some() {
                         return Err(meta.error("'name' argument specified multiple times"));
                     }
                     meta.input.parse::<Token![=]>()?;
                     let lit: LitStr = meta.input.parse()?;
-                    name_argument = Some(lit.value());
+                    name_argument = Some(lit);
                 } else if meta.path.is_ident("namespace") {
                     if namespace.is_some() {
                         return Err(meta.error("'namespace' argument specified multiple times"));
@@ -48,26 +48,38 @@ pub(crate) fn derive_action(input: TokenStream) -> TokenStream {
                     }
                     no_register = true;
                 } else {
+                    let path = meta.path.to_token_stream().to_string().replace(' ', "");
                     return Err(meta.error(format!(
-                        "'{:?}' argument not recognized, expected \
-                        'name', 'namespace', 'no_json' or 'no_register'",
-                        meta.path
+                        "'{path}' argument not recognized, expected \
+                        'name', 'namespace', 'no_json' or 'no_register'"
                     )));
                 }
                 Ok(())
-            })
-            .unwrap_or_else(|e| panic!("in #[action] attribute: {}", e));
+            });
+            if let Err(error) = parsed {
+                return error.to_compile_error().into();
+            }
         }
     }
 
-    let name = name_argument.unwrap_or_else(|| struct_name.to_string());
-
-    if name.contains("::") {
-        panic!(
-            "in #[action] attribute: `name = \"{name}\"` must not contain `::`, \
-            also specify `namespace` instead"
-        );
-    }
+    let name = match name_argument {
+        Some(lit) => {
+            let name = lit.value();
+            if name.contains("::") {
+                return syn::Error::new(
+                    lit.span(),
+                    format!(
+                        "`name = \"{name}\"` must not contain `::`, \
+                        give the part before it as `namespace` instead"
+                    ),
+                )
+                .to_compile_error()
+                .into();
+            }
+            name
+        }
+        None => struct_name.to_string(),
+    };
 
     let full_name = if let Some(namespace) = namespace {
         format!("{namespace}::{name}")
