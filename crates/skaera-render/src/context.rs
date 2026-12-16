@@ -12,6 +12,11 @@ pub struct BladeContext {
     /// Set once the GPU is lost (or hung past `GPU_HANG_TIMEOUT`), for
     /// every window drawn with this context.
     pub(super) lost: Arc<AtomicBool>,
+    /// The sprite atlas, shared by every window drawn with this context: a
+    /// glyph or picture is rasterized and uploaded once, not once a window.
+    /// Each renderer uploads what's pending before its frame, so a tile
+    /// made while painting one window is there for any other.
+    pub(super) atlas: Arc<super::BladeAtlas>,
 }
 
 impl BladeContext {
@@ -44,6 +49,7 @@ impl BladeContext {
             .map_err(|e| anyhow::anyhow!("{e:?}"))?,
         );
         Ok(Self {
+            atlas: Arc::new(super::BladeAtlas::new(&gpu)),
             gpu,
             pipelines: Default::default(),
             lost: Default::default(),

@@ -75,6 +75,8 @@ impl BladeAtlas {
         }))
     }
 
+    /// Destroys its textures and buffers, leaving it empty. Dropping it
+    /// does too; the GPU must be done with them.
     pub fn destroy(&self) {
         self.0.lock().destroy();
     }
@@ -106,6 +108,15 @@ impl BladeAtlas {
         BladeTextureInfo {
             raw_view: texture.raw_view,
         }
+    }
+}
+
+/// The context's atlas outlives any one window: it goes with the last
+/// holder (the context, a renderer or a window's core), every renderer's
+/// frames waited for by its `destroy`.
+impl Drop for BladeAtlas {
+    fn drop(&mut self) {
+        self.0.get_mut().destroy();
     }
 }
 

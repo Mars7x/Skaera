@@ -583,6 +583,7 @@ pub struct BladeRenderer {
     /// The context's: set once the GPU is lost.
     lost: Arc<AtomicBool>,
     instance_belt: BufferBelt,
+    /// The context's, shared by all its windows.
     atlas: Arc<BladeAtlas>,
     atlas_sampler: gpu::Sampler,
     /// Where path batches are rasterized before they're drawn into the
@@ -658,7 +659,7 @@ impl BladeRenderer {
             // seconds of frames without them.
             max_idle_flushes: 120,
         });
-        let atlas = Arc::new(BladeAtlas::new(&context.gpu));
+        let atlas = Arc::clone(&context.atlas);
         let atlas_sampler = context.gpu.create_sampler(gpu::SamplerDesc {
             name: "path rasterization sampler",
             mag_filter: gpu::FilterMode::Linear,
@@ -860,6 +861,8 @@ impl BladeRenderer {
         self.surface_config.size
     }
 
+    /// The atlas sprites are drawn from: the context's, so every window
+    /// on it shares its glyphs, icons and pictures.
     pub fn sprite_atlas(&self) -> &Arc<BladeAtlas> {
         &self.atlas
     }
@@ -1054,7 +1057,8 @@ impl BladeRenderer {
 
     pub fn destroy(&mut self) {
         self.wait_for_gpu();
-        self.atlas.destroy();
+        // The atlas is the context's, shared with its other windows: it
+        // goes with the last of them (`BladeAtlas`'s `Drop`).
         self.gpu.destroy_sampler(self.atlas_sampler);
         self.instance_belt.destroy(&self.gpu);
         self.gpu.destroy_command_encoder(&mut self.command_encoder);
