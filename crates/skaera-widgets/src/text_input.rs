@@ -139,27 +139,16 @@ pub struct TextInputStyle {
 
 impl Global for TextInputStyle {}
 
-/// The caret's strength `t` into a blink of `period` fading over `fade`:
-/// shown, fading out, hidden, fading back in. With when that part ends, and
-/// whether it's fading.
-fn blink_at(t: Duration, period: Duration, fade: Duration) -> (f32, Duration, bool) {
-    let half = period / 2;
-    let eased = |into: Duration| {
-        crate::motion::ease_in_out(into.as_secs_f32() / fade.as_secs_f32().max(f32::EPSILON))
-    };
-    if t < half - fade {
-        (1., half - fade, false)
-    } else if t < half {
-        (1. - eased(t - (half - fade)), half, true)
-    } else if t < period - fade {
-        (0., period - fade, false)
-    } else {
-        (eased(t - (period - fade)), period, true)
-    }
+/// Whether the caret shows `t` into a blink of `period`, and when (from
+/// the blink's start) it next switches: shown for the first half, hidden
+/// for the second.
+fn blink_at(t: Duration, period: Duration) -> (bool, Duration) {
+    let half = (period / 2).max(Duration::from_millis(1));
+    let halves = t.as_nanos() / half.as_nanos();
+    let switches = half * u32::try_from(halves + 1).unwrap_or(u32::MAX);
+    (halves.is_multiple_of(2), switches)
 }
 
-/// How long the caret takes to fade out, or back in, as it blinks.
-const CARET_FADE: Duration = Duration::from_millis(150);
 /// How wide the caret is.
 const CARET_WIDTH: f32 = 2.;
 /// A selection's corners.
@@ -352,7 +341,7 @@ impl TextInput {
             undo: Vec::new(),
             redo: Vec::new(),
             last_edit: None,
-            blink_from: Instant::now(),
+            blink_from: crate::motion::now(),
             blink_wake: None,
             blink_timer: None,
             was_focused: false,
@@ -1015,50 +1004,38 @@ impl TextInput {
 
     /// The caret blinks again from now, shown.
     fn restart_blink(&mut self) {
-        self.blink_from = Instant::now();
+        self.blink_from = crate::motion::now();
         self.blink_wake = None;
         self.blink_timer = None;
     }
 
-    /// How strongly the caret shows now, 0 to 1, setting a timer for when
-    /// that next changes: it blinks as the desktop says, fading out and back
-    /// in over [`CARET_FADE`] rather than switching (switching, with the
-    /// desktop's animations off).
+    /// How strongly the caret shows now, 0 or 1, setting a timer for when
+    /// that next changes: it blinks as the desktop says, switching on and
+    /// off. One timer a switch is all a blink costs: no frames between.
+    /// Read from motion's clock, so a test that pins it pins the blink.
     fn caret_alpha(&mut self, cx: &mut Context<'_, Self>) -> f32 {
         let blink = cx.cursor_blink();
         if !blink.enabled || blink.period.is_zero() {
             return 1.;
         }
-        let elapsed = self.blink_from.elapsed();
+        let now = crate::motion::now();
+        let elapsed = now.saturating_duration_since(self.blink_from);
         if blink.timeout.is_some_and(|timeout| elapsed >= timeout) {
+            self.blink_timer = None;
+            self.blink_wake = None;
             return 1.;
         }
-        let period = blink.period.max(Duration::from_millis(2));
-        let fade = if crate::motion::animate(cx) {
-            CARET_FADE.min(period / 4)
-        } else {
-            Duration::ZERO
-        };
-        let cycles = (elapsed.as_nanos() / period.as_nanos()) as u32;
-        let cycle = self.blink_from + period * cycles;
-        let (alpha, part_ends, fading) = blink_at(elapsed - period * cycles, period, fade);
-        // The next change: the next part's start, or the next frame while
-        // it fades.
-        let next = cycle + part_ends;
-        let next = if fading {
-            next.min(Instant::now() + Duration::from_millis(16))
-        } else {
-            next
-        };
+        let (shown, switches) = blink_at(elapsed, blink.period);
+        let next = self.blink_from + switches;
         if self.blink_wake != Some(next) {
             self.blink_wake = Some(next);
-            let wait = next.saturating_duration_since(Instant::now());
+            let wait = next.saturating_duration_since(now);
             self.blink_timer = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(wait).await;
                 let _ = this.update(cx, |_, cx| cx.notify());
             }));
         }
-        alpha
+        if shown { 1. } else { 0. }
     }
 
     // UTF-16, for the platform's input methods.
@@ -1699,22 +1676,15 @@ fn text_offset(text: &str, shown: usize, secret: bool) -> usize {
 mod tests {
 
     #[test]
-    fn the_caret_fades_out_and_back_in_as_it_blinks() {
+    fn the_caret_switches_on_and_off_as_it_blinks() {
         use super::blink_at;
         use std::time::Duration;
         let ms = Duration::from_millis;
-        let (period, fade) = (ms(1200), ms(150));
-        // Shown, then easing out over the fade, rather than switching.
-        assert_eq!(blink_at(ms(0), period, fade).0, 1.);
-        let (halfway, _, fading) = blink_at(ms(525), period, fade);
-        assert!(fading && halfway > 0.2 && halfway < 0.8, "{halfway}");
-        assert_eq!(blink_at(ms(800), period, fade).0, 0.);
-        // Back in before the next blink.
-        let (coming, _, _) = blink_at(ms(1150), period, fade);
-        assert!(coming > 0.2 && coming < 0.8, "{coming}");
-        // Without animations it switches.
-        assert_eq!(blink_at(ms(599), period, Duration::ZERO).0, 1.);
-        assert_eq!(blink_at(ms(600), period, Duration::ZERO).0, 0.);
+        let period = ms(1200);
+        assert_eq!(blink_at(ms(0), period), (true, ms(600)));
+        assert_eq!(blink_at(ms(599), period), (true, ms(600)));
+        assert_eq!(blink_at(ms(600), period), (false, ms(1200)));
+        assert_eq!(blink_at(ms(1250), period), (true, ms(1800)));
     }
 
     use super::*;
@@ -1745,6 +1715,30 @@ mod tests {
         input.read_with(cx, |input, _| {
             (input.text().to_string(), input.selected_range())
         })
+    }
+
+    /// The caret blinks by motion's clock, a timer a switch and no frames,
+    /// and stays shown once blinking times out.
+    #[skaera::test]
+    fn the_caret_blinks_on_timers_by_motions_clock(cx: &mut TestAppContext) {
+        crate::motion::freeze_clock(Some(std::time::Instant::now()));
+        let (input, cx) = field("abc", cx);
+        let alpha = |input: &Entity<TextInput>, cx: &mut VisualTestContext| {
+            input.update(cx, |input, cx| input.caret_alpha(cx))
+        };
+        let frames = crate::motion::frames_requested();
+        assert_eq!(alpha(&input, cx), 1.);
+        crate::motion::advance(Duration::from_millis(600));
+        cx.executor().advance_clock(Duration::from_millis(600));
+        cx.run_until_parked();
+        assert_eq!(alpha(&input, cx), 0.);
+        crate::motion::advance(Duration::from_millis(600));
+        assert_eq!(alpha(&input, cx), 1.);
+        crate::motion::advance(Duration::from_secs(10));
+        assert_eq!(alpha(&input, cx), 1.);
+        assert!(input.read_with(cx, |input, _| input.blink_timer.is_none()));
+        assert_eq!(crate::motion::frames_requested(), frames);
+        crate::motion::freeze_clock(None);
     }
 
     #[skaera::test]
