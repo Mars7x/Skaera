@@ -58,7 +58,10 @@ channels, and an app that's already compromised.
    running executable, even after an update replaced it on disk, so a
    worker speaks the same protocol as its app. Its standard input is its end
    of a `SOCK_SEQPACKET` socket pair; standard output and error are
-   `/dev/null`. They're started by one long-lived thread, so
+   `/dev/null`. Their environment is cleared but for where fonts are
+   found (`HOME`, `FONTCONFIG_FILE`, `FONTCONFIG_PATH`, `XDG_CONFIG_HOME`,
+   `XDG_DATA_HOME`, `XDG_DATA_DIRS`), so a worker sees none of the app's
+   tokens or session addresses. They're started by one long-lived thread, so
    `PR_SET_PDEATHSIG` kills them with the app (the signal follows the thread
    that started a process, and the threads decodes are asked from come and
    go).

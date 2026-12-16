@@ -87,6 +87,9 @@ pub enum TestOp {
     Signal = 0x79,
     /// Read its socket's descriptor flags (`F_GETFD`), which is allowed.
     DescriptorFlags = 0x7a,
+    /// Count the environment variables it was given that aren't among those
+    /// a worker is meant to have (as if an errno).
+    ForeignEnvironment = 0x7b,
 }
 
 impl TestOp {
@@ -104,6 +107,7 @@ impl TestOp {
             SocketPair,
             Signal,
             DescriptorFlags,
+            ForeignEnvironment,
         ]
         .into_iter()
         .find(|op| *op as u8 == value)

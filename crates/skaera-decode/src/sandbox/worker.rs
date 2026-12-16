@@ -317,6 +317,13 @@ fn test(op: TestOp, memory: u64) -> u32 {
                     errno()
                 }
             }
+            TestOp::ForeignEnvironment => std::env::vars_os()
+                .filter(|(name, _)| {
+                    !super::pool::WORKER_ENV
+                        .iter()
+                        .any(|allowed| name == std::ffi::OsStr::new(allowed))
+                })
+                .count() as u32,
             TestOp::Crash => {
                 std::ptr::write_volatile(std::ptr::null_mut::<u8>(), 1);
                 0
