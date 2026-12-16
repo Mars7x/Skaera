@@ -117,59 +117,62 @@ impl Pool {
         bytes: &[u8],
         target: DecodeTarget,
     ) -> Result<DecodedImage, DecodeError> {
-        match self.request(source, Kind::Decode(target), bytes)? {
-            (
-                Response::Decoded {
-                    info,
-                    frames,
-                    memfd_len,
-                    color_space,
-                    peak,
-                },
-                _,
-                Some(fd),
-            ) => protocol::read_frames(
-                fd,
-                protocol::DecodedHeader {
-                    info,
-                    frames,
-                    memfd_len,
-                    color_space,
-                    peak,
-                },
-                self.limits.memory,
-            ),
-            _ => Err(DecodeError::Sandbox(
-                "the worker's reply was invalid".into(),
-            )),
-        }
+        let memory = self.limits.memory;
+        self.request(source, Kind::Decode(target), bytes, |response, fd| {
+            match (response, fd) {
+                (
+                    Response::Decoded {
+                        info,
+                        frames,
+                        memfd_len,
+                        color_space,
+                        peak,
+                    },
+                    Some(fd),
+                ) => protocol::read_frames(
+                    fd,
+                    protocol::DecodedHeader {
+                        info,
+                        frames,
+                        memfd_len,
+                        color_space,
+                        peak,
+                    },
+                    memory,
+                )
+                .map_err(|error| error.to_string()),
+                _ => Err("not a decoded picture".into()),
+            }
+        })
     }
 
     pub(super) fn probe(&self, source: &str, bytes: &[u8]) -> Result<ImageInfo, DecodeError> {
-        match self.request(source, Kind::Probe, bytes)? {
-            (Response::Probed(info), _, None) => Ok(info),
-            _ => Err(DecodeError::Sandbox(
-                "the worker's reply was invalid".into(),
-            )),
-        }
+        self.request(source, Kind::Probe, bytes, |response, fd| {
+            match (response, fd) {
+                (Response::Probed(info), None) => Ok(info),
+                _ => Err("not a probed size".into()),
+            }
+        })
     }
 
     pub(super) fn test(&self, op: TestOp) -> Result<u32, DecodeError> {
-        match self.request("", Kind::Test(op), &[])? {
-            (Response::Tested { errno }, _, None) => Ok(errno),
-            _ => Err(DecodeError::Sandbox(
-                "the worker's reply was invalid".into(),
-            )),
-        }
+        self.request("", Kind::Test(op), &[], |response, fd| match (response, fd) {
+            (Response::Tested { errno }, None) => Ok(errno),
+            _ => Err("not a test's result".into()),
+        })
     }
 
-    /// Sends a request to a worker for `source` and waits for its answer.
-    fn request(
+    /// Sends a request to a worker for `source`, waits for its answer, and
+    /// has `accept` check and read it. A worker whose answer `accept`
+    /// refuses (the wrong kind, pixels that don't add up) is killed rather
+    /// than given another picture: it's misbehaving, or been taken over.
+    fn request<T>(
         &self,
         source: &str,
         kind: Kind,
         input: &[u8],
-    ) -> Result<(Response, Vec<u8>, Option<OwnedFd>), DecodeError> {
+        accept: impl FnOnce(Response, Option<OwnedFd>) -> Result<T, String>,
+    ) -> Result<T, DecodeError> {
         let source = source_key(source);
         if input.len() as u64 > self.limits.max_input {
             return Err(DecodeError::Invalid(format!(
@@ -185,20 +188,23 @@ impl Pool {
             let mut worker = self.take(source)?;
             // It has this source's picture now, whatever comes of it.
             worker.source = Some(source);
-            return match worker.exchange(kind, input, self.limits.timeout) {
-                Ok((Response::Failed, message, _)) => {
+            let why = match worker.exchange(kind, input, self.limits.timeout) {
+                Ok((Response::Failed, message, None)) => {
                     self.give_back(worker, true);
-                    Err(DecodeError::Invalid(
+                    return Err(DecodeError::Invalid(
                         String::from_utf8_lossy(&message).into_owned(),
-                    ))
+                    ));
                 }
-                Ok(answer) => {
-                    self.give_back(worker, true);
-                    Ok(answer)
-                }
+                Ok((response, _, fd)) => match accept(response, fd) {
+                    Ok(answer) => {
+                        self.give_back(worker, true);
+                        return Ok(answer);
+                    }
+                    Err(why) => format!("its reply was invalid: {why}"),
+                },
                 Err(Lost::Picture(error)) => {
                     self.give_back(worker, false);
-                    Err(error)
+                    return Err(error);
                 }
                 Err(Lost::Idle(why)) if tries > 0 => {
                     let status = worker.kill();
@@ -206,14 +212,13 @@ impl Pool {
                     log::warn!("A sandboxed image decoder had stopped: {why}{status}");
                     continue;
                 }
-                Err(Lost::Worker(why) | Lost::Idle(why)) => {
-                    let status = worker.kill();
-                    self.lost();
-                    let error = format!("{why}{status}");
-                    log::warn!("A sandboxed image decoder stopped: {error}");
-                    Err(DecodeError::Sandbox(error))
-                }
+                Err(Lost::Worker(why) | Lost::Idle(why)) => why,
             };
+            let status = worker.kill();
+            self.lost();
+            let error = format!("{why}{status}");
+            log::warn!("A sandboxed image decoder stopped: {error}");
+            return Err(DecodeError::Sandbox(error));
         }
     }
 

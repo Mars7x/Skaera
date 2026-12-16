@@ -89,6 +89,10 @@ fn main() {
             a_hung_worker_is_killed_and_replaced,
         ),
         (
+            "a_worker_with_an_invalid_reply_is_killed",
+            a_worker_with_an_invalid_reply_is_killed,
+        ),
+        (
             "a_worker_out_of_memory_is_replaced",
             a_worker_out_of_memory_is_replaced,
         ),
@@ -380,6 +384,18 @@ fn a_hung_worker_is_killed_and_replaced() {
     assert!(matches!(error, DecodeError::Sandbox(_)), "{error:?}");
     let took = started.elapsed();
     assert!(took >= TIMEOUT && took < TIMEOUT * 2, "{took:?}");
+    still_decodes();
+}
+
+/// A worker that answers with the wrong kind of reply is killed, not given
+/// the next picture.
+fn a_worker_with_an_invalid_reply_is_killed() {
+    still_decodes();
+    let before = workers();
+    let error = run_in_worker(TestOp::WrongReply).unwrap_err();
+    assert!(matches!(error, DecodeError::Sandbox(_)), "{error:?}");
+    let after = workers();
+    assert!(after.len() < before.len(), "{before:?}, then {after:?}");
     still_decodes();
 }
 

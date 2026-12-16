@@ -130,6 +130,14 @@ pub(super) fn run(mut args: impl Iterator<Item = OsString>) -> i32 {
                 Ok(info) => protocol::send(socket, &[&Response::Probed(info).encode()], None),
                 Err(error) => respond_failed(socket, &error),
             },
+            Kind::Test(TestOp::WrongReply) => {
+                let info = crate::ImageInfo {
+                    width: 1,
+                    height: 1,
+                    vector: false,
+                };
+                protocol::send(socket, &[&Response::Probed(info).encode()], None)
+            }
             Kind::Test(op) => {
                 let errno = test(op, memory);
                 protocol::send(socket, &[&Response::Tested { errno }.encode()], None)
@@ -336,6 +344,8 @@ fn test(op: TestOp, memory: u64) -> u32 {
                 std::hint::black_box(&too_much);
                 0
             }
+            // Answered in `run`.
+            TestOp::WrongReply => 0,
         }
     }
 }
