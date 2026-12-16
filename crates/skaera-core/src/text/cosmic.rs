@@ -1112,4 +1112,34 @@ mod tests {
             assert_eq!(line.font_size, px(13.));
         }
     }
+
+    /// A word's min-content width is its letters' advances, as laid out,
+    /// not each letter's laid-out width (which has room for drawing on the
+    /// pixel grid added past it) summed: no wider than the word laid out.
+    #[test]
+    fn min_content_width_sums_advances() {
+        let (text_system, id) = inter();
+        let text_system: Arc<dyn PlatformTextSystem> = Arc::new(text_system);
+        for scale in [1., 1.5] {
+            let mut wrapper = crate::LineWrapper::new(id, px(16.), scale, text_system.clone());
+            let word = "wrapper";
+            let laid_out = crate::layout_line_scaled(
+                text_system.as_ref(),
+                word,
+                px(16.),
+                &[FontRun {
+                    len: word.len(),
+                    font_id: id,
+                }],
+                scale,
+            );
+            let min = wrapper.min_content_width(word);
+            assert!(
+                min <= laid_out.width,
+                "{scale}: {min:?} {:?}",
+                laid_out.width
+            );
+            assert!(min >= laid_out.width - px(1.), "{scale}: {min:?}");
+        }
+    }
 }
