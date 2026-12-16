@@ -32,7 +32,10 @@ use std::{
     fmt::{Debug, Display, Formatter},
     hash::{Hash, Hasher},
     ops::{Deref, DerefMut, Range},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 /// An opaque identifier for a specific font.
@@ -136,6 +139,10 @@ pub(crate) const SUBPIXEL_VARIANTS_X: u8 = 4;
 
 pub(crate) const SUBPIXEL_VARIANTS_Y: u8 = 1;
 
+/// The id `TextSystem::resolve_font` gives when no font can be loaded at
+/// all; no font has it.
+const NO_FONT: FontId = FontId(usize::MAX);
+
 /// The Skaera text rendering sub system.
 pub struct TextSystem {
     platform_text_system: Arc<dyn PlatformTextSystem>,
@@ -220,9 +227,9 @@ impl TextSystem {
     /// Resolves the specified font, falling back to the default font stack if
     /// the font fails to load.
     ///
-    /// # Panics
-    ///
-    /// Panics if the font and none of the fallbacks can be resolved.
+    /// With no font at all to be had (no fonts installed), the error is
+    /// logged and the id returned is one no font has, whose text lays out
+    /// and draws as nothing.
     pub fn resolve_font(&self, font: &Font) -> FontId {
         if let Ok(font_id) = self.font_id(font) {
             return font_id;
@@ -233,14 +240,19 @@ impl TextSystem {
             }
         }
 
-        panic!(
-            "failed to resolve font '{}' or any of the fallbacks: {}",
-            font.family,
-            self.fallback_font_stack
-                .iter()
-                .map(|fallback| &fallback.family)
-                .join(", ")
-        );
+        // Once: text asks for its font every frame.
+        static LOGGED: AtomicBool = AtomicBool::new(false);
+        if !LOGGED.swap(true, Ordering::Relaxed) {
+            log::error!(
+                "failed to resolve font '{}' or any of the fallbacks: {}",
+                font.family,
+                self.fallback_font_stack
+                    .iter()
+                    .map(|fallback| &fallback.family)
+                    .join(", ")
+            );
+        }
+        NO_FONT
     }
 
     /// Get the bounding box for the given font and font size.
@@ -557,7 +569,7 @@ impl WindowTextSystem {
                 font_size,
                 &font_runs,
                 wrap_width,
-                Some(max_wrap_lines - wrapped_lines),
+                Some(max_wrap_lines.saturating_sub(wrapped_lines)),
             );
             wrapped_lines += layout.wrap_boundaries.len();
 
