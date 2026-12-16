@@ -740,9 +740,26 @@ impl TextInput {
         }
     }
 
-    fn cancel(&mut self, _: &Cancel, _: &mut Window, cx: &mut Context<'_, Self>) {
+    fn cancel(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<'_, Self>) {
         cx.emit(TextInputEvent::Cancelled);
         if self.pass_enter_and_escape {
+            cx.propagate();
+            return;
+        }
+        let in_dialog = window
+            .context_stack()
+            .iter()
+            .any(|context| context.contains(crate::dialog::DIALOG_CONTEXT));
+        if !in_dialog || self.marked_range.is_some() {
+            return;
+        }
+        // In a dialog, Escape lets go of a selection first; then, with
+        // nothing of the field's to cancel (a search field emptied), it
+        // goes on to close the dialog.
+        if !self.selected_range.is_empty() {
+            let caret = self.cursor_offset();
+            self.move_to(caret, cx);
+        } else if !(self.search && !self.content.is_empty()) {
             cx.propagate();
         }
     }

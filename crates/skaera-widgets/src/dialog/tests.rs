@@ -148,6 +148,52 @@ fn escape_closes_it(cx: &mut TestAppContext) {
     assert!(heard.borrow().responses.is_empty());
 }
 
+/// A dialog holding a name field.
+struct Renaming {
+    heard: Shared,
+    field: skaera::Entity<crate::TextInput>,
+}
+
+impl Render for Renaming {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let close = self.heard.clone();
+        div().size_full().child(
+            Dialog::new("rename")
+                .title("Rename File")
+                .on_close(move |_, _| close.borrow_mut().closes += 1)
+                .child(div().w(px(300.)).h(px(36.)).child(self.field.clone())),
+        )
+    }
+}
+
+/// Escape in a dialog's field lets go of a selection, then, with nothing
+/// of the field's to cancel, closes the dialog.
+#[skaera::test]
+fn escape_in_a_field_closes_the_dialog_once_theres_nothing_to_cancel(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT));
+        cx.set_animations_enabled(false);
+    });
+    let heard = Rc::new(RefCell::new(Heard::default()));
+    let (view, window) = cx.add_window_view(|_, cx| Renaming {
+        heard: heard.clone(),
+        field: cx.new(|cx| crate::TextInput::new("dawn.jpg", "Name", cx)),
+    });
+    window.simulate_resize(size(px(DESKTOP), px(700.)));
+    window.run_until_parked();
+    let field = view.read_with(window, |view, _| view.field.clone());
+    window.update(|window, cx| window.focus(&skaera::Focusable::focus_handle(field.read(cx), cx)));
+    window.run_until_parked();
+    window.simulate_keystrokes("shift-left");
+    window.simulate_keystrokes("escape");
+    window.run_until_parked();
+    assert_eq!(heard.borrow().closes, 0, "it let go of the selection");
+    assert!(field.read_with(window, |field, _| field.selected_range().is_empty()));
+    window.simulate_keystrokes("escape");
+    window.run_until_parked();
+    assert_eq!(heard.borrow().closes, 1);
+}
+
 #[skaera::test]
 fn a_press_on_the_scrim_closes_it_and_one_on_the_card_doesnt(cx: &mut TestAppContext) {
     let (heard, window) = open(cx, Showing::Destructive, DESKTOP);
