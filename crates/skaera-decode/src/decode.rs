@@ -624,10 +624,11 @@ fn decode_svg(bytes: &[u8], target: DecodeTarget) -> Result<DecodedImage, Decode
 /// One premultiplied RGBA pixel to straight BGRA.
 fn premultiplied_rgba_to_straight_bgra(pixel: &mut [u8]) {
     pixel.swap(0, 2);
-    if pixel[3] > 0 {
-        let a = pixel[3] as f32 / 255.;
+    if let Some(a) = std::num::NonZeroU32::new(u32::from(pixel[3])) {
+        // Rounded, not cut short: truncating darkened every half-covered
+        // edge by up to a level.
         for channel in &mut pixel[..3] {
-            *channel = (*channel as f32 / a) as u8;
+            *channel = ((u32::from(*channel) * 255 + a.get() / 2) / a).min(255) as u8;
         }
     }
 }
@@ -655,6 +656,20 @@ mod tests {
             pixels[0] > 200 && pixels[1] < 100 && pixels[2] < 50,
             "{pixels:?}"
         );
+    }
+
+    #[test]
+    fn svg_pixels_are_unpremultiplied_with_rounding() {
+        // 100 over half coverage (128) is 199.2: 199, and 1 over 3 is 85.
+        let mut pixel = [100, 1, 0, 128];
+        premultiplied_rgba_to_straight_bgra(&mut pixel);
+        assert_eq!(pixel, [0, 2, 199, 128]);
+        let mut pixel = [1, 0, 255, 3];
+        premultiplied_rgba_to_straight_bgra(&mut pixel);
+        assert_eq!(pixel, [255, 0, 85, 3]);
+        let mut transparent = [0, 0, 0, 0];
+        premultiplied_rgba_to_straight_bgra(&mut transparent);
+        assert_eq!(transparent, [0, 0, 0, 0]);
     }
 
     #[test]
