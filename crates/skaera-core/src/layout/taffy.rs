@@ -71,6 +71,11 @@ pub struct TaffyLayoutEngine {
     /// a node no longer used clears the link of a child that was reused
     /// under a new parent.
     parents: FxHashMap<NodeId, NodeId>,
+    /// The nodes kept this frame whose layout Taffy cached is cleared (a
+    /// leaf measuring something new): a node kept over one clears its own
+    /// as it's requested, and so on up. Taffy clears up its own parent
+    /// links too, but those aren't kept (see `parents`).
+    relaid: FxHashSet<NodeId>,
 }
 
 const EXPECT_MESSAGE: &str = "we should avoid taffy layout errors by construction if possible";
@@ -86,22 +91,25 @@ impl TaffyLayoutEngine {
             requested: Vec::new(),
             previous: Vec::new(),
             parents: FxHashMap::default(),
+            relaid: FxHashSet::default(),
         }
     }
 
     /// Begins a frame: the last frame's nodes are there to be reused; those
     /// from the frame before that it didn't reuse go.
     pub fn clear(&mut self) {
-        let kept: FxHashSet<NodeId> = self.requested.iter().copied().collect();
+        // A node is only ever reused at its own place in the order, so one
+        // kept is the one this frame requested at that place.
         // Parents first (they were requested after their children): Taffy
         // clears a removed node's children's links, which must still exist.
-        for node in self.previous.drain(..).rev() {
-            if !kept.contains(&node) {
+        for (place, node) in self.previous.drain(..).enumerate().rev() {
+            if self.requested.get(place) != Some(&node) {
                 self.taffy.remove(node).expect(EXPECT_MESSAGE);
             }
         }
-        self.previous = std::mem::take(&mut self.requested);
+        std::mem::swap(&mut self.previous, &mut self.requested);
         self.parents.clear();
+        self.relaid.clear();
         self.absolute_layout_bounds.clear();
         self.computed_layouts.clear();
     }
@@ -131,6 +139,16 @@ impl TaffyLayoutEngine {
             .then_some(node)
     }
 
+    /// The previous frame's node at this one's place in the order, if it
+    /// was a measured leaf with `style`, measuring anything.
+    fn remeasured(&self, style: &taffy::style::Style) -> Option<NodeId> {
+        let node = *self.previous.get(self.requested.len())?;
+        (self.taffy.get_node_context(node).is_some()
+            && self.taffy.child_count(node) == 0
+            && self.taffy.style(node).ok() == Some(style))
+        .then_some(node)
+    }
+
     /// Notes `node` as this frame's next, the parent of `children`.
     fn requested(&mut self, node: NodeId, children: &[LayoutId]) -> LayoutId {
         self.requested.push(node);
@@ -149,6 +167,10 @@ impl TaffyLayoutEngine {
     ) -> LayoutId {
         let taffy_style = style.to_taffy(rem_size, scale_factor);
         if let Some(node) = self.reusable(&taffy_style, children, None) {
+            if !self.relaid.is_empty() && children.iter().any(|child| self.relaid.contains(&child.0)) {
+                self.taffy.mark_dirty(node).expect(EXPECT_MESSAGE);
+                self.relaid.insert(node);
+            }
             return self.requested(node, children);
         }
 
@@ -204,6 +226,19 @@ impl TaffyLayoutEngine {
                 .map(|old| std::mem::replace(old, context))
                 .and_then(|old| old.kept);
             return (self.requested(node, &[]), previous);
+        }
+        if let Some(node) = self.remeasured(&taffy_style) {
+            // The same leaf measuring something else (a text changed): kept,
+            // with what Taffy cached for it and its ancestors cleared, so
+            // they're the same nodes too and only their path relays out,
+            // rather than each being made anew for a new child, up to the
+            // root. What it kept of its last measure isn't this one's.
+            if let Some(old) = self.taffy.get_node_context_mut(node) {
+                *old = context;
+            }
+            self.taffy.mark_dirty(node).expect(EXPECT_MESSAGE);
+            self.relaid.insert(node);
+            return (self.requested(node, &[]), None);
         }
         let node = self
             .taffy
@@ -743,6 +778,49 @@ mod tests {
         let (_, narrow) = frame(&|view| view.width = 80.);
         assert!(narrow > one_line * 2., "{narrow:?} against {one_line:?}");
         assert_eq!(frame(&|view| view.width = 600.).1, one_line);
+    }
+
+    #[skaera::test]
+    fn a_changed_text_keeps_every_layout_node(cx: &mut TestAppContext) {
+        let (view, cx) = cx.add_window_view(|_, _| Changing {
+            label: "short",
+            padding: 4.,
+            width: 600.,
+        });
+        cx.run_until_parked();
+        let nodes = |cx: &mut crate::VisualTestContext| {
+            cx.update(|window, _| window.layout_engine.as_ref().unwrap().previous.clone())
+        };
+        let before = nodes(cx);
+        let short = cx.debug_bounds("after").unwrap().origin.x;
+        view.update(cx, |view, cx| {
+            view.label = "a much longer label";
+            cx.notify();
+        });
+        cx.run_until_parked();
+        // The text's leaf measures the new text, and what it's in lays out
+        // again, but none is made anew.
+        assert_eq!(nodes(cx), before);
+        let long = cx.debug_bounds("after").unwrap().origin.x;
+        assert!(long > short);
+
+        // Its box made anew (Taffy then forgets the text's parent as the old
+        // box goes), then the text changed back: it still moves what's
+        // after it.
+        view.update(cx, |view, cx| {
+            view.padding = 24.;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        view.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        assert_eq!(cx.debug_bounds("after").unwrap().origin.x, long + px(40.));
+        view.update(cx, |view, cx| {
+            view.label = "short";
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert_eq!(cx.debug_bounds("after").unwrap().origin.x, short + px(40.));
     }
 
     /// A column with only a maximum width, holding a row of a text that
