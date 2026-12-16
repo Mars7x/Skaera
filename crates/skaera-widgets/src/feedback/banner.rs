@@ -352,7 +352,7 @@ impl Banner {
                         let now = f32::from(bounds.size.height);
                         if measured.get() != Some(now) {
                             measured.set(Some(now));
-                            window.request_animation_frame();
+                            motion::next_frame(window);
                         }
                     },
                     |_, _, _, _| {},

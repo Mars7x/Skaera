@@ -352,7 +352,7 @@ impl MenuButton {
                         if noted.get() != Some(bounds) {
                             // Moved while open: what it opens follows.
                             if noted.get().is_some() && open {
-                                window.request_animation_frame();
+                                crate::motion::next_frame(window);
                             }
                             noted.set(Some(bounds));
                         }
