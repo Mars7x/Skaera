@@ -206,7 +206,11 @@ pub(crate) struct Job {
 impl Job {
     /// Reads and decodes (or probes) the picture.
     pub(crate) fn run(&self, assets: &dyn AssetSource) -> Outcome {
-        let bytes = self.source.read(assets);
+        let bytes = match (&self.source, self.key.bucket) {
+            // A file is probed from its start alone (`probe_file`).
+            (LoadSource::Resource(Resource::Path(_)), Bucket::Probe) => Ok(Cow::Borrowed(&[][..])),
+            _ => self.source.read(assets),
+        };
         let trusted = self.source.trusted();
         let source = self.source.sandbox_source();
         let decode = |bytes: &[u8], target| match trusted {
@@ -218,7 +222,10 @@ impl Job {
             false => probe_image_from(&source, bytes),
         };
         let outcome = match self.key.bucket {
-            Bucket::Probe => Outcome::Info(bytes.and_then(|bytes| probe(&bytes))),
+            Bucket::Probe => Outcome::Info(match &self.source {
+                LoadSource::Resource(Resource::Path(path)) => probe_file(path, probe),
+                _ => bytes.and_then(|bytes| probe(&bytes)),
+            }),
             bucket => Outcome::Image(bytes.and_then(|bytes| {
                 let decoded = decode(&bytes, bucket.target())?;
                 let info = decoded.info;
@@ -232,6 +239,36 @@ impl Job {
             _ => {}
         }
         outcome
+    }
+}
+
+/// How much of a file is read first to probe its size: a picture's
+/// header is in its first few kilobytes, though a JPEG's EXIF thumbnail
+/// can push its frame header past them.
+const PROBE_PREFIX: usize = 64 * 1024;
+
+/// Probes the picture in the file at `path` from as little of it as it
+/// takes: its first `PROBE_PREFIX` bytes, then four times as many, and
+/// so on to the whole file, while a probe of what was read fails (a
+/// header cut short, or an SVG, which is read whole). A large photo no
+/// longer has to be read whole for its size.
+fn probe_file(
+    path: &std::path::Path,
+    probe: impl Fn(&[u8]) -> Result<ImageInfo, ImageCacheError>,
+) -> Result<ImageInfo, ImageCacheError> {
+    use std::io::Read as _;
+    let mut file = std::fs::File::open(path)?;
+    let mut bytes = Vec::new();
+    let mut want = PROBE_PREFIX;
+    loop {
+        let missing = want.saturating_sub(bytes.len()) as u64;
+        let read = (&mut file).take(missing).read_to_end(&mut bytes)?;
+        let whole = (read as u64) < missing;
+        match probe(&bytes) {
+            Ok(info) => return Ok(info),
+            Err(error) if whole => return Err(error),
+            Err(_) => want = want.saturating_mul(4),
+        }
     }
 }
 
@@ -935,6 +972,38 @@ mod tests {
 
     fn window(n: u64) -> WindowId {
         WindowId::from(n)
+    }
+
+    /// A file is probed from its start, read further only while what was
+    /// read isn't enough, and whole at most.
+    #[test]
+    fn a_file_is_probed_from_its_start() {
+        let path = std::env::temp_dir().join(format!("skaera-probe-{}", std::process::id()));
+        std::fs::write(&path, vec![0u8; 300 * 1024]).unwrap();
+        let info = ImageInfo {
+            width: 1,
+            height: 1,
+            vector: false,
+        };
+        let reads = std::cell::RefCell::new(Vec::new());
+        let needing = |needed: usize| {
+            let reads = &reads;
+            move |bytes: &[u8]| {
+                reads.borrow_mut().push(bytes.len());
+                if bytes.len() >= needed {
+                    Ok(info)
+                } else {
+                    Err(ImageCacheError::Asset("short".into()))
+                }
+            }
+        };
+        assert!(probe_file(&path, needing(10)).is_ok());
+        assert_eq!(reads.take(), [PROBE_PREFIX]);
+        assert!(probe_file(&path, needing(100_000)).is_ok());
+        assert_eq!(reads.take(), [PROBE_PREFIX, 4 * PROBE_PREFIX]);
+        assert!(probe_file(&path, needing(usize::MAX)).is_err());
+        assert_eq!(reads.take(), [PROBE_PREFIX, 4 * PROBE_PREFIX, 300 * 1024]);
+        std::fs::remove_file(&path).unwrap();
     }
 
     fn view(n: u64) -> EntityId {
