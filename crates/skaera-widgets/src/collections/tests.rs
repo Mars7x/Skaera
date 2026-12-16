@@ -664,6 +664,34 @@ fn the_scrollbar_shows_while_scrolling_and_its_track_takes_the_area_there(cx: &m
     assert!(offset < px(-15_000.), "{offset:?}");
 }
 
+/// A bar shown by scrolling waits to fade without drawing: no frames while
+/// it waits, one wake when the wait is over.
+#[skaera::test]
+fn a_still_scrollbar_waits_to_fade_without_asking_for_frames(cx: &mut TestAppContext) {
+    let (files, window) = open(cx, Shown::List, 500, false);
+    crate::motion::freeze_clock(Some(std::time::Instant::now()));
+    let bar = files.read_with(window, |files, _| files.bar.clone());
+    let strip = window.debug_bounds("area-scrollbar").expect("a scrollbar");
+    window.simulate_event(skaera::ScrollWheelEvent {
+        position: strip.center() - point(px(100.), px(0.)),
+        delta: skaera::ScrollDelta::Pixels(point(px(0.), px(-120.))),
+        ..Default::default()
+    });
+    redraw(window);
+    assert!(bar.opacity() > 0., "scrolling shows it");
+    let before = crate::motion::frames_requested();
+    redraw(window);
+    redraw(window);
+    assert_eq!(crate::motion::frames_requested(), before, "waiting, still");
+    // The wait over, the wake draws it gone.
+    crate::motion::advance(scrollbar::ACTIVE);
+    window.executor().advance_clock(scrollbar::ACTIVE);
+    window.run_until_parked();
+    assert_eq!(bar.opacity(), 0., "faded once the wait was over");
+    assert_eq!(crate::motion::frames_requested(), before);
+    crate::motion::freeze_clock(None);
+}
+
 #[skaera::test]
 fn a_glide_eases_with_animations_and_jumps_without(cx: &mut TestAppContext) {
     for animations in [false, true] {
