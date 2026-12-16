@@ -54,7 +54,6 @@ mod prompts;
 mod frame_tests;
 
 use self::a11y::{A11y, A11yActiveFlag, A11yPrepaintIndex};
-use self::a11y::ROOT_NODE_ID;
 use crate::util::atomic_incr_if_not_zero;
 pub use prompts::*;
 
@@ -1139,12 +1138,7 @@ impl Window {
         let a11y_active_flag = Arc::new(A11yActiveFlag::new(false));
 
         if !accessibility_force_disabled {
-            let initial_tree = accesskit::TreeUpdate {
-                nodes: vec![(ROOT_NODE_ID, accesskit::Node::new(accesskit::Role::Window))],
-                tree: Some(accesskit::Tree::new(ROOT_NODE_ID)),
-                tree_id: accesskit::TreeId::ROOT,
-                focus: ROOT_NODE_ID,
-            };
+            let initial_tree = a11y::root_tree();
             let (activation_sender, activation_receiver) = async_channel::unbounded::<()>();
             let (deactivation_sender, deactivation_receiver) = async_channel::unbounded::<()>();
             let (action_sender, action_receiver) =
@@ -2674,12 +2668,9 @@ impl Window {
 
         if a11y_active_start_of_frame {
             // clear the builder state regardless
-            if let Some(tree_update) = self.a11y.end_frame(should_send_a11y_update) {
-                log::debug!(
-                    "Sending a11y tree update: {} nodes",
-                    tree_update.nodes.len()
-                );
-                self.platform_window.a11y_tree_update(tree_update);
+            if let Some(update) = self.a11y.end_frame(should_send_a11y_update) {
+                log::debug!("Sending a11y tree update: {} nodes", update.len());
+                self.platform_window.a11y_tree_update(update);
             }
         } else {
             self.a11y.skip_frame();

@@ -59,7 +59,7 @@ pub use layout::*;
 pub use platform::TestDispatcher;
 pub(crate) use platform::*;
 pub use platform::{
-    A11yCallbacks, CLIENT_RESIZE_REACH, ClipboardEntry, ClipboardItem, ClipboardString,
+    A11yCallbacks, A11yUpdate, CLIENT_RESIZE_REACH, ClipboardEntry, ClipboardItem, ClipboardString,
     CursorBlink, CursorStyle, Decorations, DisplayColour, DisplayId, DummyKeyboardMapper, Image,
     ImageFormat, InputHandler, PathPromptOptions, PlatformDispatcher, PlatformDisplay,
     PlatformKeyboardLayout, PlatformKeyboardMapper, PromptButton, PromptLevel, ResizeEdge, Tiling,
