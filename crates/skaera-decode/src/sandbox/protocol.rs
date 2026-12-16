@@ -85,6 +85,8 @@ pub enum TestOp {
     SocketPair = 0x78,
     /// Send a signal to its parent.
     Signal = 0x79,
+    /// Read its socket's descriptor flags (`F_GETFD`), which is allowed.
+    DescriptorFlags = 0x7a,
 }
 
 impl TestOp {
@@ -101,6 +103,7 @@ impl TestOp {
             ExhaustMemory,
             SocketPair,
             Signal,
+            DescriptorFlags,
         ]
         .into_iter()
         .find(|op| *op as u8 == value)

@@ -161,7 +161,7 @@ error that it couldn't from the policy itself, which is public.
 | `read`, `write`, `close` | any descriptor (it only has its socket and memfds) |
 | `recvmsg`, `sendmsg` | descriptor 0, its socket, only |
 | `memfd_create`, `ftruncate` | (making the memfd pixels go back in) |
-| `fcntl` | `F_ADD_SEALS` and `F_GET_SEALS` only |
+| `fcntl` | `F_ADD_SEALS`, `F_GET_SEALS` and `F_GETFD` only |
 | `mmap`, `mprotect` | never with `PROT_EXEC` |
 | `brk`, `munmap`, `mremap`, `madvise` | |
 | `ppoll` | (waiting a second for the next request before trimming memory) |

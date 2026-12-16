@@ -60,6 +60,10 @@ fn main() {
             "a_worker_cannot_signal_the_app",
             a_worker_cannot_signal_the_app,
         ),
+        (
+            "a_worker_can_read_its_descriptor_flags",
+            a_worker_can_read_its_descriptor_flags,
+        ),
         ("landlock_denies_every_file", landlock_denies_every_file),
         (
             "decoding_in_a_worker_matches_in_process",
@@ -169,6 +173,10 @@ fn a_worker_cannot_map_runnable_memory() {
 
 fn a_worker_cannot_signal_the_app() {
     assert_eq!(denied(TestOp::Signal), libc::EPERM as u32);
+}
+
+fn a_worker_can_read_its_descriptor_flags() {
+    assert_eq!(denied(TestOp::DescriptorFlags), 0);
 }
 
 /// Landlock on its own (seccomp, in a worker, stops `open` before Landlock

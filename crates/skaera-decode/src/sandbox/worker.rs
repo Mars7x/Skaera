@@ -309,6 +309,13 @@ fn test(op: TestOp, memory: u64) -> u32 {
                     errno()
                 }
             }
+            TestOp::DescriptorFlags => {
+                if libc::fcntl(0, libc::F_GETFD) >= 0 {
+                    0
+                } else {
+                    errno()
+                }
+            }
             TestOp::Crash => {
                 std::ptr::write_volatile(std::ptr::null_mut::<u8>(), 1);
                 0
