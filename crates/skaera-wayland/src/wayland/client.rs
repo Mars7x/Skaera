@@ -838,7 +838,21 @@ impl WaylandClient {
 
         let event_loop = EventLoop::<WaylandClientStatePtr>::try_new().unwrap();
 
-        let gpu_context = BladeContext::new().expect("Unable to init GPU context");
+        // Every frame is drawn with Vulkan, shared memory frames too (they're
+        // copied out of the GPU's images), so there's nothing to fall back
+        // to: say so plainly and stop, rather than panic.
+        let gpu_context = match BladeContext::new() {
+            Ok(context) => context,
+            Err(error) => {
+                log::error!("Couldn't start the GPU: {error:#}");
+                eprintln!(
+                    "This app needs a GPU with Vulkan to draw its windows, and \
+                     couldn't start one: {error:#}. Check that a Vulkan driver \
+                     (Mesa's, or your GPU vendor's) is installed."
+                );
+                std::process::exit(1);
+            }
+        };
 
         let fonts = fonts.join().expect("loading the system's fonts");
         let (mut common, main_receiver) =
