@@ -23,12 +23,31 @@ struct BladeAtlasState {
     tiles_by_key: FxHashMap<AtlasKey, AtlasTile>,
     initializations: Vec<AtlasTextureId>,
     uploads: Vec<PendingUpload>,
+    /// Textures emptied, destroyed once the GPU is past the sync point of
+    /// the first frame submitted after (None until then): a frame in
+    /// flight may still sample them.
+    retired: Vec<(BladeAtlasTexture, Option<gpu::SyncPoint>)>,
 }
 
 impl BladeAtlasState {
     fn destroy(&mut self) {
         self.storage.destroy(&self.gpu);
         self.upload_belt.destroy(&self.gpu);
+        for (mut texture, _) in self.retired.drain(..) {
+            texture.destroy(&self.gpu);
+        }
+    }
+
+    /// Destroys the retired textures the GPU is done with.
+    fn destroy_retired(&mut self) {
+        let gpu = &self.gpu;
+        self.retired.retain_mut(|(texture, sync_point)| {
+            let done = sync_point.as_ref().is_some_and(|sp| gpu.wait_for(sp, 0));
+            if done {
+                texture.destroy(gpu);
+            }
+            !done
+        });
     }
 }
 
@@ -49,6 +68,7 @@ impl BladeAtlas {
             tiles_by_key: Default::default(),
             initializations: Vec::new(),
             uploads: Vec::new(),
+            retired: Vec::new(),
         }))
     }
 
@@ -58,12 +78,19 @@ impl BladeAtlas {
 
     pub fn before_frame(&self, gpu_encoder: &mut gpu::CommandEncoder) {
         let mut lock = self.0.lock();
+        lock.destroy_retired();
         lock.flush(gpu_encoder);
     }
 
+    /// Call with the sync point of the frame just submitted.
     pub fn after_frame(&self, sync_point: &gpu::SyncPoint) {
         let mut lock = self.0.lock();
         lock.upload_belt.flush(sync_point);
+        // Textures emptied before this submission: every frame that may
+        // sample them is done by its sync point.
+        for (_, retired_at) in &mut lock.retired {
+            retired_at.get_or_insert_with(|| sync_point.clone());
+        }
     }
 
     pub fn get_texture_info(&self, id: AtlasTextureId) -> BladeTextureInfo {
@@ -97,27 +124,35 @@ impl PlatformAtlas for BladeAtlas {
     }
 
     fn remove(&self, key: &AtlasKey) {
-        let mut lock = self.0.lock();
+        self.0.lock().remove(key);
+    }
+}
 
-        let Some(id) = lock.tiles_by_key.remove(key).map(|tile| tile.texture_id) else {
+impl BladeAtlasState {
+    /// Frees `key`'s tile for others. A texture left empty is retired (see
+    /// `retired`), with whatever was still to be uploaded into it, and its
+    /// slot is free for a new texture.
+    fn remove(&mut self, key: &AtlasKey) {
+        let Some(tile) = self.tiles_by_key.remove(key) else {
             return;
         };
-
-        let Some(texture_slot) = lock.storage[id.kind].textures.get_mut(id.index as usize) else {
+        let id = tile.texture_id;
+        let Some(texture_slot) = self.storage[id.kind].textures.get_mut(id.index as usize) else {
             return;
         };
-
-        if let Some(mut texture) = texture_slot.take() {
-            texture.decrement_ref_count();
-            if texture.is_unreferenced() {
-                lock.storage[id.kind]
-                    .free_list
-                    .push(texture.id.index as usize);
-                texture.destroy(&lock.gpu);
-            } else {
-                *texture_slot = Some(texture);
-            }
+        let Some(texture) = texture_slot.as_mut() else {
+            return;
+        };
+        texture.allocator.deallocate(tile.tile_id.into());
+        texture.decrement_ref_count();
+        if !texture.is_unreferenced() {
+            return;
         }
+        let texture = texture_slot.take().unwrap();
+        self.storage[id.kind].free_list.push(id.index as usize);
+        self.uploads.retain(|upload| upload.id != id);
+        self.initializations.retain(|init| *init != id);
+        self.retired.push((texture, None));
     }
 }
 
@@ -392,5 +427,99 @@ impl<T> AtlasTextureList<T> {
 
     fn iter_mut(&mut self) -> impl DoubleEndedIterator<Item = &mut T> {
         self.textures.iter_mut().flatten()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use skaera_core::{FontId, GlyphId, RenderGlyphParams, px};
+
+    /// A GPU to test on, or None where there's none.
+    fn gpu() -> Option<Arc<gpu::Context>> {
+        unsafe {
+            gpu::Context::init(gpu::ContextDesc {
+                presentation: false,
+                ..Default::default()
+            })
+        }
+        .ok()
+        .map(Arc::new)
+    }
+
+    fn glyph(font: usize) -> AtlasKey {
+        AtlasKey::Glyph(RenderGlyphParams {
+            font_id: FontId(font),
+            // Glyph ids aren't made outside the core; one is enough here.
+            glyph_id: unsafe { std::mem::transmute::<u32, GlyphId>(0) },
+            font_size: px(10.),
+            subpixel_variant: Point::default(),
+            scale_factor: 1.,
+            is_emoji: false,
+        })
+    }
+
+    /// A tile half an atlas texture's size.
+    fn insert(atlas: &BladeAtlas, key: &AtlasKey) -> AtlasTile {
+        let size = Size {
+            width: DevicePixels(1024),
+            height: DevicePixels(512),
+        };
+        atlas
+            .get_or_insert_with(key, &mut || {
+                Ok(Some((size, Cow::Owned(vec![0; 1024 * 512]))))
+            })
+            .unwrap()
+            .unwrap()
+    }
+
+    #[test]
+    fn removed_tiles_free_their_space_and_emptied_textures_outlive_their_frames() {
+        let Some(gpu) = gpu() else {
+            eprintln!("no GPU: skipped");
+            return;
+        };
+        let atlas = BladeAtlas::new(&gpu);
+        // Two tiles fill a texture; one removed makes room for another.
+        let a = insert(&atlas, &glyph(1));
+        let b = insert(&atlas, &glyph(2));
+        assert_eq!(a.texture_id, b.texture_id);
+        atlas.remove(&glyph(1));
+        let c = insert(&atlas, &glyph(3));
+        assert_eq!(c.texture_id, a.texture_id);
+
+        // Emptied before its uploads went: retired, the uploads dropped.
+        atlas.remove(&glyph(2));
+        atlas.remove(&glyph(3));
+        {
+            let state = atlas.0.lock();
+            assert!(state.uploads.is_empty());
+            assert!(state.initializations.is_empty());
+            assert_eq!(state.retired.len(), 1);
+            assert!(state.storage[a.texture_id.kind][0].is_none());
+        }
+
+        // Kept until the GPU is past the frame submitted after.
+        let mut encoder = gpu.create_command_encoder(gpu::CommandEncoderDesc {
+            name: "test",
+            buffer_count: 1,
+        });
+        encoder.start();
+        atlas.before_frame(&mut encoder);
+        let sync_point = gpu.submit(&mut encoder);
+        atlas.after_frame(&sync_point);
+        assert_eq!(atlas.0.lock().retired.len(), 1);
+        assert!(gpu.wait_for(&sync_point, 10_000));
+        encoder.start();
+        atlas.before_frame(&mut encoder);
+        assert!(atlas.0.lock().retired.is_empty());
+        let sync_point = gpu.submit(&mut encoder);
+        assert!(gpu.wait_for(&sync_point, 10_000));
+
+        // Its slot takes the next texture.
+        let d = insert(&atlas, &glyph(4));
+        assert_eq!(d.texture_id, a.texture_id);
+        atlas.destroy();
+        gpu.destroy_command_encoder(&mut encoder);
     }
 }
