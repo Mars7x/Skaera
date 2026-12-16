@@ -1184,18 +1184,23 @@ impl EntityInputHandler for TextInput {
         } else {
             EditKind::Other
         };
+        let new_text = one_line(new_text);
         if composed {
+            // What was there was remembered as the composition began: the
+            // committed text is one edit, ending any word being typed.
             self.content =
-                (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..])
+                (self.content[0..range.start].to_owned() + &new_text + &self.content[range.end..])
                     .into();
             let caret = range.start + new_text.len();
             self.selected_range = caret..caret;
+            self.selection_reversed = false;
             self.marked_range = None;
+            self.last_edit = None;
             self.restart_blink();
             cx.emit(TextInputEvent::Changed);
             cx.notify();
         } else {
-            self.edit(range, &one_line(new_text), kind, cx);
+            self.edit(range, &new_text, kind, cx);
         }
     }
 
@@ -1211,6 +1216,12 @@ impl EntityInputHandler for TextInput {
         if self.marked_range.is_none() {
             self.remember(EditKind::Other);
         }
+        self.last_edit = None;
+        // One line, as anything else put in the field: a newline composed
+        // never gets in. Where it's selected within the composition is
+        // counted in what was given.
+        let given = new_text;
+        let new_text = &one_line(given);
         let range = range_utf16
             .as_ref()
             .map(|range_utf16| self.range_from_utf16(range_utf16))
@@ -1221,10 +1232,12 @@ impl EntityInputHandler for TextInput {
                 .into();
         self.marked_range =
             (!new_text.is_empty()).then(|| range.start..range.start + new_text.len());
+        let within = |utf16: usize| {
+            let given_offset = utf16_to_offset(given, utf16);
+            one_line(&given[..given_offset]).len()
+        };
         self.selected_range = new_selected_range_utf16
-            .as_ref()
-            .map(|range_utf16| self.range_from_utf16(range_utf16))
-            .map(|new_range| new_range.start + range.start..new_range.end + range.start)
+            .map(|new_range| range.start + within(new_range.start)..range.start + within(new_range.end))
             .unwrap_or_else(|| range.start + new_text.len()..range.start + new_text.len());
         self.selection_reversed = false;
         self.restart_blink();
@@ -1659,6 +1672,19 @@ impl Element for TextElement {
 }
 
 /// Pasted text on one line: its line breaks as spaces.
+/// The byte offset in `text` of the UTF-16 offset `utf16`, its end past
+/// the last.
+fn utf16_to_offset(text: &str, utf16: usize) -> usize {
+    let mut count = 0;
+    for (at, c) in text.char_indices() {
+        if count >= utf16 {
+            return at;
+        }
+        count += c.len_utf16();
+    }
+    text.len()
+}
+
 fn one_line(text: &str) -> String {
     text.replace("\r\n", " ").replace(['\n', '\r'], " ")
 }
@@ -1806,6 +1832,28 @@ mod tests {
         assert!(input.read_with(cx, |input, _| input.blink_timer.is_none()));
         assert_eq!(crate::motion::frames_requested(), frames);
         crate::motion::freeze_clock(None);
+    }
+
+    /// What an input method composes and commits is one line, and the
+    /// commit is a step of history of its own, ending the word typed
+    /// before it.
+    #[skaera::test]
+    fn a_composition_is_one_line_and_one_step(cx: &mut TestAppContext) {
+        let (input, cx) = field("", cx);
+        cx.simulate_input("ab");
+        input.update_in(cx, |input, window, cx| {
+            input.replace_and_mark_text_in_range(None, "x\n", Some(1..1), window, cx);
+        });
+        assert_eq!(state(&input, cx), ("abx ".to_string(), 3..3));
+        input.update_in(cx, |input, window, cx| {
+            input.replace_text_in_range(None, "x\ny", window, cx);
+        });
+        assert_eq!(state(&input, cx).0, "abx y");
+        cx.simulate_input("cd");
+        cx.simulate_keystrokes("ctrl-z");
+        assert_eq!(state(&input, cx).0, "abx y");
+        cx.simulate_keystrokes("ctrl-z");
+        assert_eq!(state(&input, cx).0, "ab");
     }
 
     #[skaera::test]
