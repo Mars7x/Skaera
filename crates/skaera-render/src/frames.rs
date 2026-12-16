@@ -41,6 +41,19 @@ pub struct Layouts {
 /// DRM's linear layout.
 const LINEAR: u64 = 0;
 
+/// Images are made in steps of this many pixels each way.
+pub const SIZE_STEP: u32 = 128;
+
+/// The images' size for frames of `size`: rounded up to `SIZE_STEP`.
+fn image_size(size: gpu::Extent) -> gpu::Extent {
+    let step = |v: u32| v.max(1).next_multiple_of(SIZE_STEP);
+    gpu::Extent {
+        width: step(size.width),
+        height: step(size.height),
+        depth: 1,
+    }
+}
+
 /// The formats a window's frames come in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameFormat {
@@ -146,9 +159,12 @@ pub struct Rotation {
     held: [bool; FRAMES],
     /// The image drawn last, not yet shown.
     drawn: Option<usize>,
-    /// Counts each new set of images, so buffers made for an old set are
-    /// recognised.
+    /// Counts each new set of images, or new size of the same images, so
+    /// buffers made for an old one are recognised.
     generation: u64,
+    /// The generation the images themselves were made in: a release of a
+    /// buffer from then on is of these images.
+    images_since: u64,
     /// A frame was due while the compositor held every image.
     skipped: bool,
 }
@@ -157,6 +173,15 @@ impl Rotation {
     /// A new set of images, all free.
     pub fn renew(&mut self) {
         self.held = [false; FRAMES];
+        self.drawn = None;
+        self.generation += 1;
+        self.images_since = self.generation;
+    }
+
+    /// The same images at a new size: buffers must be made again, but the
+    /// compositor still holds what it holds, and its releases of the old
+    /// buffers still count. A frame drawn at the old size isn't shown.
+    pub fn resize(&mut self) {
         self.drawn = None;
         self.generation += 1;
     }
@@ -187,7 +212,7 @@ impl Rotation {
     /// The compositor let go of an image. True when a frame was skipped
     /// for want of one, and should be drawn now.
     pub fn release(&mut self, index: usize, generation: u64) -> bool {
-        if generation == self.generation && index < FRAMES {
+        if generation >= self.images_since && generation <= self.generation && index < FRAMES {
             self.held[index] = false;
         }
         std::mem::take(&mut self.skipped)
@@ -202,7 +227,10 @@ impl Rotation {
 /// A window's images.
 pub struct Frames {
     gpu: Arc<gpu::Context>,
+    /// Its size is the frames' visible size (`size`).
     config: gpu::SurfaceConfig,
+    /// The images' size: the visible size rounded up (`image_size`).
+    image_size: gpu::Extent,
     sharing: Sharing,
     format: FrameFormat,
     frames: Vec<Frame>,
@@ -258,6 +286,7 @@ impl Frames {
         let mut frames = Self {
             gpu: Arc::clone(gpu),
             config,
+            image_size: image_size(config.size),
             sharing,
             format: FrameFormat::Bgra8,
             frames: Vec::new(),
@@ -291,11 +320,8 @@ impl Frames {
     }
 
     fn create(&mut self) {
-        let size = gpu::Extent {
-            width: self.config.size.width.max(1),
-            height: self.config.size.height.max(1),
-            depth: 1,
-        };
+        self.image_size = image_size(self.config.size);
+        let size = self.image_size;
         let dma_buf = self.sharing == Sharing::DmaBuf;
         let format = self.format.texture_format();
         for i in 0..FRAMES {
@@ -377,11 +403,26 @@ impl Frames {
         }
     }
 
-    /// New images for a new size or transparency.
-    pub fn reconfigure(&mut self, config: gpu::SurfaceConfig) {
+    /// A new size or transparency: new images, unless only the size
+    /// changed and the images (`image_size`) still fit it, when they're
+    /// kept and only `size` and the buffers' generation change. Returns
+    /// whether the images were made again; the GPU must be done with the
+    /// old ones first when they are (`will_remake`).
+    pub fn reconfigure(&mut self, config: gpu::SurfaceConfig) -> bool {
+        let remake = self.will_remake(config);
         self.config = config;
-        self.destroy_frames();
-        self.create();
+        if remake {
+            self.destroy_frames();
+            self.create();
+        } else {
+            self.rotation.resize();
+        }
+        remake
+    }
+
+    /// Whether `reconfigure(config)` makes new images.
+    pub fn will_remake(&self, config: gpu::SurfaceConfig) -> bool {
+        config.transparent != self.config.transparent || image_size(config.size) != self.image_size
     }
 
     /// An image free to draw into (see `Rotation::acquire`).
@@ -432,9 +473,19 @@ impl Frames {
         self.sharing
     }
 
-    /// The images' size in pixels.
+    /// The frames' visible size in pixels: the window's, exactly. The
+    /// compositor's buffers are this size (an shm frame's pixels are
+    /// packed at it); the images may be bigger (`image_size`).
     pub fn size(&self) -> (u32, u32) {
         (self.config.size.width.max(1), self.config.size.height.max(1))
+    }
+
+    /// The images' own size in pixels: the visible size rounded up to
+    /// `SIZE_STEP`, so a window resized a pixel at a time makes new images
+    /// only each `SIZE_STEP` pixels. A dma-buf's frame is its top left
+    /// `size()`, with the image's row pitch (`dma_buf`).
+    pub fn image_size(&self) -> (u32, u32) {
+        (self.image_size.width, self.image_size.height)
     }
 
     pub fn transparent(&self) -> bool {
@@ -568,6 +619,56 @@ mod tests {
         assert_eq!(r.acquire(), None);
         r.release(2, new);
         assert_eq!(r.acquire(), Some(2));
+    }
+
+    #[test]
+    fn a_resize_within_the_images_keeps_what_the_compositor_holds() {
+        let mut r = Rotation::default();
+        r.renew();
+        let old = r.generation();
+        let i = r.acquire().unwrap();
+        r.finish(i);
+        r.take_drawn();
+        let j = r.acquire().unwrap();
+        r.finish(j);
+        r.resize();
+        // New buffers; the frame drawn at the old size isn't shown.
+        assert_ne!(r.generation(), old);
+        assert_eq!(r.take_drawn(), None);
+        // The image the compositor holds stays held, and its release of
+        // the old buffer frees it.
+        assert_ne!(r.acquire(), Some(i));
+        for _ in 0..FRAMES - 1 {
+            let k = r.acquire().unwrap();
+            r.finish(k);
+            r.take_drawn();
+        }
+        assert_eq!(r.acquire(), None);
+        r.release(i, old);
+        assert_eq!(r.acquire(), Some(i));
+        // Once the images are made again, an old release frees nothing.
+        r.renew();
+        let new = r.generation();
+        for _ in 0..FRAMES {
+            let k = r.acquire().unwrap();
+            r.finish(k);
+            r.take_drawn();
+        }
+        r.release(0, old);
+        assert_eq!(r.acquire(), None);
+        r.release(1, new);
+        assert_eq!(r.acquire(), Some(1));
+    }
+
+    #[test]
+    fn images_grow_in_steps() {
+        let extent = |width, height| super::gpu::Extent {
+            width,
+            height,
+            depth: 1,
+        };
+        assert_eq!(super::image_size(extent(1, 0)), extent(128, 128));
+        assert_eq!(super::image_size(extent(1920, 1081)), extent(1920, 1152));
     }
 
     #[test]
