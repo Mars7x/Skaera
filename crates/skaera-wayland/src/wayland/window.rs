@@ -386,7 +386,11 @@ impl WaylandWindowState {
 
     pub fn primary_output_scale(&mut self) -> i32 {
         let mut scale = 1;
-        let mut current_output = self.display.take();
+        // The display it was on, as that is now, while it's still on it.
+        let mut current_output = self
+            .display
+            .take()
+            .and_then(|(id, _)| Some((id.clone(), self.outputs.get(&id)?.clone())));
         for (id, output) in self.outputs.iter() {
             if let Some((_, output_data)) = &current_output {
                 if output.scale > output_data.scale {
@@ -1141,27 +1145,13 @@ impl WaylandWindowStatePtr {
                 };
 
                 state.outputs.insert(id, output.clone());
-
-                let scale = state.primary_output_scale();
-
-                // We use `PreferredBufferScale` instead to set the scale if it's available
-                if state.surface.version() < wl_surface::EVT_PREFERRED_BUFFER_SCALE_SINCE {
-                    state.surface.set_buffer_scale(scale);
-                    drop(state);
-                    self.rescale(scale as f32);
-                }
+                drop(state);
+                self.outputs_changed();
             }
             wl_surface::Event::Leave { output } => {
                 state.outputs.remove(&output.id());
-
-                let scale = state.primary_output_scale();
-
-                // We use `PreferredBufferScale` instead to set the scale if it's available
-                if state.surface.version() < wl_surface::EVT_PREFERRED_BUFFER_SCALE_SINCE {
-                    state.surface.set_buffer_scale(scale);
-                    drop(state);
-                    self.rescale(scale as f32);
-                }
+                drop(state);
+                self.outputs_changed();
             }
             wl_surface::Event::PreferredBufferScale { factor } => {
                 // We use `WpFractionalScale` instead to set the scale if it's available
@@ -1172,6 +1162,39 @@ impl WaylandWindowStatePtr {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// An output changed (a new scale, mode or position), or went
+    /// (`None`: unplugged); a window on it works out its scale and display
+    /// again.
+    pub fn output_changed(&self, id: &ObjectId, output: Option<&Output>) {
+        {
+            let mut state = self.state.borrow_mut();
+            if !state.outputs.contains_key(id) {
+                return;
+            }
+            match output {
+                Some(output) => state.outputs.insert(id.clone(), output.clone()),
+                None => state.outputs.remove(id),
+            };
+        }
+        self.outputs_changed();
+        if let Some(moved) = self.callbacks.borrow_mut().moved.as_mut() {
+            moved();
+        }
+    }
+
+    /// The outputs the window is on changed: its display is worked out
+    /// again, and its scale, where the compositor gives none itself.
+    fn outputs_changed(&self) {
+        let mut state = self.state.borrow_mut();
+        let scale = state.primary_output_scale();
+        // We use `PreferredBufferScale` instead to set the scale if it's available
+        if state.surface.version() < wl_surface::EVT_PREFERRED_BUFFER_SCALE_SINCE {
+            state.surface.set_buffer_scale(scale);
+            drop(state);
+            self.rescale(scale as f32);
         }
     }
 

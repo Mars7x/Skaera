@@ -319,7 +319,11 @@ pub(crate) struct WaylandClientState {
     windows: HashMap<ObjectId, WaylandWindowStatePtr>,
     // Output to scale mapping
     outputs: HashMap<ObjectId, Output>,
+    /// Each output's state as its events give it, applied on its `done`.
     in_progress_outputs: HashMap<ObjectId, InProgressOutput>,
+    /// The outputs bound, by their global's name, to let go of when it's
+    /// removed (the monitor unplugged).
+    output_globals: HashMap<u32, wl_output::WlOutput>,
     keyboard_layout: LinuxKeyboardLayout,
     /// The window last exported to a portal dialog, kept so its
     /// handle stays valid while the dialog is open.
@@ -805,6 +809,7 @@ impl WaylandClient {
         let mut seat: Option<wl_seat::WlSeat> = None;
         #[allow(clippy::mutable_key_type)]
         let mut in_progress_outputs = HashMap::default();
+        let mut output_globals = HashMap::default();
         globals.contents().with_list(|list| {
             for global in list {
                 match &global.interface[..] {
@@ -824,6 +829,7 @@ impl WaylandClient {
                             (),
                         );
                         in_progress_outputs.insert(output.id(), InProgressOutput::default());
+                        output_globals.insert(global.name, output);
                     }
                     _ => {}
                 }
@@ -935,6 +941,7 @@ impl WaylandClient {
             composing: false,
             outputs: HashMap::default(),
             in_progress_outputs,
+            output_globals,
             windows: HashMap::default(),
             common,
             keyboard_layout: LinuxKeyboardLayout::new(UNKNOWN_KEYBOARD_LAYOUT_NAME),
@@ -1325,11 +1332,26 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for WaylandClientStat
                     state
                         .in_progress_outputs
                         .insert(output.id(), InProgressOutput::default());
+                    state.output_globals.insert(name, output);
                 }
                 _ => {}
             },
-            wl_registry::Event::GlobalRemove { name: _ } => {
-                // TODO: handle global removal
+            wl_registry::Event::GlobalRemove { name } => {
+                // A monitor unplugged: it leaves the displays, and the
+                // windows on it work out their scale without it.
+                if let Some(output) = state.output_globals.remove(&name) {
+                    let id = output.id();
+                    state.outputs.remove(&id);
+                    state.in_progress_outputs.remove(&id);
+                    let windows: Vec<_> = state.windows.values().cloned().collect();
+                    drop(state);
+                    for window in windows {
+                        window.output_changed(&id, None);
+                    }
+                    if output.version() >= wl_output::REQ_RELEASE_SINCE {
+                        output.release();
+                    }
+                }
             }
             _ => {}
         }
@@ -1494,6 +1516,8 @@ impl Dispatch<wl_output::WlOutput, ()> for WaylandClientStatePtr {
         let client = this.get_client();
         let mut state = client.borrow_mut();
 
+        // Kept after the first `done`: later events (a new scale, mode or
+        // position) change only what they say, applied on their `done`.
         let Some(in_progress_output) = state.in_progress_outputs.get_mut(&output.id()) else {
             return;
         };
@@ -1506,19 +1530,38 @@ impl Dispatch<wl_output::WlOutput, ()> for WaylandClientStatePtr {
                 in_progress_output.position = Some(point(DevicePixels(x), DevicePixels(y)))
             }
             wl_output::Event::Mode {
+                flags,
                 width,
                 height,
                 refresh,
-                ..
             } => {
-                in_progress_output.size = Some(size(DevicePixels(width), DevicePixels(height)));
-                in_progress_output.refresh = refresh;
+                // Only the current mode: an older compositor lists the
+                // others too.
+                if let WEnum::Value(flags) = flags
+                    && flags.contains(wl_output::Mode::Current)
+                {
+                    in_progress_output.size =
+                        Some(size(DevicePixels(width), DevicePixels(height)));
+                    in_progress_output.refresh = refresh;
+                }
             }
             wl_output::Event::Done => {
-                if let Some(complete) = in_progress_output.complete() {
-                    state.outputs.insert(output.id(), complete);
+                let Some(complete) = in_progress_output.complete() else {
+                    return;
+                };
+                let id = output.id();
+                if state.outputs.get(&id) == Some(&complete) {
+                    return;
                 }
-                state.in_progress_outputs.remove(&output.id());
+                let first = state.outputs.insert(id.clone(), complete.clone()).is_none();
+                if !first {
+                    // The windows on it take its new scale or mode.
+                    let windows: Vec<_> = state.windows.values().cloned().collect();
+                    drop(state);
+                    for window in windows {
+                        window.output_changed(&id, Some(&complete));
+                    }
+                }
             }
             _ => {}
         }
