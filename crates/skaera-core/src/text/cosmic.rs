@@ -1,8 +1,8 @@
 use crate::collections::HashMap;
 use crate::{
     Bounds, DevicePixels, Font, FontFeatures, FontId, FontMetrics, FontRun, FontStyle, FontWeight,
-    GlyphId, LineLayout, Pixels, PlatformTextSystem, Point, RenderGlyphParams, SUBPIXEL_VARIANTS_X,
-    SUBPIXEL_VARIANTS_Y, ShapedGlyph, ShapedRun, SharedString, Size, point, size,
+    GlyphId, LineLayout, Pixels, PlatformTextSystem, Point, RenderGlyphParams, ShapedGlyph,
+    ShapedRun, SharedString, Size, point, size,
 };
 use anyhow::{Context as _, Ok, Result};
 use cosmic_text::{
@@ -527,15 +527,14 @@ impl CosmicTextSystemState {
         }
         let loaded = self.loaded_font(params.font_id)?;
         let (id, weight) = (loaded.font.id(), loaded.weight);
-        let subpixel_shift = point(
-            params.subpixel_variant.x as f32 / SUBPIXEL_VARIANTS_X as f32 / params.scale_factor,
-            params.subpixel_variant.y as f32 / SUBPIXEL_VARIANTS_Y as f32 / params.scale_factor,
-        );
+        // Every glyph is drawn on a whole device pixel (its advances are
+        // whole device pixels, `layout_line_scaled`), so none is rendered
+        // shifted within one.
         let key = CacheKey::new(
             id,
             params.glyph_id.0 as u16,
             (params.font_size * params.scale_factor).into(),
-            (subpixel_shift.x, subpixel_shift.y.trunc()),
+            (0., 0.),
             weight,
             cosmic_text::CacheKeyFlags::empty(),
         )
@@ -1032,7 +1031,6 @@ mod tests {
             font_id: id,
             glyph_id: text_system.glyph_for_char(id, 'g').unwrap(),
             font_size: px(16.),
-            subpixel_variant: Default::default(),
             scale_factor: 1.5,
             is_emoji: false,
         };

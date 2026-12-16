@@ -13,8 +13,8 @@ use crate::{
     MonochromeSprite, MouseButton, MouseEvent, MouseMoveEvent, MouseUpEvent, Path, Pixels,
     PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow, Point,
     PolychromeSprite, PromptButton, PromptLevel, Quad, Render, RenderGlyphParams, RenderImage,
-    RenderImageParams, RenderSvgParams, Replay, ResizeEdge, SUBPIXEL_VARIANTS_X,
-    SUBPIXEL_VARIANTS_Y, ScaledPixels, Scene, Shadow, SharedString, Size, StrikethroughStyle,
+    RenderImageParams, RenderSvgParams, Replay, ResizeEdge,
+    ScaledPixels, Scene, Shadow, SharedString, Size, StrikethroughStyle,
     Style, SubscriberSet, Subscription, TabStopMap, TaffyLayoutEngine, Task, TextShadow, TextStyle,
     TextStyleRefinement, TransformationMatrix, Underline, UnderlineStyle, WindowAppearance,
     WindowBackgroundAppearance, WindowBounds, WindowControls, WindowDecorations, WindowOptions,
@@ -3669,15 +3669,10 @@ impl Window {
         let scale_factor = self.scale_factor();
         let mut glyph_origin = (origin + shadow.offset).scale(scale_factor);
         glyph_origin.x = glyph_origin.x.round();
-        let subpixel_variant = Point {
-            x: (glyph_origin.x.0.fract() * SUBPIXEL_VARIANTS_X as f32).floor() as u8,
-            y: (glyph_origin.y.0.fract() * SUBPIXEL_VARIANTS_Y as f32).floor() as u8,
-        };
         let params = RenderGlyphParams {
             font_id,
             glyph_id,
             font_size,
-            subpixel_variant,
             scale_factor,
             is_emoji: false,
         };
@@ -3751,15 +3746,10 @@ impl Window {
         // fraction of a pixel drew softer and lighter than its neighbours.
         glyph_origin.x = glyph_origin.x.round();
 
-        let subpixel_variant = Point {
-            x: (glyph_origin.x.0.fract() * SUBPIXEL_VARIANTS_X as f32).floor() as u8,
-            y: (glyph_origin.y.0.fract() * SUBPIXEL_VARIANTS_Y as f32).floor() as u8,
-        };
         let params = RenderGlyphParams {
             font_id,
             glyph_id,
             font_size,
-            subpixel_variant,
             scale_factor,
             is_emoji: false,
         };
@@ -3814,8 +3804,6 @@ impl Window {
             font_id,
             glyph_id,
             font_size,
-            // We don't render emojis with subpixel variants.
-            subpixel_variant: Default::default(),
             scale_factor,
             is_emoji: true,
         };
