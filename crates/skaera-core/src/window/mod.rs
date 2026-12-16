@@ -1710,6 +1710,18 @@ impl Window {
         }
     }
 
+    /// Forgets where the focus was in the focus sections the frame just
+    /// drawn no longer has, so the map doesn't grow with every section a
+    /// window ever showed.
+    fn forget_gone_sections(&mut self) {
+        if self.section_focus.is_empty() {
+            return;
+        }
+        let present: FxHashSet<u64> = self.rendered_frame.tab_stops.sections().collect();
+        self.section_focus
+            .retain(|section, _| present.contains(section));
+    }
+
     /// Whether the focus is being moved by the keyboard, as GTK's
     /// `:focus-visible`: on with any key, off with a press of the pointer.
     /// While it's on, the focused control shows its ring and its hover state.
@@ -2444,6 +2456,7 @@ impl Window {
         mem::swap(&mut self.rendered_frame, &mut self.next_frame);
         self.next_frame.clear();
         self.send_blur_shapes();
+        self.forget_gone_sections();
         let current_focus_path = self.rendered_frame.focus_path();
         let current_window_active = self.rendered_frame.window_active;
 
