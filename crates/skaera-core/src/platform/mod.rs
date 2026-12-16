@@ -471,11 +471,17 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn on_display_colour_changed(&self, _callback: Box<dyn FnMut()>) {}
     /// Draws a frame of the scene.
     fn draw(&self, scene: &Scene);
-    /// Called after a frame is drawn.
-    fn completed_frame(&self) {}
-    /// Called when the window needs drawing: for a platform whose frames
-    /// are paced by the compositor, which may withhold them from a window it
-    /// considers hidden, so the window can still draw and stay current.
+    /// Called at the end of each frame [`PlatformWindow::on_request_frame`]
+    /// asked for, whether it drew or not. `wants_another`: the window wants
+    /// the next frame too (an animation, or it was dirtied after it drew);
+    /// otherwise it wants none until its [`PlatformWindow::redraw_waker`] is
+    /// called, and the platform can stop asking for frames.
+    fn completed_frame(&self, _wants_another: bool) {}
+    /// Called when the window needs drawing: marked dirty, or given a
+    /// callback for its next frame. A platform that stops asking for frames
+    /// while a window is idle starts again here; one whose frames are paced
+    /// by the compositor, which may withhold them from a window it considers
+    /// hidden, can also draw then, so the window stays current.
     fn redraw_waker(&self) -> Option<Rc<dyn Fn()>> {
         None
     }

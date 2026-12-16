@@ -113,9 +113,13 @@ Wayland's dma-buf formats, so a trait there would only add a layer.
 1. The `App` owns every entity's state. An `Entity<T>` is a handle to it,
    read and updated through a context (`cx`). A view is an entity that
    implements `Render`.
-2. When a view calls `cx.notify()`, its window is marked dirty. On the next
-   frame callback from the compositor, the window renders its root view,
-   which builds a tree of elements.
+2. When a view calls `cx.notify()`, its window is marked dirty, which wakes
+   the platform (`PlatformWindow::redraw_waker`): an idle window asks the
+   compositor for no frames and commits nothing, so it draws at once, or on
+   the next frame callback if it drew within the last refresh
+   (`skaera-wayland`'s `wayland/pacing.rs`). The window renders its root
+   view, which builds a tree of elements. While it animates (a callback for
+   its next frame), each frame asks for the next.
 3. Each element requests layout (`request_layout`), and taffy lays the tree
    out. Elements then prepaint (hitboxes, scroll offsets, focus) and paint,
    pushing quads, shadows, sprites, paths, backdrops and surfaces into the

@@ -195,15 +195,6 @@ frosted backdrop's blur. `docs/sandboxing.md`.
   Skaera bypasses the driver's colour spaces, so this may be overcautious:
   it goes once HDR is checked on NVIDIA hardware with `SKAERA_HDR=on`. NVK
   isn't affected.
-- **Idle HDR windows don't commit** (`wayland/window.rs`,
-  `completed_frame`). Mutter 51 repaints a surface with an image description
-  on every commit, even an empty one, and sends the next frame callback at
-  once, so the empty commit an idle frame makes to ask for the next callback
-  kept an idle HDR window committing at the display's refresh rate (about
-  500 a second here). While a surface is described, an idle frame isn't
-  committed; the redraw waker commits it when the window needs drawing. Goes
-  when Mutter stops repainting for empty commits, or when idle frames stop
-  asking for callbacks altogether.
 - **An unknown peak is taken as 1000 cd/m²** (above).
 
 ## Not done yet

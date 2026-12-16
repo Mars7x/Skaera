@@ -3,6 +3,7 @@ mod colour;
 mod clipboard;
 mod cursor;
 mod display;
+mod pacing;
 mod serial;
 mod touch;
 mod window;

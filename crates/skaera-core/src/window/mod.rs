@@ -1597,6 +1597,9 @@ impl Window {
         if self.invalidator.not_drawing() {
             self.refreshing = true;
             self.invalidator.set_dirty(true);
+            // Even if it was dirty already: the platform may be idle,
+            // asking for no frames, until it's woken.
+            self.invalidator.wake();
         }
     }
 
@@ -2371,7 +2374,11 @@ impl Window {
     }
 
     fn complete_frame(&self) {
-        self.platform_window.completed_frame();
+        // Another frame is wanted for an animation (a callback for the next
+        // frame), or for something that dirtied the window after it drew.
+        let wants_another =
+            self.invalidator.is_dirty() || !RefCell::borrow(&self.next_frame_callbacks).is_empty();
+        self.platform_window.completed_frame(wants_another);
     }
 
     /// Produces a new frame and assigns it to `rendered_frame`. To actually show
