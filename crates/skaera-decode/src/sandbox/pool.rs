@@ -15,7 +15,7 @@
 
 use super::{
     Limits, WORKER_ARG,
-    protocol::{self, HEADER, INLINE_MAX, Kind, MESSAGE_MAX, Request, Response, TestOp},
+    protocol::{self, HEADER, INLINE_MAX, Kind, MESSAGE_MAX, Request, Response},
 };
 use crate::{DecodeError, DecodeTarget, DecodedImage, ImageInfo};
 use rustix::{
@@ -156,7 +156,8 @@ impl Pool {
         })
     }
 
-    pub(super) fn test(&self, op: TestOp) -> Result<u32, DecodeError> {
+    #[cfg(any(test, feature = "test-ops"))]
+    pub(super) fn test(&self, op: protocol::TestOp) -> Result<u32, DecodeError> {
         self.request("", Kind::Test(op), &[], |response, fd| match (response, fd) {
             (Response::Tested { errno }, None) => Ok(errno),
             _ => Err("not a test's result".into()),

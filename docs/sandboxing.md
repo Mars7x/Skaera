@@ -272,7 +272,9 @@ file access of its own.
 
 - `cargo test -p skaera-decode` runs:
   - `tests/sandbox.rs`, through real workers (this test binary is its own
-    worker): a worker can't open a file, run a program (`execve`), make an
+    worker, built with the `test-ops` feature, which the crate turns on for
+    its own tests through a dev-dependency on itself; an app's workers have
+    no test requests at all): a worker can't open a file, run a program (`execve`), make an
     internet socket or a socket pair, start a thread, map runnable memory or
     signal the app (each must fail with `EPERM`); Landlock alone, in a
     child, denies opening a file and listing `/` (`EACCES`; skipped on

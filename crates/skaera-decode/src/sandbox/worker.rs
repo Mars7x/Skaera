@@ -5,7 +5,7 @@
 
 use super::{
     policy::{self, Landlock},
-    protocol::{self, HEADER, INLINE_MAX, Kind, MESSAGE_MAX, Request, Response, TestOp},
+    protocol::{self, HEADER, INLINE_MAX, Kind, MESSAGE_MAX, Request, Response},
 };
 use crate::{DecodeError, decode_image, probe_image};
 use rustix::fd::{AsFd, BorrowedFd};
@@ -130,18 +130,8 @@ pub(super) fn run(mut args: impl Iterator<Item = OsString>) -> i32 {
                 Ok(info) => protocol::send(socket, &[&Response::Probed(info).encode()], None),
                 Err(error) => respond_failed(socket, &error),
             },
-            Kind::Test(TestOp::WrongReply) => {
-                let info = crate::ImageInfo {
-                    width: 1,
-                    height: 1,
-                    vector: false,
-                };
-                protocol::send(socket, &[&Response::Probed(info).encode()], None)
-            }
-            Kind::Test(op) => {
-                let errno = test(op, memory);
-                protocol::send(socket, &[&Response::Tested { errno }.encode()], None)
-            }
+            #[cfg(any(test, feature = "test-ops"))]
+            Kind::Test(op) => respond_test(socket, op, memory),
         };
         match sent {
             Ok(()) => {}
@@ -245,9 +235,26 @@ fn respond_failed(socket: BorrowedFd<'_>, error: &DecodeError) -> rustix::io::Re
     protocol::send(socket, &[&Response::Failed.encode(), &message], None)
 }
 
+/// Answers a test request (only built for tests).
+#[cfg(any(test, feature = "test-ops"))]
+fn respond_test(socket: BorrowedFd<'_>, op: protocol::TestOp, memory: u64) -> rustix::io::Result<()> {
+    if op == protocol::TestOp::WrongReply {
+        let info = crate::ImageInfo {
+            width: 1,
+            height: 1,
+            vector: false,
+        };
+        return protocol::send(socket, &[&Response::Probed(info).encode()], None);
+    }
+    let errno = test(op, memory);
+    protocol::send(socket, &[&Response::Tested { errno }.encode()], None)
+}
+
 /// Runs a test request; returns the errno the attempt failed with, or 0 if
 /// it was allowed.
-fn test(op: TestOp, memory: u64) -> u32 {
+#[cfg(any(test, feature = "test-ops"))]
+fn test(op: protocol::TestOp, memory: u64) -> u32 {
+    use protocol::TestOp;
     let errno = || std::io::Error::last_os_error().raw_os_error().unwrap_or(0) as u32;
     // SAFETY: each call below is made with valid arguments; the ones that
     // succeed (which the policy should prevent) only report that they did.
