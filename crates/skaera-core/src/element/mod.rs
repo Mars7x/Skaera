@@ -155,6 +155,12 @@ pub trait Element: 'static + IntoElement {
         None
     }
 
+    /// The text a field shows screen readers, with its caret or selection
+    /// (`InteractiveElement::aria_text`): given to its node as text runs.
+    fn a11y_text(&self) -> Option<&crate::A11yText> {
+        None
+    }
+
     /// Convert this element into a dynamically-typed [`AnyElement`].
     fn into_any(self) -> AnyElement {
         AnyElement::new(self)
@@ -553,7 +559,25 @@ impl<E: Element> Drawable<E> {
                                     .fold(*global_id, |path, id| path.child(&id));
                                 node.set_active_descendant(path.accesskit_node_id());
                             }
+                            // A field's text goes in runs under its node,
+                            // its selection pointing into them.
+                            let runs = self.element.a11y_text().map(|text| {
+                                let (runs, selection) = crate::window::a11y::text_runs(
+                                    node_id,
+                                    text,
+                                    node.bounds().unwrap_or_default(),
+                                );
+                                node.set_text_selection(selection);
+                                runs
+                            });
                             pushed_a11y_node = window.a11y.push(node_id, node, bounds);
+                            if pushed_a11y_node {
+                                for (run_id, run) in runs.into_iter().flatten() {
+                                    if window.a11y.push(run_id, run, bounds) {
+                                        window.a11y.pop();
+                                    }
+                                }
+                            }
                         }
                     }
                 }

@@ -1232,6 +1232,15 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         self
     }
 
+    /// Set the text a field shows, with its caret or selection, for screen
+    /// readers to follow and read by character and word. A screen reader
+    /// moving the caret asks with `SetTextSelection`, whose positions reach
+    /// an `on_a11y_action` listener as characters of this text.
+    fn aria_text(mut self, text: crate::A11yText) -> Self {
+        self.interactivity().aria_mut().aria_text = Some(text);
+        self
+    }
+
     /// Set the placeholder of this element: what an empty field says.
     fn aria_placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
         self.interactivity().aria_mut().aria_placeholder = Some(placeholder.into());
@@ -1566,6 +1575,10 @@ impl Element for Div {
             .as_ref()
             .and_then(|aria| aria.aria_active_descendant.clone())
     }
+
+    fn a11y_text(&self) -> Option<&crate::A11yText> {
+        self.interactivity.aria.as_ref()?.aria_text.as_ref()
+    }
     fn request_layout(
         &mut self,
         global_id: Option<&GlobalElementId>,
@@ -1825,6 +1838,7 @@ pub(crate) struct AriaProps {
     pub(crate) aria_multiselectable: Option<bool>,
     pub(crate) aria_sort: Option<accesskit::SortDirection>,
     pub(crate) aria_hidden: Option<bool>,
+    pub(crate) aria_text: Option<crate::A11yText>,
 }
 
 impl AriaProps {
@@ -3422,6 +3436,10 @@ where
 
     fn a11y_active_descendant(&self) -> Option<Vec<ElementId>> {
         self.element.a11y_active_descendant()
+    }
+
+    fn a11y_text(&self) -> Option<&crate::A11yText> {
+        self.element.a11y_text()
     }
 
     fn request_layout(

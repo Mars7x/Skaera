@@ -55,6 +55,7 @@ mod frame_tests;
 
 use self::a11y::{A11y, A11yActiveFlag, A11yPrepaintIndex};
 use crate::util::atomic_incr_if_not_zero;
+pub use a11y::A11yText;
 pub use prompts::*;
 
 pub(crate) const DEFAULT_WINDOW_SIZE: Size<Pixels> = size(px(1536.), px(864.));
@@ -5269,7 +5270,24 @@ impl Window {
             .add_action_listener(node_id, action, Box::new(listener));
     }
 
-    pub(crate) fn handle_a11y_action(&mut self, request: accesskit::ActionRequest, cx: &mut App) {
+    pub(crate) fn handle_a11y_action(
+        &mut self,
+        mut request: accesskit::ActionRequest,
+        cx: &mut App,
+    ) {
+        // A selection set in a field's text runs (`aria_text`) reaches its
+        // listener as characters of the field's whole text.
+        if let Some(accesskit::ActionData::SetTextSelection(selection)) = request.data.as_mut() {
+            let field = request.target_node;
+            for position in [&mut selection.anchor, &mut selection.focus] {
+                if let Some(character) = a11y::text_position_character(field, position) {
+                    *position = accesskit::TextPosition {
+                        node: field,
+                        character_index: character,
+                    };
+                }
+            }
+        }
         // Take each listener out while it's called, so it can borrow the
         // window mutably, and put it back after unless it drew a new frame.
         let places = self

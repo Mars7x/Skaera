@@ -679,6 +679,13 @@ impl VisualTestContext {
         state.a11y_nodes.values().cloned().collect()
     }
 
+    /// A screen reader asking for an action, as the platform's adapter
+    /// hands it on.
+    pub fn a11y_action(&mut self, request: accesskit::ActionRequest) {
+        self.update(|window, cx| window.handle_a11y_action(request, cx));
+        self.run_until_parked();
+    }
+
     /// The window's accessibility tree with each node's id, for following
     /// relations between nodes (what describes what).
     pub fn a11y_tree_with_ids(&mut self) -> Vec<(accesskit::NodeId, accesskit::Node)> {

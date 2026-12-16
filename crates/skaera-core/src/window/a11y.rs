@@ -92,7 +92,7 @@
 //! [`Drawable::prepaint`]: crate::Drawable::prepaint
 
 use crate::collections::FxHashMap;
-use crate::{App, Bounds, FocusId, Pixels, Window};
+use crate::{App, Bounds, FocusId, Pixels, SharedString, Window};
 use accesskit::{Action, NodeId, TreeUpdate};
 use smallvec::SmallVec;
 use std::{
@@ -100,6 +100,105 @@ use std::{
     ops::Range,
     sync::atomic::{AtomicBool, AtomicU64, Ordering},
 };
+
+/// A text field's text for screen readers (`aria_text`): what it shows and
+/// its caret or selection, counted in characters (grapheme clusters). A
+/// screen reader then follows the caret and selection, reads by
+/// character and word, and moves the caret itself (`SetTextSelection`,
+/// whose positions reach the field's listener as characters of this
+/// text, on the field's own node).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct A11yText {
+    /// What the field shows (a password's dots, not its characters).
+    pub text: SharedString,
+    /// The selection's end that stays put, in characters.
+    pub anchor: usize,
+    /// The selection's end that moves, where the caret is, in characters.
+    pub focus: usize,
+}
+
+/// Characters in one text run: AccessKit counts a run's characters in
+/// bytes, so a longer text goes in several runs.
+const RUN_CHARACTERS: usize = 255;
+
+/// The node id of a field's `index`th text run.
+fn text_run_id(field: NodeId, index: usize) -> NodeId {
+    // splitmix64 of the field's id and the run's place.
+    let mut x = field.0 ^ (index as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    NodeId(x ^ (x >> 31))
+}
+
+/// A field's text as AccessKit text runs (children of its node, at its
+/// bounds), and its selection in their positions.
+pub(crate) fn text_runs(
+    field: NodeId,
+    text: &A11yText,
+    bounds: accesskit::Rect,
+) -> (Vec<(NodeId, accesskit::Node)>, accesskit::TextSelection) {
+    use unicode_segmentation::UnicodeSegmentation;
+    let characters: Vec<&str> = text.text.graphemes(true).collect();
+    let mut runs = Vec::new();
+    for (index, chunk) in characters
+        .chunks(RUN_CHARACTERS)
+        .chain(characters.is_empty().then_some(&[][..]))
+        .enumerate()
+    {
+        let value: String = chunk.concat();
+        let mut word_starts = Vec::new();
+        let mut character = 0;
+        let mut byte = 0;
+        for (start, word) in value.split_word_bound_indices() {
+            while byte < start {
+                byte += chunk[character].len();
+                character += 1;
+            }
+            if word.chars().next().is_some_and(char::is_alphanumeric) {
+                word_starts.push(character as u8);
+            }
+        }
+        let mut node = accesskit::Node::new(accesskit::Role::TextRun);
+        node.set_bounds(bounds);
+        node.set_character_lengths(
+            chunk
+                .iter()
+                .map(|c| c.len().min(u8::MAX as usize) as u8)
+                .collect::<Vec<_>>(),
+        );
+        node.set_word_starts(word_starts);
+        node.set_value(value);
+        runs.push((text_run_id(field, index), node));
+    }
+    let position = |character: usize| {
+        let character = character.min(characters.len());
+        let index = (character / RUN_CHARACTERS).min(runs.len() - 1);
+        accesskit::TextPosition {
+            node: runs[index].0,
+            character_index: character - index * RUN_CHARACTERS,
+        }
+    };
+    let selection = accesskit::TextSelection {
+        anchor: position(text.anchor),
+        focus: position(text.focus),
+    };
+    (runs, selection)
+}
+
+/// A position in one of `field`'s text runs as a character of its whole
+/// text; `None` for a node that isn't one of its runs.
+pub(crate) fn text_position_character(
+    field: NodeId,
+    position: &accesskit::TextPosition,
+) -> Option<usize> {
+    if position.node == field {
+        return Some(position.character_index);
+    }
+    // Runs are few (a run per 255 characters): look for its place.
+    (0..1 << 16)
+        .find(|&index| text_run_id(field, index) == position.node)
+        .map(|index| index * RUN_CHARACTERS + position.character_index)
+}
 
 /// The tree an adapter starts with when a screen reader starts: the
 /// window's root alone, until the next frame sends the whole tree.
