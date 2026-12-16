@@ -1,0 +1,5 @@
+error: 'no_serialize' argument not recognized, expected 'name', 'namespace', 'no_json' or 'no_register'
+ --> tests/compile-fail/action_unknown_argument.rs:4:30
+  |
+4 | #[action(namespace = editor, no_serialize)]
+  |                              ^^^^^^^^^^^^

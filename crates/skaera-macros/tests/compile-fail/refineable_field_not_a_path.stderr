@@ -1,0 +1,5 @@
+error: a #[refineable] field's type must name a struct that derives Refineable
+ --> tests/compile-fail/refineable_field_not_a_path.rs:6:14
+  |
+6 |     corners: [f32; 4],
+  |              ^^^^^^^^

@@ -1,0 +1,5 @@
+error: the #[app] field must be named: the derive needs a struct with named fields
+ --> tests/compile-fail/app_context_tuple_struct.rs:5:22
+  |
+5 | struct MyContext<'a>(#[app] &'a mut App);
+  |                      ^^^^^^^^^^^^^^^^^^

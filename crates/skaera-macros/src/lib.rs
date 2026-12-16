@@ -193,14 +193,32 @@ pub fn test(args: TokenStream, function: TokenStream) -> TokenStream {
     test::test(args, function)
 }
 
-pub(crate) fn get_simple_attribute_field(ast: &DeriveInput, name: &'static str) -> Option<Ident> {
-    match &ast.data {
+/// The field of a struct marked `#[name]`, as `#[app]` marks a context's `&mut App`; an error
+/// spanned to the type if none is, or to the field if it has no name.
+pub(crate) fn get_simple_attribute_field(
+    ast: &DeriveInput,
+    name: &'static str,
+    what: &'static str,
+) -> syn::Result<Ident> {
+    let field = match &ast.data {
         syn::Data::Struct(data_struct) => data_struct
             .fields
             .iter()
-            .find(|field| field.attrs.iter().any(|attr| attr.path().is_ident(name)))
-            .map(|field| field.ident.clone().unwrap()),
-        syn::Data::Enum(_) => None,
-        syn::Data::Union(_) => None,
-    }
+            .find(|field| field.attrs.iter().any(|attr| attr.path().is_ident(name))),
+        syn::Data::Enum(_) | syn::Data::Union(_) => None,
+    };
+    let Some(field) = field else {
+        return Err(syn::Error::new_spanned(
+            &ast.ident,
+            format!("the derive needs a struct whose {what} field is marked #[{name}]"),
+        ));
+    };
+    field.ident.clone().ok_or_else(|| {
+        syn::Error::new_spanned(
+            field,
+            format!(
+                "the #[{name}] field must be named: the derive needs a struct with named fields"
+            ),
+        )
+    })
 }

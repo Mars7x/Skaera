@@ -1,0 +1,5 @@
+error: the derive needs a struct whose `&mut App` field is marked #[app]
+ --> tests/compile-fail/app_context_missing_attribute.rs:5:8
+  |
+5 | struct MyContext<'a> {
+  |        ^^^^^^^^^
