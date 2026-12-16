@@ -12,8 +12,6 @@ use std::{
     },
 };
 
-use super::LineWrapper;
-
 /// A laid out and styled line of text
 #[derive(Default, Debug)]
 pub struct LineLayout {
@@ -143,47 +141,46 @@ impl LineLayout {
             glyph_ix: 0,
         };
         let mut last_boundary_x = px(0.);
-        let mut prev_ch = '\0';
+        let mut prev_index = None;
+        let breaks: SmallVec<[usize; 16]> = super::break_opportunities(text).collect();
         let mut glyphs = self
             .runs
             .iter()
             .enumerate()
             .flat_map(move |(run_ix, run)| {
                 run.glyphs.iter().enumerate().map(move |(glyph_ix, glyph)| {
-                    let character = text[glyph.index..].chars().next().unwrap();
+                    let character = text[glyph.index..].chars().next().unwrap_or(' ');
                     (
                         WrapBoundary { run_ix, glyph_ix },
                         character,
                         glyph.position.x,
+                        glyph.index,
                     )
                 })
             })
             .peekable();
 
-        while let Some((boundary, ch, x)) = glyphs.next() {
+        while let Some((boundary, ch, x, glyph_index)) = glyphs.next() {
             if ch == '\n' {
                 continue;
             }
 
-            // Here is very similar to `LineWrapper::wrap_line` to determine text wrapping,
-            // but there are some differences, so we have to duplicate the code here.
-            if LineWrapper::is_word_char(ch) {
-                if prev_ch == ' ' && ch != ' ' && first_non_whitespace_ix.is_some() {
-                    last_candidate_ix = Some(boundary);
-                    last_candidate_x = x;
-                }
-            } else {
-                if ch != ' ' && first_non_whitespace_ix.is_some() {
-                    last_candidate_ix = Some(boundary);
-                    last_candidate_x = x;
-                }
+            // Where `LineWrapper::wrap_line` may break: where UAX #14
+            // allows, before the first glyph of the character there (never
+            // between a letter and its marks).
+            let index = glyph_index;
+            let may_break = prev_index != Some(index) && breaks.binary_search(&index).is_ok();
+            if may_break && first_non_whitespace_ix.is_some() {
+                last_candidate_ix = Some(boundary);
+                last_candidate_x = x;
             }
+            prev_index = Some(index);
 
             if ch != ' ' && first_non_whitespace_ix.is_none() {
                 first_non_whitespace_ix = Some(boundary);
             }
 
-            let next_x = glyphs.peek().map_or(self.width, |(_, _, x)| *x);
+            let next_x = glyphs.peek().map_or(self.width, |(_, _, x, _)| *x);
             let width = next_x - last_boundary_x;
 
             if width > wrap_width && boundary > last_boundary {
@@ -204,7 +201,6 @@ impl LineLayout {
                 }
                 boundaries.push(last_boundary);
             }
-            prev_ch = ch;
         }
 
         boundaries
@@ -746,5 +742,47 @@ mod tests {
             1
         );
         assert_eq!(layout.compute_wrap_boundaries(text, px(25.), None).len(), 4);
+    }
+
+    /// `text` laid out a glyph 10 wide per character.
+    fn line_of(text: &str) -> LineLayout {
+        let glyphs: Vec<ShapedGlyph> = text
+            .char_indices()
+            .enumerate()
+            .map(|(n, (index, _))| ShapedGlyph {
+                id: GlyphId(1),
+                position: point(px(10. * n as f32), px(0.)),
+                index,
+                is_emoji: false,
+            })
+            .collect();
+        LineLayout {
+            font_size: px(10.),
+            width: px(10. * glyphs.len() as f32),
+            runs: vec![ShapedRun {
+                font_id: FontId(0),
+                glyphs,
+            }],
+            len: text.len(),
+            ..LineLayout::default()
+        }
+    }
+
+    /// A laid-out line wraps between words, in any script, not inside one.
+    #[test]
+    fn laid_out_lines_wrap_between_words_in_any_script() {
+        for (text, first_word) in [
+            ("αβγδ εζηθ", "αβγδ "),
+            ("שלום עולם", "שלום "),
+            ("क नमस्ते", "क "),
+            ("你好世界你好", "你好世界你"),
+        ] {
+            let layout = line_of(text);
+            let boundaries = layout.compute_wrap_boundaries(text, px(55.), None);
+            let at = boundaries
+                .first()
+                .map(|boundary| layout.runs[0].glyphs[boundary.glyph_ix].index);
+            assert_eq!(at, Some(first_word.len()), "{text}");
+        }
     }
 }
