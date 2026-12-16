@@ -38,7 +38,7 @@ use skaera_core::platform::Scene;
 use skaera_core::platform::{PlatformAtlas, PlatformInputHandler, PlatformWindow};
 use skaera_core::platform::{RequestFrameOptions, WindowParams};
 use skaera_core::{
-    AnyWindowHandle, Bounds, Decorations, GpuSpecs, Modifiers, Pixels, PlatformDisplay,
+    AnyWindowHandle, Bounds, Decorations, DevicePixels, GpuSpecs, Modifiers, Pixels, PlatformDisplay,
     PlatformInput, Point, PromptButton, PromptLevel, ResizeEdge, Size, Tiling, WindowAppearance,
     WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowControls, WindowDecorations,
     px, size,
@@ -149,6 +149,35 @@ pub struct WaylandWindowStatePtr {
     pacing: Rc<Pacing>,
 }
 
+/// What changed in a frame, for the compositor to recompose: the whole
+/// frame, or rectangles of it, in the buffer's pixels (none counts as the
+/// whole: a new buffer always shows something new).
+#[derive(Clone, Copy)]
+pub(crate) enum Damage<'a> {
+    Whole,
+    #[allow(dead_code)] // Until the renderer gives damage rects.
+    Rects(&'a [Bounds<DevicePixels>]),
+}
+
+impl Damage<'_> {
+    fn send(self, surface: &wl_surface::WlSurface) {
+        match self {
+            // Rectangles: as many as the compositor needs, merged by it.
+            Damage::Rects(rects) if !rects.is_empty() => {
+                for rect in rects {
+                    surface.damage_buffer(
+                        rect.origin.x.0,
+                        rect.origin.y.0,
+                        rect.size.width.0,
+                        rect.size.height.0,
+                    );
+                }
+            }
+            _ => surface.damage_buffer(0, 0, i32::MAX, i32::MAX),
+        }
+    }
+}
+
 /// A compositor buffer for one of a window's frames, so its release
 /// frees that frame to draw into again.
 pub(crate) struct FrameBuffer {
@@ -158,8 +187,8 @@ pub(crate) struct FrameBuffer {
 
 impl WaylandWindowState {
     /// Attaches the frame the renderer drew last, ready for the
-    /// commit that completes the frame.
-    fn attach_drawn(&mut self) {
+    /// commit that completes the frame, with what changed in it.
+    fn attach_drawn(&mut self, damage: Damage<'_>) {
         let Some(drawn) = self.renderer.take_drawn() else {
             return;
         };
@@ -175,7 +204,7 @@ impl WaylandWindowState {
                     );
                 }
                 self.surface.attach(Some(&buffer), 0, 0);
-                self.surface.damage_buffer(0, 0, i32::MAX, i32::MAX);
+                damage.send(&self.surface);
             }
             None => {
                 self.renderer.release(drawn);
@@ -1681,7 +1710,9 @@ impl PlatformWindow for WaylandWindow {
                 .detach();
         }
         state.renderer.draw(scene);
-        state.attach_drawn();
+        // Workaround: the whole frame, until the renderer says which parts
+        // of it changed (its damage rects go to `Damage::Rects`).
+        state.attach_drawn(Damage::Whole);
         self.0.pacing.presented.set(true);
     }
 
