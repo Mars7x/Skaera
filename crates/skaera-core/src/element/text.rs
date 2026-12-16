@@ -643,7 +643,9 @@ impl TextLayout {
             return Size::default();
         };
         let (font_size, line_height) = (*font_size, *line_height);
-        let mut line_wrapper = cx.text_system().line_wrapper(text_style.font(), font_size);
+        // Taken from the pool only for what needs one (the narrowest width,
+        // truncating), not for a size kept from the last measure.
+        let line_wrapper = |cx: &mut App| cx.text_system().line_wrapper(text_style.font(), font_size);
         let wrap_width = if text_style.white_space == WhiteSpace::Normal {
             known_dimensions.width.or(match available_space.width {
                 crate::AvailableSpace::Definite(x) => Some(x),
@@ -652,7 +654,7 @@ impl TextLayout {
                 // shrink below its whole line, and pushed the row or
                 // column holding it wider than its parent.
                 crate::AvailableSpace::MinContent if text_style.text_overflow.is_none() => {
-                    Some(line_wrapper.min_content_width(text).ceil())
+                    Some(line_wrapper(cx).min_content_width(text).ceil())
                 }
                 _ => None,
             })
@@ -698,8 +700,12 @@ impl TextLayout {
         let mut runs = runs.clone();
         let text = if let Some(truncate_width) = truncate_width {
             let mut cut = runs.to_vec();
-            let text =
-                line_wrapper.truncate_line(text.clone(), truncate_width, &truncation_suffix, &mut cut);
+            let text = line_wrapper(cx).truncate_line(
+                text.clone(),
+                truncate_width,
+                &truncation_suffix,
+                &mut cut,
+            );
             runs = SmallVec::from_vec(cut);
             text
         } else {
