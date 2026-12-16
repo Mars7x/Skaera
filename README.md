@@ -401,3 +401,10 @@ crates in `crates/`, `examples/`, and `vendor/`'s blade crates; `kbvm` and
 files the published crate doesn't ship). Never run `cargo fmt --all` or rustfmt over
 the whole tree: the code from gpui and the vendored crates isn't
 rustfmt-clean, so a blanket format would bury real changes.
+
+CI (`.github/workflows/ci.yml`) runs on every push and pull request, on
+Ubuntu with Rust 1.100.0: `cargo clippy --workspace --all-targets`, failing
+on any warning in `crates/` or `examples/` (the vendored blade crates keep
+upstream's), and `cargo test --workspace`. Nothing built links more than
+libc, so a build needs only Rust; the tests want `pkg-config`, the XKB data
+(`xkb-data`, `xkeyboard-config`) and a system font. No test needs a GPU.
