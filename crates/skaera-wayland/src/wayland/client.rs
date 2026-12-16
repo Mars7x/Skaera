@@ -2706,7 +2706,7 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                     state.drag.ready = false;
                     state.drag.drop_pending = false;
                     let read_task = state.common.background_executor.spawn(async {
-                        let buffer = unsafe { read_fd(fd)? };
+                        let buffer = unsafe { read_fd(fd, crate::ReadLimits::BACKGROUND)? };
                         let text = String::from_utf8(buffer)?;
                         anyhow::Ok(text)
                     });
