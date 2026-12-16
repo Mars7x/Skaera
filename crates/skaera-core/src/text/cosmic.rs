@@ -55,7 +55,10 @@ struct CosmicTextSystemState {
 struct LoadedFont {
     font: Arc<CosmicTextFont>,
     features: CosmicFontFeatures,
-    is_known_emoji_font: bool,
+    /// Whether its glyphs are in colour (it has a COLR, CBDT, sbix or SVG
+    /// table, as colour emoji fonts do): drawn as pictures rather than
+    /// masks in the text's colour.
+    is_colour: bool,
     /// The weight it's drawn at: a static face's own, or for a variable
     /// face (one file for every weight, as Inter's), the weight asked for,
     /// which shaping and drawing set its `wght` axis to.
@@ -267,7 +270,7 @@ impl CosmicTextSystemState {
         let loaded = LoadedFont {
             font: base.font.clone(),
             features: base.features.clone(),
-            is_known_emoji_font: base.is_known_emoji_font,
+            is_colour: base.is_colour,
             weight: base.weight,
             fallbacks,
         };
@@ -396,11 +399,7 @@ impl CosmicTextSystemState {
         if !variable || loaded.weight == weight {
             return font_id;
         }
-        let (id, features, emoji) = (
-            loaded.font.id(),
-            loaded.features.clone(),
-            loaded.is_known_emoji_font,
-        );
+        let (id, features, emoji) = (loaded.font.id(), loaded.features.clone(), loaded.is_colour);
         if let Some(ix) = self.loaded_fonts.iter().position(|other| {
             other.font.id() == id
                 && other.weight == weight
@@ -415,7 +414,7 @@ impl CosmicTextSystemState {
         self.loaded_fonts.push(LoadedFont {
             font,
             features,
-            is_known_emoji_font: emoji,
+            is_colour: emoji,
             weight,
             fallbacks: SmallVec::new(),
         });
@@ -457,11 +456,11 @@ impl CosmicTextSystemState {
             .db()
             .faces()
             .filter(|face| face.families.iter().any(|family| *name == family.0))
-            .map(|face| (face.id, face.post_script_name.clone(), face.weight))
+            .map(|face| (face.id, face.weight))
             .collect::<SmallVec<[_; 4]>>();
 
         let mut loaded_font_ids = SmallVec::new();
-        for (font_id, postscript_name, weight) in families {
+        for (font_id, weight) in families {
             let font = self
                 .font_system
                 .get_font(font_id, weight)
@@ -474,12 +473,13 @@ impl CosmicTextSystemState {
                 continue;
             };
 
+            let is_colour = has_colour_glyphs(&font);
             let font_id = FontId(self.loaded_fonts.len());
             loaded_font_ids.push(font_id);
             self.loaded_fonts.push(LoadedFont {
                 font,
                 features: features.try_into()?,
-                is_known_emoji_font: check_is_known_emoji_font(&postscript_name),
+                is_colour,
                 weight,
                 fallbacks: SmallVec::new(),
             });
@@ -566,14 +566,8 @@ impl CosmicTextSystemState {
         if glyph_bounds.size.width.0 == 0 || glyph_bounds.size.height.0 == 0 {
             anyhow::bail!("glyph bounds are empty");
         }
-        let mut image = self.glyph_image(params)?;
-        if params.is_emoji {
-            // Convert from RGBA to BGRA.
-            for pixel in image.data.chunks_exact_mut(4) {
-                pixel.swap(0, 2);
-            }
-        }
-        Ok((glyph_bounds.size, image.data))
+        let image = self.glyph_image(params)?;
+        Ok((glyph_bounds.size, atlas_pixels(image, params.is_emoji)))
     }
 
     /// This is used when cosmic_text has chosen a fallback font instead of using the requested
@@ -599,13 +593,13 @@ impl CosmicTextSystemState {
             // A face that can't be loaded (its file gone since the
             // database was read) has its glyphs left out.
             let font = self.font_system.get_font(id, weight)?;
-            let face = self.font_system.db().face(id)?;
+            let is_colour = has_colour_glyphs(&font);
 
             let font_id = FontId(self.loaded_fonts.len());
             self.loaded_fonts.push(LoadedFont {
                 font,
                 features: CosmicFontFeatures::new(),
-                is_known_emoji_font: check_is_known_emoji_font(&face.post_script_name),
+                is_colour,
                 weight,
                 fallbacks: SmallVec::new(),
             });
@@ -672,7 +666,7 @@ impl CosmicTextSystemState {
                 };
                 font_id = id;
             }
-            let is_emoji = self.loaded_fonts[font_id.0].is_known_emoji_font;
+            let is_emoji = self.loaded_fonts[font_id.0].is_colour;
 
             // Workaround, from gpui: a variation selector after an emoji
             // shapes to glyph 3 of the emoji font, which crashed when
@@ -839,9 +833,53 @@ const NO_FONT_METRICS: FontMetrics = FontMetrics {
 /// The family name that stands for the desktop's interface font.
 const SYSTEM_UI_FONT: &str = ".SystemUIFont";
 
-fn check_is_known_emoji_font(postscript_name: &str) -> bool {
-    // TODO: Include other common emoji fonts
-    postscript_name == "NotoColorEmoji"
+/// Whether `font` draws in colour: it has one of OpenType's colour
+/// glyph tables (COLR layers, CBDT or sbix bitmaps, or SVG), read from
+/// its table directory.
+fn has_colour_glyphs(font: &CosmicTextFont) -> bool {
+    let swash = font.as_swash();
+    let (data, start) = (swash.data, swash.offset as usize);
+    let read_u16 = |at: usize| Some(u16::from_be_bytes(data.get(at..at + 2)?.try_into().ok()?));
+    let Some(tables) = read_u16(start + 4) else {
+        return false;
+    };
+    (0..tables as usize).any(|ix| {
+        let at = start + 12 + ix * 16;
+        matches!(
+            data.get(at..at + 4),
+            Some(b"COLR" | b"CBDT" | b"sbix" | b"SVG ")
+        )
+    })
+}
+
+/// A glyph's pixels as the atlas takes them: BGRA for a colour glyph
+/// (`is_colour`), one byte of coverage for any other. A glyph rendered
+/// otherwise (a colour font's glyph with no colour, or a colour bitmap
+/// asked for as a mask) is converted, as the atlas would read RGBA as four
+/// times as many single-channel pixels, or one channel as a quarter of the
+/// pixels it should be.
+fn atlas_pixels(image: SwashImage, is_colour: bool) -> Vec<u8> {
+    let four_channel = matches!(
+        image.content,
+        cosmic_text::SwashContent::Color | cosmic_text::SwashContent::SubpixelMask
+    );
+    match (four_channel, is_colour) {
+        (true, true) => {
+            let mut data = image.data;
+            for pixel in data.chunks_exact_mut(4) {
+                pixel.swap(0, 2);
+            }
+            data
+        }
+        (true, false) => image.data.chunks_exact(4).map(|pixel| pixel[3]).collect(),
+        // Black, at the mask's coverage (the same premultiplied or not).
+        (false, true) => image
+            .data
+            .iter()
+            .flat_map(|&alpha| [0, 0, 0, alpha])
+            .collect(),
+        (false, false) => image.data,
+    }
 }
 
 #[cfg(test)]
@@ -1007,5 +1045,39 @@ mod tests {
         // Asked again without its bounds first, it's rendered afresh.
         let (_, again) = text_system.rasterize_glyph(&params, bounds).unwrap();
         assert_eq!(again, pixels);
+    }
+
+    /// Colour fonts are found by their colour tables, whatever their
+    /// name, and a glyph reaches the atlas in the channels it expects.
+    #[test]
+    fn colour_glyphs_are_found_by_their_tables() {
+        let (text_system, inter) = inter();
+        let mut state = text_system.0.write();
+        assert!(!state.loaded_fonts[inter.0].is_colour);
+        let emoji: Vec<_> = state
+            .font_system
+            .db()
+            .faces()
+            .filter(|face| face.post_script_name == "NotoColorEmoji")
+            .map(|face| (face.id, face.weight))
+            .collect();
+        for (id, weight) in emoji {
+            let font = state.font_system.get_font(id, weight);
+            assert!(font.is_some_and(|font| has_colour_glyphs(&font)));
+        }
+        drop(state);
+
+        let image = |content, data: Vec<u8>| {
+            let mut image = SwashImage::new();
+            image.content = content;
+            image.data = data;
+            image
+        };
+        let rgba = || image(cosmic_text::SwashContent::Color, vec![1, 2, 3, 4]);
+        let mask = || image(cosmic_text::SwashContent::Mask, vec![9]);
+        assert_eq!(atlas_pixels(rgba(), true), [3, 2, 1, 4]);
+        assert_eq!(atlas_pixels(rgba(), false), [4]);
+        assert_eq!(atlas_pixels(mask(), true), [0, 0, 0, 9]);
+        assert_eq!(atlas_pixels(mask(), false), [9]);
     }
 }
