@@ -465,8 +465,7 @@ impl<E: Element> Drawable<E> {
                                 path.0.extend(item);
                                 node.set_active_descendant(path.accesskit_node_id());
                             }
-                            window.a11y.node_bounds.insert(node_id, bounds);
-                            pushed_a11y_node = window.a11y.nodes.push(node_id, node);
+                            pushed_a11y_node = window.a11y.push(node_id, node, bounds);
                         }
                     }
                 }
@@ -482,7 +481,7 @@ impl<E: Element> Drawable<E> {
                 window.next_frame.dispatch_tree.pop_node();
 
                 if pushed_a11y_node {
-                    window.a11y.nodes.pop();
+                    window.a11y.pop();
                 }
 
                 if global_id.is_some() {

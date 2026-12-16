@@ -147,9 +147,28 @@ impl PlatformWindow for TestWindow {
     }
 
     fn a11y_tree_update(&self, tree_update: accesskit::TreeUpdate) {
-        // Each frame's update is the whole tree.
+        // As an AccessKit adapter applies it: the nodes new or changed
+        // replace their old selves, and what the root no longer reaches is
+        // gone. What AccessKit would panic on panics here too.
         let mut state = self.0.lock();
-        state.a11y_nodes = tree_update.nodes.into_iter().collect();
+        let updated: Vec<accesskit::NodeId> = tree_update.nodes.iter().map(|(id, _)| *id).collect();
+        state.a11y_nodes.extend(tree_update.nodes);
+        let root = crate::window::a11y::ROOT_NODE_ID;
+        let mut reached = std::collections::HashSet::new();
+        let mut to_visit = vec![root];
+        while let Some(id) = to_visit.pop() {
+            let node = state
+                .a11y_nodes
+                .get(&id)
+                .unwrap_or_else(|| panic!("a11y update refers to {id:?}, not in the tree"));
+            assert!(reached.insert(id), "a11y node {id:?} has two parents");
+            to_visit.extend(node.children().iter().copied());
+        }
+        for id in updated {
+            assert!(reached.contains(&id), "a11y update has {id:?}, not in the tree");
+        }
+        state.a11y_nodes.retain(|id, _| reached.contains(id));
+        assert!(reached.contains(&tree_update.focus), "a11y focus not in the tree");
         state.a11y_focus = Some(tree_update.focus);
     }
 
