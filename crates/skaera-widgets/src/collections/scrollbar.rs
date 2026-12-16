@@ -219,6 +219,9 @@ struct Bar {
     /// Where the thumb shows the area scrolled to, and when, for an area
     /// whose offset comes in reports ([`Scrolled::reported`]).
     shown_offset: Option<(f32, Instant)>,
+    /// A timer to draw again when the bar's wait to fade is over: while it
+    /// only waits, nothing moves, so it asks for no frames.
+    wake: Option<skaera::Task<()>>,
 }
 
 impl Default for Bar {
@@ -234,6 +237,7 @@ impl Default for Bar {
             glide: None,
             range: None,
             shown_offset: None,
+            wake: None,
         }
     }
 }
@@ -458,9 +462,22 @@ fn paint_bar<S: Scrolled>(
     let (opacity, fading) = bar.fade.sample();
     let (widened, widening) = bar.width.sample();
     let (range, growing) = bar.shown_range(scrolled.range(), animate);
-    // While active it waits to fade: frames until then.
-    if fading || widening || growing || gliding || active {
+    if fading || widening || growing || gliding {
         motion::next_frame(window);
+    } else if let Some(until) = bar.active_until.filter(|_| active)
+        && bar.wake.is_none()
+    {
+        // Settled, it only waits to fade: one wake when the wait's over,
+        // not a frame for every moment of it.
+        let wait = until.saturating_duration_since(now).max(Duration::from_millis(1));
+        let (woken, view) = (Rc::downgrade(state), window.current_view());
+        bar.wake = Some(window.spawn(cx, async move |cx| {
+            cx.background_executor().timer(wait).await;
+            if let Some(state) = woken.upgrade() {
+                state.borrow_mut().wake = None;
+                cx.update(|_, cx| cx.notify(view)).ok();
+            }
+        }));
     }
     if opacity > 0.
         && let Some(shown) = Geometry::new(viewport, range, offset)
