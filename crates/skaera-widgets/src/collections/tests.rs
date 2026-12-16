@@ -855,6 +855,8 @@ struct Uneven {
     lazy: LazyRows,
     scroll: ScrollHandle,
     chunk: usize,
+    /// How many elements the list was last frame.
+    elements: Rc<std::cell::Cell<usize>>,
 }
 
 impl Render for Uneven {
@@ -874,6 +876,7 @@ impl Render for Uneven {
                     .into_any_element()
             },
         );
+        self.elements.set(rows.len());
         // As a pane lays it out: the list in a column the page's height,
         // whose children flex would shrink to fit.
         div()
@@ -908,6 +911,7 @@ fn scrolls_steadily(cx: &mut TestAppContext, chunk: usize) -> Result<(), String>
         lazy: LazyRows::default(),
         scroll: ScrollHandle::new(),
         chunk,
+        elements: Rc::default(),
     });
     window.simulate_resize(size(px(400.), px(600.)));
     window.run_until_parked();
@@ -932,6 +936,41 @@ fn scrolls_steadily(cx: &mut TestAppContext, chunk: usize) -> Result<(), String>
 #[skaera::test]
 fn an_uneven_lazy_list_scrolls_steadily(cx: &mut TestAppContext) {
     scrolls_steadily(cx, 8).unwrap();
+}
+
+#[skaera::test]
+fn an_uneven_lazy_list_in_small_chunks_scrolls_steadily(cx: &mut TestAppContext) {
+    scrolls_steadily(cx, 2).unwrap();
+}
+
+/// The chunks not built either side of those that are stand in as one
+/// space each: a long list in small chunks is a handful of elements, not
+/// one a chunk.
+#[skaera::test]
+fn chunks_not_built_stand_in_as_one_space(cx: &mut TestAppContext) {
+    set_style(cx, false, false);
+    let elements = Rc::new(std::cell::Cell::new(0));
+    let (page, window) = cx.add_window_view({
+        let elements = elements.clone();
+        |_, _| Uneven {
+            lazy: LazyRows::default(),
+            scroll: ScrollHandle::new(),
+            chunk: 2,
+            elements,
+        }
+    });
+    window.simulate_resize(size(px(400.), px(600.)));
+    window.run_until_parked();
+    redraw(window);
+    // Rows in two-row chunks near the screen, and one space below them.
+    assert!(elements.get() < 20, "{}", elements.get());
+    page.update(window, |page, _| page.scroll.set_offset(point(px(0.), px(-6000.))));
+    redraw(window);
+    redraw(window);
+    // Spaces above and below.
+    assert!(elements.get() < 20, "{}", elements.get());
+    let shown = first_shown(window);
+    assert!((60..200).contains(&shown), "{shown}");
 }
 
 #[skaera::test]
