@@ -58,6 +58,9 @@ struct LoadedFont {
     /// face (one file for every weight, as Inter's), the weight asked for,
     /// which shaping and drawing set its `wght` axis to.
     weight: cosmic_text::Weight,
+    /// The fonts of `Font::fallbacks`, tried for characters this one has no
+    /// glyph for (`CosmicTextSystemState::with_fallbacks`).
+    fallbacks: SmallVec<[FontId; 2]>,
 }
 
 impl CosmicTextSystem {
@@ -110,35 +113,7 @@ impl PlatformTextSystem for CosmicTextSystem {
     }
 
     fn font_id(&self, font: &Font) -> Result<FontId> {
-        let mut state = self.0.write();
-        let key = FontKey::new(font.family.clone(), font.features.clone());
-        let candidates = if let Some(font_ids) = state.font_ids_by_family_cache.get(&key) {
-            font_ids.as_slice()
-        } else {
-            let font_ids = state.load_family(&font.family, &font.features)?;
-            state.font_ids_by_family_cache.insert(key.clone(), font_ids);
-            state.font_ids_by_family_cache[&key].as_ref()
-        };
-
-        // Matched by the CSS rules in `best_font_match`, without font-kit
-        // and the FreeType and fontconfig it brings.
-        let candidate_properties = candidates
-            .iter()
-            .map(|font_id| {
-                let database_id = state.loaded_fonts[font_id.0].font.id();
-                state
-                    .font_system
-                    .db()
-                    .face(database_id)
-                    .map(face_info_into_properties)
-                    .unwrap_or(font_into_properties(font))
-            })
-            .collect::<SmallVec<[_; 4]>>();
-
-        let ix = crate::best_font_match(&candidate_properties, font_into_properties(font))
-            .context("requested font family contains no font matching the other parameters")?;
-        let chosen = candidates[ix];
-        Ok(state.at_weight(chosen, font.weight.into()))
+        self.0.write().font_id(font)
     }
 
     fn font_metrics(&self, font_id: FontId) -> FontMetrics {
@@ -219,6 +194,156 @@ impl CosmicTextSystemState {
             .with_context(|| format!("no font {font_id:?}"))
     }
 
+    fn font_id(&mut self, font: &Font) -> Result<FontId> {
+        let state = self;
+        let key = FontKey::new(font.family.clone(), font.features.clone());
+        let candidates = if let Some(font_ids) = state.font_ids_by_family_cache.get(&key) {
+            font_ids.as_slice()
+        } else {
+            let font_ids = state.load_family(&font.family, &font.features)?;
+            state.font_ids_by_family_cache.insert(key.clone(), font_ids);
+            state.font_ids_by_family_cache[&key].as_ref()
+        };
+
+        // Matched by the CSS rules in `best_font_match`, without font-kit
+        // and the FreeType and fontconfig it brings.
+        let candidate_properties = candidates
+            .iter()
+            .map(|font_id| {
+                let database_id = state.loaded_fonts[font_id.0].font.id();
+                state
+                    .font_system
+                    .db()
+                    .face(database_id)
+                    .map(face_info_into_properties)
+                    .unwrap_or(font_into_properties(font))
+            })
+            .collect::<SmallVec<[_; 4]>>();
+
+        let ix = crate::best_font_match(&candidate_properties, font_into_properties(font))
+            .context("requested font family contains no font matching the other parameters")?;
+        let chosen = candidates[ix];
+        let chosen = state.at_weight(chosen, font.weight.into());
+        Ok(state.with_fallbacks(chosen, font))
+    }
+
+    /// `font_id` with `font`'s own fallbacks (`Font::fallbacks`): the
+    /// faces of those families at its weight and style, which characters
+    /// it has no glyph for are shaped in before cosmic-text looks through
+    /// the system's fonts. A separate id from the font without them, as
+    /// the same face may be asked for with other fallbacks.
+    fn with_fallbacks(&mut self, font_id: FontId, font: &Font) -> FontId {
+        let Some(fallbacks) = font.fallbacks.as_ref() else {
+            return font_id;
+        };
+        let fallbacks: SmallVec<[FontId; 2]> = fallbacks
+            .fallback_list()
+            .iter()
+            .filter(|family| family.as_str() != font.family.as_ref())
+            .filter_map(|family| {
+                self.font_id(&Font {
+                    family: family.clone().into(),
+                    fallbacks: None,
+                    ..font.clone()
+                })
+                .ok()
+            })
+            .collect();
+        if fallbacks.is_empty() {
+            return font_id;
+        }
+        let base = &self.loaded_fonts[font_id.0];
+        if let Some(ix) = self.loaded_fonts.iter().position(|other| {
+            Arc::ptr_eq(&other.font, &base.font)
+                && other.weight == base.weight
+                && other.features == base.features
+                && other.fallbacks == fallbacks
+        }) {
+            return FontId(ix);
+        }
+        let loaded = LoadedFont {
+            font: base.font.clone(),
+            features: base.features.clone(),
+            is_known_emoji_font: base.is_known_emoji_font,
+            weight: base.weight,
+            fallbacks,
+        };
+        self.loaded_fonts.push(loaded);
+        FontId(self.loaded_fonts.len() - 1)
+    }
+
+    /// The attributes `font_id` is shaped with, its id as their metadata;
+    /// None for an id no font has.
+    fn attrs(&self, font_id: FontId) -> Option<Attrs<'_>> {
+        let loaded_font = self.loaded_font(font_id).ok()?;
+        let face = self.font_system.db().face(loaded_font.font.id())?;
+        let (family, _) = face.families.first()?;
+        Some(
+            Attrs::new()
+                .metadata(font_id.0)
+                .family(Family::Name(family))
+                .stretch(face.stretch)
+                .style(face.style)
+                .weight(loaded_font.weight)
+                .font_features(loaded_font.features.clone()),
+        )
+    }
+
+    /// Adds `run`'s attributes to `attrs_list` over `range` of `text`: its
+    /// font's, and where it has fallbacks of its own, theirs over each
+    /// stretch of characters it has no glyph for and one of them has. A
+    /// character keeps the font the one before it took while that font
+    /// has it, so a cluster (a letter and its marks) stays in one font.
+    fn add_run_attrs(
+        &self,
+        attrs_list: &mut AttrsList,
+        text: &str,
+        range: std::ops::Range<usize>,
+        font_id: FontId,
+    ) {
+        let Some(attrs) = self.attrs(font_id) else {
+            return;
+        };
+        let fallbacks = &self.loaded_fonts[font_id.0].fallbacks;
+        if fallbacks.is_empty() {
+            attrs_list.add_span(range, &attrs);
+            return;
+        }
+        let has = |font_id: FontId, c: char| self.glyph_for_char(font_id, c).is_some();
+        let mut span_start = range.start;
+        let mut span_font = font_id;
+        for (ix, c) in text[range.clone()].char_indices() {
+            let ix = range.start + ix;
+            let chosen = if has(span_font, c) || c.is_whitespace() || c.is_control() {
+                span_font
+            } else if has(font_id, c) {
+                font_id
+            } else {
+                fallbacks
+                    .iter()
+                    .copied()
+                    .find(|fallback| has(*fallback, c))
+                    .unwrap_or(font_id)
+            };
+            if chosen != span_font {
+                if ix > span_start {
+                    attrs_list.add_span(
+                        span_start..ix,
+                        &self.attrs(span_font).unwrap_or(attrs.clone()),
+                    );
+                }
+                span_start = ix;
+                span_font = chosen;
+            }
+        }
+        if range.end > span_start {
+            attrs_list.add_span(
+                span_start..range.end,
+                &self.attrs(span_font).unwrap_or(attrs),
+            );
+        }
+    }
+
     /// The family `.SystemUIFont` stands for: the first installed of
     /// GNOME's interface fonts, the sans-serif fontconfig's configuration
     /// names, and the common sans families; else any family at all.
@@ -274,7 +399,10 @@ impl CosmicTextSystemState {
             loaded.is_known_emoji_font,
         );
         if let Some(ix) = self.loaded_fonts.iter().position(|other| {
-            other.font.id() == id && other.weight == weight && other.features == features
+            other.font.id() == id
+                && other.weight == weight
+                && other.features == features
+                && other.fallbacks.is_empty()
         }) {
             return FontId(ix);
         }
@@ -286,6 +414,7 @@ impl CosmicTextSystemState {
             features,
             is_known_emoji_font: emoji,
             weight,
+            fallbacks: SmallVec::new(),
         });
         FontId(self.loaded_fonts.len() - 1)
     }
@@ -349,6 +478,7 @@ impl CosmicTextSystemState {
                 features: features.try_into()?,
                 is_known_emoji_font: check_is_known_emoji_font(&postscript_name),
                 weight,
+                fallbacks: SmallVec::new(),
             });
         }
 
@@ -486,6 +616,7 @@ impl CosmicTextSystemState {
                 features: CosmicFontFeatures::new(),
                 is_known_emoji_font: check_is_known_emoji_font(&face.post_script_name),
                 weight,
+                fallbacks: SmallVec::new(),
             });
 
             Some(font_id)
@@ -501,26 +632,7 @@ impl CosmicTextSystemState {
             offs += run.len;
             // A run in no font (see `loaded_font`) shapes in the default
             // attributes.
-            let Some(loaded_font) = self.loaded_font(run.font_id).ok() else {
-                continue;
-            };
-            let Some(face) = self.font_system.db().face(loaded_font.font.id()) else {
-                continue;
-            };
-            let Some((family, _)) = face.families.first() else {
-                continue;
-            };
-
-            attrs_list.add_span(
-                range,
-                &Attrs::new()
-                    .metadata(run.font_id.0)
-                    .family(Family::Name(family))
-                    .stretch(face.stretch)
-                    .style(face.style)
-                    .weight(loaded_font.weight)
-                    .font_features(loaded_font.features.clone()),
-            );
+            self.add_run_attrs(&mut attrs_list, text, range, run.font_id);
         }
 
         let line = ShapeLine::new(
@@ -815,5 +927,59 @@ mod tests {
         assert_eq!(text_system.glyph_for_char(none, 'a'), None);
         assert!(text_system.advance(none, GlyphId(1)).is_err());
         assert_eq!(text_system.font_metrics(none).ascent, 0.);
+    }
+
+    /// A font's own fallbacks draw the characters it has none for, ahead
+    /// of whatever cosmic-text would find among the system's fonts.
+    #[test]
+    fn a_fonts_fallbacks_draw_what_it_lacks() {
+        let text_system = CosmicTextSystem::new();
+        text_system
+            .add_fonts(vec![Cow::Borrowed(include_bytes!(
+                "../../../skaera-widgets/assets/fonts/InterVariable.ttf"
+            ))])
+            .unwrap();
+        let inter = text_system.font_id(&font("Inter Variable")).unwrap();
+        assert_eq!(text_system.glyph_for_char(inter, '中'), None);
+        // The last family (by name) with the character, least likely to be
+        // the one cosmic-text falls back to on its own; none installed, no
+        // test.
+        let Some(family) = text_system
+            .all_font_names()
+            .into_iter()
+            .rev()
+            .find(|family| {
+                text_system
+                    .font_id(&font(family.clone()))
+                    .is_ok_and(|id| text_system.glyph_for_char(id, '中').is_some())
+            })
+        else {
+            return;
+        };
+        let with_fallbacks = Font {
+            fallbacks: Some(crate::FontFallbacks::from_fonts(vec![family.clone()])),
+            ..font("Inter Variable")
+        };
+        let id = text_system.font_id(&with_fallbacks).unwrap();
+        assert_ne!(id, inter, "its own id, with its fallbacks");
+        let fallback = text_system.font_id(&font(family.clone())).unwrap();
+        let line = text_system.layout_line(
+            "a中",
+            px(16.),
+            &[FontRun {
+                len: "a中".len(),
+                font_id: id,
+            }],
+        );
+        let font_of = |index: usize| {
+            line.runs
+                .iter()
+                .find(|run| run.glyphs.iter().any(|glyph| glyph.index == index))
+                .map(|run| run.font_id)
+        };
+        assert_eq!(font_of(0), Some(id));
+        let drawn_in = font_of(1).unwrap();
+        let loaded = |id: FontId| text_system.0.read().loaded_fonts[id.0].font.id();
+        assert_eq!(loaded(drawn_in), loaded(fallback), "{family}");
     }
 }

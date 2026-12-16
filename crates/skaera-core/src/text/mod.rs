@@ -234,6 +234,17 @@ impl TextSystem {
         if let Ok(font_id) = self.font_id(font) {
             return font_id;
         }
+        // The font's own fallbacks first, in its weight and style.
+        for family in font.fallbacks.iter().flat_map(|f| f.fallback_list()) {
+            let fallback = Font {
+                family: family.clone().into(),
+                fallbacks: None,
+                ..font.clone()
+            };
+            if let Ok(font_id) = self.font_id(&fallback) {
+                return font_id;
+            }
+        }
         for fallback in &self.fallback_font_stack {
             if let Ok(font_id) = self.font_id(fallback) {
                 return font_id;
