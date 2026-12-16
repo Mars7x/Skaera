@@ -27,6 +27,7 @@ test-support = [
 frozen-clock = []
 
 [dependencies]
+unicode-segmentation = "1.10"
 accesskit = "0.24.0"
 anyhow = "1.0.86"
 arrayvec = "0.7.1"
