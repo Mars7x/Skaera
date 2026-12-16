@@ -257,11 +257,17 @@ impl Element for UniformList {
     }
 
     fn a11y_described_by(&self) -> Option<ElementId> {
-        self.interactivity.aria_described_by.clone()
+        self.interactivity
+            .aria
+            .as_ref()
+            .and_then(|aria| aria.aria_described_by.clone())
     }
 
     fn a11y_active_descendant(&self) -> Option<Vec<ElementId>> {
-        self.interactivity.aria_active_descendant.clone()
+        self.interactivity
+            .aria
+            .as_ref()
+            .and_then(|aria| aria.aria_active_descendant.clone())
     }
 
     fn request_layout(

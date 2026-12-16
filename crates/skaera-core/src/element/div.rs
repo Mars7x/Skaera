@@ -1063,126 +1063,126 @@ pub trait StatefulInteractiveElement: InteractiveElement {
 
     /// Set the accessible label for this element.
     fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
-        self.interactivity().aria_label = Some(label.into());
+        self.interactivity().aria_mut().aria_label = Some(label.into());
         self
     }
 
     /// Set the selected state for this element.
     fn aria_selected(mut self, selected: bool) -> Self {
-        self.interactivity().aria_selected = Some(selected);
+        self.interactivity().aria_mut().aria_selected = Some(selected);
         self
     }
 
     /// Set the expanded state for this element.
     fn aria_expanded(mut self, expanded: bool) -> Self {
-        self.interactivity().aria_expanded = Some(expanded);
+        self.interactivity().aria_mut().aria_expanded = Some(expanded);
         self
     }
 
     /// Set the toggled state for this element.
     fn aria_toggled(mut self, toggled: accesskit::Toggled) -> Self {
-        self.interactivity().aria_toggled = Some(toggled);
+        self.interactivity().aria_mut().aria_toggled = Some(toggled);
         self
     }
 
     /// Set the numeric value for this element.
     fn aria_numeric_value(mut self, value: f64) -> Self {
-        self.interactivity().aria_numeric_value = Some(value);
+        self.interactivity().aria_mut().aria_numeric_value = Some(value);
         self
     }
 
     /// Set the minimum numeric value for this element.
     fn aria_min_numeric_value(mut self, value: f64) -> Self {
-        self.interactivity().aria_min_numeric_value = Some(value);
+        self.interactivity().aria_mut().aria_min_numeric_value = Some(value);
         self
     }
 
     /// Set the maximum numeric value for this element.
     fn aria_max_numeric_value(mut self, value: f64) -> Self {
-        self.interactivity().aria_max_numeric_value = Some(value);
+        self.interactivity().aria_mut().aria_max_numeric_value = Some(value);
         self
     }
 
     /// Set how far one step moves this element's numeric value: a spin
     /// button's or a slider's arrow key.
     fn aria_numeric_value_step(mut self, step: f64) -> Self {
-        self.interactivity().aria_numeric_value_step = Some(step);
+        self.interactivity().aria_mut().aria_numeric_value_step = Some(step);
         self
     }
 
     /// Set how far a page step moves this element's numeric value: Page Up
     /// and Page Down.
     fn aria_numeric_value_jump(mut self, jump: f64) -> Self {
-        self.interactivity().aria_numeric_value_jump = Some(jump);
+        self.interactivity().aria_mut().aria_numeric_value_jump = Some(jump);
         self
     }
 
     /// Set whether what's entered in this element is invalid: a field
     /// showing an error.
     fn aria_invalid(mut self, invalid: bool) -> Self {
-        self.interactivity().aria_invalid = Some(invalid);
+        self.interactivity().aria_mut().aria_invalid = Some(invalid);
         self
     }
 
     /// Set the orientation of this element.
     fn aria_orientation(mut self, orientation: accesskit::Orientation) -> Self {
-        self.interactivity().aria_orientation = Some(orientation);
+        self.interactivity().aria_mut().aria_orientation = Some(orientation);
         self
     }
 
     /// Set the heading level of this element.
     fn aria_level(mut self, level: usize) -> Self {
-        self.interactivity().aria_level = Some(level);
+        self.interactivity().aria_mut().aria_level = Some(level);
         self
     }
 
     /// Set the position in set of this element.
     fn aria_position_in_set(mut self, position: usize) -> Self {
-        self.interactivity().aria_position_in_set = Some(position);
+        self.interactivity().aria_mut().aria_position_in_set = Some(position);
         self
     }
 
     /// Set the size of set for this element.
     fn aria_size_of_set(mut self, size: usize) -> Self {
-        self.interactivity().aria_size_of_set = Some(size);
+        self.interactivity().aria_mut().aria_size_of_set = Some(size);
         self
     }
 
     /// Set the row index for this element.
     fn aria_row_index(mut self, index: usize) -> Self {
-        self.interactivity().aria_row_index = Some(index);
+        self.interactivity().aria_mut().aria_row_index = Some(index);
         self
     }
 
     /// Set the column index for this element.
     fn aria_column_index(mut self, index: usize) -> Self {
-        self.interactivity().aria_column_index = Some(index);
+        self.interactivity().aria_mut().aria_column_index = Some(index);
         self
     }
 
     /// Set the row count for this element.
     fn aria_row_count(mut self, count: usize) -> Self {
-        self.interactivity().aria_row_count = Some(count);
+        self.interactivity().aria_mut().aria_row_count = Some(count);
         self
     }
 
     /// Set the column count for this element.
     fn aria_column_count(mut self, count: usize) -> Self {
-        self.interactivity().aria_column_count = Some(count);
+        self.interactivity().aria_mut().aria_column_count = Some(count);
         self
     }
 
     /// Set whether several of this element's items can be selected at
     /// once: a list or grid with a multiple selection.
     fn aria_multiselectable(mut self, multiselectable: bool) -> Self {
-        self.interactivity().aria_multiselectable = Some(multiselectable);
+        self.interactivity().aria_mut().aria_multiselectable = Some(multiselectable);
         self
     }
 
     /// Set how the column this element heads is sorted: a column view's
     /// header.
     fn aria_sort(mut self, direction: accesskit::SortDirection) -> Self {
-        self.interactivity().aria_sort = Some(direction);
+        self.interactivity().aria_mut().aria_sort = Some(direction);
         self
     }
 
@@ -1194,67 +1194,67 @@ pub trait StatefulInteractiveElement: InteractiveElement {
     /// while that item isn't drawn (scrolled out of a windowed list).
     fn aria_active_descendant(mut self, path: impl IntoIterator<Item = ElementId>) -> Self {
         let path: Vec<ElementId> = path.into_iter().collect();
-        self.interactivity().aria_active_descendant = (!path.is_empty()).then_some(path);
+        self.interactivity().aria_mut().aria_active_descendant = (!path.is_empty()).then_some(path);
         self
     }
 
     /// Set whether this element is disabled: shown, but not usable.
     fn aria_disabled(mut self, disabled: bool) -> Self {
-        self.interactivity().aria_disabled = Some(disabled);
+        self.interactivity().aria_mut().aria_disabled = Some(disabled);
         self
     }
 
     /// Set whether this element is busy: its content is still changing,
     /// as a spinner's or a button's whose work is under way.
     fn aria_busy(mut self, busy: bool) -> Self {
-        self.interactivity().aria_busy = Some(busy);
+        self.interactivity().aria_mut().aria_busy = Some(busy);
         self
     }
 
     /// Set whether this element is modal: what's outside it can't be used
     /// while it's shown, as a dialog's.
     fn aria_modal(mut self, modal: bool) -> Self {
-        self.interactivity().aria_modal = Some(modal);
+        self.interactivity().aria_mut().aria_modal = Some(modal);
         self
     }
 
     /// Set the text value of this element: what a combo box shows chosen,
     /// or what's typed in a field.
     fn aria_value(mut self, value: impl Into<SharedString>) -> Self {
-        self.interactivity().aria_value = Some(value.into());
+        self.interactivity().aria_mut().aria_value = Some(value.into());
         self
     }
 
     /// Set the description of this element, read after its label: a row's
     /// subtitle, or a dialog's body.
     fn aria_description(mut self, description: impl Into<SharedString>) -> Self {
-        self.interactivity().aria_description = Some(description.into());
+        self.interactivity().aria_mut().aria_description = Some(description.into());
         self
     }
 
     /// Set the placeholder of this element: what an empty field says.
     fn aria_placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
-        self.interactivity().aria_placeholder = Some(placeholder.into());
+        self.interactivity().aria_mut().aria_placeholder = Some(placeholder.into());
         self
     }
 
     /// Set how changes to this element are announced as they happen,
     /// without it taking the focus: a toast's, say.
     fn aria_live(mut self, live: accesskit::Live) -> Self {
-        self.interactivity().aria_live = Some(live);
+        self.interactivity().aria_mut().aria_live = Some(live);
         self
     }
 
     /// Set the kind of popup this element opens: a menu, a list box.
     fn aria_has_popup(mut self, popup: accesskit::HasPopup) -> Self {
-        self.interactivity().aria_has_popup = Some(popup);
+        self.interactivity().aria_mut().aria_has_popup = Some(popup);
         self
     }
 
     /// Set the keyboard shortcut that does what this element does, as a
     /// screen reader reads it ("Ctrl+N"): a menu item's.
     fn aria_keyboard_shortcut(mut self, shortcut: impl Into<SharedString>) -> Self {
-        self.interactivity().aria_keyboard_shortcut = Some(shortcut.into());
+        self.interactivity().aria_mut().aria_keyboard_shortcut = Some(shortcut.into());
         self
     }
 
@@ -1263,14 +1263,14 @@ pub trait StatefulInteractiveElement: InteractiveElement {
     /// tooltip drawn from it, say). It's described by that node only while
     /// it's drawn.
     fn aria_described_by(mut self, child: impl Into<ElementId>) -> Self {
-        self.interactivity().aria_described_by = Some(child.into());
+        self.interactivity().aria_mut().aria_described_by = Some(child.into());
         self
     }
 
     /// Set whether this element is hidden from screen readers while it's
     /// still drawn: something fading out, say.
     fn aria_hidden(mut self, hidden: bool) -> Self {
-        self.interactivity().aria_hidden = Some(hidden);
+        self.interactivity().aria_mut().aria_hidden = Some(hidden);
         self
     }
 
@@ -1554,11 +1554,17 @@ impl Element for Div {
     }
 
     fn a11y_described_by(&self) -> Option<ElementId> {
-        self.interactivity.aria_described_by.clone()
+        self.interactivity
+            .aria
+            .as_ref()
+            .and_then(|aria| aria.aria_described_by.clone())
     }
 
     fn a11y_active_descendant(&self) -> Option<Vec<ElementId>> {
-        self.interactivity.aria_active_descendant.clone()
+        self.interactivity
+            .aria
+            .as_ref()
+            .and_then(|aria| aria.aria_active_descendant.clone())
     }
     fn request_layout(
         &mut self,
@@ -1776,6 +1782,17 @@ pub struct Interactivity {
     pub(crate) a11y_action_listeners:
         Vec<(accesskit::Action, crate::window::a11y::A11yActionListener)>,
     pub(crate) override_role: Option<accesskit::Role>,
+    /// The states set for screen readers, kept out of line: most elements
+    /// set none.
+    pub(crate) aria: Option<Box<AriaProps>>,
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) debug_selector: Option<String>,
+}
+
+/// The states an element sets for screen readers ([`Interactivity::aria`]).
+#[derive(Default)]
+pub(crate) struct AriaProps {
     pub(crate) aria_label: Option<SharedString>,
     pub(crate) aria_selected: Option<bool>,
     pub(crate) aria_expanded: Option<bool>,
@@ -1808,9 +1825,108 @@ pub struct Interactivity {
     pub(crate) aria_multiselectable: Option<bool>,
     pub(crate) aria_sort: Option<accesskit::SortDirection>,
     pub(crate) aria_hidden: Option<bool>,
+}
 
-    #[cfg(any(test, feature = "test-support"))]
-    pub(crate) debug_selector: Option<String>,
+impl AriaProps {
+    fn write(&self, node: &mut accesskit::Node) {
+        if let Some(label) = &self.aria_label {
+            node.set_label(label.to_string());
+        }
+        if let Some(selected) = self.aria_selected {
+            node.set_selected(selected);
+        }
+        if let Some(expanded) = self.aria_expanded {
+            node.set_expanded(expanded);
+        }
+        if let Some(toggled) = self.aria_toggled {
+            node.set_toggled(toggled);
+        }
+        if let Some(value) = self.aria_numeric_value {
+            node.set_numeric_value(value);
+        }
+        if let Some(value) = self.aria_min_numeric_value {
+            node.set_min_numeric_value(value);
+        }
+        if let Some(value) = self.aria_max_numeric_value {
+            node.set_max_numeric_value(value);
+        }
+        if let Some(step) = self.aria_numeric_value_step {
+            node.set_numeric_value_step(step);
+        }
+        if let Some(jump) = self.aria_numeric_value_jump {
+            node.set_numeric_value_jump(jump);
+        }
+        if self.aria_invalid == Some(true) {
+            node.set_invalid(accesskit::Invalid::True);
+        }
+        if let Some(orientation) = self.aria_orientation {
+            node.set_orientation(orientation);
+        }
+        if let Some(level) = self.aria_level {
+            node.set_level(level);
+        }
+        if let Some(position) = self.aria_position_in_set {
+            node.set_position_in_set(position);
+        }
+        if let Some(size) = self.aria_size_of_set {
+            node.set_size_of_set(size);
+        }
+        if let Some(index) = self.aria_row_index {
+            node.set_row_index(index);
+        }
+        if let Some(index) = self.aria_column_index {
+            node.set_column_index(index);
+        }
+        if let Some(count) = self.aria_row_count {
+            node.set_row_count(count);
+        }
+        if let Some(count) = self.aria_column_count {
+            node.set_column_count(count);
+        }
+        if self.aria_disabled == Some(true) {
+            node.set_disabled();
+        }
+        if self.aria_busy == Some(true) {
+            node.set_busy();
+        }
+        if self.aria_modal == Some(true) {
+            node.set_modal();
+        }
+        if let Some(value) = &self.aria_value {
+            node.set_value(value.to_string());
+        }
+        if let Some(description) = &self.aria_description {
+            node.set_description(description.to_string());
+        }
+        if let Some(placeholder) = &self.aria_placeholder {
+            node.set_placeholder(placeholder.to_string());
+        }
+        if let Some(live) = self.aria_live {
+            node.set_live(live);
+        }
+        if let Some(popup) = self.aria_has_popup {
+            node.set_has_popup(popup);
+        }
+        if let Some(shortcut) = &self.aria_keyboard_shortcut {
+            node.set_keyboard_shortcut(shortcut.to_string());
+        }
+        if self.aria_hidden == Some(true) {
+            node.set_hidden();
+        }
+        if self.aria_multiselectable == Some(true) {
+            node.set_multiselectable();
+        }
+        if let Some(direction) = self.aria_sort {
+            node.set_sort_direction(direction);
+        }
+    }
+}
+
+impl Interactivity {
+    /// Its states for screen readers, made when the first is set.
+    pub(crate) fn aria_mut(&mut self) -> &mut AriaProps {
+        self.aria.get_or_insert_with(Default::default)
+    }
 }
 
 impl Interactivity {
@@ -2898,95 +3014,8 @@ impl Interactivity {
     }
 
     pub(crate) fn write_a11y_info(&self, node: &mut accesskit::Node) {
-        if let Some(label) = &self.aria_label {
-            node.set_label(label.to_string());
-        }
-        if let Some(selected) = self.aria_selected {
-            node.set_selected(selected);
-        }
-        if let Some(expanded) = self.aria_expanded {
-            node.set_expanded(expanded);
-        }
-        if let Some(toggled) = self.aria_toggled {
-            node.set_toggled(toggled);
-        }
-        if let Some(value) = self.aria_numeric_value {
-            node.set_numeric_value(value);
-        }
-        if let Some(value) = self.aria_min_numeric_value {
-            node.set_min_numeric_value(value);
-        }
-        if let Some(value) = self.aria_max_numeric_value {
-            node.set_max_numeric_value(value);
-        }
-        if let Some(step) = self.aria_numeric_value_step {
-            node.set_numeric_value_step(step);
-        }
-        if let Some(jump) = self.aria_numeric_value_jump {
-            node.set_numeric_value_jump(jump);
-        }
-        if self.aria_invalid == Some(true) {
-            node.set_invalid(accesskit::Invalid::True);
-        }
-        if let Some(orientation) = self.aria_orientation {
-            node.set_orientation(orientation);
-        }
-        if let Some(level) = self.aria_level {
-            node.set_level(level);
-        }
-        if let Some(position) = self.aria_position_in_set {
-            node.set_position_in_set(position);
-        }
-        if let Some(size) = self.aria_size_of_set {
-            node.set_size_of_set(size);
-        }
-        if let Some(index) = self.aria_row_index {
-            node.set_row_index(index);
-        }
-        if let Some(index) = self.aria_column_index {
-            node.set_column_index(index);
-        }
-        if let Some(count) = self.aria_row_count {
-            node.set_row_count(count);
-        }
-        if let Some(count) = self.aria_column_count {
-            node.set_column_count(count);
-        }
-        if self.aria_disabled == Some(true) {
-            node.set_disabled();
-        }
-        if self.aria_busy == Some(true) {
-            node.set_busy();
-        }
-        if self.aria_modal == Some(true) {
-            node.set_modal();
-        }
-        if let Some(value) = &self.aria_value {
-            node.set_value(value.to_string());
-        }
-        if let Some(description) = &self.aria_description {
-            node.set_description(description.to_string());
-        }
-        if let Some(placeholder) = &self.aria_placeholder {
-            node.set_placeholder(placeholder.to_string());
-        }
-        if let Some(live) = self.aria_live {
-            node.set_live(live);
-        }
-        if let Some(popup) = self.aria_has_popup {
-            node.set_has_popup(popup);
-        }
-        if let Some(shortcut) = &self.aria_keyboard_shortcut {
-            node.set_keyboard_shortcut(shortcut.to_string());
-        }
-        if self.aria_hidden == Some(true) {
-            node.set_hidden();
-        }
-        if self.aria_multiselectable == Some(true) {
-            node.set_multiselectable();
-        }
-        if let Some(direction) = self.aria_sort {
-            node.set_sort_direction(direction);
+        if let Some(aria) = &self.aria {
+            aria.write(node);
         }
         if !self.click_listeners.is_empty() {
             node.add_action(accesskit::Action::Click);
