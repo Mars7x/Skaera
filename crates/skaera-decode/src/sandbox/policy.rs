@@ -295,21 +295,18 @@ fn allowed() -> Result<BTreeMap<i64, Vec<SeccompRule>>, seccompiler::BackendErro
             )?])?],
         );
     }
-    // fcntl only to seal a memfd and read its seals.
+    // fcntl only to seal a memfd and read its seals, and to read a
+    // descriptor's flags (F_GETFD: whether it's close-on-exec), which
+    // libraries use to check a descriptor is open (Rust's own, built with
+    // debug assertions, before closing one). Nothing that changes one.
     rules.insert(
         libc::SYS_fcntl,
-        vec![
-            SeccompRule::new(vec![condition(
-                1,
-                SeccompCmpOp::Eq,
-                libc::F_ADD_SEALS as u64,
-            )?])?,
-            SeccompRule::new(vec![condition(
-                1,
-                SeccompCmpOp::Eq,
-                libc::F_GET_SEALS as u64,
-            )?])?,
-        ],
+        [libc::F_ADD_SEALS, libc::F_GET_SEALS, libc::F_GETFD]
+            .into_iter()
+            .map(|command| {
+                SeccompRule::new(vec![condition(1, SeccompCmpOp::Eq, command as u64)?])
+            })
+            .collect::<Result<_, _>>()?,
     );
     Ok(rules)
 }
