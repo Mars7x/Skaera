@@ -946,6 +946,12 @@ pub struct Window {
     pub(crate) client_inset: Option<Pixels>,
     /// The blur shapes last sent to the platform window.
     blur_shapes_sent: Option<(Option<Corners<Pixels>>, Vec<crate::BlurShape>)>,
+    /// The backdrop panels found in the frame just drawn, kept to compare
+    /// with what was sent without allocating each frame.
+    blur_panels_scratch: Vec<crate::BlurShape>,
+    /// The background is [`WindowBackgroundAppearance::Blurred`], so the
+    /// compositor needs its corners.
+    background_blurred: Cell<bool>,
     pub(crate) a11y: A11y,
 }
 
@@ -1352,6 +1358,8 @@ impl Window {
             prompt: None,
             client_inset: None,
             blur_shapes_sent: None,
+            blur_panels_scratch: Vec::new(),
+            background_blurred: Cell::new(window_background == WindowBackgroundAppearance::Blurred),
             image_cache_stack: Vec::new(),
             a11y: A11y::new(a11y_active_flag, accessibility_force_disabled),
         })
@@ -2167,6 +2175,8 @@ impl Window {
 
     /// Sets the window background appearance.
     pub fn set_background_appearance(&self, background_appearance: WindowBackgroundAppearance) {
+        self.background_blurred
+            .set(background_appearance == WindowBackgroundAppearance::Blurred);
         self.platform_window
             .set_background_appearance(background_appearance);
     }
@@ -2206,50 +2216,79 @@ impl Window {
     /// the desktop blurred behind it ([`crate::BlurShape`]), when that
     /// changed.
     fn send_blur_shapes(&mut self) {
+        let scene = &self.rendered_frame.scene;
+        let blurred = self.background_blurred.get();
+        // Nothing blurred, and nothing was before: no need to look through
+        // the frame's quads.
+        if !blurred
+            && scene.backdrops.is_empty()
+            && self
+                .blur_shapes_sent
+                .as_ref()
+                .is_none_or(|(background, panels)| background.is_none() && panels.is_empty())
+        {
+            if self.blur_shapes_sent.is_none() {
+                self.platform_window.set_blur_shapes(None, Vec::new());
+                self.blur_shapes_sent = Some((None, Vec::new()));
+            }
+            return;
+        }
         let scale = self.scale_factor();
         let logical = |scaled: ScaledPixels| px(scaled.0 / scale);
-        let scene = &self.rendered_frame.scene;
-        let panels: Vec<crate::BlurShape> = scene
-            .backdrops
-            .iter()
-            .filter(|backdrop| backdrop.opacity > 0. && backdrop.blur_radius.0 > 0.)
-            .filter_map(|backdrop| {
-                let shown = backdrop.bounds.intersect(&backdrop.content_mask.bounds);
-                (!shown.is_empty()).then(|| crate::BlurShape {
-                    bounds: shown.map(logical),
-                    corner_radii: backdrop.corner_radii.map(|radius| logical(*radius)),
-                })
-            })
-            .collect();
-        // The window's background: the first visible quad covering what the
-        // window draws inside its client-side shadow.
-        let inset = self.client_inset.unwrap_or_default();
-        let viewport = self.viewport_size();
-        let drawn = Bounds::new(
-            point(inset, inset),
-            size(viewport.width - inset * 2., viewport.height - inset * 2.),
+        let mut panels = mem::take(&mut self.blur_panels_scratch);
+        panels.clear();
+        panels.extend(
+            scene
+                .backdrops
+                .iter()
+                .filter(|backdrop| backdrop.opacity > 0. && backdrop.blur_radius.0 > 0.)
+                .filter_map(|backdrop| {
+                    let shown = backdrop.bounds.intersect(&backdrop.content_mask.bounds);
+                    (!shown.is_empty()).then(|| crate::BlurShape {
+                        bounds: shown.map(logical),
+                        corner_radii: backdrop.corner_radii.map(|radius| logical(*radius)),
+                    })
+                }),
         );
-        let covers = |bounds: &Bounds<Pixels>| {
-            let slack = px(1.);
-            bounds.origin.x <= drawn.origin.x + slack
-                && bounds.origin.y <= drawn.origin.y + slack
-                && bounds.bottom_right().x + slack >= drawn.bottom_right().x
-                && bounds.bottom_right().y + slack >= drawn.bottom_right().y
+        // The window's background, when it's blurred: the first visible
+        // quad covering what the window draws inside its client-side shadow.
+        let background = if blurred {
+            let inset = self.client_inset.unwrap_or_default();
+            let viewport = self.viewport_size();
+            let drawn = Bounds::new(
+                point(inset, inset),
+                size(viewport.width - inset * 2., viewport.height - inset * 2.),
+            );
+            let covers = |bounds: &Bounds<Pixels>| {
+                let slack = px(1.);
+                bounds.origin.x <= drawn.origin.x + slack
+                    && bounds.origin.y <= drawn.origin.y + slack
+                    && bounds.bottom_right().x + slack >= drawn.bottom_right().x
+                    && bounds.bottom_right().y + slack >= drawn.bottom_right().y
+            };
+            scene
+                .quads
+                .iter()
+                .filter(|quad| !quad.background.is_transparent())
+                .min_by_key(|quad| quad.order)
+                .map(|quad| (quad.bounds.map(logical), &quad.corner_radii))
+                .filter(|(bounds, _)| covers(bounds))
+                .map(|(_, radii)| radii.map(|radius| logical(*radius)))
+        } else {
+            None
         };
-        let background = scene
-            .quads
-            .iter()
-            .filter(|quad| !quad.background.is_transparent())
-            .min_by_key(|quad| quad.order)
-            .map(|quad| (quad.bounds.map(logical), &quad.corner_radii))
-            .filter(|(bounds, _)| covers(bounds))
-            .map(|(_, radii)| radii.map(|radius| logical(*radius)));
-        let shapes = (background, panels);
-        if self.blur_shapes_sent.as_ref() != Some(&shapes) {
+        let unchanged = self
+            .blur_shapes_sent
+            .as_ref()
+            .is_some_and(|(sent_background, sent_panels)| {
+                *sent_background == background && *sent_panels == panels
+            });
+        if !unchanged {
             self.platform_window
-                .set_blur_shapes(shapes.0, shapes.1.clone());
-            self.blur_shapes_sent = Some(shapes);
+                .set_blur_shapes(background, panels.clone());
+            self.blur_shapes_sent = Some((background, panels.clone()));
         }
+        self.blur_panels_scratch = panels;
     }
 
     /// UI to scale, just like zooming a web page.
