@@ -420,6 +420,19 @@ fn animation(
     })
 }
 
+/// A JPEG XL frame's delay from its duration in milliseconds: an
+/// animation's held to [`frame_delay`]'s rule as GIF's and WebP's are (a
+/// missing or zero duration is 100 ms), a still's 0.
+pub(crate) fn jxl_delay(duration: Option<f64>, animated: bool) -> Delay {
+    if !animated {
+        return Delay::from_numer_denom_ms(0, 1);
+    }
+    let duration = duration
+        .and_then(|ms| Duration::try_from_secs_f64(ms / 1000.).ok())
+        .unwrap_or_default();
+    frame_delay(Delay::from_saturating_duration(duration))
+}
+
 pub(crate) fn frame_delay(delay: Delay) -> Delay {
     let delay = Duration::from(delay);
     if delay < MIN_FRAME_DELAY {
@@ -486,6 +499,7 @@ fn decode_jxl(
     jxl_basic_info(&mut decoder, &mut input)?;
 
     let basic_info = decoder.basic_info().expect("after BasicInfo");
+    let animated = every_frame && basic_info.animation.is_some();
     if let Some(source) = decoder.embedded_color_profile().and_then(|profile| {
         decode_hdr::jxl_hdr_source(profile, basic_info.tone_mapping.intensity_target)
     }) {
@@ -535,9 +549,7 @@ fn decode_jxl(
                 let pixels = RgbaImage::from_raw(width as u32, height as u32, raw)
                     .expect("sized to the picture");
                 let scaled = resize::resize_rgba(&pixels, out_width, out_height, false);
-                let delay = duration
-                    .map(|ms| Delay::from_saturating_duration(Duration::from_secs_f64(ms / 1000.)))
-                    .unwrap_or_else(|| Delay::from_numer_denom_ms(0, 1));
+                let delay = jxl_delay(duration, animated);
                 frames.push(Frame::from_parts(
                     finish(scaled, icc.as_deref()),
                     0,
@@ -645,6 +657,19 @@ mod tests {
             pixels[0] > 200 && pixels[1] < 100 && pixels[2] < 50,
             "{pixels:?}"
         );
+    }
+
+    #[test]
+    fn jxl_animations_keep_to_the_shortest_delay_as_gifs_do() {
+        let ms = |delay: Delay| Duration::from(delay).as_millis();
+        assert_eq!(ms(jxl_delay(None, true)), 100);
+        assert_eq!(ms(jxl_delay(Some(0.), true)), 100);
+        assert_eq!(ms(jxl_delay(Some(10.), true)), 100);
+        assert_eq!(ms(jxl_delay(Some(-5.), true)), 100);
+        assert_eq!(ms(jxl_delay(Some(f64::NAN), true)), 100);
+        assert_eq!(ms(jxl_delay(Some(40.), true)), 40);
+        // A still's delay means nothing; it's 0, as other stills' are.
+        assert_eq!(ms(jxl_delay(Some(40.), false)), 0);
     }
 
     #[test]

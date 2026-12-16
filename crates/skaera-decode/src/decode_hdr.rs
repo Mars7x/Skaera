@@ -20,7 +20,7 @@ use jxl::api::{
     JxlOutputBuffer, JxlPixelFormat, JxlPrimaries, JxlTransferFunction, JxlWhitePoint,
 };
 use smallvec::SmallVec;
-use std::{io::Cursor, time::Duration};
+use std::io::Cursor;
 
 /// The brightest an HDR picture's samples are kept at, over reference
 /// white: PQ's full 10 000 cd/m². (The sandbox protocol refuses a peak
@@ -188,6 +188,7 @@ pub(crate) fn decode_jxl_hdr(
         }
     }
     let basic_info = decoder.basic_info().expect("after BasicInfo");
+    let animated = every_frame && basic_info.animation.is_some();
     let (width, height) = basic_info.size;
     let extra_channels = basic_info.extra_channels.len();
     decoder
@@ -236,9 +237,7 @@ pub(crate) fn decode_jxl_hdr(
                     std::mem::take(&mut full)
                 };
                 let peak = source.linearize(&mut pixels);
-                let delay = duration
-                    .map(|ms| Delay::from_saturating_duration(Duration::from_secs_f64(ms / 1000.)))
-                    .unwrap_or_else(|| Delay::from_numer_denom_ms(0, 1));
+                let delay = crate::decode::jxl_delay(duration, animated);
                 linear.push((pixels, peak, delay));
                 if !more || !every_frame {
                     break;
