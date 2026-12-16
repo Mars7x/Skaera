@@ -18,6 +18,7 @@ mod backdrop;
 #[cfg(test)]
 mod colour;
 mod context;
+mod damage;
 mod frames;
 mod renderer;
 
