@@ -42,6 +42,12 @@ struct CosmicTextSystemState {
     last_image: Option<(RenderGlyphParams, SwashImage)>,
     font_system: FontSystem,
     scratch: ShapeBuffer,
+    /// Kept between lines for their allocations (`layout_line`).
+    attrs_list: AttrsList,
+    shape_line: ShapeLine,
+    layout_lines: Vec<cosmic_text::LayoutLine>,
+    /// Lines laid out since cosmic-text's shaped words were last trimmed.
+    lines_since_trim: u32,
     /// Contains all already loaded fonts, including all faces. Indexed by `FontId`.
     loaded_fonts: Vec<LoadedFont>,
     /// Caches the `FontId`s associated with a specific family to avoid iterating the font database
@@ -79,7 +85,15 @@ impl CosmicTextSystem {
         db.load_system_fonts();
         let system_sans = db.family_name(&Family::SansSerif).to_owned();
         let locale = sys_locale::get_locale().unwrap_or_else(|| "en-US".into());
-        let font_system = FontSystem::new_with_locale_and_db(locale, db);
+        let mut font_system = FontSystem::new_with_locale_and_db(locale, db);
+        let attrs_list = AttrsList::new(&Attrs::new());
+        let shape_line = ShapeLine::new(
+            &mut font_system,
+            "",
+            &attrs_list,
+            cosmic_text::Shaping::Advanced,
+            4,
+        );
 
         Self(RwLock::new(CosmicTextSystemState {
             font_system,
@@ -87,6 +101,10 @@ impl CosmicTextSystem {
             swash_cache: SwashCache::new(),
             last_image: None,
             scratch: ShapeBuffer::default(),
+            attrs_list,
+            shape_line,
+            layout_lines: Vec::new(),
+            lines_since_trim: 0,
             loaded_fonts: Vec::new(),
             font_ids_by_family_cache: HashMap::default(),
         }))
@@ -609,7 +627,19 @@ impl CosmicTextSystemState {
 
     #[profiling::function]
     fn layout_line(&mut self, text: &str, font_size: Pixels, font_runs: &[FontRun]) -> LineLayout {
-        let mut attrs_list = AttrsList::new(&Attrs::new());
+        // The shaped words cosmic-text keeps (`shape-run-cache`) are trimmed
+        // every so many lines to those shaped or reused since the last trim
+        // or the one before: a platform text system has no frames to trim on.
+        self.lines_since_trim += 1;
+        if self.lines_since_trim >= LINES_PER_SHAPE_TRIM {
+            self.lines_since_trim = 0;
+            self.font_system.shape_run_cache.trim(1);
+        }
+
+        // The attributes list, shaped line and laid-out lines are kept
+        // between lines, so laying one out reuses their allocations.
+        let mut attrs_list = std::mem::replace(&mut self.attrs_list, AttrsList::new(&Attrs::new()));
+        attrs_list.clear_spans();
         let mut offs = 0;
         for run in font_runs {
             let range = offs..(offs + run.len);
@@ -619,15 +649,16 @@ impl CosmicTextSystemState {
             self.add_run_attrs(&mut attrs_list, text, range, run.font_id);
         }
 
-        let line = ShapeLine::new(
+        self.shape_line.build(
             &mut self.font_system,
             text,
             &attrs_list,
             cosmic_text::Shaping::Advanced,
             4,
         );
-        let mut layout_lines = Vec::with_capacity(1);
-        line.layout_to_buffer(
+        self.attrs_list = attrs_list;
+        let mut layout_lines = std::mem::take(&mut self.layout_lines);
+        self.shape_line.layout_to_buffer(
             &mut self.scratch,
             font_size.0,
             None, // We do our own wrapping
@@ -640,21 +671,37 @@ impl CosmicTextSystemState {
             // every glyph, so cosmic-text's metrics hinting stays off.
             cosmic_text::Hinting::Disabled,
         );
+        let layout = self.glyphs_of(&layout_lines, font_size, text.len());
+        self.layout_lines = layout_lines;
+        layout
+    }
+
+    /// The `LineLayout` of the line cosmic-text laid out (the first of
+    /// `layout_lines`), its advances rounded to whole pixels.
+    fn glyphs_of(
+        &mut self,
+        layout_lines: &[cosmic_text::LayoutLine],
+        font_size: Pixels,
+        len: usize,
+    ) -> LineLayout {
         let Some(layout) = layout_lines.first() else {
             return LineLayout {
                 font_size,
-                len: text.len(),
+                len,
                 ..LineLayout::default()
             };
         };
         // Each glyph's advance is rounded to a whole pixel, so every
         // glyph lands on the pixel grid and draws equally crisp, and a pair
-        // of letters is always the same distance apart.
-        let shifts = crate::whole_pixel_shifts(layout.glyphs.iter().map(|g| g.w));
-        let width = crate::laid_out_width(layout.w, shifts.last().copied().unwrap_or(0.));
-
+        // of letters is always the same distance apart: each moves by the
+        // difference between the sums of the rounded and the exact advances
+        // before it.
+        let (mut exact, mut rounded) = (0f32, 0f32);
         let mut runs: Vec<ShapedRun> = Vec::new();
-        for (glyph, shift) in layout.glyphs.iter().zip(&shifts) {
+        for glyph in &layout.glyphs {
+            let shift = rounded - exact;
+            exact += glyph.w;
+            rounded += glyph.w.round();
             let mut font_id = FontId(glyph.metadata);
             let shaped_in_it = self.loaded_font(font_id).is_ok_and(|loaded| {
                 loaded.font.id() == glyph.font_id && loaded.weight == glyph.font_weight
@@ -688,12 +735,16 @@ impl CosmicTextSystemState {
             {
                 last_run.glyphs.push(shaped_glyph);
             } else {
-                runs.push(ShapedRun {
-                    font_id,
-                    glyphs: vec![shaped_glyph],
+                let mut glyphs = Vec::with_capacity(if runs.is_empty() {
+                    layout.glyphs.len()
+                } else {
+                    1
                 });
+                glyphs.push(shaped_glyph);
+                runs.push(ShapedRun { font_id, glyphs });
             }
         }
+        let width = crate::laid_out_width(exact, rounded - exact);
 
         LineLayout {
             font_size,
@@ -701,7 +752,7 @@ impl CosmicTextSystemState {
             ascent: layout.max_ascent.into(),
             descent: layout.max_descent.into(),
             runs,
-            len: text.len(),
+            len,
         }
     }
 }
@@ -828,6 +879,10 @@ const NO_FONT_METRICS: FontMetrics = FontMetrics {
         },
     },
 };
+
+/// How many lines are laid out between trims of cosmic-text's shaped
+/// words: those not reused in the last two stretches of this many go.
+const LINES_PER_SHAPE_TRIM: u32 = 2048;
 
 /// The family name that stands for the desktop's interface font.
 const SYSTEM_UI_FONT: &str = ".SystemUIFont";
@@ -1141,5 +1196,38 @@ mod tests {
             );
             assert!(min >= laid_out.width - px(1.), "{scale}: {min:?}");
         }
+    }
+
+    /// Lines laid out one after another, reusing the shaper's buffers and
+    /// its shaped words, come out as each did laid out first; across a
+    /// trim of the shaped words too.
+    #[test]
+    fn reused_buffers_lay_out_each_line_afresh() {
+        let (text_system, id) = inter();
+        let lay_out = |text: &str| {
+            let line = text_system.layout_line(
+                text,
+                px(14.),
+                &[FontRun {
+                    len: text.len(),
+                    font_id: id,
+                }],
+            );
+            let glyphs: Vec<(u32, f32, usize)> = line
+                .runs
+                .iter()
+                .flat_map(|run| &run.glyphs)
+                .map(|glyph| (glyph.id.0, f32::from(glyph.position.x), glyph.index))
+                .collect();
+            (glyphs, line.width, line.len)
+        };
+        let long = lay_out("A longer line of several words");
+        let short = lay_out("Hi");
+        assert_eq!(short.0.len(), 2);
+        for _ in 0..LINES_PER_SHAPE_TRIM + 1 {
+            lay_out("words");
+        }
+        assert_eq!(lay_out("A longer line of several words"), long);
+        assert_eq!(lay_out("Hi"), short);
     }
 }

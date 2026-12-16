@@ -120,21 +120,6 @@ pub fn best_font_match(faces: &[FaceTraits], wanted: FaceTraits) -> Option<usize
 pub fn laid_out_width(exact: f32, end_shift: f32) -> f32 {
     (exact + end_shift + 0.5).ceil()
 }
-/// How far each glyph moves when every advance is rounded to a whole
-/// (device) pixel:
-/// the difference between the sums of the rounded and the exact advances
-/// before it. One more entry than glyphs: the last is how far the line's end
-/// moves.
-pub fn whole_pixel_shifts(advances: impl Iterator<Item = f32>) -> Vec<f32> {
-    let (mut exact, mut rounded) = (0f32, 0f32);
-    let mut shifts = vec![0.];
-    for advance in advances {
-        exact += advance;
-        rounded += advance.round();
-        shifts.push(rounded - exact);
-    }
-    shifts
-}
 
 /// The id `TextSystem::resolve_font` gives when no font can be loaded at
 /// all; no font has it.
