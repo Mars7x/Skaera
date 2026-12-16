@@ -126,12 +126,22 @@ SVG and ICC handling go with the picture: both are parsed in the worker.
 ### When there are no workers
 
 - **`dispatch()` wasn't called** (a tool, or an app that hasn't added it):
-  pictures decode in-process, and a warning says so once.
-- **`SKAERA_NO_SANDBOX=1`**: pictures decode in-process (logged at info).
-  For debugging a decoder, and for comparing speed.
-- **Tests**: test binaries don't call `dispatch()`, so they decode
-  in-process, as do Skiff's and Aera's UI tests. The sandbox's own test
-  (`tests/sandbox.rs`) runs its own `main` that does.
+  in a release build, pictures from outside the app fail
+  (`DecodeError::Sandbox`) rather than decode unconfined, and an error
+  says why once; embedded assets still decode. In a debug build they
+  decode in-process, with a warning. `skaera::Application::new` warns at
+  the start too (`sandbox::warn_unless_dispatched`).
+- **`SKAERA_NO_SANDBOX=1`**: pictures decode in-process (logged at info),
+  in any build. For debugging a decoder, and for comparing speed.
+- **Tests**: test binaries don't call `dispatch()`; they're debug builds,
+  so they decode in-process, as do Skiff's and Aera's UI tests (a
+  `cargo test --release` of them needs `SKAERA_NO_SANDBOX=1`). The
+  sandbox's own test (`tests/sandbox.rs`) runs its own `main` that does.
+
+In-process, a decoder's biggest buffers (a JPEG XL's or an HDR PNG's
+full-size frame, an SVG's canvas) are held to the workers' memory limit
+(`Limits::memory`) before they're allocated, from the sizes the file
+claims; in a worker `RLIMIT_AS` stops anything else that goes over.
 - **The kernel refuses seccomp** (none built in): workers refuse to start
   and pictures from outside the app fail, rather than decode unconfined.
   `SKAERA_NO_SANDBOX=1` is the way out.

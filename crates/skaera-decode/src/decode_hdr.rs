@@ -211,7 +211,7 @@ pub(crate) fn decode_jxl_hdr(
     let out_size = target.size_for(&info);
     let mut frames = SmallVec::new();
     let mut linear = Vec::new();
-    let mut full = vec![0f32; width * height * 4];
+    let mut full = vec![0f32; crate::within_memory_limit(width, height, 16)?];
     loop {
         match decoder.process(&mut input, None, None).map_err(jxl_error)? {
             Event::FrameHeader => {
@@ -339,8 +339,9 @@ pub(crate) fn decode_png_hdr(
 ) -> Result<DecodedImage, DecodeError> {
     let mut decoder = png::Decoder::new_with_limits(
         Cursor::new(bytes),
-        // The worker's memory limit bounds it instead.
-        png::Limits { bytes: usize::MAX },
+        png::Limits {
+            bytes: crate::memory_limit(),
+        },
     );
     decoder.set_transformations(png::Transformations::EXPAND);
     let mut reader = decoder.read_info().map_err(png_error)?;
@@ -361,7 +362,11 @@ pub(crate) fn decode_png_hdr(
         let scale = if sixteen { 256.0 } else { 1.0 };
         (16.0 * scale, 219.0 * scale)
     };
-    let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
+    let mut pixels = Vec::with_capacity(crate::within_memory_limit(
+        width as usize,
+        height as usize,
+        16,
+    )?);
     for row in buffer.chunks_exact(output.line_size).take(height as usize) {
         let sample = |i: usize| -> f32 {
             if sixteen {

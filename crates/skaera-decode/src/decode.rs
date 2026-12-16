@@ -505,7 +505,9 @@ fn decode_jxl(
     let info = raster_info(width as u32, height as u32);
     let (out_width, out_height) = target.size_for(&info);
     let mut frames = SmallVec::new();
-    let mut full = vec![0u8; width * height * 4];
+    // The size is the file's claim: held to the memory limit before it's
+    // allocated.
+    let mut full = vec![0u8; crate::within_memory_limit(width, height, 4)?];
     loop {
         match decoder.process(&mut input, None, None).map_err(jxl_error)? {
             Event::FrameHeader => {
@@ -587,6 +589,7 @@ fn decode_svg(bytes: &[u8], target: DecodeTarget) -> Result<DecodedImage, Decode
     let tree = usvg::Tree::from_data(bytes, svg::options())?;
     let info = svg_info(tree.size());
     let (width, height) = target.size_for(&info);
+    crate::within_memory_limit(width as usize, height as usize, 4)?;
     let mut pixmap =
         resvg::tiny_skia::Pixmap::new(width, height).ok_or(usvg::Error::InvalidSize)?;
     let transform = resvg::tiny_skia::Transform::from_scale(
