@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: 1
+
+# No rustfmt job: the code from gpui and the vendored crates isn't
+# rustfmt-clean (see README.md, "Building and testing").
+#
+# What's built links nothing but libc: Wayland is spoken in Rust, Vulkan is
+# loaded at run time, fonts and D-Bus are pure Rust. kbvm's build script
+# asks pkg-config where the XKB data is, and the keymap tests read it; the
+# SVG decoder's tests load the system's fonts. No test needs a GPU, and the
+# decoder sandbox (seccomp, Landlock, rlimits) needs no privileges or user
+# namespaces.
+
+jobs:
+  clippy:
+    name: Clippy
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config xkb-data fonts-dejavu-core
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.0
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      # Every workspace member is linted, vendor/'s blade crates too, but those
+      # are third-party (vendor/*/PATCHES.md) and keep upstream's warnings, so
+      # `-- -D warnings` (which would apply to them) isn't used: the job fails
+      # on any warning in crates/ or examples/, and on any build error.
+      - name: Clippy
+        run: |
+          set -o pipefail
+          cargo clippy --workspace --all-targets --locked --message-format=short --color never 2>&1 | tee clippy.log
+          if grep -E '^(crates|examples)/[^ ]+: (warning|error)' clippy.log; then
+            echo "::error::clippy warnings in crates/ or examples/ (listed above)"
+            exit 1
+          fi
+
+  test:
+    name: Test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config xkb-data fonts-dejavu-core
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Test
+        run: cargo test --workspace --locked
