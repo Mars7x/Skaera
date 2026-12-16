@@ -118,6 +118,7 @@ impl Focusable for Form {
 }
 
 fn main() {
+    skaera::sandbox::dispatch();
     env_logger::init();
     Application::new().run(|cx: &mut App| {
         cx.bind_keys([

@@ -375,6 +375,7 @@ fn muted_line(n: usize, style: &Style) -> impl IntoElement {
 }
 
 fn main() {
+    skaera::sandbox::dispatch();
     Application::new()
         .with_assets(skaera::widgets::icons::Assets)
         .run(|cx: &mut App| {

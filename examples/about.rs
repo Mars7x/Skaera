@@ -100,6 +100,7 @@ impl Render for Example {
 }
 
 fn main() {
+    skaera::sandbox::dispatch();
     Application::new()
         .with_assets(skaera::widgets::icons::Assets)
         .run(|cx: &mut App| {
