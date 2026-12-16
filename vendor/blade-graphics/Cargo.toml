@@ -87,3 +87,10 @@ features = [
 
 [target.'cfg(target_os = "linux")'.dependencies.slab]
 version = "0.4"
+
+# Third-party code carried as is: its upstream lints aren't ours to fix.
+[lints.rust]
+warnings = "allow"
+
+[lints.clippy]
+all = { level = "allow", priority = -1 }

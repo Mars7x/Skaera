@@ -41,18 +41,11 @@ jobs:
           toolchain: 1.100.0
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      # Every workspace member is linted, vendor/'s blade crates too, but those
-      # are third-party (vendor/*/PATCHES.md) and keep upstream's warnings, so
-      # `-- -D warnings` (which would apply to them) isn't used: the job fails
-      # on any warning in crates/ or examples/, and on any build error.
+      # vendor/'s blade crates are third-party, carried with their upstream
+      # lints (vendor/*/PATCHES.md): left out, so any warning in our own
+      # crates fails the job.
       - name: Clippy
-        run: |
-          set -o pipefail
-          cargo clippy --workspace --all-targets --locked --message-format=short --color never 2>&1 | tee clippy.log
-          if grep -E '^(crates|examples)/[^ ]+: (warning|error)' clippy.log; then
-            echo "::error::clippy warnings in crates/ or examples/ (listed above)"
-            exit 1
-          fi
+        run: cargo clippy --workspace --exclude blade-graphics --exclude blade-util --exclude blade-macros --all-targets --locked --no-deps -- -D warnings
 
   test:
     name: Test
