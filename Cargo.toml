@@ -37,3 +37,16 @@ todo = "deny"
 too_many_arguments = "allow"
 type_complexity = "allow"
 style = { level = "allow", priority = -1 }
+
+# Releases are built whole: thin LTO across crates and one codegen unit,
+# slower to build but smaller and faster to run. Panics still unwind, as the
+# decoder workers catch a decoder's panic (sandbox/worker.rs) and answer with
+# an error rather than dying. Line tables only, for backtraces with files and
+# lines from a release build (leak detection's and a panic's) without the
+# size of full debug info. Profiles are the workspace's: this is for the
+# examples and release tests here; an app sets its own.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "unwind"
+debug = "line-tables-only"
