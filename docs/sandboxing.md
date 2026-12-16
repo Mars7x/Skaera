@@ -79,8 +79,8 @@ channels, and an app that's already compromised.
    - Landlock with every right it knows handled and none granted (below);
    - rlimits: `RLIMIT_AS` at what's mapped now (the program, its libraries
      and fonts) plus the memory limit, `RLIMIT_FSIZE` at the memory limit
-     (memfds count), `RLIMIT_NOFILE` 4, `RLIMIT_CORE` and `RLIMIT_MEMLOCK`
-     0;
+     (memfds count), `RLIMIT_NOFILE` 4096 (or the hard limit, if lower;
+     not 4, see Testing), `RLIMIT_CORE` and `RLIMIT_MEMLOCK` 0;
    - the seccomp allowlist (below), installed for all threads.
 
    If any step but Landlock fails, the worker sends the reason and exits;
@@ -272,7 +272,20 @@ file access of its own.
     noticed at once and replaced; a hung one is killed at the timeout and
     replaced; workers killed while idle are replaced without a picture
     failing; eight threads share two workers; idle workers give memory
-    back.
+    back; a reply gets through with a hundred descriptors in flight (see
+    below).
+  - **Descriptors in flight.** Linux refuses a process sending descriptors
+    over a Unix socket (`ETOOMANYREFS`) once its user has more in flight,
+    across all their processes, than the sender's `RLIMIT_NOFILE`. A
+    desktop always has some (about 280 on the machine above, from the
+    compositor, PipeWire and the like), so with `RLIMIT_NOFILE` at 4, or
+    even 256, every worker's reply failed and every picture with it. The
+    limit is 4096, and `replies_get_through_with_descriptors_in_flight`
+    puts a hundred in flight itself, so a limit under that fails on any
+    machine. A worker whose reply can't be sent says why instead
+    (`DecodeError::Invalid`, "couldn't send the reply") and carries on.
+    To see a machine's count: the lowest `RLIMIT_NOFILE` under which one
+    `sendmsg` with `SCM_RIGHTS` succeeds, less one.
   - unit tests: requests and replies round-trip; frames (and an HDR
     picture's 16-bit frames) round-trip through a sealed memfd, which then can't be resized or mapped writable; unsealed
     or inconsistent replies are refused; the filter compiles for the
@@ -316,6 +329,11 @@ workers' figure counts pages they share (the program and fonts) in each.
   as memfds when an SVG needs them, or SVG text is laid out in the app.
 - **`dispatch()` must run before any thread.** A library constructor that
   starts one would make every worker refuse to start (the reason is logged).
+- **Memfds aren't in `RLIMIT_AS`.** Each is held to the memory limit by
+  `RLIMIT_FSIZE`, but a taken-over worker could make as many as
+  `RLIMIT_NOFILE` allows and fill them all, wasting memory (though reaching
+  nothing). Goes if pixels come back in a memfd the app makes and passes
+  to the worker, so it sends none and its limit can be small again.
 - **Not verified in the Flatpak yet** (above).
 - **Outside the toolkit, still in-process:** Skiff's game page art
   (`crates/skiff/src/view/key_art.rs`) opens cover files with the `image`

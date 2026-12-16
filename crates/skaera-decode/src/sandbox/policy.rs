@@ -174,10 +174,39 @@ fn errno() -> i32 {
     std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
 }
 
+/// The most descriptors a worker may hold (`RLIMIT_NOFILE`), or its hard
+/// limit if that's lower. It needs three at once (its socket, a picture's
+/// memfd, the pixels' memfd), but the limit is also what Linux holds a
+/// sender to in descriptors in flight over Unix sockets, counted across
+/// all of its user's processes (`too_many_unix_fds`). A desktop always has
+/// some in flight (about 280 on the machine this was found on), and at 4
+/// every reply's `sendmsg` failed with `ETOOMANYREFS`. 4096 is four times
+/// the usual soft limit an app itself sends descriptors under. The
+/// allowlist forbids every call that makes a descriptor but
+/// `memfd_create`, so the higher limit opens nothing new.
+const MAX_DESCRIPTORS: u64 = 4096;
+
+/// [`MAX_DESCRIPTORS`], or the hard limit the worker was started with if
+/// that's lower (it can't be raised).
+fn descriptor_limit() -> u64 {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: `limit` is a valid rlimit to write for the call's duration.
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } != 0 {
+        return MAX_DESCRIPTORS;
+    }
+    MAX_DESCRIPTORS.min(limit.rlim_max)
+}
+
 /// Caps what the worker can take: `address_space` bytes mapped in all,
-/// no file (or memfd) bigger than `file_size`, no core dumps, and only
-/// four descriptors (its socket, a picture's memfd, the pixels' memfd and
-/// one spare).
+/// no file (or memfd) bigger than `file_size`, no core dumps, and at most
+/// [`MAX_DESCRIPTORS`] descriptors.
+///
+/// Memfds aren't counted in `RLIMIT_AS`, only each held to `file_size`,
+/// so a worker taken over could hold that many times the memory limit in
+/// them: memory it can only waste, not use to reach anything.
 ///
 /// There's no CPU-time limit: a worker lives for many pictures, so its
 /// total would only grow. The app instead kills a worker that takes too
@@ -187,7 +216,7 @@ fn limit_resources(address_space: u64, file_size: u64) -> Result<(), String> {
         (libc::RLIMIT_AS, address_space),
         (libc::RLIMIT_FSIZE, file_size),
         (libc::RLIMIT_CORE, 0),
-        (libc::RLIMIT_NOFILE, 4),
+        (libc::RLIMIT_NOFILE, descriptor_limit()),
         (libc::RLIMIT_MEMLOCK, 0),
     ] {
         let limit = libc::rlimit {
