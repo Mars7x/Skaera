@@ -534,11 +534,12 @@ impl RenderOnce for ToastOverlay {
             })
             .collect();
         let timed = shown.map(|(shown, phase)| {
-            // Draining only while it's the one showing, not fading out.
+            // Draining only while it's the one showing, not fading out;
+            // with animations off it stands still, as drawn last.
             let drain = left
                 .filter(|_| shown.toast.drain && !phase.leaving)
                 .inspect(|(_, moving)| {
-                    if *moving {
+                    if *moving && animate {
                         motion::next_frame(window);
                     }
                 })
@@ -891,6 +892,19 @@ mod tests {
         wait(window, Duration::from_millis(200));
         assert!(!showing(window, &toasts));
         assert!(window.debug_bounds("toast").is_none());
+    }
+
+    /// With animations off, a drain line stands still: it asks for no
+    /// frames.
+    #[skaera::test]
+    fn a_drain_line_asks_for_no_frames_with_animations_off(cx: &mut TestAppContext) {
+        let (toasts, _, window) = open(cx);
+        push(window, &toasts, Toast::new("Moved to Trash").drain(true));
+        let before = crate::motion::frames_requested();
+        window.update(|window, _| window.refresh());
+        window.run_until_parked();
+        assert!(window.debug_bounds("toast-drain").is_some());
+        assert_eq!(crate::motion::frames_requested(), before);
     }
 
     #[skaera::test]
