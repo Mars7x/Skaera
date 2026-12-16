@@ -375,6 +375,18 @@ fn spawner() -> mpsc::Sender<Spawn> {
     requests
 }
 
+/// The environment variables a worker is given, if the app has them: where
+/// fontdb looks for fontconfig's settings and the fonts they name (the
+/// worker loads the system's fonts for SVG text before locking down).
+pub(super) const WORKER_ENV: &[&str] = &[
+    "HOME",
+    "FONTCONFIG_FILE",
+    "FONTCONFIG_PATH",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "XDG_DATA_DIRS",
+];
+
 fn spawn(memory: u64) -> std::io::Result<(Child, OwnedFd)> {
     let (ours, theirs) = rustix::net::socketpair(
         AddressFamily::UNIX,
@@ -382,7 +394,16 @@ fn spawn(memory: u64) -> std::io::Result<(Child, OwnedFd)> {
         SocketFlags::CLOEXEC,
         None,
     )?;
-    let child = Command::new(WORKER_EXE)
+    let mut command = Command::new(WORKER_EXE);
+    // None of the app's environment (its tokens, its session's addresses)
+    // but what finding the system's fonts needs.
+    command.env_clear();
+    for name in WORKER_ENV {
+        if let Some(value) = std::env::var_os(name) {
+            command.env(name, value);
+        }
+    }
+    let child = command
         .arg(WORKER_ARG)
         .arg(memory.to_string())
         .arg(std::process::id().to_string())

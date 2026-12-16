@@ -30,6 +30,8 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("landlock-child") {
         std::process::exit(landlock_child());
     }
+    // SAFETY: no other thread has started yet.
+    unsafe { std::env::set_var("SKAERA_TEST_SECRET", "1") };
     sandbox::set_limits(Limits {
         workers: 2,
         memory: MEMORY,
@@ -59,6 +61,10 @@ fn main() {
         (
             "a_worker_cannot_signal_the_app",
             a_worker_cannot_signal_the_app,
+        ),
+        (
+            "a_worker_is_not_given_the_apps_environment",
+            a_worker_is_not_given_the_apps_environment,
         ),
         (
             "a_worker_can_read_its_descriptor_flags",
@@ -173,6 +179,13 @@ fn a_worker_cannot_map_runnable_memory() {
 
 fn a_worker_cannot_signal_the_app() {
     assert_eq!(denied(TestOp::Signal), libc::EPERM as u32);
+}
+
+/// A worker gets none of the app's environment but where fonts are: here
+/// not `SKAERA_TEST_SECRET`, which `main` sets.
+fn a_worker_is_not_given_the_apps_environment() {
+    assert_eq!(std::env::var("SKAERA_TEST_SECRET").as_deref(), Ok("1"));
+    assert_eq!(denied(TestOp::ForeignEnvironment), 0);
 }
 
 fn a_worker_can_read_its_descriptor_flags() {
