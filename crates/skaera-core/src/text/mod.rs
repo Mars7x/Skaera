@@ -113,14 +113,15 @@ pub fn best_font_match(faces: &[FaceTraits], wanted: FaceTraits) -> Option<usize
 }
 
 /// The room a line takes, from its exact width and how far its end
-/// moved with its advances rounded. Drawn, each glyph moves to the nearest
-/// whole pixel, up to half a pixel from where it's laid out: the line takes
-/// that much more, rounded up to a whole pixel, so a box clipped to it never
-/// cuts its last letter.
+/// moved with its advances rounded, in device pixels. Drawn, each glyph
+/// moves to the nearest whole pixel, up to half a pixel from where it's
+/// laid out: the line takes that much more, rounded up to a whole pixel, so
+/// a box clipped to it never cuts its last letter.
 pub fn laid_out_width(exact: f32, end_shift: f32) -> f32 {
     (exact + end_shift + 0.5).ceil()
 }
-/// How far each glyph moves when every advance is rounded to a whole pixel:
+/// How far each glyph moves when every advance is rounded to a whole
+/// (device) pixel:
 /// the difference between the sums of the rounded and the exact advances
 /// before it. One more entry than glyphs: the last is how far the line's end
 /// moves.
@@ -142,6 +143,37 @@ pub(crate) const SUBPIXEL_VARIANTS_Y: u8 = 1;
 /// The id `TextSystem::resolve_font` gives when no font can be loaded at
 /// all; no font has it.
 const NO_FONT: FontId = FontId(usize::MAX);
+
+/// Lays out a line for a display of `scale_factor` device pixels per
+/// logical pixel: shaped at its size in device pixels, where the platform
+/// rounds each advance to a whole pixel, then scaled back. Rounded in
+/// logical pixels instead, as it was, each advance was then rounded again
+/// when drawn, and at a fractional scale the same letters drew unevenly
+/// apart (at 1.5, 11, 10, 11, 10 device pixels).
+pub(crate) fn layout_line_scaled(
+    platform: &dyn PlatformTextSystem,
+    text: &str,
+    font_size: Pixels,
+    runs: &[FontRun],
+    scale_factor: f32,
+) -> LineLayout {
+    let scale = if scale_factor.is_finite() && scale_factor > 0. {
+        scale_factor
+    } else {
+        1.
+    };
+    let mut layout = platform.layout_line(text, font_size * scale, runs);
+    if scale != 1. {
+        layout.font_size = font_size;
+        layout.width = layout.width / scale;
+        layout.ascent = layout.ascent / scale;
+        layout.descent = layout.descent / scale;
+        for glyph in layout.runs.iter_mut().flat_map(|run| &mut run.glyphs) {
+            glyph.position = glyph.position.map(|coordinate| coordinate / scale);
+        }
+    }
+    layout
+}
 
 /// How many glyphs' raster bounds `TextSystem` remembers.
 const MAX_RASTER_BOUNDS: usize = 64 * 1024;
@@ -390,15 +422,35 @@ impl TextSystem {
         }
     }
 
-    /// Returns a handle to a line wrapper, for the given font and font size.
+    /// Returns a handle to a line wrapper, for the given font and font size,
+    /// measuring as on a display of scale 1 (see
+    /// [`WindowTextSystem::line_wrapper`] for a window's).
     pub fn line_wrapper(self: &Arc<Self>, font: Font, font_size: Pixels) -> LineWrapperHandle {
+        self.line_wrapper_at(font, font_size, 1.)
+    }
+
+    fn line_wrapper_at(
+        self: &Arc<Self>,
+        font: Font,
+        font_size: Pixels,
+        scale_factor: f32,
+    ) -> LineWrapperHandle {
         let lock = &mut self.wrapper_pool.lock();
         let font_id = self.resolve_font(&font);
         let wrappers = lock
-            .entry(FontIdWithSize { font_id, font_size })
+            .entry(FontIdWithSize {
+                font_id,
+                font_size,
+                scale_factor: scale_factor.to_bits(),
+            })
             .or_default();
         let wrapper = wrappers.pop().unwrap_or_else(|| {
-            LineWrapper::new(font_id, font_size, self.platform_text_system.clone())
+            LineWrapper::new(
+                font_id,
+                font_size,
+                scale_factor,
+                self.platform_text_system.clone(),
+            )
         });
 
         LineWrapperHandle {
@@ -445,11 +497,27 @@ pub struct WindowTextSystem {
 }
 
 impl WindowTextSystem {
-    pub(crate) fn new(text_system: Arc<TextSystem>) -> Self {
+    pub(crate) fn new(text_system: Arc<TextSystem>, scale_factor: f32) -> Self {
         Self {
-            line_layout_cache: LineLayoutCache::new(text_system.platform_text_system.clone()),
+            line_layout_cache: LineLayoutCache::new(
+                text_system.platform_text_system.clone(),
+                scale_factor,
+            ),
             text_system,
         }
+    }
+
+    /// Sets the window's scale factor, which lines are laid out for: each
+    /// advance a whole number of its device pixels.
+    pub(crate) fn set_scale_factor(&self, scale_factor: f32) {
+        self.line_layout_cache.set_scale_factor(scale_factor);
+    }
+
+    /// Returns a handle to a line wrapper, for the given font and font
+    /// size, measuring as this window lays lines out (at its scale factor).
+    pub fn line_wrapper(&self, font: Font, font_size: Pixels) -> LineWrapperHandle {
+        self.text_system
+            .line_wrapper_at(font, font_size, self.line_layout_cache.scale_factor())
     }
 
     pub(crate) fn layout_index(&self) -> LineLayoutIndex {
@@ -698,6 +766,7 @@ impl WindowTextSystem {
 struct FontIdWithSize {
     font_id: FontId,
     font_size: Pixels,
+    scale_factor: u32,
 }
 
 /// A handle into the text system, which can be used to compute the wrapped layout of text
@@ -714,6 +783,7 @@ impl Drop for LineWrapperHandle {
             .get_mut(&FontIdWithSize {
                 font_id: wrapper.font_id,
                 font_size: wrapper.font_size,
+                scale_factor: wrapper.scale_factor.to_bits(),
             })
             .unwrap()
             .push(wrapper);

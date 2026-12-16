@@ -1,5 +1,5 @@
 use crate::collections::HashMap;
-use crate::{FontId, FontRun, Pixels, PlatformTextSystem, SharedString, TextRun, px};
+use crate::{FontId, FontRun, LineLayout, Pixels, PlatformTextSystem, SharedString, TextRun, px};
 use std::{iter, sync::Arc};
 
 /// The Skaera line wrapper, used to wrap lines of text to a given width.
@@ -7,6 +7,9 @@ pub struct LineWrapper {
     platform_text_system: Arc<dyn PlatformTextSystem>,
     pub(crate) font_id: FontId,
     pub(crate) font_size: Pixels,
+    /// The display's device pixels per logical pixel, which lines are
+    /// laid out for (see `layout_line_scaled`).
+    pub(crate) scale_factor: f32,
     cached_ascii_char_widths: [Option<Pixels>; 128],
     cached_other_char_widths: HashMap<char, Pixels>,
     /// Where each line was cut, by its text, width and suffix. A
@@ -28,12 +31,14 @@ impl LineWrapper {
     pub(crate) fn new(
         font_id: FontId,
         font_size: Pixels,
+        scale_factor: f32,
         text_system: Arc<dyn PlatformTextSystem>,
     ) -> Self {
         Self {
             platform_text_system: text_system,
             font_id,
             font_size,
+            scale_factor,
             cached_ascii_char_widths: [None; 128],
             cached_other_char_widths: HashMap::default(),
             truncations: HashMap::default(),
@@ -225,27 +230,11 @@ impl LineWrapper {
         // positions on the line. Summing each letter laid out alone added
         // the whole-pixel rounding of a line's end once per letter, a pixel
         // each, and cut labels that fit.
-        let layout = self.platform_text_system.layout_line(
-            &line,
-            self.font_size,
-            &[FontRun {
-                len: line.len(),
-                font_id: self.font_id,
-            }],
-        );
+        let layout = self.layout(&line);
         let suffix_width = if truncation_suffix.is_empty() {
             px(0.)
         } else {
-            self.platform_text_system
-                .layout_line(
-                    truncation_suffix,
-                    self.font_size,
-                    &[FontRun {
-                        len: truncation_suffix.len(),
-                        font_id: self.font_id,
-                    }],
-                )
-                .width
+            self.layout(truncation_suffix).width
         };
         truncation_point(
             layout.width,
@@ -303,16 +292,21 @@ impl LineWrapper {
     fn compute_width_for_char(&self, c: char) -> Pixels {
         let mut buffer = [0; 4];
         let buffer = c.encode_utf8(&mut buffer);
-        self.platform_text_system
-            .layout_line(
-                buffer,
-                self.font_size,
-                &[FontRun {
-                    len: buffer.len(),
-                    font_id: self.font_id,
-                }],
-            )
-            .width
+        self.layout(buffer).width
+    }
+
+    /// `text` laid out in the wrapper's font, as a window lays it out.
+    fn layout(&self, text: &str) -> LineLayout {
+        super::layout_line_scaled(
+            self.platform_text_system.as_ref(),
+            text,
+            self.font_size,
+            &[FontRun {
+                len: text.len(),
+                font_id: self.font_id,
+            }],
+            self.scale_factor,
+        )
     }
 }
 
@@ -464,7 +458,12 @@ mod tests {
         let dispatcher = TestDispatcher::new(StdRng::seed_from_u64(0));
         let cx = TestAppContext::build(dispatcher, None);
         let id = cx.text_system().resolve_font(&font("Mono"));
-        LineWrapper::new(id, px(16.), cx.text_system().platform_text_system.clone())
+        LineWrapper::new(
+            id,
+            px(16.),
+            1.,
+            cx.text_system().platform_text_system.clone(),
+        )
     }
 
     fn generate_test_runs(input_run_len: &[usize]) -> Vec<TextRun> {
