@@ -15,3 +15,10 @@ doctest = false
 proc-macro2 = "1"
 quote = "1.0"
 syn = { version = "2.0", features = ["full"] }
+
+# Third-party code carried as is: its upstream lints aren't ours to fix.
+[lints.rust]
+warnings = "allow"
+
+[lints.clippy]
+all = { level = "allow", priority = -1 }
