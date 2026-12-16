@@ -55,6 +55,10 @@ use skaera::{
 };
 use std::rc::Rc;
 
+/// The key context round a dialog's card: keys an app binds in it act
+/// anywhere in the dialog.
+pub const DIALOG_CONTEXT: &str = "DialogCard";
+
 /// An alert's width, and a dialog's unless it's given one, in points.
 pub const WIDTH: f32 = 420.;
 /// The room inside a dialog's edge, in points: Aera's, on the spacing
@@ -954,7 +958,11 @@ impl RenderOnce for Dialog {
         let (on_close, on_enter) = (self.on_close.clone(), self.on_enter.clone());
         let own = focus;
         let alert = self.alert;
-        let card = keep_presses(card).on_key_down(move |event, window, cx| {
+        // Its key context, for a field in it to let Escape on to close it
+        // when it has nothing of its own to cancel.
+        let card = keep_presses(card)
+            .key_context(DIALOG_CONTEXT)
+            .on_key_down(move |event, window, cx| {
             let plain = !event.keystroke.modifiers.modified();
             match event.keystroke.key.as_str() {
                 // An alert's arrows move between its choice and answers, as
