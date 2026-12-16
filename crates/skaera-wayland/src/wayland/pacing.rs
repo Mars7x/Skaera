@@ -73,12 +73,22 @@ pub(crate) struct Pacer {
     /// The next frame commits even if it draws nothing: a configure was
     /// acknowledged, which the compositor takes on a commit.
     commit_wanted: bool,
+    /// The compositor says the window can't be seen at all (xdg_toplevel's
+    /// `suspended`): it draws nothing, not even on the withheld timer,
+    /// until it can.
+    suspended: bool,
+    /// Woken while suspended: it draws once it isn't.
+    wanted_while_suspended: bool,
 }
 
 impl Pacer {
     /// The core wants a frame: it marked the window dirty, or wants a
     /// callback run on the next frame.
     pub fn wake(&mut self, now: Instant) -> Next {
+        if self.suspended {
+            self.wanted_while_suspended = true;
+            return Next::Nothing;
+        }
         if !self.started || self.in_frame || self.scheduled {
             // The first frame, the frame being drawn (`end_frame`), or the
             // timer covers it.
@@ -119,6 +129,10 @@ impl Pacer {
             return Fire::Nothing;
         }
         self.scheduled = false;
+        if self.suspended {
+            self.wanted_while_suspended = true;
+            return Fire::Nothing;
+        }
         if !self.started || self.in_frame {
             return Fire::Nothing;
         }
@@ -155,6 +169,21 @@ impl Pacer {
         self.last_frame = Some(now);
     }
 
+    /// The window was suspended, or no longer is; once it isn't, it draws
+    /// if it was woken meanwhile.
+    pub fn set_suspended(&mut self, suspended: bool, now: Instant) -> Next {
+        if self.suspended == suspended {
+            return Next::Nothing;
+        }
+        self.suspended = suspended;
+        if !suspended && std::mem::take(&mut self.wanted_while_suspended) {
+            // A callback asked for before is no longer awaited.
+            self.callback_since = None;
+            return self.wake(now);
+        }
+        Next::Nothing
+    }
+
     /// Whether a frame is being drawn.
     pub fn in_frame(&self) -> bool {
         self.in_frame
@@ -165,7 +194,7 @@ impl Pacer {
     /// A frame that drew nothing and wants nothing more commits nothing.
     pub fn end_frame(&mut self, now: Instant, presented: bool, wants_another: bool) -> Completion {
         self.in_frame = false;
-        let request_callback = wants_another && self.callback_since.is_none();
+        let request_callback = wants_another && self.callback_since.is_none() && !self.suspended;
         if request_callback {
             self.callback_since = Some(now);
         }
@@ -330,6 +359,38 @@ mod tests {
         assert!(done.commit && !done.request_callback);
         assert_eq!(done.next, Next::Schedule(WITHHELD_FRAME, 2));
         assert_eq!(pacer.fire(2, now + WITHHELD_FRAME, REFRESH), Fire::Draw);
+    }
+
+    #[test]
+    fn a_suspended_window_draws_nothing_until_it_shows() {
+        let t0 = Instant::now();
+        let mut pacer = idle(t0);
+        // Animating when it's suspended, a callback asked for.
+        pacer.begin_frame(t0 + ms(1), false);
+        assert!(pacer.end_frame(t0 + ms(1), true, true).request_callback);
+        assert_eq!(pacer.set_suspended(true, t0 + ms(2)), Next::Nothing);
+        // No withheld frames, however long the callback waits.
+        assert_eq!(pacer.wake(t0 + Duration::from_secs(1)), Next::Nothing);
+        // Shown again, it draws at once.
+        let now = t0 + Duration::from_secs(2);
+        assert_eq!(
+            pacer.set_suspended(false, now),
+            Next::Schedule(Duration::ZERO, 1)
+        );
+        assert_eq!(pacer.fire(1, now, REFRESH), Fire::Draw);
+        // A timer from before the suspension that fires during it does
+        // nothing, and isn't lost.
+        pacer.begin_frame(now, false);
+        assert!(pacer.end_frame(now, true, true).request_callback);
+        let Next::Schedule(_, timer) = pacer.wake(now + ms(1)) else {
+            panic!("no timer");
+        };
+        pacer.set_suspended(true, now + ms(2));
+        assert_eq!(pacer.fire(timer, now + ms(60), REFRESH), Fire::Nothing);
+        assert!(matches!(
+            pacer.set_suspended(false, now + ms(90)),
+            Next::Schedule(..)
+        ));
     }
 
     #[test]
