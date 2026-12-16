@@ -142,11 +142,12 @@ impl PlatformWindow for TestWindow {
     // the tree.
     fn a11y_init(&self, callbacks: crate::A11yCallbacks) {
         if let Some(tree) = (callbacks.activation)() {
-            self.a11y_tree_update(tree);
+            self.a11y_tree_update(crate::A11yUpdate::new(tree, None));
         }
     }
 
-    fn a11y_tree_update(&self, tree_update: accesskit::TreeUpdate) {
+    fn a11y_tree_update(&self, update: crate::A11yUpdate) {
+        let tree_update = update.into_tree_update();
         // As an AccessKit adapter applies it: the nodes new or changed
         // replace their old selves, and what the root no longer reaches is
         // gone. What AccessKit would panic on panics here too.

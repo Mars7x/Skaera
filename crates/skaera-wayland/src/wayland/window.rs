@@ -1892,10 +1892,13 @@ impl PlatformWindow for WaylandWindow {
         self.borrow_mut().accesskit_adapter = Some(adapter);
     }
 
-    fn a11y_tree_update(&self, tree_update: accesskit::TreeUpdate) {
+    fn a11y_tree_update(&self, update: skaera_core::A11yUpdate) {
         let mut state = self.borrow_mut();
         if let Some(adapter) = state.accesskit_adapter.as_mut() {
-            adapter.update_if_active(|| tree_update);
+            // Taken here, where the adapter applies it: a screen reader
+            // started since it was built gets the root again, not changes
+            // to a tree it no longer has.
+            adapter.update_if_active(|| update.into_tree_update());
         }
     }
 }

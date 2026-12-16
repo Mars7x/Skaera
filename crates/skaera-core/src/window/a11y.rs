@@ -101,6 +101,17 @@ use std::{
     sync::atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
+/// The tree an adapter starts with when a screen reader starts: the
+/// window's root alone, until the next frame sends the whole tree.
+pub(crate) fn root_tree() -> TreeUpdate {
+    TreeUpdate {
+        nodes: vec![(ROOT_NODE_ID, accesskit::Node::new(accesskit::Role::Window))],
+        tree: Some(accesskit::Tree::new(ROOT_NODE_ID)),
+        tree_id: accesskit::TreeId::ROOT,
+        focus: ROOT_NODE_ID,
+    }
+}
+
 /// The fixed AccessKit node ID used for the root of every window's a11y tree.
 pub(crate) const ROOT_NODE_ID: NodeId = NodeId(0);
 
@@ -138,7 +149,7 @@ impl A11yActiveFlag {
         self.active.load(ordering)
     }
 
-    fn activations(&self) -> u64 {
+    pub(crate) fn activations(&self) -> u64 {
         self.activations.load(Ordering::SeqCst)
     }
 }
@@ -556,7 +567,7 @@ impl A11y {
     /// only the nodes new or changed since the last one sent, or the whole
     /// tree when the adapter doesn't have that (a screen reader just
     /// started, or a frame went unsent); nothing when nothing changed.
-    pub(crate) fn end_frame(&mut self, send: bool) -> Option<TreeUpdate> {
+    pub(crate) fn end_frame(&mut self, send: bool) -> Option<crate::A11yUpdate> {
         self.finalize();
 
         let activation = self.active_flag.activations();
@@ -577,12 +588,16 @@ impl A11y {
                     .map(|entry| (entry.id, entry.node.clone()))
                     .collect();
                 (full || !nodes.is_empty() || self.next.focus != rendered.focus).then(|| {
-                    TreeUpdate {
+                    let tree = TreeUpdate {
                         nodes,
                         tree: Some(accesskit::Tree::new(ROOT_NODE_ID)),
                         tree_id: accesskit::TreeId::ROOT,
                         focus: self.next.focus,
-                    }
+                    };
+                    // A whole tree fits whatever the adapter has; changes
+                    // only the tree they were built against.
+                    let changes_for = (!full).then(|| (activation, self.active_flag.clone()));
+                    crate::A11yUpdate::new(tree, changes_for)
                 })
             })
             .flatten();
@@ -672,5 +687,42 @@ impl A11y {
                 entry.reused = false;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    fn changes() -> TreeUpdate {
+        TreeUpdate {
+            nodes: vec![(NodeId(7), accesskit::Node::new(accesskit::Role::Button))],
+            tree: Some(accesskit::Tree::new(ROOT_NODE_ID)),
+            tree_id: accesskit::TreeId::ROOT,
+            focus: ROOT_NODE_ID,
+        }
+    }
+
+    #[test]
+    fn changes_built_before_a_screen_reader_starts_give_the_root_alone() {
+        let flag = Arc::new(A11yActiveFlag::new(false));
+        flag.store(true, Ordering::SeqCst);
+        let built_for = flag.activations();
+
+        let current = crate::A11yUpdate::new(changes(), Some((built_for, flag.clone())));
+        assert_eq!(current.into_tree_update().nodes[0].0, NodeId(7));
+
+        let stale = crate::A11yUpdate::new(changes(), Some((built_for, flag.clone())));
+        // A screen reader restarts between building and applying.
+        flag.store(false, Ordering::SeqCst);
+        flag.store(true, Ordering::SeqCst);
+        let applied = stale.into_tree_update();
+        assert_eq!(applied.nodes.len(), 1);
+        assert_eq!(applied.nodes[0].0, ROOT_NODE_ID);
+
+        // A whole tree fits whatever the adapter has.
+        let whole = crate::A11yUpdate::new(changes(), None);
+        assert_eq!(whole.into_tree_update().nodes[0].0, NodeId(7));
     }
 }

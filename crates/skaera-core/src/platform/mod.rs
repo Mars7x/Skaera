@@ -335,6 +335,50 @@ pub struct A11yCallbacks {
     pub deactivation: Box<dyn Fn() + Send + 'static>,
 }
 
+/// A frame's accessibility update, for the platform's adapter. An update
+/// of only what changed is built against the tree the adapter last had; a
+/// screen reader starting meanwhile gives the adapter a fresh tree of just
+/// the root, which such an update doesn't fit (AccessKit panics on nodes
+/// it can't place). So the adapter takes the update with
+/// [`A11yUpdate::into_tree_update`] where it applies it, under its own
+/// lock, which then gives the fresh root again if a screen reader started
+/// since: the window draws in full after a start anyway.
+pub struct A11yUpdate {
+    tree: accesskit::TreeUpdate,
+    /// For an update of changes: the activation it was built for.
+    changes_for: Option<(u64, std::sync::Arc<crate::window::a11y::A11yActiveFlag>)>,
+}
+
+impl A11yUpdate {
+    pub(crate) fn new(
+        tree: accesskit::TreeUpdate,
+        changes_for: Option<(u64, std::sync::Arc<crate::window::a11y::A11yActiveFlag>)>,
+    ) -> Self {
+        Self { tree, changes_for }
+    }
+
+    /// How many nodes the update carries.
+    pub fn len(&self) -> usize {
+        self.tree.nodes.len()
+    }
+
+    /// Whether the update carries no nodes (only focus or the tree).
+    pub fn is_empty(&self) -> bool {
+        self.tree.nodes.is_empty()
+    }
+
+    /// The update to apply now: this one, or, if a screen reader started
+    /// since it was built, the root alone again.
+    pub fn into_tree_update(self) -> accesskit::TreeUpdate {
+        match self.changes_for {
+            Some((built_for, flag)) if flag.activations() != built_for => {
+                crate::window::a11y::root_tree()
+            }
+            _ => self.tree,
+        }
+    }
+}
+
 /// What a frame request ([`PlatformWindow::on_request_frame`]) asks for.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Default)]
 pub struct RequestFrameOptions {
@@ -548,8 +592,9 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     /// Initialize the accessibility adapter with callbacks.
     fn a11y_init(&self, _callbacks: A11yCallbacks) {}
 
-    /// Provide a TreeUpdate to the accessibility adapter.
-    fn a11y_tree_update(&self, _tree_update: accesskit::TreeUpdate) {}
+    /// Provide a frame's update to the accessibility adapter, taken with
+    /// [`A11yUpdate::into_tree_update`] where the adapter applies it.
+    fn a11y_tree_update(&self, _update: A11yUpdate) {}
 
     /// The core's test window, which only the core's test platform makes;
     /// every other platform keeps this default. (`TestWindow` stays private
