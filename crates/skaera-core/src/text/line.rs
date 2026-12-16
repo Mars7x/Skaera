@@ -267,12 +267,11 @@ fn paint_line(
     window: &mut Window,
     cx: &mut App,
 ) -> Result<()> {
-    let line_bounds = Bounds::new(
+    let line_bounds = aligned_line_bounds(
         origin,
-        size(
-            layout.width,
-            line_height * (wrap_boundaries.len() as f32 + 1.),
-        ),
+        layout,
+        line_height * (wrap_boundaries.len() as f32 + 1.),
+        align_width,
     );
     window.paint_layer(line_bounds, |window| {
         let padding_top = (line_height - layout.ascent - layout.descent) / 2.;
@@ -297,16 +296,11 @@ fn paint_line(
         );
         let mut prev_glyph_position = Point::default();
         let mut max_glyph_size = size(px(0.), px(0.));
-        let mut first_glyph_x = origin.x;
         for (run_ix, run) in layout.runs.iter().enumerate() {
             max_glyph_size = text_system.bounding_box(run.font_id, layout.font_size).size;
 
             for (glyph_ix, glyph) in run.glyphs.iter().enumerate() {
                 glyph_origin.x += glyph.position.x - prev_glyph_position.x;
-                if glyph_ix == 0 && run_ix == 0 {
-                    first_glyph_x = glyph_origin.x;
-                }
-
                 if wraps.peek() == Some(&&WrapBoundary { run_ix, glyph_ix }) {
                     wraps.next();
                     if let Some((underline_origin, underline_style)) = current_underline.as_mut() {
@@ -318,8 +312,6 @@ fn paint_line(
                             glyph_origin.x - underline_origin.x,
                             underline_style,
                         );
-                        underline_origin.x = origin.x;
-                        underline_origin.y += line_height;
                     }
                     if let Some((strikethrough_origin, strikethrough_style)) =
                         current_strikethrough.as_mut()
@@ -332,8 +324,6 @@ fn paint_line(
                             glyph_origin.x - strikethrough_origin.x,
                             strikethrough_style,
                         );
-                        strikethrough_origin.x = origin.x;
-                        strikethrough_origin.y += line_height;
                     }
 
                     glyph_origin.x = aligned_origin_x(
@@ -345,6 +335,16 @@ fn paint_line(
                         wraps.peek(),
                     );
                     glyph_origin.y += line_height;
+                    // A decoration going on to the next line starts where
+                    // that line does, aligned, not at the text's left.
+                    if let Some((underline_origin, _)) = current_underline.as_mut() {
+                        underline_origin.x = glyph_origin.x;
+                        underline_origin.y += line_height;
+                    }
+                    if let Some((strikethrough_origin, _)) = current_strikethrough.as_mut() {
+                        strikethrough_origin.x = glyph_origin.x;
+                        strikethrough_origin.y += line_height;
+                    }
                 }
                 prev_glyph_position = glyph.position;
 
@@ -460,12 +460,8 @@ fn paint_line(
             }
         }
 
-        let mut last_line_end_x = first_glyph_x + layout.width;
-        if let Some(boundary) = wrap_boundaries.last() {
-            let run = &layout.runs[boundary.run_ix];
-            let glyph = &run.glyphs[boundary.glyph_ix];
-            last_line_end_x -= glyph.position.x;
-        }
+        // Where the last line ends, aligned as its glyphs are.
+        let last_line_end_x = glyph_origin.x + layout.width - prev_glyph_position.x;
 
         if let Some((mut underline_start, underline_style)) = current_underline.take() {
             if last_line_end_x == underline_start.x {
@@ -504,12 +500,11 @@ fn paint_line_background(
     window: &mut Window,
     cx: &mut App,
 ) -> Result<()> {
-    let line_bounds = Bounds::new(
+    let line_bounds = aligned_line_bounds(
         origin,
-        size(
-            layout.width,
-            line_height * (wrap_boundaries.len() as f32 + 1.),
-        ),
+        layout,
+        line_height * (wrap_boundaries.len() as f32 + 1.),
+        align_width,
     );
     window.paint_layer(line_bounds, |window| {
         let mut decoration_runs = decoration_runs.iter();
@@ -550,8 +545,6 @@ fn paint_line_background(
                             },
                             *background_color,
                         ));
-                        background_origin.x = origin.x;
-                        background_origin.y += line_height;
                     }
 
                     glyph_origin.x = aligned_origin_x(
@@ -563,6 +556,12 @@ fn paint_line_background(
                         wraps.peek(),
                     );
                     glyph_origin.y += line_height;
+                    // A background going on to the next line starts where
+                    // that line does, aligned.
+                    if let Some((background_origin, _)) = current_background.as_mut() {
+                        background_origin.x = glyph_origin.x;
+                        background_origin.y += line_height;
+                    }
                 }
                 prev_glyph_position = glyph.position;
 
@@ -614,12 +613,8 @@ fn paint_line_background(
             }
         }
 
-        let mut last_line_end_x = origin.x + layout.width;
-        if let Some(boundary) = wrap_boundaries.last() {
-            let run = &layout.runs[boundary.run_ix];
-            let glyph = &run.glyphs[boundary.glyph_ix];
-            last_line_end_x -= glyph.position.x;
-        }
+        // Where the last line ends, aligned as its glyphs are.
+        let last_line_end_x = glyph_origin.x + layout.width - prev_glyph_position.x;
 
         if let Some((mut background_origin, background_color)) = current_background.take() {
             if last_line_end_x == background_origin.x {
@@ -636,6 +631,24 @@ fn paint_line_background(
 
         Ok(())
     })
+}
+
+/// The bounds a line's glyphs are painted in: `align_width` wide from
+/// `origin` (where they're aligned within), widened to the line's own width
+/// on both sides when it's wider, as aligned to the right or centre it
+/// starts left of `origin`.
+fn aligned_line_bounds(
+    origin: Point<Pixels>,
+    layout: &LineLayout,
+    height: Pixels,
+    align_width: Option<Pixels>,
+) -> Bounds<Pixels> {
+    let align_width = align_width.unwrap_or(layout.width);
+    let overflow = (layout.width - align_width).max(px(0.));
+    Bounds::new(
+        point(origin.x - overflow, origin.y),
+        size(align_width.max(layout.width) + overflow, height),
+    )
 }
 
 fn aligned_origin_x(
@@ -658,5 +671,35 @@ fn aligned_origin_x(
         TextAlign::Left => origin.x,
         TextAlign::Center => (origin.x * 2.0 + align_width - line_width) / 2.0,
         TextAlign::Right => origin.x + align_width - line_width,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A line's paint bounds hold its glyphs wherever they're aligned: in
+    /// the room it's aligned in, and past its left when it's wider than
+    /// that room (aligned right or centred, it starts left of the origin).
+    #[test]
+    fn a_lines_bounds_hold_its_aligned_glyphs() {
+        let layout = LineLayout {
+            width: px(40.),
+            ..LineLayout::default()
+        };
+        let origin = point(px(100.), px(0.));
+        let within = aligned_line_bounds(origin, &layout, px(20.), Some(px(200.)));
+        assert_eq!(within.left(), px(100.));
+        assert_eq!(within.right(), px(300.));
+        // Aligned right in 200, the glyphs are at 260 to 300, inside.
+        let right = aligned_origin_x(origin, px(200.), px(0.), &TextAlign::Right, &layout, None);
+        assert!(right >= within.left() && right + layout.width <= within.right());
+
+        let narrow = aligned_line_bounds(origin, &layout, px(20.), Some(px(10.)));
+        let right = aligned_origin_x(origin, px(10.), px(0.), &TextAlign::Right, &layout, None);
+        let centre = aligned_origin_x(origin, px(10.), px(0.), &TextAlign::Center, &layout, None);
+        for start in [origin.x, right, centre] {
+            assert!(start >= narrow.left() && start + layout.width <= narrow.right());
+        }
     }
 }
