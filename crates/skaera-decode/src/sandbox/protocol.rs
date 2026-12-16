@@ -42,6 +42,8 @@ pub(super) const INLINE_MAX: usize = 48 * 1024;
 pub(super) const MESSAGE_MAX: usize = 1024;
 /// The most frames an animation may have.
 const MAX_FRAMES: usize = 1 << 16;
+/// The longest side a picture may claim: JPEG XL's own limit.
+const MAX_SIDE: u32 = 1 << 30;
 const FRAME_ENTRY: usize = 16;
 /// The seals a memfd must carry: nothing can change its contents or size.
 pub(super) fn required_seals() -> SealFlags {
@@ -481,11 +483,14 @@ pub(super) struct DecodedHeader {
 }
 
 /// Reads a decoded picture back from a worker's memfd, checking it all:
-/// sealed, the size its frames say, every frame the same size, and no
-/// bigger than `max_len`.
+/// sealed, the size its frames say, every frame the size `target` makes of
+/// the picture's (which must be sane), and no bigger than `max_len`. An
+/// animation's delays are held to what the decoders give
+/// ([`crate::decode::frame_delay`]).
 pub(super) fn read_frames(
     fd: OwnedFd,
     header: DecodedHeader,
+    target: DecodeTarget,
     max_len: u64,
 ) -> Result<DecodedImage, DecodeError> {
     let DecodedHeader {
@@ -496,6 +501,16 @@ pub(super) fn read_frames(
         peak,
     } = header;
     let bad = |why: &str| DecodeError::Sandbox(format!("the worker's reply was invalid: {why}"));
+    // The picture's own size: something a decoder could have read. A raster
+    // one was decoded whole, so it fit in the memory limit.
+    let sane = |side: u32| (1..=MAX_SIDE).contains(&side);
+    let pixels = u64::from(info.width) * u64::from(info.height);
+    if !sane(info.width) || !sane(info.height) || (!info.vector && pixels * 4 > max_len) {
+        return Err(bad("picture size"));
+    }
+    // What `target` makes of it, give or take a pixel.
+    let (want_width, want_height) = target.size_for(&info);
+    let near = |got: u32, want: u32| got.abs_diff(want) <= 1;
     let frame_count = frame_count as usize;
     if frame_count == 0 || frame_count > MAX_FRAMES {
         return Err(bad("frame count"));
@@ -528,7 +543,18 @@ pub(super) fn read_frames(
         let width = u32_at(entry, 0);
         let height = u32_at(entry, 4);
         let delay = Delay::from_numer_denom_ms(u32_at(entry, 8), u32_at(entry, 12).max(1));
-        if width == 0 || height == 0 || *first.get_or_insert((width, height)) != (width, height) {
+        // An animation's: a still picture's delay means nothing.
+        let delay = if frame_count > 1 {
+            crate::decode::frame_delay(delay)
+        } else {
+            delay
+        };
+        if !near(width, want_width)
+            || !near(height, want_height)
+            || width == 0
+            || height == 0
+            || *first.get_or_insert((width, height)) != (width, height)
+        {
             return Err(bad("frame size"));
         }
         let frame_len = (width as usize)
@@ -662,6 +688,9 @@ mod tests {
         }
     }
 
+    /// What the frames below (3 × 2, of a 30 × 20 picture) were decoded at.
+    const TARGET: DecodeTarget = DecodeTarget::Scale(0.1);
+
     fn animation() -> DecodedImage {
         let frame = |shade: u8, ms: u64| {
             Frame::from_parts(
@@ -704,7 +733,7 @@ mod tests {
         assert!(rustix::fs::ftruncate(&fd, 1).is_err());
         assert!(Mapping::new(fd.as_fd(), len, true).is_err());
 
-        let back = read_frames(fd, header(&decoded, 2, len), u64::MAX).unwrap();
+        let back = read_frames(fd, header(&decoded, 2, len), TARGET, u64::MAX).unwrap();
         assert_eq!(back.info, decoded.info);
         assert_eq!(back.frames.len(), 2);
         for (a, b) in back.frames.iter().zip(&decoded.frames) {
@@ -722,19 +751,51 @@ mod tests {
         let unsealed = rustix::fs::memfd_create(c"test", MemfdFlags::CLOEXEC).unwrap();
         rustix::fs::ftruncate(&unsealed, len as u64).unwrap();
         let _ = info;
-        assert!(read_frames(unsealed, header(&decoded, 2, len), u64::MAX).is_err());
+        assert!(read_frames(unsealed, header(&decoded, 2, len), TARGET, u64::MAX).is_err());
         // Sealed, but saying more frames than it holds, a different size,
         // or more than the limit.
         let sealed = || sealed_memfd(len, |out| write_frames(&decoded, out)).unwrap();
-        assert!(read_frames(sealed(), header(&decoded, 3, len), u64::MAX).is_err());
-        assert!(read_frames(sealed(), header(&decoded, 2, len + 1), u64::MAX).is_err());
-        assert!(read_frames(sealed(), header(&decoded, 2, len), 10).is_err());
-        assert!(read_frames(sealed(), header(&decoded, 0, len), u64::MAX).is_err());
+        assert!(read_frames(sealed(), header(&decoded, 3, len), TARGET, u64::MAX).is_err());
+        assert!(read_frames(sealed(), header(&decoded, 2, len + 1), TARGET, u64::MAX).is_err());
+        assert!(read_frames(sealed(), header(&decoded, 2, len), TARGET, 10).is_err());
+        assert!(read_frames(sealed(), header(&decoded, 0, len), TARGET, u64::MAX).is_err());
         // Saying HDR when there are no HDR frames.
         let mut hdr = header(&decoded, 2, len);
         hdr.color_space = ImageColorSpace::Pq;
         hdr.peak = 4.0;
-        assert!(read_frames(sealed(), hdr, u64::MAX).is_err());
+        assert!(read_frames(sealed(), hdr, TARGET, u64::MAX).is_err());
+    }
+
+    #[test]
+    fn frames_must_be_the_size_asked_for_with_sane_delays() {
+        let mut decoded = animation();
+        let len = decoded_len(&decoded);
+        let sealed = |decoded: &DecodedImage| {
+            sealed_memfd(len, |out| write_frames(decoded, out)).unwrap()
+        };
+        let read = |fd, decoded: &DecodedImage, target| {
+            read_frames(fd, header(decoded, 2, len), target, u64::MAX)
+        };
+        // 3 × 2 frames, where the whole picture (30 × 20) was asked for, or
+        // a third of it.
+        assert!(read(sealed(&decoded), &decoded, DecodeTarget::ORIGINAL).is_err());
+        assert!(read(sealed(&decoded), &decoded, DecodeTarget::Scale(1. / 3.)).is_err());
+        // A picture claiming no size, or an impossible one.
+        for (width, height) in [(0, 20), (30, u32::MAX), (1 << 20, 1 << 20)] {
+            let mut absurd = animation();
+            absurd.info.width = width;
+            absurd.info.height = height;
+            assert!(read(sealed(&absurd), &absurd, TARGET).is_err());
+        }
+        // A delay of 0 is shown for 100 ms, as the decoders give it.
+        decoded.frames[0] = Frame::from_parts(
+            decoded.frames[0].buffer().clone(),
+            0,
+            0,
+            Delay::from_numer_denom_ms(0, 1),
+        );
+        let back = read(sealed(&decoded), &decoded, TARGET).unwrap();
+        assert_eq!(back.frames[0].delay(), Delay::from_numer_denom_ms(100, 1));
     }
 
     fn hdr_picture() -> DecodedImage {
@@ -767,7 +828,7 @@ mod tests {
         let len = decoded_len(&decoded);
         assert_eq!(len, FRAME_ENTRY + 3 * 2 * 4 + 3 * 2 * 8);
         let fd = sealed_memfd(len, |out| write_frames(&decoded, out)).unwrap();
-        let back = read_frames(fd, header(&decoded, 1, len), u64::MAX).unwrap();
+        let back = read_frames(fd, header(&decoded, 1, len), TARGET, u64::MAX).unwrap();
         assert_eq!(back.color_space, ImageColorSpace::Pq);
         let hdr = back.hdr.expect("HDR frames");
         assert_eq!(hdr.peak, 2.0);
@@ -779,7 +840,7 @@ mod tests {
         let fd = sealed_memfd(len, |out| write_frames(&decoded, out)).unwrap();
         let mut bad = header(&decoded, 1, len);
         bad.peak = f32::NAN;
-        assert!(read_frames(fd, bad, u64::MAX).is_err());
+        assert!(read_frames(fd, bad, TARGET, u64::MAX).is_err());
         // NaN, infinity and negative samples come back as zero.
         let nan = half::f16::NAN.to_bits().to_ne_bytes();
         let inf = half::f16::INFINITY.to_bits().to_ne_bytes();
