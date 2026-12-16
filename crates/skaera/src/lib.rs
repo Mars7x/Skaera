@@ -63,7 +63,7 @@ impl Application {
 
     /// Called with links the app is asked to open:
     /// [`skaera_core::Application::on_open_urls`].
-    pub fn on_open_urls<F>(&self, callback: F) -> &Self
+    pub fn on_open_urls<F>(self, callback: F) -> Self
     where
         F: 'static + FnMut(Vec<String>),
     {
@@ -73,7 +73,7 @@ impl Application {
 
     /// Called when the app is started again while it runs:
     /// [`skaera_core::Application::on_reopen`].
-    pub fn on_reopen<F>(&self, callback: F) -> &Self
+    pub fn on_reopen<F>(self, callback: F) -> Self
     where
         F: 'static + FnMut(&mut App),
     {
