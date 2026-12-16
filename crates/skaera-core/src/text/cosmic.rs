@@ -7,7 +7,7 @@ use crate::{
 use anyhow::{Context as _, Ok, Result};
 use cosmic_text::{
     Attrs, AttrsList, CacheKey, Family, Font as CosmicTextFont, FontFeatures as CosmicFontFeatures,
-    FontSystem, ShapeBuffer, ShapeLine, SwashCache,
+    FontSystem, ShapeBuffer, ShapeLine, SwashCache, SwashImage,
 };
 
 use itertools::Itertools;
@@ -38,6 +38,8 @@ impl FontKey {
 
 struct CosmicTextSystemState {
     swash_cache: SwashCache,
+    /// The glyph `raster_bounds` last rendered, for `rasterize_glyph`.
+    last_image: Option<(RenderGlyphParams, SwashImage)>,
     font_system: FontSystem,
     scratch: ShapeBuffer,
     /// Contains all already loaded fonts, including all faces. Indexed by `FontId`.
@@ -80,6 +82,7 @@ impl CosmicTextSystem {
             font_system,
             system_sans,
             swash_cache: SwashCache::new(),
+            last_image: None,
             scratch: ShapeBuffer::default(),
             loaded_fonts: Vec::new(),
             font_ids_by_family_cache: HashMap::default(),
@@ -512,33 +515,46 @@ impl CosmicTextSystemState {
         }
     }
 
-    fn raster_bounds(&mut self, params: &RenderGlyphParams) -> Result<Bounds<DevicePixels>> {
+    /// The glyph `params` asks for, rendered: the one `raster_bounds` just
+    /// rendered for its placement if it's that glyph, else rendered now.
+    /// Nothing is kept past that: the atlas keeps what's drawn, and
+    /// cosmic-text's own image cache would keep every glyph ever rendered.
+    fn glyph_image(&mut self, params: &RenderGlyphParams) -> Result<SwashImage> {
+        if let Some((last, image)) = self.last_image.take()
+            && last == *params
+        {
+            return Ok(image);
+        }
         let loaded = self.loaded_font(params.font_id)?;
-        let (font, weight) = (loaded.font.clone(), loaded.weight);
+        let (id, weight) = (loaded.font.id(), loaded.weight);
         let subpixel_shift = point(
             params.subpixel_variant.x as f32 / SUBPIXEL_VARIANTS_X as f32 / params.scale_factor,
             params.subpixel_variant.y as f32 / SUBPIXEL_VARIANTS_Y as f32 / params.scale_factor,
         );
-        let image = self
-            .swash_cache
-            .get_image(
-                &mut self.font_system,
-                CacheKey::new(
-                    font.id(),
-                    params.glyph_id.0 as u16,
-                    (params.font_size * params.scale_factor).into(),
-                    (subpixel_shift.x, subpixel_shift.y.trunc()),
-                    weight,
-                    cosmic_text::CacheKeyFlags::empty(),
-                )
-                .0,
-            )
-            .clone()
-            .with_context(|| format!("no image for {params:?} in font {font:?}"))?;
-        Ok(Bounds {
+        let key = CacheKey::new(
+            id,
+            params.glyph_id.0 as u16,
+            (params.font_size * params.scale_factor).into(),
+            (subpixel_shift.x, subpixel_shift.y.trunc()),
+            weight,
+            cosmic_text::CacheKeyFlags::empty(),
+        )
+        .0;
+        self.swash_cache
+            .get_image_uncached(&mut self.font_system, key)
+            .with_context(|| format!("no image for {params:?}"))
+    }
+
+    fn raster_bounds(&mut self, params: &RenderGlyphParams) -> Result<Bounds<DevicePixels>> {
+        let image = self.glyph_image(params)?;
+        let bounds = Bounds {
             origin: point(image.placement.left.into(), (-image.placement.top).into()),
             size: size(image.placement.width.into(), image.placement.height.into()),
-        })
+        };
+        // Kept for the `rasterize_glyph` that follows when the glyph
+        // isn't in the atlas yet.
+        self.last_image = Some((params.clone(), image));
+        Ok(bounds)
     }
 
     #[profiling::function]
@@ -549,40 +565,15 @@ impl CosmicTextSystemState {
     ) -> Result<(Size<DevicePixels>, Vec<u8>)> {
         if glyph_bounds.size.width.0 == 0 || glyph_bounds.size.height.0 == 0 {
             anyhow::bail!("glyph bounds are empty");
-        } else {
-            let bitmap_size = glyph_bounds.size;
-            let loaded = self.loaded_font(params.font_id)?;
-            let (font, weight) = (loaded.font.clone(), loaded.weight);
-            let subpixel_shift = point(
-                params.subpixel_variant.x as f32 / SUBPIXEL_VARIANTS_X as f32 / params.scale_factor,
-                params.subpixel_variant.y as f32 / SUBPIXEL_VARIANTS_Y as f32 / params.scale_factor,
-            );
-            let mut image = self
-                .swash_cache
-                .get_image(
-                    &mut self.font_system,
-                    CacheKey::new(
-                        font.id(),
-                        params.glyph_id.0 as u16,
-                        (params.font_size * params.scale_factor).into(),
-                        (subpixel_shift.x, subpixel_shift.y.trunc()),
-                        weight,
-                        cosmic_text::CacheKeyFlags::empty(),
-                    )
-                    .0,
-                )
-                .clone()
-                .with_context(|| format!("no image for {params:?} in font {font:?}"))?;
-
-            if params.is_emoji {
-                // Convert from RGBA to BGRA.
-                for pixel in image.data.chunks_exact_mut(4) {
-                    pixel.swap(0, 2);
-                }
-            }
-
-            Ok((bitmap_size, image.data))
         }
+        let mut image = self.glyph_image(params)?;
+        if params.is_emoji {
+            // Convert from RGBA to BGRA.
+            for pixel in image.data.chunks_exact_mut(4) {
+                pixel.swap(0, 2);
+            }
+        }
+        Ok((glyph_bounds.size, image.data))
     }
 
     /// This is used when cosmic_text has chosen a fallback font instead of using the requested
@@ -981,5 +972,40 @@ mod tests {
         let drawn_in = font_of(1).unwrap();
         let loaded = |id: FontId| text_system.0.read().loaded_fonts[id.0].font.id();
         assert_eq!(loaded(drawn_in), loaded(fallback), "{family}");
+    }
+
+    fn inter() -> (CosmicTextSystem, FontId) {
+        let text_system = CosmicTextSystem::new();
+        text_system
+            .add_fonts(vec![Cow::Borrowed(include_bytes!(
+                "../../../skaera-widgets/assets/fonts/InterVariable.ttf"
+            ))])
+            .unwrap();
+        let id = text_system.font_id(&font("Inter Variable")).unwrap();
+        (text_system, id)
+    }
+
+    /// A glyph measured for its bounds is drawn from the same rendering
+    /// rather than rendered twice, and none is kept once drawn.
+    #[test]
+    fn a_glyph_is_rendered_once_for_its_bounds_and_pixels() {
+        let (text_system, id) = inter();
+        let params = RenderGlyphParams {
+            font_id: id,
+            glyph_id: text_system.glyph_for_char(id, 'g').unwrap(),
+            font_size: px(16.),
+            subpixel_variant: Default::default(),
+            scale_factor: 1.5,
+            is_emoji: false,
+        };
+        let bounds = text_system.glyph_raster_bounds(&params).unwrap();
+        assert!(text_system.0.read().last_image.is_some());
+        let (size, pixels) = text_system.rasterize_glyph(&params, bounds).unwrap();
+        assert!(text_system.0.read().last_image.is_none());
+        assert_eq!(size, bounds.size);
+        assert_eq!(pixels.len(), (size.width.0 * size.height.0) as usize);
+        // Asked again without its bounds first, it's rendered afresh.
+        let (_, again) = text_system.rasterize_glyph(&params, bounds).unwrap();
+        assert_eq!(again, pixels);
     }
 }
