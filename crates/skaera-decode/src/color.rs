@@ -15,9 +15,14 @@ const CACHED_TRANSFORMS: usize = 8;
 
 type Transform = Arc<Transform8BitExecutor>;
 
-/// Recently built transforms, by a hash of their profile's bytes. Building
-/// one costs more than running it over a thumbnail.
-static TRANSFORMS: LazyLock<Mutex<VecDeque<(u64, Option<Transform>)>>> =
+/// A cached transform: its profile's hash and bytes, and the transform.
+type Cached = (u64, Arc<[u8]>, Option<Transform>);
+
+/// Recently built transforms, by their profile's bytes (the hash only
+/// finds them quickly: two profiles with the same hash, which a picture can
+/// be made to have, aren't taken for each other). Building one costs more
+/// than running it over a thumbnail.
+static TRANSFORMS: LazyLock<Mutex<VecDeque<Cached>>> =
     LazyLock::new(|| Mutex::new(VecDeque::with_capacity(CACHED_TRANSFORMS)));
 
 fn profile_hash(icc: &[u8]) -> u64 {
@@ -32,7 +37,11 @@ fn profile_hash(icc: &[u8]) -> u64 {
 /// describes them; a grey profile's tone curve is left out the same way).
 fn transform_for(icc: &[u8]) -> Option<Transform> {
     let key = profile_hash(icc);
-    if let Some((_, transform)) = TRANSFORMS.lock().iter().find(|(k, _)| *k == key) {
+    if let Some((_, _, transform)) = TRANSFORMS
+        .lock()
+        .iter()
+        .find(|(k, profile, _)| *k == key && **profile == *icc)
+    {
         return transform.clone();
     }
     let transform = build_transform(icc);
@@ -40,7 +49,7 @@ fn transform_for(icc: &[u8]) -> Option<Transform> {
     if cache.len() == CACHED_TRANSFORMS {
         cache.pop_back();
     }
-    cache.push_front((key, transform.clone()));
+    cache.push_front((key, Arc::from(icc), transform.clone()));
     transform
 }
 
@@ -66,21 +75,24 @@ fn build_transform(icc: &[u8]) -> Option<Transform> {
 
 /// Converts RGBA pixels from the colour space `icc` describes to sRGB, in
 /// place. Alpha is kept as it is. Returns whether it converted anything.
-pub(crate) fn convert_to_srgb(pixels: &mut Vec<u8>, icc: &[u8]) -> bool {
+pub(crate) fn convert_to_srgb(pixels: &mut [u8], icc: &[u8]) -> bool {
     let Some(transform) = transform_for(icc) else {
         return false;
     };
-    let mut converted = vec![0; pixels.len()];
-    match transform.transform(pixels, &mut converted) {
-        Ok(()) => {
-            *pixels = converted;
-            true
-        }
-        Err(error) => {
+    // moxcms can't convert in place, so a strip at a time goes through a
+    // small buffer and back, rather than through a second copy of the
+    // whole picture.
+    const STRIP: usize = 16 * 1024 * 4;
+    let mut converted = vec![0; STRIP.min(pixels.len())];
+    for strip in pixels.chunks_mut(STRIP) {
+        let converted = &mut converted[..strip.len()];
+        if let Err(error) = transform.transform(strip, converted) {
             log::debug!("colour conversion failed: {error}");
-            false
+            return false;
         }
+        strip.copy_from_slice(converted);
     }
+    true
 }
 
 #[cfg(test)]

@@ -11,23 +11,56 @@ use fast_image_resize::{
     create_srgb_mapper, images::Image,
 };
 use image::RgbaImage;
-use std::sync::LazyLock;
+use std::{cell::RefCell, sync::LazyLock};
 
 /// The sRGB curve, both ways, as lookup tables (built once).
 static SRGB: LazyLock<PixelComponentMapper> = LazyLock::new(create_srgb_mapper);
+
+thread_local! {
+    /// Each thread's resizer, kept: it holds buffers (and the CPU's
+    /// features, read once) that a new one would make again for each
+    /// picture and each frame of an animation.
+    static RESIZER: RefCell<Resizer> = RefCell::new(Resizer::new());
+}
+
+/// Runs `resize` with this thread's resizer.
+fn with_resizer<T>(resize: impl FnOnce(&mut Resizer) -> T) -> T {
+    RESIZER.with(|resizer| resize(&mut resizer.borrow_mut()))
+}
 
 /// Scales straight-alpha sRGB RGBA pixels to `width` × `height`. `opaque`
 /// skips the alpha weighting when the caller knows every pixel is opaque.
 pub(crate) fn resize_rgba(source: &RgbaImage, width: u32, height: u32, opaque: bool) -> RgbaImage {
     let (source_width, source_height) = source.dimensions();
+    resize_rgba_raw(
+        source.as_raw(),
+        (source_width, source_height),
+        (width, height),
+        opaque,
+    )
+}
+
+/// [`resize_rgba`] from `size.0` × `size.1` pixels borrowed as bytes.
+pub(crate) fn resize_rgba_raw(
+    source: &[u8],
+    (source_width, source_height): (u32, u32),
+    (width, height): (u32, u32),
+    opaque: bool,
+) -> RgbaImage {
+    let source_view = fast_image_resize::images::ImageRef::new(
+        source_width,
+        source_height,
+        source,
+        PixelType::U8x4,
+    )
+    .expect("width × height × 4 bytes");
     if (source_width, source_height) == (width, height) {
-        return source.clone();
+        return RgbaImage::from_raw(width, height, source.to_vec()).expect("sized");
     }
     let width = width.max(1);
     let height = height.max(1);
 
     let mut linear = Image::new(source_width, source_height, PixelType::U16x4);
-    let source_view = image_view(source);
     SRGB.forward_map(&source_view, &mut linear)
         .expect("the u8 to u16 mapping is supported");
 
@@ -37,8 +70,7 @@ pub(crate) fn resize_rgba(source: &RgbaImage, width: u32, height: u32, opaque: b
     let options = ResizeOptions::new()
         .resize_alg(ResizeAlg::Convolution(FilterType::CatmullRom))
         .use_alpha(!opaque);
-    Resizer::new()
-        .resize(&linear, &mut scaled, &options)
+    with_resizer(|resizer| resizer.resize(&linear, &mut scaled, &options))
         .expect("source and destination are both U16x4");
     drop(linear);
 
@@ -81,18 +113,11 @@ pub(crate) fn resize_rgba_f32(
     let options = ResizeOptions::new()
         .resize_alg(ResizeAlg::Convolution(FilterType::CatmullRom))
         .use_alpha(true);
-    Resizer::new()
-        .resize(&source, &mut output_view, &options)
+    with_resizer(|resizer| resizer.resize(&source, &mut output_view, &options))
         .expect("source and destination are both F32x4");
     output
 }
 
-/// A read-only view of an `RgbaImage` for `fast_image_resize`.
-fn image_view(source: &RgbaImage) -> fast_image_resize::images::ImageRef<'_> {
-    let (width, height) = source.dimensions();
-    fast_image_resize::images::ImageRef::new(width, height, source.as_raw(), PixelType::U8x4)
-        .expect("an RgbaImage holds exactly width × height × 4 bytes")
-}
 
 #[cfg(test)]
 mod tests {

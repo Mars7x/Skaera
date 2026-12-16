@@ -446,10 +446,7 @@ pub(crate) fn frame_delay(delay: Delay) -> Delay {
 /// sRGB, then RGBA turned into the BGRA the renderer takes.
 fn finish(mut pixels: RgbaImage, icc: Option<&[u8]>) -> RgbaImage {
     if let Some(icc) = icc {
-        let (width, height) = pixels.dimensions();
-        let mut raw = pixels.into_raw();
-        color::convert_to_srgb(&mut raw, icc);
-        pixels = RgbaImage::from_raw(width, height, raw).expect("same size");
+        color::convert_to_srgb(&mut pixels, icc);
     }
     for pixel in pixels.chunks_exact_mut(4) {
         pixel.swap(0, 2);
@@ -539,16 +536,17 @@ fn decode_jxl(
                         _ => {}
                     }
                 };
-                // The last frame's buffer (or the only one wanted) isn't
-                // needed again.
-                let raw = if more && every_frame {
-                    full.clone()
+                // Scaled from the buffer as it is, which the next frame is
+                // decoded over; at full size, the last frame's (or the only
+                // one wanted) is kept rather than copied.
+                let size = (width as u32, height as u32);
+                let last = !more || !every_frame;
+                let scaled = if last && size == (out_width, out_height) {
+                    RgbaImage::from_raw(size.0, size.1, std::mem::take(&mut full))
+                        .expect("sized to the picture")
                 } else {
-                    std::mem::take(&mut full)
+                    resize::resize_rgba_raw(&full, size, (out_width, out_height), false)
                 };
-                let pixels = RgbaImage::from_raw(width as u32, height as u32, raw)
-                    .expect("sized to the picture");
-                let scaled = resize::resize_rgba(&pixels, out_width, out_height, false);
                 let delay = jxl_delay(duration, animated);
                 frames.push(Frame::from_parts(
                     finish(scaled, icc.as_deref()),
