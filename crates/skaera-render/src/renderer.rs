@@ -124,6 +124,8 @@ struct ShaderPathRasterizationData {
 #[derive(blade_macros::ShaderData)]
 struct ShaderPathsData {
     globals: GlobalParams,
+    /// Where in the frame the path texture's top left is.
+    path_origin: [f32; 2],
     t_sprite: gpu::TextureView,
     s_sprite: gpu::Sampler,
     b_path_sprites: gpu::BufferPiece,
@@ -583,10 +585,12 @@ pub struct BladeRenderer {
     instance_belt: BufferBelt,
     atlas: Arc<BladeAtlas>,
     atlas_sampler: gpu::Sampler,
-    path_intermediate_texture: gpu::Texture,
-    path_intermediate_texture_view: gpu::TextureView,
-    path_intermediate_msaa_texture: Option<gpu::Texture>,
-    path_intermediate_msaa_texture_view: Option<gpu::TextureView>,
+    /// Where path batches are rasterized before they're drawn into the
+    /// frame: made at the first path batch, as big as the biggest batch's
+    /// bounds so far, and none while no paths are drawn.
+    path_textures: Option<PathTextures>,
+    /// Textures replaced while frames may still use them.
+    retired: Retired,
     /// Scratch textures for backdrop blur, created on first use.
     backdrop_textures: BackdropTextures,
     rendering_parameters: RenderingParameters,
@@ -662,23 +666,6 @@ impl BladeRenderer {
             ..Default::default()
         });
 
-        let (path_intermediate_texture, path_intermediate_texture_view) =
-            create_path_intermediate_texture(
-                &context.gpu,
-                surface.info().format,
-                config.size.width,
-                config.size.height,
-            );
-        let (path_intermediate_msaa_texture, path_intermediate_msaa_texture_view) =
-            create_msaa_texture_if_needed(
-                &context.gpu,
-                surface.info().format,
-                config.size.width,
-                config.size.height,
-                rendering_parameters.path_sample_count,
-            )
-            .unzip();
-
         let backdrop_textures = BackdropTextures::new(surface.info().format);
         Ok(Self {
             gpu: Arc::clone(&context.gpu),
@@ -692,10 +679,8 @@ impl BladeRenderer {
             instance_belt,
             atlas,
             atlas_sampler,
-            path_intermediate_texture,
-            path_intermediate_texture_view,
-            path_intermediate_msaa_texture,
-            path_intermediate_msaa_texture_view,
+            path_textures: None,
+            retired: Retired::default(),
             backdrop_textures,
             rendering_parameters,
             dma_bufs: std::collections::HashMap::new(),
@@ -771,41 +756,15 @@ impl BladeRenderer {
         self.pipelines = None;
         self.backdrop_textures.destroy(&self.gpu);
         self.backdrop_textures = BackdropTextures::new(self.surface.info().format);
-        self.recreate_path_textures();
+        if let Some(textures) = self.path_textures.take() {
+            textures.retire(&mut self.retired);
+        }
+        self.recreate_hdr_scene();
     }
 
-    fn recreate_path_textures(&mut self) {
+    /// HDR's scene target, at the frames' size, or none in SDR.
+    fn recreate_hdr_scene(&mut self) {
         let size = self.surface_config.size;
-        self.gpu.destroy_texture(self.path_intermediate_texture);
-        self.gpu
-            .destroy_texture_view(self.path_intermediate_texture_view);
-        if let Some(msaa_texture) = self.path_intermediate_msaa_texture {
-            self.gpu.destroy_texture(msaa_texture);
-        }
-        if let Some(msaa_view) = self.path_intermediate_msaa_texture_view {
-            self.gpu.destroy_texture_view(msaa_view);
-        }
-        let (path_intermediate_texture, path_intermediate_texture_view) =
-            create_path_intermediate_texture(
-                &self.gpu,
-                self.surface.info().format,
-                size.width,
-                size.height,
-            );
-        self.path_intermediate_texture = path_intermediate_texture;
-        self.path_intermediate_texture_view = path_intermediate_texture_view;
-        let (path_intermediate_msaa_texture, path_intermediate_msaa_texture_view) =
-            create_msaa_texture_if_needed(
-                &self.gpu,
-                self.surface.info().format,
-                size.width,
-                size.height,
-                self.rendering_parameters.path_sample_count,
-            )
-            .unzip();
-        self.path_intermediate_msaa_texture = path_intermediate_msaa_texture;
-        self.path_intermediate_msaa_texture_view = path_intermediate_msaa_texture_view;
-
         if let Some((texture, view)) = self.hdr_scene.take() {
             self.gpu.destroy_texture_view(view);
             self.gpu.destroy_texture(texture);
@@ -851,7 +810,7 @@ impl BladeRenderer {
             self.wait_for_gpu();
             self.surface_config.size = gpu_size;
             self.reconfigure();
-            self.recreate_path_textures();
+            self.recreate_hdr_scene();
         }
     }
 
@@ -904,38 +863,86 @@ impl BladeRenderer {
         }
     }
 
+    /// Path textures that hold `area`, grown (the old ones retired) if
+    /// they're smaller.
+    fn path_textures_for(&mut self, area: &PathArea) -> PathTextures {
+        if let Some(textures) = &self.path_textures
+            && textures.size.0 >= area.size.0
+            && textures.size.1 >= area.size.1
+        {
+            return *textures;
+        }
+        let old = self.path_textures.take();
+        let old_size = old.map_or((0, 0), |old| old.size);
+        if let Some(old) = old {
+            old.retire(&mut self.retired);
+        }
+        // Rounded up, so a batch a little bigger than the last doesn't
+        // make new ones.
+        let grow = |needed: u32, old: u32| needed.next_multiple_of(PATH_TEXTURE_STEP).max(old);
+        let size = (grow(area.size.0, old_size.0), grow(area.size.1, old_size.1));
+        let format = self.surface.info().format;
+        let (texture, view) = create_path_intermediate_texture(&self.gpu, format, size.0, size.1);
+        let msaa = create_msaa_texture_if_needed(
+            &self.gpu,
+            format,
+            size.0,
+            size.1,
+            self.rendering_parameters.path_sample_count,
+        );
+        let textures = PathTextures {
+            size,
+            texture,
+            view,
+            msaa,
+        };
+        self.path_textures = Some(textures);
+        textures
+    }
+
+    /// Rasterizes `paths` into the path texture, `area` of the frame at its
+    /// top left, so what's cleared and resolved is only as big as the
+    /// paths. Returns the texture, to draw them from.
     #[profiling::function]
     fn draw_paths_to_intermediate(
         &mut self,
         paths: &[Path<ScaledPixels>],
-        width: f32,
-        height: f32,
-    ) {
+        area: &PathArea,
+    ) -> PathTextures {
         let pipelines = self.pipelines();
-        self.command_encoder
-            .init_texture(self.path_intermediate_texture);
-        if let Some(msaa_texture) = self.path_intermediate_msaa_texture {
+        let textures = self.path_textures_for(area);
+        self.command_encoder.init_texture(textures.texture);
+        if let Some((msaa_texture, _)) = textures.msaa {
             self.command_encoder.init_texture(msaa_texture);
         }
 
-        let target = if let Some(msaa_view) = self.path_intermediate_msaa_texture_view {
+        let target = if let Some((_, msaa_view)) = textures.msaa {
             gpu::RenderTarget {
                 view: msaa_view,
                 init_op: gpu::InitOp::Clear(gpu::TextureColor::TransparentBlack),
-                finish_op: gpu::FinishOp::ResolveTo(self.path_intermediate_texture_view),
+                finish_op: gpu::FinishOp::ResolveTo(textures.view),
             }
         } else {
             gpu::RenderTarget {
-                view: self.path_intermediate_texture_view,
+                view: textures.view,
                 init_op: gpu::InitOp::Clear(gpu::TextureColor::TransparentBlack),
                 finish_op: gpu::FinishOp::Store,
             }
         };
         // The intermediate texture is always premultiplied.
         let globals = GlobalParams {
-            viewport_size: [width, height],
+            viewport_size: [textures.size.0 as f32, textures.size.1 as f32],
             premultiplied_alpha: 0,
             ..self.globals()
+        };
+        // Everything moved by the area's origin, into the texture.
+        let origin = Point {
+            x: ScaledPixels(area.origin.0 as f32),
+            y: ScaledPixels(area.origin.1 as f32),
+        };
+        let shift = |bounds: Bounds<ScaledPixels>| Bounds {
+            origin: bounds.origin - origin,
+            size: bounds.size,
         };
         if let mut pass = self.command_encoder.render(
             "rasterize paths",
@@ -948,13 +955,19 @@ impl BladeRenderer {
 
             let mut vertices = Vec::new();
             for path in paths {
+                let mask = path.content_mask();
+                let content_mask = ContentMask {
+                    bounds: shift(mask.bounds),
+                    corner_radii: mask.corner_radii,
+                    corner_bounds: shift(mask.corner_bounds),
+                };
                 vertices.extend(path.vertices().iter().map(|v| PathRasterizationVertex {
-                    xy_position: v.xy_position,
+                    xy_position: v.xy_position - origin,
                     st_position: v.st_position,
                     color: *path.color(),
-                    bounds: path.clipped_bounds(),
-                    gradient_bounds: *path.bounds(),
-                    content_mask: path.content_mask().clone(),
+                    bounds: shift(path.clipped_bounds()),
+                    gradient_bounds: shift(*path.bounds()),
+                    content_mask: content_mask.clone(),
                 }));
             }
             let vertex_buf = unsafe { self.instance_belt.alloc_typed(&vertices, &self.gpu) };
@@ -967,6 +980,7 @@ impl BladeRenderer {
             );
             encoder.draw(0, vertices.len() as u32, 0, 1);
         }
+        textures
     }
 
     /// Imports a dma-buf frame's buffer, keeping it by its key;
@@ -1033,15 +1047,10 @@ impl BladeRenderer {
         self.instance_belt.destroy(&self.gpu);
         self.gpu.destroy_command_encoder(&mut self.command_encoder);
         self.surface.destroy();
-        self.gpu.destroy_texture(self.path_intermediate_texture);
-        self.gpu
-            .destroy_texture_view(self.path_intermediate_texture_view);
-        if let Some(msaa_texture) = self.path_intermediate_msaa_texture {
-            self.gpu.destroy_texture(msaa_texture);
+        if let Some(textures) = self.path_textures.take() {
+            textures.retire(&mut self.retired);
         }
-        if let Some(msaa_view) = self.path_intermediate_msaa_texture_view {
-            self.gpu.destroy_texture_view(msaa_view);
-        }
+        self.retired.destroy(&self.gpu);
         self.backdrop_textures.destroy(&self.gpu);
         if let Some((texture, view)) = self.hdr_scene.take() {
             self.gpu.destroy_texture_view(view);
@@ -1309,12 +1318,12 @@ impl BladeRenderer {
                     let Some(first_path) = paths.first() else {
                         continue;
                     };
+                    let size = self.surface_config.size;
+                    let Some(area) = PathArea::of(paths, size.width, size.height) else {
+                        continue;
+                    };
                     drop(pass);
-                    self.draw_paths_to_intermediate(
-                        paths,
-                        self.surface_config.size.width as f32,
-                        self.surface_config.size.height as f32,
-                    );
+                    let textures = self.draw_paths_to_intermediate(paths, &area);
                     pass = self.command_encoder.render(
                         "main",
                         gpu::RenderTargetSet {
@@ -1354,7 +1363,8 @@ impl BladeRenderer {
                         0,
                         &ShaderPathsData {
                             globals,
-                            t_sprite: self.path_intermediate_texture_view,
+                            path_origin: [area.origin.0 as f32, area.origin.1 as f32],
+                            t_sprite: textures.view,
                             s_sprite: self.atlas_sampler,
                             b_path_sprites: instance_buf,
                         },
@@ -1527,6 +1537,8 @@ impl BladeRenderer {
         self.instance_belt.flush(&sync_point);
         self.instance_belt.trim(&self.gpu);
         self.atlas.after_frame(&sync_point);
+        self.retired.submitted(&sync_point);
+        self.retired.collect(&self.gpu);
 
         self.wait_for_gpu();
         self.backdrop_textures.after_frame(&self.gpu);
@@ -1603,6 +1615,101 @@ impl FrameTimes {
             ms(self.gpu_worst),
         );
         *self = Self::default();
+    }
+}
+
+/// Path textures grow in steps of this many pixels.
+const PATH_TEXTURE_STEP: u32 = 256;
+
+/// Where a path batch is rasterized (`BladeRenderer::path_textures`).
+#[derive(Clone, Copy)]
+struct PathTextures {
+    size: (u32, u32),
+    texture: gpu::Texture,
+    view: gpu::TextureView,
+    /// Multisampled, resolved into `texture`.
+    msaa: Option<(gpu::Texture, gpu::TextureView)>,
+}
+
+impl PathTextures {
+    fn retire(self, retired: &mut Retired) {
+        retired.texture(self.texture, self.view);
+        if let Some((texture, view)) = self.msaa {
+            retired.texture(texture, view);
+        }
+    }
+}
+
+/// The part of the frame a path batch covers, in whole pixels: the union
+/// of its paths' clipped bounds, within the frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct PathArea {
+    origin: (u32, u32),
+    size: (u32, u32),
+}
+
+impl PathArea {
+    /// None when nothing of them is in the frame.
+    fn of(paths: &[Path<ScaledPixels>], width: u32, height: u32) -> Option<Self> {
+        let bounds = paths
+            .iter()
+            .map(|path| path.clipped_bounds())
+            .reduce(|a, b| a.union(&b))?;
+        let clamp = |v: f32, max: u32| v.clamp(0., max as f32) as u32;
+        let left = clamp(bounds.origin.x.0.floor(), width);
+        let top = clamp(bounds.origin.y.0.floor(), height);
+        let right = clamp((bounds.origin.x.0 + bounds.size.width.0).ceil(), width);
+        let bottom = clamp((bounds.origin.y.0 + bounds.size.height.0).ceil(), height);
+        (right > left && bottom > top).then_some(Self {
+            origin: (left, top),
+            size: (right - left, bottom - top),
+        })
+    }
+}
+
+/// GPU resources dropped while a frame may still use them, destroyed once
+/// the GPU is past the sync point of the first frame submitted after.
+#[derive(Default)]
+struct Retired {
+    /// Retired since the last submission.
+    pending: Vec<(gpu::Texture, gpu::TextureView)>,
+    waiting: Vec<(gpu::SyncPoint, Vec<(gpu::Texture, gpu::TextureView)>)>,
+}
+
+impl Retired {
+    fn texture(&mut self, texture: gpu::Texture, view: gpu::TextureView) {
+        self.pending.push((texture, view));
+    }
+
+    /// Call with each frame's sync point once it's submitted.
+    fn submitted(&mut self, sync_point: &gpu::SyncPoint) {
+        if !self.pending.is_empty() {
+            let pending = std::mem::take(&mut self.pending);
+            self.waiting.push((sync_point.clone(), pending));
+        }
+    }
+
+    /// Destroys what the GPU is done with.
+    fn collect(&mut self, gpu: &gpu::Context) {
+        self.waiting.retain(|(sync_point, textures)| {
+            let done = gpu.wait_for(sync_point, 0);
+            if done {
+                for &(texture, view) in textures {
+                    gpu.destroy_texture_view(view);
+                    gpu.destroy_texture(texture);
+                }
+            }
+            !done
+        });
+    }
+
+    /// Destroys everything: the GPU must be idle.
+    fn destroy(&mut self, gpu: &gpu::Context) {
+        let waiting = self.waiting.drain(..).flat_map(|(_, textures)| textures);
+        for (texture, view) in waiting.chain(self.pending.drain(..)) {
+            gpu.destroy_texture_view(view);
+            gpu.destroy_texture(texture);
+        }
     }
 }
 
@@ -1767,8 +1874,98 @@ impl RenderingParameters {
 
 #[cfg(test)]
 mod tests {
-    use super::GlobalParams;
+    use super::*;
     use skaera_core::platform::PolychromeSprite;
+    use skaera_core::{point, px, size};
+
+    /// A renderer drawing 300×200 shared-memory frames, where there's a GPU.
+    pub(crate) fn renderer() -> Option<BladeRenderer> {
+        let context = BladeContext::new().ok()?;
+        BladeRenderer::new(
+            &context,
+            crate::Sharing::Shm,
+            Default::default(),
+            BladeSurfaceConfig {
+                size: gpu::Extent {
+                    width: 300,
+                    height: 200,
+                    depth: 1,
+                },
+                transparent: true,
+            },
+        )
+        .ok()
+    }
+
+    #[test]
+    fn paths_rasterize_into_a_texture_only_as_big_as_their_area() {
+        let Some(mut renderer) = renderer() else {
+            eprintln!("no GPU: skipped");
+            return;
+        };
+        let mut path = Path::new(point(px(10.), px(10.)));
+        path.line_to(point(px(50.), px(10.)));
+        path.line_to(point(px(50.), px(50.)));
+        let paths = [path.scale(1.)];
+        let area = PathArea {
+            origin: (100, 50),
+            size: (40, 300),
+        };
+        renderer.command_encoder.start();
+        let textures = renderer.draw_paths_to_intermediate(&paths, &area);
+        assert_eq!(textures.size, (256, 512));
+        // Drawn into the frame from there.
+        let frame = renderer.surface.frame(0);
+        renderer.command_encoder.init_texture(frame.texture());
+        let pipelines = renderer.pipelines();
+        let globals = renderer.globals();
+        let sprites = [PathSprite {
+            bounds: Bounds {
+                origin: point(ScaledPixels(100.), ScaledPixels(50.)),
+                size: size(ScaledPixels(40.), ScaledPixels(100.)),
+            },
+        }];
+        let instance_buf = unsafe { renderer.instance_belt.alloc_typed(&sprites, &renderer.gpu) };
+        if let mut pass = renderer.command_encoder.render(
+            "main",
+            gpu::RenderTargetSet {
+                colors: &[gpu::RenderTarget {
+                    view: frame.texture_view(),
+                    init_op: gpu::InitOp::Clear(gpu::TextureColor::TransparentBlack),
+                    finish_op: gpu::FinishOp::Store,
+                }],
+                depth_stencil: None,
+            },
+        ) {
+            let mut encoder = pass.with(&pipelines.paths);
+            encoder.bind(
+                0,
+                &ShaderPathsData {
+                    globals,
+                    path_origin: [100., 50.],
+                    t_sprite: textures.view,
+                    s_sprite: renderer.atlas_sampler,
+                    b_path_sprites: instance_buf,
+                },
+            );
+            encoder.draw(0, 4, 0, 1);
+        }
+        // A smaller area keeps the textures; a bigger one grows them.
+        let small = PathArea {
+            origin: (0, 0),
+            size: (10, 10),
+        };
+        assert_eq!(renderer.path_textures_for(&small).size, (256, 512));
+        let wide = PathArea {
+            origin: (0, 0),
+            size: (300, 10),
+        };
+        assert_eq!(renderer.path_textures_for(&wide).size, (512, 512));
+        let sync_point = renderer.gpu.submit(&mut renderer.command_encoder);
+        renderer.retired.submitted(&sync_point);
+        renderer.last_sync_point = Some(sync_point);
+        renderer.destroy();
+    }
 
     /// The shader structs this change touched are the size their Rust
     /// mirrors are (Blade checks every one when a window opens; this
