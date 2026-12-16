@@ -105,7 +105,19 @@ impl PathBuilder {
     /// Sets the dash array of the [`PathBuilder`].
     ///
     /// [MDN](https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Attribute/stroke-dasharray)
+    ///
+    /// As in SVG, an array with a negative or non-finite value, or whose
+    /// values sum to zero, draws the stroke solid.
     pub fn dash_array(mut self, dash_array: &[Pixels]) -> Self {
+        let sum: f32 = dash_array.iter().map(|length| length.0).sum();
+        if dash_array
+            .iter()
+            .any(|length| length.0 < 0. || !length.0.is_finite())
+            || sum <= 0.
+        {
+            self.dash_array = None;
+            return self;
+        }
         // If an odd number of values is provided, then the list of values is repeated to yield an even number of values.
         // Thus, 5,3,2 is equivalent to 5,3,2,5,3,2.
         let array = if dash_array.len() % 2 == 1 {
@@ -285,6 +297,17 @@ impl PathBuilder {
 
             let total_length = sampler.length();
             let dash_array_len = dash_array.len();
+            let cycle: f32 = dash_array.iter().map(|length| length.0).sum();
+            // `dash_array` keeps only arrays that sum to more than zero;
+            // one so fine its dashes would number in the millions (each a
+            // piece of path) is drawn solid instead.
+            if dash_array_len == 0
+                || cycle.is_nan()
+                || cycle <= 0.
+                || total_length / cycle > MAX_DASH_CYCLES
+            {
+                return Self::tessellate_stroke(None, path, options);
+            }
             let mut pos = 0.;
             let mut dash_index = 0;
             while pos < total_length {
@@ -343,5 +366,35 @@ impl PathBuilder {
         }
 
         path
+    }
+}
+
+/// The most dash cycles a stroke is cut into; past it, it's drawn solid.
+const MAX_DASH_CYCLES: f32 = 100_000.;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{point, px};
+
+    fn line(dashes: &[Pixels]) -> Path<Pixels> {
+        let mut builder = PathBuilder::stroke(px(1.)).dash_array(dashes);
+        builder.move_to(point(px(0.), px(0.)));
+        builder.line_to(point(px(100.), px(0.)));
+        builder.build().unwrap()
+    }
+
+    /// Dash arrays that would never advance along the line (all zeros,
+    /// a negative value, nothing) draw it solid rather than looping
+    /// forever; a real one still cuts it into dashes.
+    #[test]
+    fn a_dash_array_that_never_advances_draws_solid() {
+        let solid = line(&[]).vertices.len();
+        assert!(solid > 0);
+        assert_eq!(line(&[px(0.), px(0.)]).vertices.len(), solid);
+        assert_eq!(line(&[px(-5.), px(10.)]).vertices.len(), solid);
+        assert_eq!(line(&[px(f32::NAN)]).vertices.len(), solid);
+        assert_eq!(line(&[px(1e-9), px(0.)]).vertices.len(), solid);
+        assert!(line(&[px(10.), px(10.)]).vertices.len() > solid);
     }
 }
