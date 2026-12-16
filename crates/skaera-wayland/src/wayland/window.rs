@@ -720,6 +720,18 @@ impl WaylandWindowStatePtr {
         self.schedule(next);
     }
 
+    /// The compositor says the window can't be seen at all (minimized,
+    /// fully covered, on another workspace), or no longer: suspended, it
+    /// draws nothing, not even on the withheld timer, until it can be seen.
+    fn set_suspended(&self, suspended: bool) {
+        let next = self
+            .pacing
+            .pacer
+            .borrow_mut()
+            .set_suspended(suspended, Instant::now());
+        self.schedule(next);
+    }
+
     /// The core wants a frame.
     fn wake(&self) {
         let next = self.pacing.pacer.borrow_mut().wake(Instant::now());
@@ -1018,6 +1030,7 @@ impl WaylandWindowStatePtr {
                 let states = extract_states::<xdg_toplevel::State>(&states);
 
                 let mut tiling = Tiling::default();
+                let mut suspended = false;
                 let mut fullscreen = false;
                 let mut maximized = false;
                 let mut resizing = false;
@@ -1031,6 +1044,7 @@ impl WaylandWindowStatePtr {
                             fullscreen = true;
                         }
                         xdg_toplevel::State::Resizing => resizing = true,
+                        xdg_toplevel::State::Suspended => suspended = true,
                         xdg_toplevel::State::TiledTop => {
                             tiling.top = true;
                         }
@@ -1052,6 +1066,7 @@ impl WaylandWindowStatePtr {
                 if fullscreen || maximized {
                     tiling = Tiling::tiled();
                 }
+                self.set_suspended(suspended);
 
                 let mut state = self.state.borrow_mut();
                 state.in_progress_configure = Some(InProgressConfigure {
