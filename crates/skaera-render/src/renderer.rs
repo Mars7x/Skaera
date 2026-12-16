@@ -644,8 +644,15 @@ impl BladeRenderer {
         let rendering_parameters = RenderingParameters::from_env(context);
         let instance_belt = BufferBelt::new(BufferBeltDescriptor {
             memory: gpu::Memory::Shared,
-            min_chunk_size: 0x1000,
+            // A frame's instances fit in one chunk or two, rather than
+            // dozens of 4 KiB ones.
+            min_chunk_size: 0x40000,
             alignment: 0x40, // Vulkan `minStorageBufferOffsetAlignment` on Intel Xe
+            // A huge one-off (a path's vertices) isn't kept after.
+            dedicated_size: 0x400000,
+            // Chunks a busy moment needed go again after a couple of
+            // seconds of frames without them.
+            max_idle_flushes: 120,
         });
         let atlas = Arc::new(BladeAtlas::new(&context.gpu));
         let atlas_sampler = context.gpu.create_sampler(gpu::SamplerDesc {
@@ -1518,6 +1525,7 @@ impl BladeRenderer {
 
         profiling::scope!("finish");
         self.instance_belt.flush(&sync_point);
+        self.instance_belt.trim(&self.gpu);
         self.atlas.after_frame(&sync_point);
 
         self.wait_for_gpu();
