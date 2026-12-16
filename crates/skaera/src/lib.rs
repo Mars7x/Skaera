@@ -13,7 +13,7 @@
 use std::sync::Arc;
 
 pub use skaera_core::*;
-pub use skaera_wayland::{background_executor, guess_compositor};
+pub use skaera_wayland::guess_compositor;
 pub use skaera_widgets as widgets;
 
 /// A Skaera app before it starts: the core's
