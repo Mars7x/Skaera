@@ -39,5 +39,5 @@ pub use entry::{Entry, PasswordEntry};
 pub use expander::ExpanderRow;
 pub use link::LinkButton;
 pub use scale::Scale;
-pub use search::{SearchBar, SearchEntry};
+pub use search::{SearchBar, SearchDelay, SearchEntry};
 pub use spin::{Adjustment, SpinButton, SpinRow};

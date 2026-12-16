@@ -21,6 +21,10 @@
 //! **Escape** empties the field, and closes the bar once it's empty
 //! ([`escape`]).
 //!
+//! **Searching as it's typed** waits for a pause, as GTK's `search-changed`
+//! does ([`SearchDelay`], 150 ms unless said): a fast typist's every letter
+//! doesn't each run a search. Emptied, it's reported at once.
+//!
 //! Screen readers hear a search field named by its placeholder (or
 //! label), its status as its description, and a "Clear search" button.
 
@@ -33,11 +37,71 @@ use crate::style::{Style, text};
 use crate::text_input::{TEXT_INPUT_CONTEXT, TextInput};
 use skaera::prelude::*;
 use skaera::{
-    AnyElement, App, Div, Entity, Focusable, KeyDownEvent, SharedString, Stateful, Window, div, px,
+    AnyElement, App, Context, Div, Entity, Focusable, KeyDownEvent, SharedString, Stateful, Task,
+    Window, div, px,
 };
+use std::time::Duration;
 
 /// The bar's height: the field and the room round it.
 pub const BAR_HEIGHT: f32 = 56.;
+
+/// How long a search waits after the last change before it runs, as
+/// GTK's `search-delay`.
+pub const SEARCH_DELAY: Duration = Duration::from_millis(150);
+
+/// Waits for a pause in typing before a search runs, as GTK's search entry
+/// reports `search-changed`: kept by the view, told of each change to the
+/// field ([`SearchDelay::changed`]). A change while one waits starts the
+/// wait again; emptying the field reports at once. Timed by the app's
+/// executor, so a test moves it on with the executor's clock.
+pub struct SearchDelay {
+    delay: Duration,
+    waiting: Option<Task<()>>,
+}
+
+impl Default for SearchDelay {
+    fn default() -> Self {
+        SearchDelay::new(SEARCH_DELAY)
+    }
+}
+
+impl SearchDelay {
+    /// Waits `delay` after the last change ([`SEARCH_DELAY`] by default).
+    pub fn new(delay: Duration) -> Self {
+        SearchDelay {
+            delay,
+            waiting: None,
+        }
+    }
+
+    /// The field `field` changed: `search` runs on the view once typing
+    /// pauses, or at once (on the next turn of the executor) when the
+    /// field is empty. Call it from the view's subscription to the field's
+    /// [`crate::TextInputEvent::Changed`].
+    pub fn changed<V: 'static>(
+        &mut self,
+        field: &Entity<TextInput>,
+        cx: &mut Context<V>,
+        search: impl FnOnce(&mut V, &mut Context<V>) + 'static,
+    ) {
+        let wait = if field.read(cx).text().is_empty() {
+            Duration::ZERO
+        } else {
+            self.delay
+        };
+        self.waiting = Some(cx.spawn(async move |view, cx| {
+            if !wait.is_zero() {
+                cx.background_executor().timer(wait).await;
+            }
+            view.update(cx, search).ok();
+        }));
+    }
+
+    /// Drops a search waiting to run: the search closing, say.
+    pub fn cancel(&mut self) {
+        self.waiting = None;
+    }
+}
 
 /// The text a key press starts a search with, if it's one that should:
 /// a plain printable key (no Ctrl, Alt or Super; Shift is fine), while the

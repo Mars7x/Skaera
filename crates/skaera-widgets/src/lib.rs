@@ -122,7 +122,7 @@ pub use header_bar::HeaderBar;
 pub use icons::{FONT_FAMILY, icon};
 pub use input::{
     Adjustment, CheckButton, CheckRow, CheckState, Entry, ExpanderRow, LinkButton, PasswordEntry,
-    RadioRow, Scale, SearchBar, SearchEntry, SpinButton, SpinRow,
+    RadioRow, Scale, SearchBar, SearchDelay, SearchEntry, SpinButton, SpinRow,
 };
 pub use menu::{
     ContextMenuArea, ItemKind, Menu, MenuButton, MenuItem, MenuPopup, Popover, PopoverMenu,
