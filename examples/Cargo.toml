@@ -2,6 +2,7 @@
 name = "skaera-examples"
 version = "0.1.0"
 edition = "2024"
+rust-version.workspace = true
 description = "Skaera's examples, one window each: `cargo run -p skaera-examples --example <name>`"
 license = "Apache-2.0"
 publish = false
