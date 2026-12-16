@@ -23,6 +23,10 @@ env_logger = "0.11"
 image = { version = "0.25.1", default-features = false, features = ["jpeg", "png", "webp"] }
 
 [[example]]
+name = "hello"
+path = "hello.rs"
+
+[[example]]
 name = "about"
 path = "about.rs"
 
