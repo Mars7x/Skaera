@@ -609,6 +609,17 @@ impl TextInput {
         found.unwrap_or(self.content.len())
     }
 
+    /// The character (as `offset_of_character` counts them) at byte
+    /// `offset` of the content.
+    fn character_of_offset(&self, offset: usize) -> usize {
+        let before = &self.content[..offset.min(self.content.len())];
+        if self.masked() {
+            before.chars().count()
+        } else {
+            before.graphemes(true).count()
+        }
+    }
+
     /// Selects from character `anchor` to `focus` (counted as
     /// [`Self::offset_of_character`]), the caret at `focus`: as a screen
     /// reader moves the caret or selects.
@@ -1318,7 +1329,21 @@ impl Render for TextInput {
                 self.warning.clone().filter(|_| self.error.is_none()),
                 |input, warning| input.aria_description(warning),
             )
-            .aria_value(value)
+            .aria_value(value.clone())
+            // Its text by character, with the caret and selection, for a
+            // screen reader to follow.
+            .aria_text({
+                let (anchor, focus) = if self.selection_reversed {
+                    (self.selected_range.end, self.selected_range.start)
+                } else {
+                    (self.selected_range.start, self.selected_range.end)
+                };
+                skaera::A11yText {
+                    text: value,
+                    anchor: self.character_of_offset(anchor),
+                    focus: self.character_of_offset(focus),
+                }
+            })
             // A screen reader setting its text, as typing all of it would.
             .on_a11y_action(skaera::AccessibleAction::SetValue, {
                 let field = field.clone();
@@ -1329,8 +1354,8 @@ impl Render for TextInput {
                     }
                 }
             })
-            // A screen reader moving the caret or selecting. The field is
-            // one line, one text run: a position's character is the text's.
+            // A screen reader moving the caret or selecting: the core gives
+            // its positions as characters of the whole text.
             .on_a11y_action(
                 skaera::AccessibleAction::SetTextSelection,
                 move |data, _, cx| {
@@ -2289,5 +2314,45 @@ mod tests {
         assert!(input.read_with(cx, |input, _| input.selection_reversed));
         input.update(cx, |input, cx| input.select_characters(9, 9, cx));
         assert_eq!(state(&input, cx).1, 7..7);
+    }
+
+    /// The field's text reaches a screen reader as a text run, by
+    /// character and word, with the selection pointing into it; a
+    /// selection the screen reader sets in the run selects the field.
+    #[skaera::test]
+    fn a_screen_reader_reads_the_text_and_follows_the_selection(cx: &mut TestAppContext) {
+        use skaera::accesskit::{
+            Action, ActionData, ActionRequest, Role, TextPosition, TextSelection,
+        };
+        let (input, cx) = field("e\u{301}tude two", cx);
+        input.update(cx, |input, cx| input.select_characters(1, 3, cx));
+        let nodes = cx.a11y_tree_with_ids();
+        let (run_id, run) = nodes
+            .iter()
+            .find(|(_, node)| node.role() == Role::TextRun)
+            .expect("a text run");
+        assert_eq!(run.value(), Some("e\u{301}tude two"));
+        assert_eq!(run.character_lengths()[0], 3, "the accented e is one character");
+        assert_eq!(run.character_lengths().len(), 9);
+        assert_eq!(run.word_starts(), &[0, 6]);
+        let (field_id, field_node) = nodes
+            .iter()
+            .find(|(_, node)| node.role() == Role::TextInput)
+            .expect("the field");
+        let selection = field_node.text_selection().expect("a selection");
+        assert_eq!(selection.anchor.node, *run_id);
+        assert_eq!((selection.anchor.character_index, selection.focus.character_index), (1, 3));
+
+        cx.a11y_action(ActionRequest {
+            action: Action::SetTextSelection,
+            target_node: *field_id,
+            target_tree: skaera::accesskit::TreeId::ROOT,
+            data: Some(ActionData::SetTextSelection(TextSelection {
+                anchor: TextPosition { node: *run_id, character_index: 6 },
+                focus: TextPosition { node: *run_id, character_index: 9 },
+            })),
+        });
+        let (_, range) = state(&input, cx);
+        assert_eq!(range, 8..11, "two");
     }
 }
