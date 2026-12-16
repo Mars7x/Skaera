@@ -8,8 +8,16 @@ use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_client::protocol::{wl_pointer::WlPointer, wl_shm::WlShm};
 use wayland_cursor::{CursorImageBuffer, CursorTheme};
 
+/// The cursor drawn from the cursor theme, where the compositor has no
+/// cursor-shape protocol (or for a shape it lacks). The theme is loaded
+/// the first time a cursor is drawn from it, not at startup.
 pub(crate) struct Cursor {
     loaded_theme: Option<LoadedTheme>,
+    /// The theme the desktop names (None: the default).
+    theme_name: Option<String>,
+    /// The theme and size last tried, so one that won't load isn't tried
+    /// again at every cursor change.
+    tried: Option<(Option<String>, u32)>,
     size: u32,
     scaled_size: u32,
     surface: WlSurface,
@@ -20,7 +28,6 @@ pub(crate) struct Cursor {
 pub(crate) struct LoadedTheme {
     theme: CursorTheme,
     name: Option<String>,
-    scaled_size: u32,
 }
 
 impl Drop for Cursor {
@@ -32,25 +39,27 @@ impl Drop for Cursor {
 
 impl Cursor {
     pub fn new(connection: &Connection, globals: &Globals, size: u32) -> Self {
-        let mut this = Self {
+        Self {
             loaded_theme: None,
+            theme_name: None,
+            tried: None,
             size,
             scaled_size: size,
             surface: globals.compositor.create_surface(&globals.qh, ()),
             shm: globals.shm.clone(),
             connection: connection.clone(),
-        };
-        this.set_theme_internal(None);
-        this
+        }
     }
 
-    fn set_theme_internal(&mut self, theme_name: Option<String>) {
-        if let Some(loaded_theme) = self.loaded_theme.as_ref()
-            && loaded_theme.name == theme_name
-            && loaded_theme.scaled_size == self.scaled_size
-        {
+    /// Loads the theme wanted at the size wanted, unless it's loaded or
+    /// failed to.
+    fn load_theme(&mut self) {
+        let theme_name = self.theme_name.clone();
+        let wanted = Some((theme_name.clone(), self.scaled_size));
+        if self.tried == wanted {
             return;
         }
+        self.tried = wanted;
         let result = if let Some(theme_name) = theme_name.as_ref() {
             CursorTheme::load_from_name(
                 &self.connection,
@@ -68,27 +77,19 @@ impl Cursor {
             self.loaded_theme = Some(LoadedTheme {
                 theme,
                 name: theme_name,
-                scaled_size: self.scaled_size,
             });
         }
     }
 
+    /// The desktop's theme: loaded when a cursor is next drawn from it.
     pub fn set_theme(&mut self, theme_name: String) {
-        self.set_theme_internal(Some(theme_name));
+        self.theme_name = Some(theme_name);
     }
 
-    fn set_scaled_size(&mut self, scaled_size: u32) {
-        self.scaled_size = scaled_size;
-        let theme_name = self
-            .loaded_theme
-            .as_ref()
-            .and_then(|loaded_theme| loaded_theme.name.clone());
-        self.set_theme_internal(theme_name);
-    }
-
+    /// The desktop's cursor size: loaded when a cursor is next drawn.
     pub fn set_size(&mut self, size: u32) {
         self.size = size;
-        self.set_scaled_size(size);
+        self.scaled_size = size;
     }
 
     pub fn set_icon(
@@ -98,7 +99,8 @@ impl Cursor {
         cursor_icon_names: &[&str],
         scale: i32,
     ) {
-        self.set_scaled_size(self.size * scale as u32);
+        self.scaled_size = self.size * scale as u32;
+        self.load_theme();
 
         let Some(loaded_theme) = &mut self.loaded_theme else {
             log::warn!("Wayland: Unable to load cursor themes");
