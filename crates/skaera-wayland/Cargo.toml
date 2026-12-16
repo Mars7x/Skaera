@@ -25,7 +25,7 @@ async-task = "4.7"
 calloop = "0.13.0"
 calloop-wayland-source = "0.3.0"
 filedescriptor = "0.8.2"
-flume = "0.11"
+flume = { version = "0.11", default-features = false }
 futures = "0.3"
 kbvm = { path = "../../vendor/kbvm", features = ["compose"] }
 libc = "0.2"
