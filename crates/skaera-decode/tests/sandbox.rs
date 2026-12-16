@@ -83,6 +83,10 @@ fn main() {
             a_worker_out_of_memory_is_replaced,
         ),
         (
+            "replies_get_through_with_descriptors_in_flight",
+            replies_get_through_with_descriptors_in_flight,
+        ),
+        (
             "many_threads_share_the_workers",
             many_threads_share_the_workers,
         ),
@@ -364,6 +368,38 @@ fn a_worker_out_of_memory_is_replaced() {
     assert!(matches!(error, DecodeError::Sandbox(_)), "{error:?}");
     assert!(started.elapsed() < TIMEOUT / 2, "{:?}", started.elapsed());
     still_decodes();
+}
+
+/// Linux holds a process sending descriptors over a Unix socket to its
+/// `RLIMIT_NOFILE` in descriptors in flight, counted across all of its
+/// user's processes. A desktop always has some in flight (the compositor's
+/// buffers, PipeWire), and at a limit of 4 every worker's reply failed
+/// with `ETOOMANYREFS`. Here this test puts a hundred in flight itself.
+fn replies_get_through_with_descriptors_in_flight() {
+    use rustix::{
+        fd::AsFd,
+        net::{
+            AddressFamily, SendAncillaryBuffer, SendAncillaryMessage, SendFlags, SocketFlags,
+            SocketType,
+        },
+    };
+    let (ours, theirs) = rustix::net::socketpair(
+        AddressFamily::UNIX,
+        SocketType::SEQPACKET,
+        SocketFlags::CLOEXEC,
+        None,
+    )
+    .unwrap();
+    let fds = vec![theirs.as_fd(); 100];
+    let mut space = vec![std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(100))];
+    let mut control = SendAncillaryBuffer::new(&mut space);
+    assert!(control.push(SendAncillaryMessage::ScmRights(&fds)));
+    rustix::net::sendmsg(&ours, &[std::io::IoSlice::new(b"x")], &mut control, SendFlags::empty())
+        .unwrap();
+    // Unread: they stay in flight until the pair is closed.
+    let big = png(&photo(300, 200), None);
+    sandbox::decode_image(&big, DecodeTarget::ORIGINAL).unwrap();
+    drop((ours, theirs));
 }
 
 fn many_threads_share_the_workers() {

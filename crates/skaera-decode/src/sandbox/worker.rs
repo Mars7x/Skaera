@@ -17,6 +17,8 @@ use std::{
 /// Exit codes, for the app's log.
 const CONFINEMENT_FAILED: i32 = 70;
 const NOT_A_WORKER: i32 = 71;
+/// A reply couldn't be sent, nor an error saying why.
+const SEND_FAILED: i32 = 72;
 
 /// Runs a worker; returns its exit code.
 pub(super) fn run(mut args: impl Iterator<Item = OsString>) -> i32 {
@@ -132,8 +134,19 @@ pub(super) fn run(mut args: impl Iterator<Item = OsString>) -> i32 {
                 protocol::send(socket, &[&Response::Tested { errno }.encode()], None)
             }
         };
-        if sent.is_err() {
-            return 0;
+        match sent {
+            Ok(()) => {}
+            // The app has gone, or is done with this worker.
+            Err(rustix::io::Errno::PIPE | rustix::io::Errno::CONNRESET) => return 0,
+            // Anything else (`ETOOMANYREFS`, with too many descriptors in
+            // flight) is told to the app, so the request fails saying why
+            // rather than the worker vanishing; it carries on.
+            Err(error) => {
+                let error = DecodeError::Sandbox(format!("couldn't send the reply: {error}"));
+                if respond_failed(socket, &error).is_err() {
+                    return SEND_FAILED;
+                }
+            }
         }
         // Once no picture has come for a second, hand the decoders' freed
         // buffers (a full-size photo, and its 16-bit copy for scaling) back
