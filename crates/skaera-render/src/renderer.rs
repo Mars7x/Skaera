@@ -1287,6 +1287,7 @@ impl BladeRenderer {
         );
 
         profiling::scope!("render pass");
+        let mut paths_drawn = false;
         for batch in scene.batches() {
             match batch {
                 PrimitiveBatch::Quads(quads) => {
@@ -1324,6 +1325,7 @@ impl BladeRenderer {
                     };
                     drop(pass);
                     let textures = self.draw_paths_to_intermediate(paths, &area);
+                    paths_drawn = true;
                     pass = self.command_encoder.render(
                         "main",
                         gpu::RenderTargetSet {
@@ -1542,6 +1544,14 @@ impl BladeRenderer {
 
         self.wait_for_gpu();
         self.backdrop_textures.after_frame(&self.gpu);
+        // Likewise the path textures, once a frame draws no paths: the
+        // frames that did are done, so they go at once rather than at the
+        // next frame, which an idle window may not draw for a long time.
+        if !paths_drawn && let Some(textures) = self.path_textures.take() {
+            let mut unused = Retired::default();
+            textures.retire(&mut unused);
+            unused.destroy(&self.gpu);
+        }
         // The compositor gets the image once the GPU has finished it.
         // With the drawing's sync file attached to the dma-buf, the
         // compositor waits for that itself; otherwise (shm frames, older
