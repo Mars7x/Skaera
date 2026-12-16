@@ -136,6 +136,31 @@ Wayland's dma-buf formats, so a trait there would only add a layer.
    into `PlatformInput`, the window hit-tests mouse events against the frame's
    hitboxes and dispatches keys through the key-dispatch tree.
 
+Only what changed is sent on: the renderer compares the frame's primitives
+with the last frame's and the window damages only those rectangles
+(`BladeRenderer::take_damage`), and the accessibility tree goes to the
+screen reader as the nodes that changed (`A11yUpdate`).
+
+### Caching views
+
+By default every frame renders every view. A view that is big and changes
+rarely (a page, a sidebar, a long list) can be drawn from its last frame
+instead, until it or an entity it read calls `notify`:
+
+```rust
+.content(AnyView::from(self.library_page.clone()).cached(
+    StyleRefinement::default().size_full(),
+))
+```
+
+The style is the view's box, since its contents aren't laid out when it's
+reused. A reused view keeps its hitboxes, key handlers, focus and
+accessibility nodes (`Window::reuse_prepaint`/`reuse_paint`).
+`Window::refresh` draws every view afresh, and so does the first frame
+after a screen reader starts. Cache whole pages, not small parts: each
+cached view keeps its last frame's state, and a caret blink or a hover only
+re-renders the view it happens in.
+
 ## Contexts
 
 - `App`: the whole app's state, globals and services.
