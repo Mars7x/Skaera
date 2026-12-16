@@ -35,6 +35,16 @@ smallvec = { version = "1.6", features = ["union"] }
 thiserror = "2.0.12"
 usvg = { version = "0.45.0", default-features = false }
 
+[features]
+# The sandbox's test hooks (`sandbox::testing`): requests that make a
+# worker try what it mustn't, crash, hang or answer wrongly. Never for an
+# app's build; this crate's own tests turn it on below.
+test-ops = []
+
+[dev-dependencies]
+# This crate again, with its test hooks, for `tests/sandbox.rs`.
+skaera-decode = { path = ".", features = ["test-ops"] }
+
 # Runs its own `main`, which calls `sandbox::dispatch()` first as an app
 # does, so the test binary can be its own decode worker.
 [[test]]

@@ -59,11 +59,14 @@ pub(super) enum Kind {
     Decode(DecodeTarget),
     Probe,
     /// For the policy tests: try something the sandbox should deny, or
-    /// misbehave, and report.
+    /// misbehave, and report. Only built for tests (`test-ops`, which this
+    /// crate's own tests turn on): an app's workers don't know them.
+    #[cfg(any(test, feature = "test-ops"))]
     Test(TestOp),
 }
 
 /// What a test request makes a worker do.
+#[cfg(any(test, feature = "test-ops"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum TestOp {
@@ -96,6 +99,7 @@ pub enum TestOp {
     WrongReply = 0x7c,
 }
 
+#[cfg(any(test, feature = "test-ops"))]
 impl TestOp {
     fn from_u8(value: u8) -> Option<Self> {
         use TestOp::*;
@@ -141,6 +145,7 @@ impl Request {
                 cover,
             }) => (1, 1, cover as u8, width, height),
             Kind::Probe => (2, 0, 0, 0, 0),
+            #[cfg(any(test, feature = "test-ops"))]
             Kind::Test(op) => (op as u8, 0, 0, 0, 0),
         };
         out[4] = kind;
@@ -170,7 +175,10 @@ impl Request {
                 _ => return None,
             }),
             2 => Kind::Probe,
+            #[cfg(any(test, feature = "test-ops"))]
             op => Kind::Test(TestOp::from_u8(op)?),
+            #[cfg(not(any(test, feature = "test-ops")))]
+            _ => return None,
         };
         Some(Self {
             kind,

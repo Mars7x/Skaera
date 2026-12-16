@@ -244,7 +244,9 @@ pub fn source_of(path: &std::path::Path) -> String {
 }
 
 /// Hooks for the sandbox's own tests: make a worker try what it mustn't,
-/// or misbehave. Not for apps.
+/// or misbehave. Not for apps: only built with the `test-ops` feature,
+/// which this crate's tests turn on.
+#[cfg(any(test, feature = "test-ops"))]
 #[doc(hidden)]
 pub mod testing {
     pub use super::protocol::TestOp;

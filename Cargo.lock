@@ -2710,6 +2710,7 @@ dependencies = [
  "rustc-hash 2.1.1",
  "rustix",
  "seccompiler",
+ "skaera-decode",
  "smallvec",
  "thiserror 2.0.21",
  "usvg",
