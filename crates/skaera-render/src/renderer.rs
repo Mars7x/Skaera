@@ -16,8 +16,7 @@ use skaera_core::{
 };
 use std::rc::Rc;
 use std::sync::Arc;
-
-const MAX_FRAME_TIME_MS: u32 = 10000;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -579,6 +578,8 @@ pub struct BladeRenderer {
     /// then opaque) before its first frame takes one set.
     pipelines: Option<Rc<BladePipelines>>,
     pipeline_cache: Rc<PipelineCache>,
+    /// The context's: set once the GPU is lost.
+    lost: Arc<AtomicBool>,
     instance_belt: BufferBelt,
     atlas: Arc<BladeAtlas>,
     atlas_sampler: gpu::Sampler,
@@ -680,6 +681,7 @@ impl BladeRenderer {
             last_sync_point: None,
             pipelines: None,
             pipeline_cache: context.pipelines.clone(),
+            lost: Arc::clone(&context.lost),
             instance_belt,
             atlas,
             atlas_sampler,
@@ -811,25 +813,20 @@ impl BladeRenderer {
         }
     }
 
+    /// Waits for the frame submitted last, unless the GPU is lost
+    /// (`context::wait_for_gpu`).
     fn wait_for_gpu(&mut self) {
-        if let Some(last_sp) = self.last_sync_point.take()
-            && !self.gpu.wait_for(&last_sp, MAX_FRAME_TIME_MS)
-        {
-            log::error!("GPU hung");
-            if self.gpu.device_information().driver_name == "radv" {
-                log::error!(
-                    "there's a known bug with amdgpu/radv, try setting SKAERA_PATH_SAMPLE_COUNT=0 as a workaround"
-                );
-                log::error!(
-                    "if that helps you're running into https://github.com/zed-industries/zed/issues/26143"
-                );
-            }
-            log::error!(
-                "your device information is: {:?}",
-                self.gpu.device_information()
-            );
-            while !self.gpu.wait_for(&last_sp, MAX_FRAME_TIME_MS) {}
+        if let Some(last_sp) = self.last_sync_point.take() {
+            super::context::wait_for_gpu(&self.gpu, &last_sp, &self.lost);
         }
+    }
+
+    /// Whether the GPU was lost, or hung for longer than ten seconds:
+    /// from then on `draw` draws nothing (there's no frame to take), and
+    /// the window needs a renderer on a new [`BladeContext`] to draw
+    /// again. The same for every renderer on one context.
+    pub fn device_lost(&self) -> bool {
+        self.lost.load(Ordering::Relaxed)
     }
 
     pub fn update_drawable_size(&mut self, size: Size<DevicePixels>) {
@@ -1201,6 +1198,10 @@ impl BladeRenderer {
     }
 
     pub fn draw(&mut self, scene: &Scene) {
+        // A lost GPU draws nothing (`device_lost`).
+        if self.device_lost() {
+            return;
+        }
         // An image the compositor isn't holding; with none, the
         // frame waits for the next request.
         let Some(index) = self.surface.acquire() else {
@@ -1526,7 +1527,7 @@ impl BladeRenderer {
         // compositor waits for that itself; otherwise (shm frames, older
         // kernels) the CPU waits here.
         if fence.is_some_and(|fence| self.surface.attach_fence(index, fence))
-            || self.gpu.wait_for(&sync_point, MAX_FRAME_TIME_MS)
+            || super::context::wait_for_gpu(&self.gpu, &sync_point, &self.lost)
         {
             self.surface.finish(index);
         }

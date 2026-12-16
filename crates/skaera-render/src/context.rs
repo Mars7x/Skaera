@@ -2,11 +2,16 @@ use anyhow::Context as _;
 use blade_graphics as gpu;
 use skaera_core::platform::ResultExt;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 pub struct BladeContext {
     pub(super) gpu: Arc<gpu::Context>,
     /// The pipelines, shared by every window drawn with this context.
     pub(super) pipelines: std::rc::Rc<super::renderer::PipelineCache>,
+    /// Set once the GPU is lost (or hung past `GPU_HANG_TIMEOUT`), for
+    /// every window drawn with this context.
+    pub(super) lost: Arc<AtomicBool>,
 }
 
 impl BladeContext {
@@ -41,6 +46,7 @@ impl BladeContext {
         Ok(Self {
             gpu,
             pipelines: Default::default(),
+            lost: Default::default(),
         })
     }
 
@@ -48,6 +54,74 @@ impl BladeContext {
     pub fn supports_dma_buf(&self) -> bool {
         self.gpu.supports_dma_buf()
     }
+
+    /// Whether the GPU was lost (or hung for longer than ten seconds):
+    /// nothing is drawn with this context any more, and a new one is
+    /// needed to draw again.
+    pub fn device_lost(&self) -> bool {
+        self.lost.load(Ordering::Relaxed)
+    }
+}
+
+/// How long the CPU waits for the GPU to reach a sync point before the
+/// GPU is taken as lost.
+const GPU_HANG_TIMEOUT: Duration = Duration::from_secs(10);
+/// A wait is made in slices this long, so a hang is reported early.
+const WAIT_SLICE_MS: u32 = 500;
+
+/// Waits until the GPU has reached `sync_point`. False when it can't: the
+/// device is lost (Blade's `wait_for` is false at once on an error, as
+/// well as on a timeout), or it hasn't got there within
+/// `GPU_HANG_TIMEOUT`. Either way `lost` is set, and from then on this
+/// returns false without waiting.
+pub(super) fn wait_for_gpu(
+    gpu: &gpu::Context,
+    sync_point: &gpu::SyncPoint,
+    lost: &AtomicBool,
+) -> bool {
+    if lost.load(Ordering::Relaxed) {
+        return false;
+    }
+    let started = Instant::now();
+    let mut reported = false;
+    loop {
+        let slice = Instant::now();
+        if gpu.wait_for(sync_point, WAIT_SLICE_MS) {
+            return true;
+        }
+        // A timeout takes the whole slice; an error (the device lost)
+        // comes back at once.
+        if slice.elapsed() < Duration::from_millis(u64::from(WAIT_SLICE_MS / 2)) {
+            log::error!("GPU lost: nothing more is drawn");
+            lost.store(true, Ordering::Relaxed);
+            return false;
+        }
+        if !reported {
+            reported = true;
+            report_hang(gpu);
+        }
+        if started.elapsed() >= GPU_HANG_TIMEOUT {
+            log::error!(
+                "GPU hung for {} s: taken as lost, nothing more is drawn",
+                GPU_HANG_TIMEOUT.as_secs()
+            );
+            lost.store(true, Ordering::Relaxed);
+            return false;
+        }
+    }
+}
+
+fn report_hang(gpu: &gpu::Context) {
+    log::error!("GPU not responding");
+    if gpu.device_information().driver_name == "radv" {
+        log::error!(
+            "there's a known bug with amdgpu/radv, try setting SKAERA_PATH_SAMPLE_COUNT=0 as a workaround"
+        );
+        log::error!(
+            "if that helps you're running into https://github.com/zed-industries/zed/issues/26143"
+        );
+    }
+    log::error!("your device information is: {:?}", gpu.device_information());
 }
 
 fn parse_pci_id(id: &str) -> anyhow::Result<u32> {
