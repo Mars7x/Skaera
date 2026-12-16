@@ -711,10 +711,7 @@ impl BladeRenderer {
             OutputColour::Hdr { white, headroom } => (1, white, headroom),
         };
         GlobalParams {
-            viewport_size: [
-                self.surface_config.size.width as f32,
-                self.surface_config.size.height as f32,
-            ],
+            viewport_size: self.target_size(),
             premultiplied_alpha: match self.surface.info().alpha {
                 gpu::AlphaMode::Ignored | gpu::AlphaMode::PostMultiplied => 0,
                 gpu::AlphaMode::PreMultiplied => 1,
@@ -724,6 +721,14 @@ impl BladeRenderer {
             output_headroom,
             pad: [0; 2],
         }
+    }
+
+    /// The size the frame's target is drawn at: the images' (which may
+    /// be bigger than the window, `Frames::image_size`), as a render
+    /// pass's viewport covers its whole target.
+    fn target_size(&self) -> [f32; 2] {
+        let (width, height) = self.surface.image_size();
+        [width as f32, height as f32]
     }
 
     /// Whether this window's frames can be HDR (16-bit float): the GPU
@@ -762,9 +767,9 @@ impl BladeRenderer {
         self.recreate_hdr_scene();
     }
 
-    /// HDR's scene target, at the frames' size, or none in SDR.
+    /// HDR's scene target, at the images' size, or none in SDR.
     fn recreate_hdr_scene(&mut self) {
-        let size = self.surface_config.size;
+        let (width, height) = self.surface.image_size();
         if let Some((texture, view)) = self.hdr_scene.take() {
             self.gpu.destroy_texture_view(view);
             self.gpu.destroy_texture(texture);
@@ -773,8 +778,8 @@ impl BladeRenderer {
             self.hdr_scene = Some(create_path_intermediate_texture(
                 &self.gpu,
                 self.surface.info().format,
-                size.width,
-                size.height,
+                width,
+                height,
             ));
         }
     }
@@ -807,15 +812,23 @@ impl BladeRenderer {
         };
 
         if always_resize || gpu_size != self.surface_config.size {
-            self.wait_for_gpu();
             self.surface_config.size = gpu_size;
-            self.reconfigure();
-            self.recreate_hdr_scene();
+            // Within the images' size step, the images are kept, and so is
+            // everything made at their size: no waiting for the GPU, and
+            // nothing made again, at each step of an interactive resize.
+            if self.reconfigure() {
+                self.recreate_hdr_scene();
+            }
         }
     }
 
-    fn reconfigure(&mut self) {
-        self.surface.reconfigure(self.surface_config);
+    /// Hands the frames the new configuration, waiting for the GPU first
+    /// if that makes new images. Returns whether it did.
+    fn reconfigure(&mut self) -> bool {
+        if self.surface.will_remake(self.surface_config) {
+            self.wait_for_gpu();
+        }
+        self.surface.reconfigure(self.surface_config)
     }
 
     /// The frame drawn last, to attach; the compositor holds it from
@@ -837,7 +850,6 @@ impl BladeRenderer {
 
     pub fn update_transparency(&mut self, transparent: bool) {
         if transparent != self.surface_config.transparent {
-            self.wait_for_gpu();
             self.surface_config.transparent = transparent;
             self.reconfigure();
             self.pipelines = None;
@@ -1905,6 +1917,33 @@ mod tests {
             },
         )
         .ok()
+    }
+
+    #[test]
+    fn a_resize_within_the_images_draws_at_the_new_size_into_the_same_ones() {
+        let Some(mut renderer) = renderer() else {
+            eprintln!("no GPU: skipped");
+            return;
+        };
+        let scene = Scene::default();
+        renderer.draw(&scene);
+        let drawn = renderer.take_drawn().unwrap();
+        assert_eq!(renderer.frames().pixels(drawn.index).unwrap().len(), 300 * 200 * 4);
+        let texture = renderer.frames().frame(0).texture();
+        renderer.update_drawable_size(size(DevicePixels(301), DevicePixels(250)));
+        assert_eq!(renderer.frames().size(), (301, 250));
+        assert_eq!(renderer.frames().image_size(), (384, 256));
+        assert!(renderer.frames().frame(0).texture() == texture);
+        renderer.draw(&scene);
+        let next = renderer.take_drawn().unwrap();
+        assert_ne!(next.generation, drawn.generation);
+        assert_eq!(renderer.frames().pixels(next.index).unwrap().len(), 301 * 250 * 4);
+        // Past the step: new images.
+        renderer.update_drawable_size(size(DevicePixels(400), DevicePixels(250)));
+        assert_eq!(renderer.frames().image_size(), (512, 256));
+        renderer.draw(&scene);
+        assert!(renderer.take_drawn().is_some());
+        renderer.destroy();
     }
 
     #[test]
