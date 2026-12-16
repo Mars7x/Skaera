@@ -36,6 +36,10 @@ struct Files {
     sorted: Option<(usize, SortOrder)>,
     /// Whether presses on items are the view's.
     presses: bool,
+    /// Whether the view is told of selection changes.
+    selects: bool,
+    /// Keys that went on past the view.
+    passed: Rc<RefCell<Vec<String>>>,
 }
 
 const ROW: f32 = 40.;
@@ -61,6 +65,8 @@ impl Files {
             activated: Vec::new(),
             sorted: Some((0, SortOrder::Ascending)),
             presses: true,
+            selects: true,
+            passed: Rc::default(),
         }
     }
 
@@ -101,6 +107,7 @@ impl Render for Files {
             files.selection.apply(change, &files.keys);
             cx.notify();
         });
+
         let me = cx.entity().downgrade();
         let on_activate = move |index: usize, _: &mut Window, cx: &mut skaera::App| {
             me.update(cx, |files, cx| {
@@ -120,15 +127,22 @@ impl Render for Files {
         });
         let cursor = self.selection.cursor_index(&self.keys);
         let view = match self.shown {
-            Shown::List => ListView::new("files", &self.scroll, count, ROW, item)
-                .label("Files")
-                .mode(SelectionMode::Multiple)
-                .cursor(cursor)
-                .focus(&self.focus)
-                .names(move |at| names[at].clone())
-                .on_select(on_select)
-                .on_activate(on_activate)
-                .build(&style, window, cx),
+            Shown::List => {
+                let list = ListView::new("files", &self.scroll, count, ROW, item)
+                    .label("Files")
+                    .mode(SelectionMode::Multiple)
+                    .cursor(cursor)
+                    .has_selection(!self.selection.is_empty())
+                    .focus(&self.focus)
+                    .names(move |at| names[at].clone())
+                    .on_activate(on_activate);
+                let list = if self.selects {
+                    list.on_select(on_select)
+                } else {
+                    list
+                };
+                list.build(&style, window, cx)
+            }
             Shown::Grid => GridView::new(
                 "files",
                 &self.scroll,
@@ -139,6 +153,7 @@ impl Render for Files {
             .label("Files")
             .mode(SelectionMode::Multiple)
             .cursor(cursor)
+            .has_selection(!self.selection.is_empty())
             .focus(&self.focus)
             .names(move |at| names[at].clone())
             .on_select(on_select)
@@ -159,6 +174,7 @@ impl Render for Files {
             .label("Files")
             .mode(SelectionMode::Multiple)
             .cursor(cursor)
+            .has_selection(!self.selection.is_empty())
             .focus(&self.focus)
             .sorted(self.sorted)
             .on_sort(move |column, window, cx| on_sort(&column, window, cx))
@@ -167,7 +183,13 @@ impl Render for Files {
             .build(&style, window, cx),
         };
         let base = self.scroll.0.borrow().base_handle.clone();
-        div().size_full().child(
+        let passed = self.passed.clone();
+        div()
+            .size_full()
+            .on_key_down(move |event, _, _| {
+                passed.borrow_mut().push(event.keystroke.key.clone());
+            })
+            .child(
             ScrolledWindow::new("area", &base, &self.bar)
                 .list(view)
                 .build(&style),
@@ -462,6 +484,37 @@ fn an_app_can_keep_item_presses_and_escape_lets_go_of_a_band(cx: &mut TestAppCon
 }
 
 // The keyboard.
+
+/// Escape clears a selection, and with nothing selected goes on past the
+/// view (back, a dialog closing).
+#[skaera::test]
+fn escape_goes_on_with_nothing_selected(cx: &mut TestAppContext) {
+    let (files, window) = open(cx, Shown::List, 40, false);
+    files.update_in(window, |files, window, _| files.focus.focus(window));
+    let passed = files.read_with(window, |files, _| files.passed.clone());
+    window.simulate_keystrokes("escape");
+    assert_eq!(*passed.borrow(), ["escape"]);
+    window.simulate_keystrokes("down");
+    assert_eq!(chosen(window, &files), [0]);
+    passed.borrow_mut().clear();
+    window.simulate_keystrokes("escape");
+    assert!(chosen(window, &files).is_empty());
+    assert!(passed.borrow().is_empty(), "clearing took it");
+}
+
+/// A view no one hears selections from lets the arrows and Space go on.
+#[skaera::test]
+fn keys_go_on_past_a_view_without_on_select(cx: &mut TestAppContext) {
+    let (files, window) = open(cx, Shown::List, 40, false);
+    files.update_in(window, |files, window, cx| {
+        files.selects = false;
+        files.focus.focus(window);
+        cx.notify();
+    });
+    let passed = files.read_with(window, |files, _| files.passed.clone());
+    window.simulate_keystrokes("down space");
+    assert!(passed.borrow().iter().any(|key| key == "down"), "{:?}", passed.borrow());
+}
 
 #[skaera::test]
 fn the_keyboard_moves_selects_and_activates(cx: &mut TestAppContext) {

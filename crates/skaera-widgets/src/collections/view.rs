@@ -316,6 +316,8 @@ pub(crate) struct Config {
     pub windowing: Windowing,
     pub mode: SelectionMode,
     pub cursor: Option<usize>,
+    /// Whether anything is selected: Escape clears it, or goes on.
+    pub has_selection: bool,
     pub focus: Option<FocusHandle>,
     pub ring: Option<Ring>,
     pub label: Option<SharedString>,
@@ -358,6 +360,7 @@ impl Config {
             windowing,
             mode: SelectionMode::Single,
             cursor: None,
+            has_selection: false,
             focus: None,
             ring: None,
             label: None,
@@ -737,7 +740,17 @@ fn keyboard<E: InteractiveElement + 'static>(element: E, config: &Rc<Config>, st
             columns: config.layout.columns.max(1),
             page_rows: page_rows(&config),
         };
-        match key_action(keystroke, config.cursor, shape, config.mode) {
+        let action = key_action(
+            keystroke,
+            config.cursor,
+            shape,
+            config.mode,
+            config.has_selection,
+        );
+        match action {
+            // With no one to tell, the key goes on (the arrows to the
+            // focus's next stop, Escape back).
+            Some(KeyAction::Select(_)) if config.on_select.is_none() => {}
             Some(KeyAction::Select(change)) => {
                 cx.stop_propagation();
                 state.borrow_mut().typing.clear();

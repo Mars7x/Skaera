@@ -342,8 +342,9 @@ a controller's d-pad.
   `crates/skaera-core/src/input/spatial.rs`). A widget with its own arrows
   (a list, a toggle group, a menu) uses them first and passes on what it
   doesn't take.
-- **Escape goes back**, closes what's open, or empties a field first. Alt+Left
-  and the mouse's back button go back too. Skiff also leaves a game's page
+- **Escape goes back**, closes what's open, or empties a field or clears a
+  list's selection first (`has_selection`: with nothing selected it goes
+  on). Alt+Left and the mouse's back button go back too. Skiff also leaves a game's page
   or a profile with Backspace.
 - **Enter and Space** activate the focused control. A destructive dialog
   never starts with Enter on its destructive answer.
