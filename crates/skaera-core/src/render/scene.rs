@@ -63,7 +63,7 @@ impl Scene {
     }
 
     pub(crate) fn insert_primitive(&mut self, primitive: impl Into<Primitive>) {
-        let mut primitive = primitive.into();
+        let primitive = primitive.into();
         let clipped_bounds = primitive
             .bounds()
             .intersect(&primitive.content_mask().bounds);
@@ -77,49 +77,86 @@ impl Scene {
             .last()
             .copied()
             .unwrap_or_else(|| self.primitive_bounds.insert(clipped_bounds));
-        match &mut primitive {
-            Primitive::Shadow(shadow) => {
+        // Kept once, in its kind's list; the paint operation says where,
+        // for `replay` to take it from there next frame.
+        let (kind, index) = match primitive {
+            Primitive::Shadow(mut shadow) => {
                 shadow.order = order;
-                self.shadows.push(shadow.clone());
+                self.shadows.push(shadow);
+                (PrimitiveKind::Shadow, self.shadows.len())
             }
-            Primitive::Quad(quad) => {
+            Primitive::Quad(mut quad) => {
                 quad.order = order;
-                self.quads.push(quad.clone());
+                self.quads.push(quad);
+                (PrimitiveKind::Quad, self.quads.len())
             }
-            Primitive::Path(path) => {
+            Primitive::Path(mut path) => {
                 path.order = order;
                 path.id = PathId(self.paths.len());
-                self.paths.push(path.clone());
+                self.paths.push(path);
+                (PrimitiveKind::Path, self.paths.len())
             }
-            Primitive::Underline(underline) => {
+            Primitive::Underline(mut underline) => {
                 underline.order = order;
-                self.underlines.push(underline.clone());
+                self.underlines.push(underline);
+                (PrimitiveKind::Underline, self.underlines.len())
             }
-            Primitive::MonochromeSprite(sprite) => {
+            Primitive::MonochromeSprite(mut sprite) => {
                 sprite.order = order;
-                self.monochrome_sprites.push(sprite.clone());
+                self.monochrome_sprites.push(sprite);
+                (
+                    PrimitiveKind::MonochromeSprite,
+                    self.monochrome_sprites.len(),
+                )
             }
-            Primitive::PolychromeSprite(sprite) => {
+            Primitive::PolychromeSprite(mut sprite) => {
                 sprite.order = order;
-                self.polychrome_sprites.push(sprite.clone());
+                self.polychrome_sprites.push(sprite);
+                (
+                    PrimitiveKind::PolychromeSprite,
+                    self.polychrome_sprites.len(),
+                )
             }
-            Primitive::Surface(surface) => {
+            Primitive::Surface(mut surface) => {
                 surface.order = order;
-                self.surfaces.push(surface.clone());
+                self.surfaces.push(surface);
+                (PrimitiveKind::Surface, self.surfaces.len())
             }
-            Primitive::Backdrop(backdrop) => {
+            Primitive::Backdrop(mut backdrop) => {
                 backdrop.order = order;
-                self.backdrops.push(backdrop.clone());
+                self.backdrops.push(backdrop);
+                (PrimitiveKind::Backdrop, self.backdrops.len())
             }
-        }
+        };
         self.paint_operations
-            .push(PaintOperation::Primitive(primitive));
+            .push(PaintOperation::Primitive(kind, (index - 1) as u32));
+    }
+
+    /// The primitive a paint operation names: `index` in `kind`'s list.
+    fn primitive(&self, kind: PrimitiveKind, index: u32) -> Primitive {
+        let index = index as usize;
+        match kind {
+            PrimitiveKind::Shadow => Primitive::Shadow(self.shadows[index].clone()),
+            PrimitiveKind::Quad => Primitive::Quad(self.quads[index].clone()),
+            PrimitiveKind::Path => Primitive::Path(self.paths[index].clone()),
+            PrimitiveKind::Underline => Primitive::Underline(self.underlines[index].clone()),
+            PrimitiveKind::MonochromeSprite => {
+                Primitive::MonochromeSprite(self.monochrome_sprites[index].clone())
+            }
+            PrimitiveKind::PolychromeSprite => {
+                Primitive::PolychromeSprite(self.polychrome_sprites[index].clone())
+            }
+            PrimitiveKind::Surface => Primitive::Surface(self.surfaces[index].clone()),
+            PrimitiveKind::Backdrop => Primitive::Backdrop(self.backdrops[index].clone()),
+        }
     }
 
     pub(crate) fn replay(&mut self, range: Range<usize>, prev_scene: &Scene) {
         for operation in &prev_scene.paint_operations[range] {
             match operation {
-                PaintOperation::Primitive(primitive) => self.insert_primitive(primitive.clone()),
+                PaintOperation::Primitive(kind, index) => {
+                    self.insert_primitive(prev_scene.primitive(*kind, *index))
+                }
                 PaintOperation::StartLayer(bounds) => self.push_layer(*bounds),
                 PaintOperation::EndLayer => self.pop_layer(),
             }
@@ -136,16 +173,56 @@ impl Scene {
     }
 
     pub(crate) fn finish(&mut self) {
-        self.shadows.sort_by_key(|shadow| shadow.order);
-        self.quads.sort_by_key(|quad| quad.order);
-        self.paths.sort_by_key(|path| path.order);
-        self.underlines.sort_by_key(|underline| underline.order);
-        self.monochrome_sprites
-            .sort_by_key(|sprite| (sprite.order, sprite.tile.tile_id));
-        self.polychrome_sprites
-            .sort_by_key(|sprite| (sprite.order, sprite.tile.tile_id));
-        self.surfaces.sort_by_key(|surface| surface.order);
-        self.backdrops.sort_by_key(|backdrop| backdrop.order);
+        // Each list is sorted into drawing order, and the paint operations
+        // follow their primitives to where they've moved.
+        let moved = [
+            (
+                PrimitiveKind::Shadow,
+                sort_tracking(&mut self.shadows, |shadow| shadow.order),
+            ),
+            (
+                PrimitiveKind::Quad,
+                sort_tracking(&mut self.quads, |quad| quad.order),
+            ),
+            (
+                PrimitiveKind::Path,
+                sort_tracking(&mut self.paths, |path| path.order),
+            ),
+            (
+                PrimitiveKind::Underline,
+                sort_tracking(&mut self.underlines, |underline| underline.order),
+            ),
+            (
+                PrimitiveKind::MonochromeSprite,
+                sort_tracking(&mut self.monochrome_sprites, |sprite| {
+                    (sprite.order, sprite.tile.tile_id)
+                }),
+            ),
+            (
+                PrimitiveKind::PolychromeSprite,
+                sort_tracking(&mut self.polychrome_sprites, |sprite| {
+                    (sprite.order, sprite.tile.tile_id)
+                }),
+            ),
+            (
+                PrimitiveKind::Surface,
+                sort_tracking(&mut self.surfaces, |surface| surface.order),
+            ),
+            (
+                PrimitiveKind::Backdrop,
+                sort_tracking(&mut self.backdrops, |backdrop| backdrop.order),
+            ),
+        ];
+        if moved.iter().all(|(_, moved)| moved.is_none()) {
+            return;
+        }
+        for operation in &mut self.paint_operations {
+            if let PaintOperation::Primitive(kind, index) = operation
+                && let Some((_, Some(new_of_old))) = moved.iter().find(|(k, _)| k == kind)
+            {
+                *index = new_of_old[*index as usize];
+            }
+        }
     }
 
     /// Other processes' GPU frames painted this frame, for the renderer to
@@ -200,7 +277,8 @@ pub(crate) enum PrimitiveKind {
 }
 
 pub(crate) enum PaintOperation {
-    Primitive(Primitive),
+    /// The primitive at this index in its kind's list.
+    Primitive(PrimitiveKind, u32),
     StartLayer(Bounds<ScaledPixels>),
     EndLayer,
 }
@@ -215,6 +293,36 @@ pub(crate) enum Primitive {
     PolychromeSprite(PolychromeSprite),
     Surface(PaintSurface),
     Backdrop(Backdrop),
+}
+
+/// Sorts `items` stably by `key`, in place; returns where each item went
+/// (its new index, by its old one), or None when none moved.
+fn sort_tracking<T, K: Ord>(items: &mut [T], mut key: impl FnMut(&T) -> K) -> Option<Vec<u32>> {
+    if items.is_sorted_by_key(&mut key) {
+        return None;
+    }
+    let mut old_of_new: Vec<u32> = (0..items.len() as u32).collect();
+    old_of_new.sort_by_key(|&old| key(&items[old as usize]));
+    let mut new_of_old = vec![0; items.len()];
+    for (new, &old) in old_of_new.iter().enumerate() {
+        new_of_old[old as usize] = new as u32;
+    }
+    // Each item moved to its new place by following the permutation's
+    // cycles: no copies.
+    let mut placed = vec![false; items.len()];
+    for start in 0..items.len() {
+        let mut at = start;
+        while !placed[at] {
+            placed[at] = true;
+            let from = old_of_new[at] as usize;
+            if from == start {
+                break;
+            }
+            items.swap(at, from);
+            at = from;
+        }
+    }
+    Some(new_of_old)
 }
 
 /// Scaling about a point, in device pixels: a point `p` is drawn at
@@ -1282,6 +1390,63 @@ mod tests {
             ]
         );
     }
+
+    /// Sorting into drawing order moves each item once, and says where.
+    #[test]
+    fn sorting_tracks_where_each_item_went() {
+        let mut items = vec![(3, 'a'), (1, 'b'), (2, 'c'), (1, 'd'), (0, 'e')];
+        let new_of_old = sort_tracking(&mut items, |item| item.0).unwrap();
+        assert_eq!(items, [(0, 'e'), (1, 'b'), (1, 'd'), (2, 'c'), (3, 'a')]);
+        assert_eq!(new_of_old, [4, 1, 3, 2, 0]);
+        assert_eq!(sort_tracking(&mut items, |item| item.0), None);
+    }
+
+    /// A scene replayed from the last frame's, after that one was sorted
+    /// into drawing order, paints the same primitives, each kept once.
+    #[test]
+    fn a_replayed_scene_paints_the_same_primitives() {
+        let mut scene = Scene::default();
+        scene.insert_primitive(quad(rect(0., 0., 100., 100.)));
+        scene.insert_primitive(quad(rect(50., 50., 100., 100.)));
+        scene.insert_primitive(quad(rect(500., 500., 10., 10.)));
+        scene.insert_primitive(backdrop(rect(0., 0., 20., 20.), 4.));
+        scene.finish();
+        let orders: Vec<_> = scene.quads.iter().map(|quad| quad.order).collect();
+        assert!(orders.is_sorted(), "{orders:?}");
+
+        let mut replayed = Scene::default();
+        replayed.replay(0..scene.len(), &scene);
+        replayed.finish();
+        let bounds = |scene: &Scene| -> Vec<_> {
+            scene
+                .quads
+                .iter()
+                .map(|quad| (quad.order, quad.bounds))
+                .collect()
+        };
+        assert_eq!(bounds(&replayed), bounds(&scene));
+        assert_eq!(replayed.backdrops.len(), 1);
+        assert_eq!(replayed.len(), scene.len());
+        // Each operation names the quad it painted, wherever sorting put it.
+        let named: Vec<_> = scene
+            .paint_operations
+            .iter()
+            .filter_map(|operation| match operation {
+                PaintOperation::Primitive(PrimitiveKind::Quad, index) => {
+                    Some(scene.quads[*index as usize].bounds)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            named,
+            [
+                rect(0., 0., 100., 100.),
+                rect(50., 50., 100., 100.),
+                rect(500., 500., 10., 10.)
+            ]
+        );
+    }
 }
 
 #[cfg(test)]
@@ -1302,7 +1467,10 @@ mod zoom_tests {
         // Inside another zoom: this one first, then that.
         let double = Zoom::about(at(0., 0.), 2.);
         let both = half.then(double);
-        assert_eq!(both.point(at(200., 100.)), double.point(half.point(at(200., 100.))));
+        assert_eq!(
+            both.point(at(200., 100.)),
+            double.point(half.point(at(200., 100.)))
+        );
         assert_eq!(both.factor, 1.);
     }
 }
