@@ -53,7 +53,7 @@ mod prompts;
 #[cfg(test)]
 mod frame_tests;
 
-use self::a11y::A11y;
+use self::a11y::{A11y, A11yActiveFlag, A11yPrepaintIndex};
 use self::a11y::ROOT_NODE_ID;
 use crate::util::atomic_incr_if_not_zero;
 pub use prompts::*;
@@ -799,6 +799,7 @@ pub(crate) struct PrepaintStateIndex {
     dispatch_tree_index: usize,
     accessed_element_states_index: usize,
     line_layout_index: LineLayoutIndex,
+    a11y: A11yPrepaintIndex,
 }
 
 #[derive(Clone, Default)]
@@ -810,6 +811,7 @@ pub(crate) struct PaintIndex {
     accessed_element_states_index: usize,
     tab_handle_index: usize,
     line_layout_index: LineLayoutIndex,
+    a11y_listeners_index: usize,
 }
 
 impl Frame {
@@ -992,10 +994,10 @@ pub struct Window {
     /// Counts the frames drawn, so what holds on to a part of the rendered
     /// frame can tell whether a new one replaced it meanwhile.
     frame_generation: u64,
-    /// The rendered frame's mouse listeners are out being called
-    /// ([`Window::dispatch_mouse_event`]): a frame drawn meanwhile can't
-    /// reuse a cached view's from it.
-    mouse_listeners_out: bool,
+    /// The rendered frame's mouse or accessibility action listeners are out
+    /// being called ([`Window::dispatch_mouse_event`]): a frame drawn
+    /// meanwhile can't reuse a cached view's from it.
+    listeners_out: bool,
     pub(crate) activation_observers: SubscriberSet<(), AnyObserver>,
     pub(crate) focus: Option<FocusId>,
     focus_enabled: bool,
@@ -1129,7 +1131,7 @@ impl Window {
         }
 
         let accessibility_force_disabled = cx.accessibility_force_disabled;
-        let a11y_active_flag = Arc::new(AtomicBool::new(false));
+        let a11y_active_flag = Arc::new(A11yActiveFlag::new(false));
 
         if !accessibility_force_disabled {
             let initial_tree = accesskit::TreeUpdate {
@@ -1410,7 +1412,7 @@ impl Window {
             needs_present,
             refreshing: false,
             frame_generation: 0,
-            mouse_listeners_out: false,
+            listeners_out: false,
             activation_observers: SubscriberSet::new(),
             focus: None,
             focus_enabled: true,
@@ -2490,8 +2492,8 @@ impl Window {
         debug_assert!(self.rendered_entity_stack.is_empty());
         self.invalidator.set_dirty(false);
         self.requested_autoscroll = None;
-        if self.mouse_listeners_out {
-            // Drawn from a mouse listener: the rendered frame's listeners
+        if self.listeners_out {
+            // Drawn from a listener: the rendered frame's listeners
             // aren't there to reuse, so no view is drawn from its cache.
             self.refreshing = true;
         }
@@ -2604,8 +2606,10 @@ impl Window {
         self.tooltip_bounds.take();
 
         self.a11y.sync_active_flag();
-        if self.a11y.is_active() {
-            self.a11y.begin_frame();
+        if self.a11y.is_active() && !self.a11y.begin_frame() {
+            // The last frame had no tree for a cached view to copy its
+            // nodes from: draw every view.
+            self.refreshing = true;
         }
 
         let root_size = self.viewport_size;
@@ -2662,15 +2666,15 @@ impl Window {
 
         if a11y_active_start_of_frame {
             // clear the builder state regardless
-            let tree_update = self.a11y.end_frame();
-
-            if should_send_a11y_update {
+            if let Some(tree_update) = self.a11y.end_frame(should_send_a11y_update) {
                 log::debug!(
                     "Sending a11y tree update: {} nodes",
                     tree_update.nodes.len()
                 );
                 self.platform_window.a11y_tree_update(tree_update);
             }
+        } else {
+            self.a11y.skip_frame();
         }
     }
 
@@ -2815,6 +2819,7 @@ impl Window {
             dispatch_tree_index: self.next_frame.dispatch_tree.len(),
             accessed_element_states_index: self.next_frame.accessed_element_states.len(),
             line_layout_index: self.text_system.layout_index(),
+            a11y: self.a11y.prepaint_index(),
         }
     }
 
@@ -2838,6 +2843,8 @@ impl Window {
         );
         self.text_system
             .reuse_layouts(range.start.line_layout_index..range.end.line_layout_index);
+        self.a11y
+            .reuse_prepaint(range.start.a11y..range.end.a11y, self.focus);
 
         let reused_subtree = self.next_frame.dispatch_tree.reuse_subtree(
             range.start.dispatch_tree_index..range.end.dispatch_tree_index,
@@ -2876,6 +2883,7 @@ impl Window {
             accessed_element_states_index: self.next_frame.accessed_element_states.len(),
             tab_handle_index: self.next_frame.tab_stops.paint_index(),
             line_layout_index: self.text_system.layout_index(),
+            a11y_listeners_index: self.a11y.paint_index(),
         }
     }
 
@@ -2908,6 +2916,8 @@ impl Window {
             &self.rendered_frame.tab_stops.insertion_history
                 [range.start.tab_handle_index..range.end.tab_handle_index],
         );
+        self.a11y
+            .reuse_paint(range.start.a11y_listeners_index..range.end.a11y_listeners_index);
 
         self.text_system
             .reuse_layouts(range.start.line_layout_index..range.end.line_layout_index);
@@ -3128,6 +3138,7 @@ impl Window {
                 .accessed_element_states
                 .truncate(index.accessed_element_states_index);
             self.text_system.truncate_layouts(index.line_layout_index);
+            self.a11y.truncate(&index.a11y);
         }
         result
     }
@@ -4528,7 +4539,7 @@ impl Window {
 
         let mut mouse_listeners = mem::take(&mut self.rendered_frame.mouse_listeners);
         let generation = self.frame_generation;
-        let listeners_out = mem::replace(&mut self.mouse_listeners_out, true);
+        let listeners_out = mem::replace(&mut self.listeners_out, true);
 
         // Capture phase, events bubble from back to front. Handlers for this phase are used for
         // special purposes, such as detecting events outside of a given Bounds.
@@ -4551,7 +4562,7 @@ impl Window {
             }
         }
 
-        self.mouse_listeners_out = listeners_out;
+        self.listeners_out = listeners_out;
         // A listener that drew the window replaced the frame these came
         // from: the new frame has its own, which these mustn't overwrite.
         if self.frame_generation == generation {
@@ -5253,36 +5264,37 @@ impl Window {
         listener: impl FnMut(Option<&accesskit::ActionData>, &mut Window, &mut App) + 'static,
     ) {
         self.a11y
-            .action_listeners
-            .entry(node_id)
-            .or_default()
-            .push((action, Box::new(listener)));
+            .add_action_listener(node_id, action, Box::new(listener));
     }
 
     pub(crate) fn handle_a11y_action(&mut self, request: accesskit::ActionRequest, cx: &mut App) {
-        // Take listeners out temporarily so the closures can borrow Window
-        // mutably, then restore them afterward.
-        if let Some(mut listeners) = self.a11y.action_listeners.remove(&request.target_node) {
+        // Take each listener out while it's called, so it can borrow the
+        // window mutably, and put it back after unless it drew a new frame.
+        let places = self
+            .a11y
+            .action_listeners_for(request.target_node, request.action);
+        if !places.is_empty() {
             let extra_data = request.data.as_ref();
-            let mut matched = false;
-            for (action, listener) in &mut listeners {
-                if *action == request.action {
-                    listener(extra_data, self, cx);
-                    matched = true;
+            for place in places {
+                let Some(mut listener) = self.a11y.take_action_listener(place) else {
+                    continue;
+                };
+                let generation = self.frame_generation;
+                let listeners_out = mem::replace(&mut self.listeners_out, true);
+                listener(extra_data, self, cx);
+                self.listeners_out = listeners_out;
+                if self.frame_generation != generation {
+                    return;
                 }
+                self.a11y.restore_action_listener(place, listener);
             }
-            self.a11y
-                .action_listeners
-                .insert(request.target_node, listeners);
-            if matched {
-                return;
-            }
+            return;
         }
 
         // Fall back to built-in action handling.
         match request.action {
             accesskit::Action::Click => {
-                if let Some(bounds) = self.a11y.node_bounds.get(&request.target_node).copied() {
+                if let Some(bounds) = self.a11y.node_bounds(request.target_node) {
                     let center = bounds.center();
                     let mouse_down = PlatformInput::MouseDown(crate::MouseDownEvent {
                         button: MouseButton::Left,
@@ -5302,7 +5314,7 @@ impl Window {
                 }
             }
             accesskit::Action::Focus => {
-                if let Some(focus_id) = self.a11y.focus_ids.get(&request.target_node).copied()
+                if let Some(focus_id) = self.a11y.focus_id(request.target_node)
                     && let Some(handle) = FocusHandle::for_id(focus_id, &cx.focus_handles)
                 {
                     self.focus(&handle);

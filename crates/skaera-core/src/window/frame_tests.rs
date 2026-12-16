@@ -2,8 +2,11 @@
 //! parts of the last.
 
 use crate::{
-    self as skaera, Context, InteractiveElement, IntoElement, Modifiers, MouseButton,
-    ParentElement, Render, Styled, TestAppContext, Window, div, px,
+    self as skaera, AnyElement, AnyView, App, AppContext as _, AvailableSpace, Bounds, Context,
+    Element, ElementId, Entity, FocusHandle, GlobalElementId, InteractiveElement, IntoElement,
+    LayoutId, Modifiers, MouseButton, ParentElement, Pixels, Render, Role,
+    StatefulInteractiveElement, StyleRefinement, Styled, TestAppContext, VisualTestContext,
+    Window, div, px, size,
 };
 use std::{cell::RefCell, rc::Rc};
 
@@ -51,4 +54,203 @@ fn a_listener_drawing_the_window_keeps_the_new_frames_listeners(cx: &mut TestApp
     // The second press reaches the listener the latest frame made, not
     // the first frame's put back over it.
     assert_eq!(*heard.borrow(), [first, latest]);
+}
+
+/// A button with a name, a focus handle and a screen reader's click.
+fn button(name: &'static str, focus: &FocusHandle, clicks: Rc<RefCell<u32>>) -> AnyElement {
+    div()
+        .id(name)
+        .role(Role::Button)
+        .aria_label(name)
+        .track_focus(focus)
+        .size(px(20.))
+        .on_a11y_action(accesskit::Action::Click, move |_, _, _| {
+            *clicks.borrow_mut() += 1;
+        })
+        .into_any_element()
+}
+
+/// A view drawn from its cache while it doesn't change.
+struct Inner {
+    renders: Rc<RefCell<u32>>,
+    clicks: Rc<RefCell<u32>>,
+    focus: FocusHandle,
+}
+
+impl Render for Inner {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        *self.renders.borrow_mut() += 1;
+        div()
+            .size_full()
+            .child(button("cached", &self.focus, self.clicks.clone()))
+    }
+}
+
+struct Outer {
+    inner: Entity<Inner>,
+}
+
+impl Render for Outer {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let mut style = StyleRefinement::default();
+        style.size.width = Some(px(100.).into());
+        style.size.height = Some(px(100.).into());
+        div()
+            .size_full()
+            .child(AnyView::from(self.inner.clone()).cached(style))
+    }
+}
+
+fn labels(cx: &mut VisualTestContext) -> Vec<String> {
+    let mut labels: Vec<String> = cx
+        .a11y_tree()
+        .iter()
+        .filter_map(|node| node.label().map(str::to_owned))
+        .collect();
+    labels.sort();
+    labels
+}
+
+fn focused_label(cx: &mut VisualTestContext) -> Option<String> {
+    cx.a11y_focused()
+        .and_then(|node| node.label().map(str::to_owned))
+}
+
+#[skaera::test]
+fn a_cached_views_a11y_nodes_stay_when_its_drawn_from_its_cache(cx: &mut TestAppContext) {
+    let renders = Rc::new(RefCell::new(0));
+    let clicks = Rc::new(RefCell::new(0));
+    let (outer, cx) = cx.add_window_view(|_, cx| {
+        let inner = cx.new(|cx| Inner {
+            renders: renders.clone(),
+            clicks: clicks.clone(),
+            focus: cx.focus_handle(),
+        });
+        Outer { inner }
+    });
+    cx.run_until_parked();
+    assert_eq!(labels(cx), ["cached"]);
+
+    // Focus on its button, then the outer view draws again and the inner
+    // from its cache.
+    let focus = outer.read_with(cx, |outer, cx| outer.inner.read(cx).focus.clone());
+    cx.update(|window, cx| {
+        window.focus(&focus);
+        window.draw(cx).clear();
+    });
+    let drawn = *renders.borrow();
+    outer.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    outer.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    assert_eq!(*renders.borrow(), drawn, "drawn from its cache");
+    assert_eq!(labels(cx), ["cached"]);
+    assert_eq!(focused_label(cx).as_deref(), Some("cached"));
+
+    // A screen reader's click still reaches it, and its focus action.
+    let id = cx
+        .a11y_tree_with_ids()
+        .into_iter()
+        .find(|(_, node)| node.label() == Some("cached"))
+        .map(|(id, _)| id)
+        .unwrap();
+    cx.update(|window, cx| {
+        window.blur();
+        for action in [accesskit::Action::Click, accesskit::Action::Focus] {
+            window.handle_a11y_action(
+                accesskit::ActionRequest {
+                    action,
+                    target_tree: accesskit::TreeId::ROOT,
+                    target_node: id,
+                    data: None,
+                },
+                cx,
+            );
+        }
+        assert!(focus.is_focused(window));
+    });
+    assert_eq!(*clicks.borrow(), 1);
+}
+
+/// Prepaints a button, undoes it as a list does to scroll, and prepaints
+/// it again.
+struct Retried {
+    focus: FocusHandle,
+}
+
+impl IntoElement for Retried {
+    type Element = Self;
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl Element for Retried {
+    type RequestLayoutState = ();
+    type PrepaintState = AnyElement;
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (window.request_layout(Default::default(), None, cx), ())
+    }
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let space = size(AvailableSpace::MinContent, AvailableSpace::MinContent);
+        let _ = window.transact(|window| {
+            let mut first = button("retried", &self.focus, Rc::default());
+            first.layout_as_root(space, window, cx);
+            first.prepaint_at(bounds.origin, window, cx);
+            Err::<(), ()>(())
+        });
+        let mut second = button("retried", &self.focus, Rc::default());
+        second.layout_as_root(space, window, cx);
+        second.prepaint_at(bounds.origin, window, cx);
+        second
+    }
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        second: &mut AnyElement,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        second.paint(window, cx);
+    }
+}
+
+struct RetriedView(FocusHandle);
+
+impl Render for RetriedView {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().child(Retried {
+            focus: self.0.clone(),
+        })
+    }
+}
+
+#[skaera::test]
+fn a_prepaint_undone_leaves_no_a11y_nodes(cx: &mut TestAppContext) {
+    let (view, cx) = cx.add_window_view(|_, cx| RetriedView(cx.focus_handle()));
+    cx.run_until_parked();
+    // Focused, so the undone prepaint set the tree's focus too.
+    let focus = view.read_with(cx, |view, _| view.0.clone());
+    cx.update(|window, _| window.focus(&focus));
+    view.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    assert_eq!(labels(cx), ["retried"]);
+    assert_eq!(focused_label(cx).as_deref(), Some("retried"));
 }
