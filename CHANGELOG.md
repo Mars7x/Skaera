@@ -77,8 +77,8 @@ Skaera also no longer depends on:
 - **Monitors:** changes and unplugging are followed while the app runs.
 - **Launching:** windows can be raised with an activation token, and the
   launcher's busy cursor ends when the app is ready.
-- **Desktop settings:** the light or dark style, reduced motion, caret
-  blink and interface font come from the desktop. Links open through the
+- **Desktop settings:** the light or dark style, accent colour, reduced
+  motion and caret blink come from the desktop. Links open through the
   desktop.
 - **HDR:** on an HDR screen, HDR pictures show in HDR while the rest of the
   window stays normal.
@@ -112,7 +112,7 @@ Skaera also no longer depends on:
 - **Fonts:**
   - Text is shaped by cosmic-text, with Inter included as the design font,
     and drawn the way GTK draws it.
-  - The default interface font is the desktop's.
+  - The default interface font is the system's sans-serif.
   - Fallback fonts are honoured, and colour emoji work in any colour emoji
     font.
 - **Wrapping:** lines wrap correctly in every language.
