@@ -1307,19 +1307,52 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for WaylandClientStat
                 version,
             } => match &interface[..] {
                 "wl_seat" => {
+                    // The seat made again: everything made from the old one
+                    // goes with it. The new seat's capabilities bring the
+                    // pointer (with its cursor shape device), keyboard (with
+                    // its text input) and touchscreen back; the clipboards'
+                    // devices are made for it here.
                     if let Some(wl_pointer) = state.wl_pointer.take() {
                         wl_pointer.release();
+                    }
+                    if let Some(device) = state.cursor_shape_device.take() {
+                        device.destroy();
                     }
                     if let Some(wl_keyboard) = state.wl_keyboard.take() {
                         wl_keyboard.release();
                     }
+                    if let Some(text_input) = state.text_input.take() {
+                        text_input.destroy();
+                    }
+                    if let Some(touch) = state.wl_touch.take() {
+                        touch.release();
+                        state.touch.cancel();
+                    }
+                    if let Some(data_device) = state.data_device.take() {
+                        data_device.release();
+                    }
+                    if let Some(primary_selection) = state.primary_selection.take() {
+                        primary_selection.destroy();
+                    }
                     state.wl_seat.release();
-                    state.wl_seat = registry.bind::<wl_seat::WlSeat, _, _>(
+                    let seat = registry.bind::<wl_seat::WlSeat, _, _>(
                         name,
                         wl_seat_version(version),
                         qh,
                         (),
                     );
+                    state.data_device = state
+                        .globals
+                        .data_device_manager
+                        .as_ref()
+                        .map(|manager| manager.get_data_device(&seat, qh, ()));
+                    state.primary_selection = state
+                        .globals
+                        .primary_selection_manager
+                        .as_ref()
+                        .map(|manager| manager.get_device(&seat, qh, ()));
+                    state.globals.seat = seat.clone();
+                    state.wl_seat = seat;
                 }
                 "wl_output" => {
                     let output = registry.bind::<wl_output::WlOutput, _, _>(
@@ -1715,6 +1748,9 @@ impl Dispatch<wl_seat::WlSeat, ()> for WaylandClientStatePtr {
             if capabilities.contains(wl_seat::Capability::Keyboard) {
                 let keyboard = seat.get_keyboard(qh, ());
 
+                if let Some(text_input) = state.text_input.take() {
+                    text_input.destroy();
+                }
                 state.text_input = state
                     .globals
                     .text_input_manager
@@ -1740,6 +1776,9 @@ impl Dispatch<wl_seat::WlSeat, ()> for WaylandClientStatePtr {
             }
             if capabilities.contains(wl_seat::Capability::Pointer) {
                 let pointer = seat.get_pointer(qh, ());
+                if let Some(device) = state.cursor_shape_device.take() {
+                    device.destroy();
+                }
                 state.cursor_shape_device = state
                     .globals
                     .cursor_shape_manager
