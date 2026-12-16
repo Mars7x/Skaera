@@ -982,3 +982,53 @@ fn a_check_box_half_a_pixel_off_is_drawn_on_whole_pixels(cx: &mut TestAppContext
     };
     assert!(whole(check.origin.x) && whole(check.origin.y), "{check:?}");
 }
+
+/// A search waits for a pause in typing, then runs once; emptying the
+/// field runs it at once.
+#[skaera::test]
+fn a_search_waits_for_a_pause_in_typing(cx: &mut TestAppContext) {
+    struct Searching {
+        field: Entity<crate::TextInput>,
+        delay: super::SearchDelay,
+        searched: Vec<String>,
+        _changes: skaera::Subscription,
+    }
+    impl Render for Searching {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().w(px(300.)).h(px(36.)).child(self.field.clone())
+        }
+    }
+    let (view, window) = cx.add_window_view(|_, cx| {
+        let field = cx.new(|cx| crate::TextInput::new("", "Search", cx));
+        let changes = cx.subscribe(&field, |view: &mut Searching, field, event, cx| {
+            if matches!(event, crate::TextInputEvent::Changed) {
+                view.delay.changed(&field, cx, |view, cx| {
+                    let text = view.field.read(cx).text().to_string();
+                    view.searched.push(text);
+                });
+            }
+        });
+        Searching {
+            field,
+            delay: super::SearchDelay::default(),
+            searched: Vec::new(),
+            _changes: changes,
+        }
+    });
+    let field = view.read_with(window, |view, _| view.field.clone());
+    window.update(|window, cx| window.focus(&field.read(cx).focus_handle(cx)));
+    window.run_until_parked();
+    let searched = |window: &mut VisualTestContext| view.read_with(window, |view, _| view.searched.clone());
+    window.simulate_input("c");
+    window.executor().advance_clock(std::time::Duration::from_millis(100));
+    window.simulate_input("e");
+    window.executor().advance_clock(std::time::Duration::from_millis(100));
+    window.run_until_parked();
+    assert!(searched(window).is_empty(), "still typing");
+    window.executor().advance_clock(super::search::SEARCH_DELAY);
+    window.run_until_parked();
+    assert_eq!(searched(window), ["ce"]);
+    window.update(|_, cx| field.update(cx, |field, cx| field.clear(cx)));
+    window.run_until_parked();
+    assert_eq!(searched(window), ["ce", ""]);
+}
