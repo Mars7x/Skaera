@@ -27,6 +27,7 @@ pub(super) fn run(mut args: impl Iterator<Item = OsString>) -> i32 {
     let (Some(memory), Some(parent)) = (memory, parent) else {
         return NOT_A_WORKER;
     };
+    crate::set_memory_limit(memory);
     // SAFETY: fd 0 is only borrowed while this function runs, and nothing
     // else in the process closes it.
     let socket = unsafe { BorrowedFd::borrow_raw(0) };

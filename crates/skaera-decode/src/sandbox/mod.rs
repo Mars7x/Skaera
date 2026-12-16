@@ -13,8 +13,10 @@
 //!   in the app it returns at once and lets workers start.
 //! - [`decode_image`] and [`probe_image`] decode in a worker. Skaera's image
 //!   loader uses them for everything but pictures compiled into the app.
-//! - Without `dispatch` (tests, tools) or with `SKAERA_NO_SANDBOX=1`, they
-//!   decode in-process; without `dispatch`, a warning says so once.
+//! - With `SKAERA_NO_SANDBOX=1` they decode in-process. Without `dispatch`
+//!   they fail with [`DecodeError::Sandbox`] in a release build, rather
+//!   than decode unconfined; in a test or debug build they decode
+//!   in-process, and a warning says so once.
 //!
 //! `docs/sandboxing.md` has the threat model, the system calls allowed, and
 //! how to test it.
@@ -42,7 +44,9 @@ pub(crate) const WORKER_ARG: &str = "--skaera-decode-worker-v1";
 
 static DISPATCHED: AtomicBool = AtomicBool::new(false);
 static LIMITS: Mutex<Option<Limits>> = Mutex::new(None);
-static POOL: OnceLock<Option<Pool>> = OnceLock::new();
+static POOL: OnceLock<Mode> = OnceLock::new();
+/// [`Limits::memory`] by default.
+pub(crate) const DEFAULT_MEMORY: u64 = 2 << 30;
 
 /// Runs this process as a decode worker if it was started as one, and
 /// otherwise returns at once, letting [`decode_image`] start workers.
@@ -81,7 +85,7 @@ impl Default for Limits {
         let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
         Self {
             workers: cores.saturating_sub(1).clamp(1, 4),
-            memory: 2 << 30,
+            memory: DEFAULT_MEMORY,
             timeout: Duration::from_secs(10),
             max_input: 256 << 20,
         }
@@ -95,6 +99,7 @@ pub fn set_limits(limits: Limits) {
         log::warn!("sandbox::set_limits came after the first picture was decoded: ignored");
         return;
     }
+    crate::set_memory_limit(limits.memory);
     *LIMITS.lock() = Some(limits);
 }
 
@@ -102,34 +107,93 @@ fn limits() -> Limits {
     LIMITS.lock().unwrap_or_default()
 }
 
-/// The pool, or `None` to decode in-process.
-fn pool() -> Option<&'static Pool> {
+/// Whether [`dispatch`] has run in this process (as an app, not a worker).
+pub fn dispatched() -> bool {
+    DISPATCHED.load(Ordering::Acquire)
+}
+
+/// Warns if [`dispatch`] hasn't run, for an app's start
+/// (`skaera::Application::new`) to call: its pictures from outside it would
+/// fail in a release build, or decode unconfined in a debug one.
+pub fn warn_unless_dispatched() {
+    if !dispatched() && !std::env::var_os("SKAERA_NO_SANDBOX").is_some_and(|value| value == "1") {
+        log::warn!(
+            "skaera::sandbox::dispatch() wasn't called first in main: pictures from \
+             outside the app {}",
+            if cfg!(debug_assertions) {
+                "will be decoded in-process, without a sandbox (debug builds only)"
+            } else {
+                "won't be decoded"
+            }
+        );
+    }
+}
+
+/// Where pictures from outside the app are decoded.
+enum Mode {
+    Workers(Pool),
+    /// In-process: `SKAERA_NO_SANDBOX=1`, or a test or debug build without
+    /// [`dispatch`].
+    InProcess,
+    /// Nowhere: a release build without [`dispatch`]. Every picture fails,
+    /// rather than be decoded unconfined.
+    Refused,
+}
+
+/// Where pictures are decoded, decided at the first one.
+fn mode() -> &'static Mode {
     POOL.get_or_init(|| {
         if std::env::var_os("SKAERA_NO_SANDBOX").is_some_and(|value| value == "1") {
             log::info!("SKAERA_NO_SANDBOX=1: pictures are decoded in-process");
-            return None;
+            return Mode::InProcess;
         }
-        if !DISPATCHED.load(Ordering::Acquire) {
+        if dispatched() {
+            return Mode::Workers(Pool::new(limits()));
+        }
+        // Tests (and Skiff's and Aera's UI tests) don't call `dispatch`;
+        // in a debug build an app that doesn't is told so by
+        // `skaera::Application::new`.
+        if cfg!(any(test, debug_assertions)) {
             log::warn!(
                 "skaera::sandbox::dispatch() wasn't called at the start of main: \
-                 pictures are decoded in-process, without a sandbox"
+                 pictures are decoded in-process, without a sandbox (debug builds only)"
             );
-            return None;
+            Mode::InProcess
+        } else {
+            log::error!(
+                "skaera::sandbox::dispatch() wasn't called at the start of main: \
+                 pictures from outside the app won't be decoded \
+                 (SKAERA_NO_SANDBOX=1 decodes them in-process)"
+            );
+            Mode::Refused
         }
-        Some(Pool::new(limits()))
     })
-    .as_ref()
 }
 
-/// Whether pictures are decoded in workers (`false`: in-process).
+/// The pool, `Ok(None)` to decode in-process, or why there's neither.
+fn pool() -> Result<Option<&'static Pool>, DecodeError> {
+    match mode() {
+        Mode::Workers(pool) => Ok(Some(pool)),
+        Mode::InProcess => Ok(None),
+        Mode::Refused => Err(DecodeError::Sandbox(
+            "sandbox::dispatch() wasn't called at the start of main".into(),
+        )),
+    }
+}
+
+/// Whether pictures are decoded in workers (`false`: in-process, or not at
+/// all).
 pub fn is_enabled() -> bool {
-    pool().is_some()
+    matches!(mode(), Mode::Workers(_))
 }
 
 /// How many pictures can be decoded at once: the workers, or (in-process)
 /// `None`, for the caller to decide.
 pub fn concurrency() -> Option<usize> {
-    pool().map(Pool::size)
+    match mode() {
+        Mode::Workers(pool) => Some(pool.size()),
+        Mode::InProcess | Mode::Refused => None,
+    }
 }
 
 /// Decodes a picture at `target` in a worker (or in-process, see the
@@ -151,7 +215,7 @@ pub fn decode_image_from(
     bytes: &[u8],
     target: DecodeTarget,
 ) -> Result<DecodedImage, DecodeError> {
-    match pool() {
+    match pool()? {
         Some(pool) => pool.decode(source, bytes, target),
         None => crate::decode_image(bytes, target),
     }
@@ -166,7 +230,7 @@ pub fn probe_image(bytes: &[u8]) -> Result<ImageInfo, DecodeError> {
 /// Reads a picture's size in a worker for `source` only, as
 /// [`decode_image_from`] decodes it.
 pub fn probe_image_from(source: &str, bytes: &[u8]) -> Result<ImageInfo, DecodeError> {
-    match pool() {
+    match pool()? {
         Some(pool) => pool.probe(source, bytes),
         None => crate::probe_image(bytes),
     }
@@ -189,7 +253,7 @@ pub mod testing {
     /// Has a worker try `op`; the errno it failed with, or 0 if it was
     /// allowed. An error if there are no workers, or the worker died.
     pub fn run_in_worker(op: TestOp) -> Result<u32, DecodeError> {
-        match super::pool() {
+        match super::pool()? {
             Some(pool) => pool.test(op),
             None => Err(DecodeError::Sandbox("not sandboxed".into())),
         }

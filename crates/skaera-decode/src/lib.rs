@@ -83,6 +83,44 @@ impl ImageColorSpace {
     }
 }
 
+/// The most bytes one buffer a decoder allocates up front (from sizes a
+/// picture's header claims) may take: the workers' memory limit,
+/// [`sandbox::Limits::memory`], 2 GiB by default. In a worker `RLIMIT_AS`
+/// stops a decoder that goes over anyway; in-process (a trusted picture,
+/// or `SKAERA_NO_SANDBOX=1`) this is all that does.
+static MEMORY_LIMIT: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(sandbox::DEFAULT_MEMORY);
+
+pub(crate) fn set_memory_limit(bytes: u64) {
+    MEMORY_LIMIT.store(bytes, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The memory limit, in bytes, as a `usize`.
+pub(crate) fn memory_limit() -> usize {
+    usize::try_from(MEMORY_LIMIT.load(std::sync::atomic::Ordering::Relaxed)).unwrap_or(usize::MAX)
+}
+
+/// Fails unless a buffer of `width` × `height` pixels of `pixel` bytes each
+/// fits under the memory limit; the number of samples (`width` × `height`
+/// × 4) if it does.
+pub(crate) fn within_memory_limit(
+    width: usize,
+    height: usize,
+    pixel: u64,
+) -> Result<usize, DecodeError> {
+    let limit = MEMORY_LIMIT.load(std::sync::atomic::Ordering::Relaxed);
+    (width as u64)
+        .checked_mul(height as u64)
+        .filter(|pixels| pixels.checked_mul(pixel).is_some_and(|bytes| bytes <= limit))
+        .and_then(|pixels| usize::try_from(pixels.checked_mul(4)?).ok())
+        .ok_or_else(|| {
+            DecodeError::Invalid(format!(
+                "the picture needs more than the memory limit ({} MiB)",
+                limit >> 20
+            ))
+        })
+}
+
 /// Why a picture couldn't be decoded.
 #[derive(Debug, thiserror::Error)]
 pub enum DecodeError {
@@ -100,4 +138,18 @@ pub enum DecodeError {
     /// memory or time, or couldn't be started.
     #[error("sandboxed decoder: {0}")]
     Sandbox(String),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn buffers_a_file_claims_are_held_to_the_memory_limit() {
+        // The default limit, 2 GiB (no test here changes it).
+        assert_eq!(within_memory_limit(10, 20, 4).unwrap(), 10 * 20 * 4);
+        assert!(within_memory_limit(1 << 30, 1 << 30, 4).is_err());
+        assert!(within_memory_limit(30_000, 30_000, 4).is_err());
+        assert!(within_memory_limit(usize::MAX, usize::MAX, 16).is_err());
+    }
 }
