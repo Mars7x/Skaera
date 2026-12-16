@@ -764,6 +764,55 @@ fn a_glide_eases_with_animations_and_jumps_without(cx: &mut TestAppContext) {
     }
 }
 
+/// A page of text, with nothing to move to, scrolled by the keyboard.
+struct Reading {
+    scroll: ScrollHandle,
+    bar: ScrollBar,
+    focus: FocusHandle,
+}
+
+impl Render for Reading {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        div().size_full().child(
+            ScrolledWindow::new("page", &self.scroll, &self.bar)
+                .keyboard(&self.focus)
+                .child(div().h(px(3000.)).child("A long read"))
+                .build(&style),
+        )
+    }
+}
+
+#[skaera::test]
+fn the_keyboard_scrolls_an_area_with_nothing_to_move_to(cx: &mut TestAppContext) {
+    set_style(cx, false, false);
+    let (page, window) = cx.add_window_view(|_, cx| Reading {
+        scroll: ScrollHandle::new(),
+        bar: ScrollBar::default(),
+        focus: cx.focus_handle(),
+    });
+    window.simulate_resize(size(px(400.), px(500.)));
+    window.run_until_parked();
+    page.update_in(window, |page, window, _| page.focus.focus(window));
+    let offset = |window: &mut VisualTestContext| {
+        page.read_with(window, |page, _| f32::from(page.scroll.offset().y))
+    };
+    window.simulate_keystrokes("down");
+    redraw(window);
+    assert_eq!(offset(window), -scrolled_window::ARROW_STEP);
+    window.simulate_keystrokes("pagedown");
+    redraw(window);
+    assert_eq!(offset(window), -scrolled_window::ARROW_STEP - 450.);
+    window.simulate_keystrokes("end");
+    redraw(window);
+    assert_eq!(offset(window), -2500.);
+    window.simulate_keystrokes("home");
+    redraw(window);
+    assert_eq!(offset(window), 0.);
+    // At the top, Up goes on.
+    assert_eq!(scrolled_window::key_offset("up", 0., 500., 2500.), None);
+}
+
 // Checks over pictures, and drags.
 
 struct Picked(bool);
