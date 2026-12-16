@@ -90,6 +90,8 @@ pub enum TestOp {
     /// Count the environment variables it was given that aren't among those
     /// a worker is meant to have (as if an errno).
     ForeignEnvironment = 0x7b,
+    /// Answer with a probed size rather than a test's result.
+    WrongReply = 0x7c,
 }
 
 impl TestOp {
@@ -108,6 +110,7 @@ impl TestOp {
             Signal,
             DescriptorFlags,
             ForeignEnvironment,
+            WrongReply,
         ]
         .into_iter()
         .find(|op| *op as u8 == value)
