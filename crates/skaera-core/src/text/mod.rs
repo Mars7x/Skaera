@@ -143,6 +143,9 @@ pub(crate) const SUBPIXEL_VARIANTS_Y: u8 = 1;
 /// all; no font has it.
 const NO_FONT: FontId = FontId(usize::MAX);
 
+/// How many glyphs' raster bounds `TextSystem` remembers.
+const MAX_RASTER_BOUNDS: usize = 64 * 1024;
+
 /// The Skaera text rendering sub system.
 pub struct TextSystem {
     platform_text_system: Arc<dyn PlatformTextSystem>,
@@ -412,6 +415,12 @@ impl TextSystem {
         } else {
             let mut raster_bounds = RwLockUpgradableReadGuard::upgrade(raster_bounds);
             let bounds = self.platform_text_system.glyph_raster_bounds(params)?;
+            // Bounded: every glyph at every size and scale drawn since the
+            // app started would otherwise stay. Those still drawn are
+            // measured again (once each) after it starts over.
+            if raster_bounds.len() >= MAX_RASTER_BOUNDS {
+                raster_bounds.clear();
+            }
             raster_bounds.insert(params.clone(), bounds);
             Ok(bounds)
         }
