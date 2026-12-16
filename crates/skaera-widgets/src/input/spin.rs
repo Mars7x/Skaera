@@ -130,11 +130,17 @@ pub(crate) type ChangeHandler = Rc<dyn Fn(&f64, &mut Window, &mut App) + 'static
 pub(crate) type Formatter = Rc<dyn Fn(f64) -> SharedString + 'static>;
 
 /// A spin button's state between frames: its focus, a number being
-/// typed, and a wheel's part-steps.
+/// typed (and whether Enter found it no number), and a wheel's part-steps.
 struct SpinState {
     focus: FocusHandle,
     typing: Option<String>,
+    invalid: bool,
     wheel: f32,
+}
+
+/// What typed text sets a spin button to: `None` when it isn't a number.
+fn typed_number(text: &str) -> Option<f64> {
+    text.trim().parse::<f64>().ok().filter(|number| number.is_finite())
 }
 
 /// How far a touchpad scrolls for one step.
@@ -231,23 +237,33 @@ impl SpinButton {
                 SpinState {
                     focus: cx.focus_handle().tab_stop(true),
                     typing: None,
+                    invalid: false,
                     wheel: 0.,
                 }
             });
         let focus = state.read(cx).focus.clone();
-        // A number half typed is dropped once the keyboard goes elsewhere.
+        let change: ChangeHandler = match on_change {
+            Some(handler) => handler,
+            None => Rc::new(|_, _, _| {}),
+        };
+        // A number typed is set once the keyboard goes elsewhere, as on
+        // Enter; one that isn't a number goes back to the value, shown.
         if !focus.is_focused(window) && state.read(cx).typing.is_some() {
-            state.update(cx, |state, _| state.typing = None);
+            let typed = state.update(cx, |state, _| {
+                state.invalid = false;
+                state.typing.take()
+            });
+            if let Some(number) = typed.as_deref().and_then(typed_number) {
+                let (change, number) = (change.clone(), adjustment.clamp(number));
+                window.defer(cx, move |window, cx| change(&number, window, cx));
+            }
         }
         let typing = state.read(cx).typing.clone();
+        let invalid = typing.is_some() && state.read(cx).invalid;
         let value = adjustment.clamp(adjustment.value);
         let words: SharedString = match &format {
             Some(format) => format(value),
             None => adjustment.format(value).into(),
-        };
-        let change: ChangeHandler = match on_change {
-            Some(handler) => handler,
-            None => Rc::new(|_, _, _| {}),
         };
         let (height, _) = ButtonSize::Icon.metrics(touch);
         let step_button =
@@ -292,6 +308,9 @@ impl SpinButton {
             .font_weight(FontWeight::SEMIBOLD)
             .whitespace_nowrap()
             .when(typing.is_some(), |number| number.underline())
+            // Enter found no number in it: in red, until it's mended or
+            // left.
+            .when(invalid, |number| number.text_color(style.error))
             .child(shown);
         let selector = id.clone();
         let spin = div()
@@ -315,7 +334,8 @@ impl SpinButton {
             .aria_max_numeric_value(adjustment.upper)
             .aria_numeric_value_step(adjustment.step)
             .aria_numeric_value_jump(adjustment.page)
-            .aria_value(words);
+            .aria_value(words)
+            .when(invalid, |spin| spin.aria_invalid(true));
         if disabled {
             return spin.aria_disabled(true).opacity(0.5);
         }
@@ -404,13 +424,23 @@ fn spin_key(
     let set = |text: Option<String>, cx: &mut App| {
         state.update(cx, |state, cx| {
             state.typing = text;
+            state.invalid = false;
             cx.notify();
         })
     };
     match (key, typing) {
+        // Enter on what isn't a number keeps it, shown in red, to mend or
+        // leave with Escape.
+        ("enter", Some(text)) if typed_number(&text).is_none() && !text.trim().is_empty() => {
+            state.update(cx, |state, cx| {
+                state.invalid = true;
+                cx.notify();
+            });
+            true
+        }
         ("enter" | "tab", Some(text)) => {
             set(None, cx);
-            if let Ok(number) = text.trim().parse::<f64>() {
+            if let Some(number) = typed_number(&text) {
                 change(&adjustment.clamp(number), window, cx);
             }
             // Tab goes on to the next control once the number is set.
