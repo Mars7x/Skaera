@@ -125,9 +125,13 @@ impl PlatformTextSystem for CosmicTextSystem {
         let candidate_properties = candidates
             .iter()
             .map(|font_id| {
-                let database_id = state.loaded_font(*font_id).font.id();
-                let face_info = state.font_system.db().face(database_id).expect("");
-                face_info_into_properties(face_info)
+                let database_id = state.loaded_fonts[font_id.0].font.id();
+                state
+                    .font_system
+                    .db()
+                    .face(database_id)
+                    .map(face_info_into_properties)
+                    .unwrap_or(font_into_properties(font))
             })
             .collect::<SmallVec<[_; 4]>>();
 
@@ -138,13 +142,11 @@ impl PlatformTextSystem for CosmicTextSystem {
     }
 
     fn font_metrics(&self, font_id: FontId) -> FontMetrics {
-        let metrics = self
-            .0
-            .read()
-            .loaded_font(font_id)
-            .font
-            .as_swash()
-            .metrics(&[]);
+        let state = self.0.read();
+        let Some(loaded) = state.loaded_font(font_id).ok() else {
+            return NO_FONT_METRICS;
+        };
+        let metrics = loaded.font.as_swash().metrics(&[]);
 
         FontMetrics {
             units_per_em: metrics.units_per_em as u32,
@@ -165,7 +167,11 @@ impl PlatformTextSystem for CosmicTextSystem {
 
     fn typographic_bounds(&self, font_id: FontId, glyph_id: GlyphId) -> Result<Bounds<f32>> {
         let lock = self.0.read();
-        let glyph_metrics = lock.loaded_font(font_id).font.as_swash().glyph_metrics(&[]);
+        let glyph_metrics = lock
+            .loaded_font(font_id)?
+            .font
+            .as_swash()
+            .glyph_metrics(&[]);
         let glyph_id = glyph_id.0 as u16;
         // todo(linux): Compute this correctly
         // see https://github.com/servo/font-kit/blob/master/src/loaders/freetype.rs#L614-L620
@@ -204,8 +210,13 @@ impl PlatformTextSystem for CosmicTextSystem {
 }
 
 impl CosmicTextSystemState {
-    fn loaded_font(&self, font_id: FontId) -> &LoadedFont {
-        &self.loaded_fonts[font_id.0]
+    /// The font `font_id` names. An error for an id the text system never
+    /// gave out: `TextSystem::resolve_font`'s when no font at all could be
+    /// loaded, which lays out and draws as nothing rather than panicking.
+    fn loaded_font(&self, font_id: FontId) -> Result<&LoadedFont> {
+        self.loaded_fonts
+            .get(font_id.0)
+            .with_context(|| format!("no font {font_id:?}"))
     }
 
     /// The family `.SystemUIFont` stands for: the first installed of
@@ -242,8 +253,6 @@ impl CosmicTextSystemState {
         })
         .unwrap_or_else(|| self.system_sans.clone())
     }
-
-
 
     /// `font_id`'s face at `weight`: itself for a static face (its weight
     /// is its own), or for a variable one the same face with its `wght`
@@ -347,7 +356,11 @@ impl CosmicTextSystemState {
     }
 
     fn advance(&self, font_id: FontId, glyph_id: GlyphId) -> Result<Size<f32>> {
-        let glyph_metrics = self.loaded_font(font_id).font.as_swash().glyph_metrics(&[]);
+        let glyph_metrics = self
+            .loaded_font(font_id)?
+            .font
+            .as_swash()
+            .glyph_metrics(&[]);
         Ok(Size {
             width: glyph_metrics.advance_width(glyph_id.0 as u16),
             height: glyph_metrics.advance_height(glyph_id.0 as u16),
@@ -355,7 +368,13 @@ impl CosmicTextSystemState {
     }
 
     fn glyph_for_char(&self, font_id: FontId, ch: char) -> Option<GlyphId> {
-        let glyph_id = self.loaded_font(font_id).font.as_swash().charmap().map(ch);
+        let glyph_id = self
+            .loaded_font(font_id)
+            .ok()?
+            .font
+            .as_swash()
+            .charmap()
+            .map(ch);
         if glyph_id == 0 {
             None
         } else {
@@ -364,7 +383,8 @@ impl CosmicTextSystemState {
     }
 
     fn raster_bounds(&mut self, params: &RenderGlyphParams) -> Result<Bounds<DevicePixels>> {
-        let font = &self.loaded_fonts[params.font_id.0].font;
+        let loaded = self.loaded_font(params.font_id)?;
+        let (font, weight) = (loaded.font.clone(), loaded.weight);
         let subpixel_shift = point(
             params.subpixel_variant.x as f32 / SUBPIXEL_VARIANTS_X as f32 / params.scale_factor,
             params.subpixel_variant.y as f32 / SUBPIXEL_VARIANTS_Y as f32 / params.scale_factor,
@@ -378,7 +398,7 @@ impl CosmicTextSystemState {
                     params.glyph_id.0 as u16,
                     (params.font_size * params.scale_factor).into(),
                     (subpixel_shift.x, subpixel_shift.y.trunc()),
-                    self.loaded_fonts[params.font_id.0].weight,
+                    weight,
                     cosmic_text::CacheKeyFlags::empty(),
                 )
                 .0,
@@ -401,7 +421,8 @@ impl CosmicTextSystemState {
             anyhow::bail!("glyph bounds are empty");
         } else {
             let bitmap_size = glyph_bounds.size;
-            let font = &self.loaded_fonts[params.font_id.0].font;
+            let loaded = self.loaded_font(params.font_id)?;
+            let (font, weight) = (loaded.font.clone(), loaded.weight);
             let subpixel_shift = point(
                 params.subpixel_variant.x as f32 / SUBPIXEL_VARIANTS_X as f32 / params.scale_factor,
                 params.subpixel_variant.y as f32 / SUBPIXEL_VARIANTS_Y as f32 / params.scale_factor,
@@ -415,7 +436,7 @@ impl CosmicTextSystemState {
                         params.glyph_id.0 as u16,
                         (params.font_size * params.scale_factor).into(),
                         (subpixel_shift.x, subpixel_shift.y.trunc()),
-                        self.loaded_fonts[params.font_id.0].weight,
+                        weight,
                         cosmic_text::CacheKeyFlags::empty(),
                     )
                     .0,
@@ -446,16 +467,18 @@ impl CosmicTextSystemState {
         &mut self,
         id: cosmic_text::fontdb::ID,
         weight: cosmic_text::Weight,
-    ) -> FontId {
+    ) -> Option<FontId> {
         if let Some(ix) = self
             .loaded_fonts
             .iter()
             .position(|loaded_font| loaded_font.font.id() == id && loaded_font.weight == weight)
         {
-            FontId(ix)
+            Some(FontId(ix))
         } else {
-            let font = self.font_system.get_font(id, weight).unwrap();
-            let face = self.font_system.db().face(id).unwrap();
+            // A face that can't be loaded (its file gone since the
+            // database was read) has its glyphs left out.
+            let font = self.font_system.get_font(id, weight)?;
+            let face = self.font_system.db().face(id)?;
 
             let font_id = FontId(self.loaded_fonts.len());
             self.loaded_fonts.push(LoadedFont {
@@ -465,7 +488,7 @@ impl CosmicTextSystemState {
                 weight,
             });
 
-            font_id
+            Some(font_id)
         }
     }
 
@@ -474,20 +497,30 @@ impl CosmicTextSystemState {
         let mut attrs_list = AttrsList::new(&Attrs::new());
         let mut offs = 0;
         for run in font_runs {
-            let loaded_font = self.loaded_font(run.font_id);
-            let font = self.font_system.db().face(loaded_font.font.id()).unwrap();
+            let range = offs..(offs + run.len);
+            offs += run.len;
+            // A run in no font (see `loaded_font`) shapes in the default
+            // attributes.
+            let Some(loaded_font) = self.loaded_font(run.font_id).ok() else {
+                continue;
+            };
+            let Some(face) = self.font_system.db().face(loaded_font.font.id()) else {
+                continue;
+            };
+            let Some((family, _)) = face.families.first() else {
+                continue;
+            };
 
             attrs_list.add_span(
-                offs..(offs + run.len),
+                range,
                 &Attrs::new()
                     .metadata(run.font_id.0)
-                    .family(Family::Name(&font.families.first().unwrap().0))
-                    .stretch(font.stretch)
-                    .style(font.style)
+                    .family(Family::Name(family))
+                    .stretch(face.stretch)
+                    .style(face.style)
                     .weight(loaded_font.weight)
                     .font_features(loaded_font.features.clone()),
             );
-            offs += run.len;
         }
 
         let line = ShapeLine::new(
@@ -511,7 +544,13 @@ impl CosmicTextSystemState {
             // every glyph, so cosmic-text's metrics hinting stays off.
             cosmic_text::Hinting::Disabled,
         );
-        let layout = layout_lines.first().unwrap();
+        let Some(layout) = layout_lines.first() else {
+            return LineLayout {
+                font_size,
+                len: text.len(),
+                ..LineLayout::default()
+            };
+        };
         // Each glyph's advance is rounded to a whole pixel, so every
         // glyph lands on the pixel grid and draws equally crisp, and a pair
         // of letters is always the same distance apart.
@@ -521,12 +560,16 @@ impl CosmicTextSystemState {
         let mut runs: Vec<ShapedRun> = Vec::new();
         for (glyph, shift) in layout.glyphs.iter().zip(&shifts) {
             let mut font_id = FontId(glyph.metadata);
-            let mut loaded_font = self.loaded_font(font_id);
-            if loaded_font.font.id() != glyph.font_id || loaded_font.weight != glyph.font_weight {
-                font_id = self.font_id_for_cosmic_id(glyph.font_id, glyph.font_weight);
-                loaded_font = self.loaded_font(font_id);
+            let shaped_in_it = self.loaded_font(font_id).is_ok_and(|loaded| {
+                loaded.font.id() == glyph.font_id && loaded.weight == glyph.font_weight
+            });
+            if !shaped_in_it {
+                let Some(id) = self.font_id_for_cosmic_id(glyph.font_id, glyph.font_weight) else {
+                    continue;
+                };
+                font_id = id;
             }
-            let is_emoji = loaded_font.is_known_emoji_font;
+            let is_emoji = self.loaded_fonts[font_id.0].is_known_emoji_font;
 
             // Workaround, from gpui: a variation selector after an emoji
             // shapes to glyph 3 of the emoji font, which crashed when
@@ -670,6 +713,26 @@ fn face_info_into_properties(face_info: &cosmic_text::fontdb::FaceInfo) -> crate
     }
 }
 
+/// The metrics of no font, for an id no font was loaded for (see
+/// `CosmicTextSystemState::loaded_font`): nothing above or below the line.
+const NO_FONT_METRICS: FontMetrics = FontMetrics {
+    units_per_em: 1000,
+    ascent: 0.,
+    descent: 0.,
+    line_gap: 0.,
+    underline_position: 0.,
+    underline_thickness: 0.,
+    cap_height: 0.,
+    x_height: 0.,
+    bounding_box: Bounds {
+        origin: Point { x: 0., y: 0. },
+        size: Size {
+            width: 0.,
+            height: 0.,
+        },
+    },
+};
+
 /// The family name that stands for the desktop's interface font.
 const SYSTEM_UI_FONT: &str = ".SystemUIFont";
 
@@ -677,7 +740,6 @@ fn check_is_known_emoji_font(postscript_name: &str) -> bool {
     // TODO: Include other common emoji fonts
     postscript_name == "NotoColorEmoji"
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -733,5 +795,25 @@ mod tests {
         let family = text_system.0.read().system_ui_family();
         assert!(text_system.all_font_names().contains(&family), "{family}");
         assert!(text_system.font_id(&font(SYSTEM_UI_FONT)).is_ok());
+    }
+
+    /// An id no font has (`TextSystem::resolve_font`'s when there are
+    /// no fonts) lays out as nothing and has no glyphs, without panicking.
+    #[test]
+    fn an_unknown_font_lays_out_as_nothing() {
+        let text_system = CosmicTextSystem::new();
+        let none = FontId(usize::MAX);
+        let line = text_system.layout_line(
+            "abc",
+            px(12.),
+            &[FontRun {
+                len: 3,
+                font_id: none,
+            }],
+        );
+        assert!(line.runs.iter().all(|run| run.font_id != none));
+        assert_eq!(text_system.glyph_for_char(none, 'a'), None);
+        assert!(text_system.advance(none, GlyphId(1)).is_err());
+        assert_eq!(text_system.font_metrics(none).ascent, 0.);
     }
 }

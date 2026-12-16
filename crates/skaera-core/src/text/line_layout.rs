@@ -184,9 +184,10 @@ impl LineLayout {
             let width = next_x - last_boundary_x;
 
             if width > wrap_width && boundary > last_boundary {
-                // When used line_clamp, we should limit the number of lines.
+                // When used line_clamp, we should limit the number of lines
+                // (at least the one line there always is, even clamped to 0).
                 if let Some(max_lines) = max_lines
-                    && boundaries.len() >= max_lines - 1
+                    && boundaries.len() + 1 >= max_lines
                 {
                     break;
                 }
@@ -668,5 +669,54 @@ impl<'a> Borrow<dyn AsCacheKeyRef + 'a> for Arc<CacheKey> {
 impl AsCacheKeyRef for CacheKeyRef<'_> {
     fn as_cache_key_ref(&self) -> CacheKeyRef<'_> {
         *self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A line of `n` glyphs 10 wide, one per byte.
+    fn line(n: usize) -> LineLayout {
+        LineLayout {
+            font_size: px(10.),
+            width: px(10. * n as f32),
+            runs: vec![ShapedRun {
+                font_id: FontId(0),
+                glyphs: (0..n)
+                    .map(|ix| ShapedGlyph {
+                        id: GlyphId(1),
+                        position: point(px(10. * ix as f32), px(0.)),
+                        index: ix,
+                        is_emoji: false,
+                    })
+                    .collect(),
+            }],
+            len: n,
+            ..LineLayout::default()
+        }
+    }
+
+    /// Clamped to no lines, a text still has its one line, unwrapped,
+    /// rather than the count underflowing.
+    #[test]
+    fn a_clamp_of_no_lines_keeps_one() {
+        let text = "aaaaaaaaaa";
+        let layout = line(text.len());
+        assert!(
+            layout
+                .compute_wrap_boundaries(text, px(25.), Some(0))
+                .is_empty()
+        );
+        assert!(
+            layout
+                .compute_wrap_boundaries(text, px(25.), Some(1))
+                .is_empty()
+        );
+        assert_eq!(
+            layout.compute_wrap_boundaries(text, px(25.), Some(2)).len(),
+            1
+        );
+        assert_eq!(layout.compute_wrap_boundaries(text, px(25.), None).len(), 4);
     }
 }
