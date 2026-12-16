@@ -736,6 +736,51 @@ impl LoaderState {
         evicted
     }
 
+    /// Forgets a closed window: its frame count, what it was showing (so
+    /// its pictures can be evicted like any others) and its requests still
+    /// waiting for a decoder, which are cancelled if nobody else asked.
+    /// Returns the pictures evicted now they're no longer protected.
+    pub(crate) fn forget_window(&mut self, window: WindowId) -> Vec<Arc<RenderImage>> {
+        self.frames.remove(&window);
+        self.showing.remove(&window);
+        self.shown.remove(&window);
+        let mut cancelled = Vec::new();
+        for (key, entry) in &mut self.entries {
+            if let Entry::Pending {
+                running, requests, ..
+            } = entry
+            {
+                requests.retain(|request| request.requester.window != window);
+                if requests.is_empty() && !*running {
+                    cancelled.push(*key);
+                }
+            }
+        }
+        self.cancelled += cancelled.len() as u64;
+        for key in cancelled {
+            self.remove(key);
+        }
+        self.evict()
+    }
+
+    /// The windows the loader keeps anything for.
+    fn windows(&self) -> HashSet<WindowId> {
+        let requesting = self.entries.values().flat_map(|entry| match entry {
+            Entry::Pending { requests, .. } => requests
+                .iter()
+                .map(|request| request.requester.window)
+                .collect::<SmallVec<[_; 1]>>(),
+            Entry::Done { .. } => SmallVec::new(),
+        });
+        self.frames
+            .keys()
+            .chain(self.showing.keys())
+            .chain(self.shown.keys())
+            .copied()
+            .chain(requesting)
+            .collect()
+    }
+
     fn protected(&self, key: &Key) -> bool {
         self.shown.values().any(|keys| keys.contains(key))
             || self.showing.values().any(|keys| keys.contains(key))
@@ -797,6 +842,8 @@ pub(crate) struct ImageLoader {
     assets: Arc<dyn AssetSource>,
     executor: BackgroundExecutor,
     woken: async_channel::Sender<SmallVec<[EntityId; 2]>>,
+    /// Forgets each window as it closes (`LoaderState::forget_window`).
+    _window_closed: crate::Subscription,
     _waker: Task<()>,
 }
 
@@ -827,7 +874,30 @@ impl ImageLoader {
                     .saturating_sub(1)
                     .clamp(1, 8)
             });
+            let window_closed = cx.on_window_closed(|cx| {
+                let Some(loader) = cx.try_global::<ImageLoader>() else {
+                    return;
+                };
+                let open: HashSet<WindowId> = cx
+                    .windows()
+                    .iter()
+                    .map(|window| window.window_id())
+                    .collect();
+                let mut evicted = Vec::new();
+                {
+                    let mut state = loader.state();
+                    for window in state.windows() {
+                        if !open.contains(&window) {
+                            evicted.extend(state.forget_window(window));
+                        }
+                    }
+                }
+                for image in evicted {
+                    cx.drop_image(image, None);
+                }
+            });
             let loader = ImageLoader {
+                _window_closed: window_closed,
                 state: Arc::new(Mutex::new(LoaderState::new(decoders))),
                 assets: cx.asset_source().clone(),
                 executor: cx.background_executor().clone(),
@@ -1233,6 +1303,29 @@ mod tests {
         // Off screen for a frame: now it goes.
         assert_eq!(state.end_frame(window(1)).len(), 1);
         assert_eq!(state.stats().images, 0);
+    }
+
+    /// A closed window's pictures stop being protected (and go, over the
+    /// budget), and its requests waiting for a decoder are cancelled.
+    #[test]
+    fn a_closed_window_is_forgotten() {
+        let mut state = LoaderState::new(1);
+        state.set_budget(10);
+        state.request(&source("a"), Bucket::Original, requester(1, 1));
+        run_all(&mut state, |_| decoded(100, 100, (100, 100)));
+        state.request(&source("a"), Bucket::Original, requester(1, 1));
+        state.end_frame(window(1));
+        state.request(&source("b"), Bucket::Original, requester(1, 1));
+        state.request(&source("b"), Bucket::Original, requester(2, 2));
+        state.request(&source("c"), Bucket::Original, requester(1, 1));
+        assert_eq!(state.stats().images, 1);
+        assert_eq!(state.stats().queued, 2);
+        assert_eq!(state.forget_window(window(1)).len(), 1);
+        assert_eq!(state.stats().images, 0);
+        // "b" is still wanted by the other window.
+        assert_eq!(state.stats().queued, 1);
+        assert!(!state.windows().contains(&window(1)));
+        assert!(state.windows().contains(&window(2)));
     }
 
     #[test]
