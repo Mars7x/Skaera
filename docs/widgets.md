@@ -624,8 +624,12 @@ press. `examples/controls.rs` does all of this.
 
 ## The desktop's settings
 
-`widgets::init` reads them before the first window (`Desktop::read`) and
-`desktop::follow` keeps to them:
+`widgets::init` takes them as read before the first window
+(`Desktop::read`: one `ReadAll` from the portal, waiting at most 250 ms;
+`Desktop::request` starts it on a thread of its own, for an app to ask
+early and `wait` for it once its window's about to open) and
+`desktop::follow` keeps to them, through one portal proxy and one stream
+of its changes:
 
 - **Reduced motion** (`org.gnome.desktop.interface enable-animations` off):
   every widget's motion happens at once (`motion::animate`), and a spinner

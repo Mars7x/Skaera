@@ -21,11 +21,17 @@
 
 use crate::style::{DEFAULT_ACCENT, Style};
 use crate::window::{ButtonLayout, TitlebarAction};
-use ashpd::desktop::settings::Contrast;
+use ashpd::desktop::settings::Namespace;
+use ashpd::zvariant::{OwnedValue, Value};
 use futures_lite::StreamExt;
 use skaera::App;
+use std::collections::HashMap;
 use std::time::Duration;
 
+/// Where the portal keeps the accent and its own contrast setting.
+const APPEARANCE: &str = "org.freedesktop.appearance";
+const ACCENT: &str = "accent-color";
+const CONTRAST: &str = "contrast";
 /// Where GNOME (and the portal) keep whether the desktop plays animations.
 const INTERFACE: &str = "org.gnome.desktop.interface";
 const ANIMATIONS: &str = "enable-animations";
@@ -78,80 +84,174 @@ impl Default for Desktop {
 }
 
 impl Desktop {
-    /// The desktop's settings now, waiting at most half a second for the
-    /// portal so a slow or missing one never delays the window: the
+    /// The desktop's settings now, waiting at most [`READ_WAIT`] for the
+    /// portal so a slow or missing one never delays the window long: the
     /// [`Default`] otherwise. Read before the first frame, so the window
     /// never repaints in a new colour, or starts moving, as it appears.
+    /// Every setting comes in one call to the portal (`ReadAll`), not one
+    /// each.
     pub fn read() -> Desktop {
-        #[derive(Default)]
-        struct Read {
-            accent: Option<u32>,
-            animations: Option<bool>,
-            high_contrast: Option<bool>,
-            text_scale: Option<f64>,
-            buttons: Option<String>,
-            titlebar: Option<String>,
+        Desktop::request().wait()
+    }
+
+    /// Starts reading the desktop's settings on a thread of its own, to be
+    /// had with [`PendingDesktop::wait`]: an app that asks before the rest
+    /// of its startup (making its `Application`, starting the GPU) waits
+    /// for the portal alongside it rather than after.
+    pub fn request() -> PendingDesktop {
+        let (send, receive) = std::sync::mpsc::channel();
+        let started = std::thread::Builder::new()
+            .name("desktop settings".into())
+            .spawn(move || {
+                let read = futures_lite::future::block_on(async {
+                    let settings = ashpd::desktop::settings::Settings::new().await.ok()?;
+                    settings.read_all(&NAMESPACES).await.ok()
+                });
+                let _ = send.send(read);
+            })
+            .is_ok();
+        PendingDesktop {
+            receive: started.then_some(receive),
+            deadline: std::time::Instant::now() + READ_WAIT,
         }
-        let read = futures_lite::future::block_on(futures_lite::future::or(
-            async {
-                let Ok(settings) = ashpd::desktop::settings::Settings::new().await else {
-                    return Read::default();
-                };
-                Read {
-                    accent: settings.accent_color().await.ok().and_then(|c| rgb(&c)),
-                    animations: settings.read::<bool>(INTERFACE, ANIMATIONS).await.ok(),
-                    high_contrast: high_contrast(&settings).await,
-                    text_scale: settings.read::<f64>(INTERFACE, TEXT_SCALE).await.ok(),
-                    buttons: settings.read::<String>(WM, BUTTON_LAYOUT).await.ok(),
-                    titlebar: settings.read::<String>(WM, DOUBLE_CLICK).await.ok(),
+    }
+
+    /// The settings `all` holds (namespaces of keys, as the portal's
+    /// `ReadAll` answers), the [`Default`] for any missing. The portal's
+    /// own contrast wins over GNOME's.
+    fn from_settings(all: &HashMap<String, Namespace>) -> Desktop {
+        let mut desktop = Desktop::default();
+        let mut contrast = None;
+        for (namespace, keys) in all {
+            for (key, value) in keys {
+                match Change::of(namespace, key, value) {
+                    Some(Change::Accent(accent)) => desktop.accent = accent,
+                    Some(Change::Animations(on)) => desktop.animations = on,
+                    Some(Change::Contrast(high)) => contrast = Some(high),
+                    Some(Change::GnomeHighContrast(high)) => desktop.high_contrast = high,
+                    Some(Change::TextScale(scale)) => desktop.text_scale = scale,
+                    Some(Change::Buttons(buttons)) => desktop.buttons = buttons,
+                    Some(Change::Titlebar(titlebar)) => desktop.titlebar = titlebar,
+                    None => {}
                 }
-            },
-            async {
-                async_io::Timer::after(Duration::from_millis(500)).await;
-                Read::default()
-            },
-        ));
-        let Read {
-            accent,
-            animations,
-            high_contrast,
-            text_scale,
-            buttons,
-            titlebar,
-        } = read;
-        let fallback = Desktop::default();
-        Desktop {
-            accent: accent.unwrap_or(fallback.accent),
-            animations: animations.unwrap_or(fallback.animations),
-            high_contrast: high_contrast.unwrap_or(fallback.high_contrast),
-            text_scale: text_scale.map_or(fallback.text_scale, |scale| scale as f32),
-            buttons: buttons.map_or(fallback.buttons, |value| ButtonLayout::parse(&value)),
-            titlebar: titlebar.map_or(fallback.titlebar, |value| TitlebarAction::parse(&value)),
+            }
         }
+        if let Some(high) = contrast {
+            desktop.high_contrast = high;
+        }
+        desktop
     }
 }
 
-/// Whether the desktop asks for high contrast: the portal's own setting,
-/// or GNOME's where the portal hasn't it. `None` when neither is there.
-async fn high_contrast(settings: &ashpd::desktop::settings::Settings<'_>) -> Option<bool> {
-    match settings.contrast().await {
-        Ok(contrast) => Some(contrast == Contrast::High),
-        Err(_) => settings
-            .read::<bool>(A11Y_INTERFACE, HIGH_CONTRAST)
-            .await
-            .ok(),
+/// How long [`Desktop::read`] waits for the portal at most: as long as the
+/// core waits for the colour scheme before the first window.
+pub const READ_WAIT: Duration = Duration::from_millis(250);
+
+/// The namespaces the widgets read from the portal.
+const NAMESPACES: [&str; 4] = [APPEARANCE, INTERFACE, A11Y_INTERFACE, WM];
+
+/// The desktop's settings on their way ([`Desktop::request`]).
+pub struct PendingDesktop {
+    receive: Option<std::sync::mpsc::Receiver<Option<HashMap<String, Namespace>>>>,
+    deadline: std::time::Instant,
+}
+
+impl PendingDesktop {
+    /// The settings, waiting for the portal until [`READ_WAIT`] after they
+    /// were asked for: the [`Default`] if it hasn't answered by then.
+    pub fn wait(self) -> Desktop {
+        let wait = self
+            .deadline
+            .saturating_duration_since(std::time::Instant::now());
+        self.receive
+            .and_then(|receive| receive.recv_timeout(wait).ok().flatten())
+            .map_or_else(Desktop::default, |all| Desktop::from_settings(&all))
+    }
+}
+
+/// A setting the widgets follow, as it changed.
+#[derive(Debug, PartialEq)]
+enum Change {
+    Accent(u32),
+    Animations(bool),
+    /// The portal's own contrast.
+    Contrast(bool),
+    /// GNOME's High Contrast, for a portal without its own.
+    GnomeHighContrast(bool),
+    TextScale(f32),
+    Buttons(ButtonLayout),
+    Titlebar(TitlebarAction),
+}
+
+impl Change {
+    /// The setting `key` in `namespace` at `value`, if it's one the widgets
+    /// follow and it reads.
+    fn of(namespace: &str, key: &str, value: &OwnedValue) -> Option<Change> {
+        let value = match value.downcast_ref::<Value>() {
+            Ok(inner) => inner.try_to_owned().ok()?,
+            Err(_) => value.try_clone().ok()?,
+        };
+        Some(match (namespace, key) {
+            (APPEARANCE, ACCENT) => {
+                let (r, g, b) = <(f64, f64, f64)>::try_from(value).ok()?;
+                Change::Accent(rgb(&ashpd::desktop::Color::new(r, g, b))?)
+            }
+            (APPEARANCE, CONTRAST) => Change::Contrast(u32::try_from(value).ok()? == 1),
+            (INTERFACE, ANIMATIONS) => Change::Animations(bool::try_from(value).ok()?),
+            (INTERFACE, TEXT_SCALE) => Change::TextScale(f64::try_from(value).ok()? as f32),
+            (A11Y_INTERFACE, HIGH_CONTRAST) => {
+                Change::GnomeHighContrast(bool::try_from(value).ok()?)
+            }
+            (WM, BUTTON_LAYOUT) => {
+                Change::Buttons(ButtonLayout::parse(&String::try_from(value).ok()?))
+            }
+            (WM, DOUBLE_CLICK) => {
+                Change::Titlebar(TitlebarAction::parse(&String::try_from(value).ok()?))
+            }
+            _ => return None,
+        })
+    }
+
+    /// Whether it's a window setting ([`follow_window_settings`]).
+    fn is_window(&self) -> bool {
+        matches!(self, Change::Buttons(_) | Change::Titlebar(_))
+    }
+
+    /// Applies it, drawing every window again.
+    fn apply(self, cx: &mut App) {
+        match self {
+            Change::Accent(colour) => {
+                let style = cx.global::<Style>().with_accent(colour);
+                cx.set_global(style);
+            }
+            Change::Animations(on) => cx.set_animations_enabled(on),
+            Change::Contrast(high) | Change::GnomeHighContrast(high) => {
+                apply_accessibility(high, crate::style::text::scale(), cx)
+            }
+            Change::TextScale(scale) => {
+                let high = cx
+                    .try_global::<Style>()
+                    .is_some_and(|style| style.high_contrast);
+                apply_accessibility(high, scale, cx)
+            }
+            Change::Buttons(buttons) => cx.set_global(buttons),
+            Change::Titlebar(titlebar) => cx.set_global(titlebar),
+        }
+        cx.refresh_windows();
     }
 }
 
 /// Follows changes to the desktop's settings for as long as the app runs:
 /// the [`Style`] global takes the new accent and contrast, text takes the
 /// new scale, Skaera turns motion on or off, and the [`ButtonLayout`] and
-/// [`TitlebarAction`] globals change with GNOME's.
+/// [`TitlebarAction`] globals change with GNOME's. One portal proxy and
+/// one stream of its changes, those to other settings passed over.
 pub fn follow(cx: &mut App) {
-    follow_accent(cx);
-    follow_animations(cx);
-    follow_accessibility(cx);
-    follow_window_settings(cx);
+    let window = !cx.has_global::<FollowingWindowSettings>();
+    if window {
+        cx.set_global(FollowingWindowSettings);
+    }
+    follow_settings(cx, true, window);
 }
 
 /// Applies the desktop's accessibility settings: the [`Style`] global in
@@ -166,48 +266,6 @@ pub fn apply_accessibility(high_contrast: bool, text_scale: f32, cx: &mut App) {
     cx.refresh_windows();
 }
 
-/// Follows High Contrast and Large Text.
-fn follow_accessibility(cx: &mut App) {
-    cx.spawn(async move |cx| {
-        let Ok(settings) = ashpd::desktop::settings::Settings::new().await else {
-            return;
-        };
-        let Ok(changes) = settings.receive_setting_changed().await else {
-            return;
-        };
-        let mut changes = std::pin::pin!(changes);
-        while let Some(setting) = changes.next().await {
-            let (namespace, key) = (setting.namespace(), setting.key());
-            let high_contrast = match (namespace, key) {
-                ("org.freedesktop.appearance", "contrast") => {
-                    u32::try_from(setting.value()).ok().map(|value| value == 1)
-                }
-                (A11Y_INTERFACE, HIGH_CONTRAST) => bool::try_from(setting.value()).ok(),
-                _ => None,
-            };
-            let text_scale = match (namespace, key) {
-                (INTERFACE, TEXT_SCALE) => f64::try_from(setting.value()).ok(),
-                _ => None,
-            };
-            if high_contrast.is_none() && text_scale.is_none() {
-                continue;
-            }
-            let updated = cx.update(|cx| {
-                let contrast = high_contrast.unwrap_or_else(|| {
-                    cx.try_global::<Style>()
-                        .is_some_and(|style| style.high_contrast)
-                });
-                let scale = text_scale.map_or_else(crate::style::text::scale, |s| s as f32);
-                apply_accessibility(contrast, scale, cx);
-            });
-            if updated.is_err() {
-                return;
-            }
-        }
-    })
-    .detach();
-}
-
 /// Reads where GNOME puts the window buttons and what a double click on a
 /// title bar does, into the [`ButtonLayout`] and [`TitlebarAction`]
 /// globals, and follows them for as long as the app runs, redrawing every
@@ -219,12 +277,7 @@ pub fn follow_window_settings(cx: &mut App) {
         return;
     }
     cx.set_global(FollowingWindowSettings);
-    follow_wm_setting(cx, BUTTON_LAYOUT, |value, cx| {
-        cx.set_global(ButtonLayout::parse(value))
-    });
-    follow_wm_setting(cx, DOUBLE_CLICK, |value, cx| {
-        cx.set_global(TitlebarAction::parse(value))
-    });
+    follow_settings(cx, false, true);
 }
 
 /// Marks the window settings as followed.
@@ -232,93 +285,45 @@ struct FollowingWindowSettings;
 
 impl skaera::Global for FollowingWindowSettings {}
 
-/// Applies GNOME's window manager setting `key` now, and again each time it
-/// changes, redrawing every window.
-fn follow_wm_setting(cx: &mut App, key: &'static str, apply: fn(&str, &mut App)) {
+/// Follows the settings the widgets take (`look`: the accent, motion,
+/// contrast and text size) and the window settings (`window`, read now as
+/// well), through one proxy and one stream of the portal's changes.
+fn follow_settings(cx: &mut App, look: bool, window: bool) {
     cx.spawn(async move |cx| {
         let Ok(settings) = ashpd::desktop::settings::Settings::new().await else {
             return;
         };
         // Listening before reading, so a change between the two isn't lost.
-        let changes = settings
-            .receive_setting_changed_with_args::<String>(WM, key)
-            .await
-            .ok();
-        if let Ok(value) = settings.read::<String>(WM, key).await
-            && cx
-                .update(|cx| {
-                    apply(&value, cx);
-                    cx.refresh_windows();
+        let Ok(changes) = settings.receive_setting_changed().await else {
+            return;
+        };
+        if window && let Ok(all) = settings.read_all(&[WM]).await {
+            let now: Vec<Change> = all
+                .iter()
+                .flat_map(|(namespace, keys)| {
+                    keys.iter()
+                        .filter_map(|(key, value)| Change::of(namespace, key, value))
                 })
+                .filter(Change::is_window)
+                .collect();
+            if cx
+                .update(|cx| now.into_iter().for_each(|change| change.apply(cx)))
                 .is_err()
-        {
-            return;
-        }
-        let Some(changes) = changes else {
-            return;
-        };
-        let mut changes = std::pin::pin!(changes);
-        while let Some(value) = changes.next().await {
-            let Ok(value) = value else {
-                continue;
-            };
-            let updated = cx.update(|cx| {
-                apply(&value, cx);
-                cx.refresh_windows();
-            });
-            if updated.is_err() {
+            {
                 return;
             }
         }
-    })
-    .detach();
-}
-
-/// Follows the animations setting, turning motion on or off.
-fn follow_animations(cx: &mut App) {
-    cx.spawn(async move |cx| {
-        let Ok(settings) = ashpd::desktop::settings::Settings::new().await else {
-            return;
-        };
-        let Ok(changes) = settings
-            .receive_setting_changed_with_args::<bool>(INTERFACE, ANIMATIONS)
-            .await
-        else {
-            return;
-        };
         let mut changes = std::pin::pin!(changes);
-        while let Some(on) = changes.next().await {
-            let Ok(on) = on else {
+        while let Some(setting) = changes.next().await {
+            let Some(change) = Change::of(setting.namespace(), setting.key(), setting.value())
+            else {
                 continue;
             };
-            if cx.update(|cx| cx.set_animations_enabled(on)).is_err() {
-                return;
+            let followed = if change.is_window() { window } else { look };
+            if !followed {
+                continue;
             }
-        }
-    })
-    .detach();
-}
-
-/// Follows changes to the accent, repainting every window with the new one.
-fn follow_accent(cx: &mut App) {
-    cx.spawn(async move |cx| {
-        let Ok(settings) = ashpd::desktop::settings::Settings::new().await else {
-            return;
-        };
-        let Ok(changes) = settings.receive_accent_color_changed().await else {
-            return;
-        };
-        let mut changes = std::pin::pin!(changes);
-        while let Some(colour) = changes.next().await {
-            let Some(colour) = rgb(&colour) else {
-                continue;
-            };
-            let updated = cx.update(|cx| {
-                let style = cx.global::<Style>().with_accent(colour);
-                cx.set_global(style);
-                cx.refresh_windows();
-            });
-            if updated.is_err() {
+            if cx.update(|cx| change.apply(cx)).is_err() {
                 return;
             }
         }
@@ -347,6 +352,65 @@ mod tests {
         let blue = ashpd::desktop::Color::new(0.208, 0.518, 0.894);
         assert_eq!(rgb(&blue), Some(0x3584e4));
         assert_eq!(rgb(&ashpd::desktop::Color::new(-1., -1., -1.)), None);
+    }
+
+    fn owned<'a>(value: impl Into<Value<'a>>) -> OwnedValue {
+        OwnedValue::try_from(value.into()).unwrap()
+    }
+
+    /// The portal's settings read as the widgets take them, one answer for
+    /// all; others passed over.
+    #[test]
+    fn settings_read_from_one_answer() {
+        let namespace = |pairs: Vec<(&str, OwnedValue)>| -> Namespace {
+            pairs
+                .into_iter()
+                .map(|(key, value)| (key.to_string(), value))
+                .collect()
+        };
+        let mut all = HashMap::new();
+        all.insert(
+            APPEARANCE.to_string(),
+            namespace(vec![
+                (ACCENT, owned((0.208, 0.518, 0.894))),
+                (CONTRAST, owned(0u32)),
+                ("color-scheme", owned(1u32)),
+            ]),
+        );
+        all.insert(
+            INTERFACE.to_string(),
+            namespace(vec![
+                (ANIMATIONS, owned(false)),
+                (TEXT_SCALE, owned(1.25f64)),
+                ("clock-format", owned("24h")),
+            ]),
+        );
+        // GNOME's High Contrast is on, but the portal's own says not: the
+        // portal's wins.
+        all.insert(
+            A11Y_INTERFACE.to_string(),
+            namespace(vec![(HIGH_CONTRAST, owned(true))]),
+        );
+        all.insert(
+            WM.to_string(),
+            namespace(vec![(BUTTON_LAYOUT, owned("close:"))]),
+        );
+        let desktop = Desktop::from_settings(&all);
+        assert_eq!(desktop.accent, 0x3584e4);
+        assert!(!desktop.animations);
+        assert!(!desktop.high_contrast);
+        assert_eq!(desktop.text_scale, 1.25);
+        assert_eq!(desktop.buttons, ButtonLayout::parse("close:"));
+        assert_eq!(desktop.titlebar, TitlebarAction::default());
+        // Without the portal's own, GNOME's counts.
+        all.get_mut(APPEARANCE).unwrap().remove(CONTRAST);
+        assert!(Desktop::from_settings(&all).high_contrast);
+        assert_eq!(Desktop::from_settings(&HashMap::new()), Desktop::default());
+        assert_eq!(Change::of(INTERFACE, "clock-format", &owned("24h")), None);
+        assert_eq!(
+            Change::of(APPEARANCE, CONTRAST, &owned(1u32)),
+            Some(Change::Contrast(true))
+        );
     }
 
     #[skaera::test]
