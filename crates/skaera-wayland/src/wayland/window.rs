@@ -149,13 +149,12 @@ pub struct WaylandWindowStatePtr {
     pacing: Rc<Pacing>,
 }
 
-/// What changed in a frame, for the compositor to recompose: the whole
-/// frame, or rectangles of it, in the buffer's pixels (none counts as the
-/// whole: a new buffer always shows something new).
+/// What changed in a frame, for the compositor to recompose: rectangles
+/// of it, in the buffer's pixels (`BladeRenderer::take_damage`); none
+/// counts as the whole frame, since a new buffer always shows something
+/// new.
 #[derive(Clone, Copy)]
 pub(crate) enum Damage<'a> {
-    Whole,
-    #[allow(dead_code)] // Until the renderer gives damage rects.
     Rects(&'a [Bounds<DevicePixels>]),
 }
 
@@ -203,6 +202,7 @@ impl WaylandWindowState {
                         &self.globals.qh,
                     );
                 }
+                self.crop();
                 self.surface.attach(Some(&buffer), 0, 0);
                 damage.send(&self.surface);
             }
@@ -210,6 +210,34 @@ impl WaylandWindowState {
                 self.renderer.release(drawn);
             }
         }
+    }
+
+    /// With a viewport, shows only the window's part of the buffer: a
+    /// dma-buf frame's image is rounded up in size steps
+    /// (`skaera_render::frames::SIZE_STEP`), and a buffer narrower than
+    /// its image isn't safe for every tiled layout. The source is in the
+    /// buffer's pixels over its scale: 1 with fractional scaling, else the
+    /// window's whole-number scale.
+    fn crop(&self) {
+        let Some(viewport) = &self.viewport else {
+            return;
+        };
+        let (width, height) = self.renderer.frames().size();
+        let buffer_scale = if self.globals.fractional_scale_manager.is_some() {
+            1.0
+        } else {
+            f64::from(self.scale.round().max(1.0))
+        };
+        viewport.set_source(
+            0.0,
+            0.0,
+            f64::from(width) / buffer_scale,
+            f64::from(height) / buffer_scale,
+        );
+        viewport.set_destination(
+            self.bounds.size.width.as_f32() as i32,
+            self.bounds.size.height.as_f32() as i32,
+        );
     }
 
     /// The compositor's buffer for `drawn`, made once for each set of
@@ -262,9 +290,18 @@ impl WaylandWindowState {
                     (modifier >> 32) as u32,
                     modifier as u32,
                 );
+                // The image may be bigger than the window (sizes go in
+                // steps); with a viewport, the buffer is the whole image
+                // and the viewport crops it, so its layout is the one the
+                // GPU made whatever the modifier (see `crop`).
+                let (buffer_width, buffer_height) = if self.viewport.is_some() {
+                    frames.image_size()
+                } else {
+                    (width, height)
+                };
                 let buffer = params.create_immed(
-                    width as i32,
-                    height as i32,
+                    buffer_width as i32,
+                    buffer_height as i32,
                     format,
                     zwp_linux_buffer_params_v1::Flags::empty(),
                     qh,
@@ -1710,9 +1747,17 @@ impl PlatformWindow for WaylandWindow {
                 .detach();
         }
         state.renderer.draw(scene);
-        // Workaround: the whole frame, until the renderer says which parts
-        // of it changed (its damage rects go to `Damage::Rects`).
-        state.attach_drawn(Damage::Whole);
+        if state.renderer.device_lost() {
+            // Nothing can be drawn again on this GPU, and a window that
+            // stops drawing looks hung: say why and stop, as when there's
+            // no GPU at startup.
+            log::error!("the GPU was lost (device lost); Skaera can't draw any more and stops");
+            eprintln!("error: the GPU was lost (device lost); the app can't draw any more");
+            std::process::exit(1);
+        }
+        // Only what changed since the last frame is recomposed.
+        let damage = state.renderer.take_damage();
+        state.attach_drawn(Damage::Rects(&damage));
         self.0.pacing.presented.set(true);
     }
 
