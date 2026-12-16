@@ -138,6 +138,7 @@ impl Pool {
                         color_space,
                         peak,
                     },
+                    target,
                     memory,
                 )
                 .map_err(|error| error.to_string()),

@@ -420,7 +420,7 @@ fn animation(
     })
 }
 
-fn frame_delay(delay: Delay) -> Delay {
+pub(crate) fn frame_delay(delay: Delay) -> Delay {
     let delay = Duration::from(delay);
     if delay < MIN_FRAME_DELAY {
         Delay::from_saturating_duration(DEFAULT_FRAME_DELAY)
