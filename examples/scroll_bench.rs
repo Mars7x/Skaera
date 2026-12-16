@@ -247,6 +247,7 @@ fn resident_megabytes() -> f64 {
 }
 
 fn main() {
+    skaera::sandbox::dispatch();
     env_logger::init();
     Application::new()
         .with_assets(skaera::widgets::icons::Assets)
