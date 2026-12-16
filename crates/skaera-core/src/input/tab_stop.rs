@@ -360,6 +360,16 @@ impl TabStopMap {
         self.place(focus).and_then(|place| place.section)
     }
 
+    /// The focus sections that began painting this frame.
+    pub fn sections(&self) -> impl Iterator<Item = u64> + '_ {
+        self.insertion_history
+            .iter()
+            .filter_map(|operation| match operation {
+                TabStopOperation::Section(section) => Some(*section),
+                _ => None,
+            })
+    }
+
     pub fn paint_index(&self) -> usize {
         self.insertion_history.len()
     }
