@@ -50,6 +50,8 @@ use std::{
 
 pub(crate) mod a11y;
 mod prompts;
+#[cfg(test)]
+mod frame_tests;
 
 use self::a11y::A11y;
 use self::a11y::ROOT_NODE_ID;
@@ -987,6 +989,13 @@ pub struct Window {
     press_moved_window: Cell<bool>,
     pub(crate) needs_present: Rc<Cell<bool>>,
     pub(crate) refreshing: bool,
+    /// Counts the frames drawn, so what holds on to a part of the rendered
+    /// frame can tell whether a new one replaced it meanwhile.
+    frame_generation: u64,
+    /// The rendered frame's mouse listeners are out being called
+    /// ([`Window::dispatch_mouse_event`]): a frame drawn meanwhile can't
+    /// reuse a cached view's from it.
+    mouse_listeners_out: bool,
     pub(crate) activation_observers: SubscriberSet<(), AnyObserver>,
     pub(crate) focus: Option<FocusId>,
     focus_enabled: bool,
@@ -1400,6 +1409,8 @@ impl Window {
             press_moved_window: Cell::new(false),
             needs_present,
             refreshing: false,
+            frame_generation: 0,
+            mouse_listeners_out: false,
             activation_observers: SubscriberSet::new(),
             focus: None,
             focus_enabled: true,
@@ -2479,6 +2490,11 @@ impl Window {
         debug_assert!(self.rendered_entity_stack.is_empty());
         self.invalidator.set_dirty(false);
         self.requested_autoscroll = None;
+        if self.mouse_listeners_out {
+            // Drawn from a mouse listener: the rendered frame's listeners
+            // aren't there to reuse, so no view is drawn from its cache.
+            self.refreshing = true;
+        }
 
         // Restore the previously-used input handler.
         if let Some(input_handler) = self.platform_window.take_input_handler() {
@@ -2505,6 +2521,7 @@ impl Window {
         let previous_focus_path = self.rendered_frame.focus_path();
         let previous_window_active = self.rendered_frame.window_active;
         mem::swap(&mut self.rendered_frame, &mut self.next_frame);
+        self.frame_generation = self.frame_generation.wrapping_add(1);
         self.next_frame.clear();
         self.send_blur_shapes();
         self.forget_gone_sections();
@@ -4510,6 +4527,8 @@ impl Window {
         }
 
         let mut mouse_listeners = mem::take(&mut self.rendered_frame.mouse_listeners);
+        let generation = self.frame_generation;
+        let listeners_out = mem::replace(&mut self.mouse_listeners_out, true);
 
         // Capture phase, events bubble from back to front. Handlers for this phase are used for
         // special purposes, such as detecting events outside of a given Bounds.
@@ -4532,7 +4551,12 @@ impl Window {
             }
         }
 
-        self.rendered_frame.mouse_listeners = mouse_listeners;
+        self.mouse_listeners_out = listeners_out;
+        // A listener that drew the window replaced the frame these came
+        // from: the new frame has its own, which these mustn't overwrite.
+        if self.frame_generation == generation {
+            self.rendered_frame.mouse_listeners = mouse_listeners;
+        }
 
         if cx.has_active_drag() {
             if event.is::<MouseMoveEvent>() {
