@@ -4,6 +4,7 @@
 use super::backdrop::{
     self, BackdropInstance, BackdropParams, BackdropTextures, BlurParams, BlurRegion,
 };
+use super::damage::Damage;
 use super::{BladeAtlas, BladeContext, FrameFormat};
 use blade_graphics as gpu;
 use blade_util::{BufferBelt, BufferBeltDescriptor};
@@ -606,6 +607,8 @@ pub struct BladeRenderer {
     hdr_scene: Option<(gpu::Texture, gpu::TextureView)>,
     /// With `SKAERA_MEASUREMENTS`, the frames' times so far.
     frame_times: Option<FrameTimes>,
+    /// What changed between the frames drawn (`take_damage`).
+    damage: Damage,
 }
 
 impl BladeRenderer {
@@ -689,6 +692,7 @@ impl BladeRenderer {
             output: OutputColour::Sdr,
             hdr_scene: None,
             frame_times: skaera_core::measurements_enabled().then(FrameTimes::default),
+            damage: Damage::new(),
         })
     }
 
@@ -747,6 +751,9 @@ impl BladeRenderer {
             OutputColour::Hdr { .. } if self.hdr_frames_supported() => FrameFormat::Rgba16Float,
             OutputColour::Hdr { .. } => return self.output,
         };
+        if output != self.output {
+            self.damage.whole();
+        }
         self.output = output;
         if format != self.surface.format() {
             self.wait_for_gpu();
@@ -814,6 +821,7 @@ impl BladeRenderer {
 
         if always_resize || gpu_size != self.surface_config.size {
             self.surface_config.size = gpu_size;
+            self.damage.whole();
             // Within the images' size step, the images are kept, and so is
             // everything made at their size: no waiting for the GPU, and
             // nothing made again, at each step of an interactive resize.
@@ -838,6 +846,19 @@ impl BladeRenderer {
         self.surface.take_drawn()
     }
 
+    /// The parts of the frame that changed since the last call, in buffer
+    /// pixels within `frames().size()`, for `wl_surface.damage_buffer`:
+    /// call it when attaching the frame `take_drawn` gave. Damage from
+    /// frames drawn but never taken is included. The whole frame after a
+    /// change to the frames themselves (the first frame, a new size,
+    /// transparency or output); empty when nothing changed. Every frame
+    /// is still drawn whole: this only tells the compositor what it needs
+    /// to repaint.
+    pub fn take_damage(&mut self) -> Vec<Bounds<DevicePixels>> {
+        let (width, height) = self.surface.size();
+        self.damage.take(width, height)
+    }
+
     /// The compositor let go of a frame; true when a skipped frame
     /// should be drawn now.
     pub fn release(&mut self, drawn: super::Drawn) -> bool {
@@ -852,6 +873,7 @@ impl BladeRenderer {
     pub fn update_transparency(&mut self, transparent: bool) {
         if transparent != self.surface_config.transparent {
             self.surface_config.transparent = transparent;
+            self.damage.whole();
             self.reconfigure();
             self.pipelines = None;
         }
@@ -1240,6 +1262,8 @@ impl BladeRenderer {
             return;
         };
         let started = std::time::Instant::now();
+        let size = self.surface_config.size;
+        self.damage.frame(scene, size.width.max(1), size.height.max(1));
         // Imports no producer has handed over for a while are done
         // on the GPU (it's never more than a frame behind): freed.
         {
