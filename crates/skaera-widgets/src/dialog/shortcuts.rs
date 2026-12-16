@@ -429,7 +429,7 @@ impl RenderOnce for ShortcutsDialog {
             .capture_action(move |_: &crate::text_input::Cancel, _, cx| {
                 if !field.read(cx).text().is_empty() {
                     cx.stop_propagation();
-                    field.update(cx, |field, cx| field.set_text("", cx));
+                    field.update(cx, |field, cx| field.clear(cx));
                 }
             })
             .child(entry.build(&style, cx));

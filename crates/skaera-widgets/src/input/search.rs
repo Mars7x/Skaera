@@ -76,7 +76,7 @@ pub fn escape(field: &Entity<TextInput>, cx: &mut App) -> bool {
     if field.read(cx).text().is_empty() {
         true
     } else {
-        field.update(cx, |field, cx| field.set_text("", cx));
+        field.update(cx, |field, cx| field.clear(cx));
         false
     }
 }
@@ -172,7 +172,7 @@ impl SearchEntry {
                     // Inside the field, as GTK's: Tab goes on past it.
                     .tab_stop(false)
                     .on_click(move |_, window, cx| {
-                        field.update(cx, |field, cx| field.set_text("", cx));
+                        field.update(cx, |field, cx| field.clear(cx));
                         let focus = field.read(cx).focus_handle(cx);
                         window.focus(&focus);
                     })
