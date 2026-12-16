@@ -28,6 +28,7 @@ use skaera::{
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::ops::Range;
 use std::rc::Rc;
 
 /// Rows built or left out together, for rows of any height: a chunk above
@@ -38,9 +39,34 @@ use std::rc::Rc;
 const CHUNK: usize = 8;
 
 /// What's known of each lazy list on screen, by its key: kept by the view
-/// between frames.
+/// between frames. A list whose key isn't drawn for a whole frame (a tab
+/// switched away, a list whose key changed) is forgotten: a frame begins
+/// when a key is drawn again, so each list's key is drawn once a frame.
 #[derive(Clone, Default)]
-pub struct LazyRows(Rc<RefCell<HashMap<SharedString, Chunks>>>);
+pub struct LazyRows(Rc<RefCell<Lists>>);
+
+#[derive(Default)]
+struct Lists {
+    lists: HashMap<SharedString, Chunks>,
+    /// Counts frames, as lists are drawn again ([`LazyRows`]).
+    frame: u64,
+}
+
+impl Lists {
+    /// The list `key`, drawn in this frame: forgetting those not drawn in
+    /// the last whole one, when this begins another.
+    fn drawn(&mut self, key: &SharedString) -> &mut Chunks {
+        if self.lists.get(key).is_some_and(|list| list.drawn == self.frame) {
+            let last = self.frame;
+            self.lists.retain(|_, list| list.drawn >= last);
+            self.frame += 1;
+        }
+        let frame = self.frame;
+        let list = self.lists.entry(key.clone()).or_default();
+        list.drawn = frame;
+        list
+    }
+}
 
 /// How a lazy list is laid out.
 #[derive(Clone, Copy)]
@@ -71,9 +97,11 @@ struct Chunks {
     width: f32,
     /// Each chunk's height, once it has been built and laid out.
     heights: Vec<Option<f32>>,
-    /// Where each chunk's top was on screen last frame, and the page's
-    /// scroll offset then.
-    tops: Vec<Option<(f32, f32)>>,
+    /// Where the list's top was on screen last frame, and the page's
+    /// scroll offset then: each chunk is the heights before it below that.
+    top: Option<(f32, f32)>,
+    /// The frame it was last drawn in ([`Lists::drawn`]).
+    drawn: u64,
 }
 
 impl LazyRows {
@@ -98,6 +126,10 @@ impl LazyRows {
     /// row holds several items, and 8 rows of six covers built in one frame
     /// took 10 ms, a dropped frame each time a chunk came in
     /// (`examples/scroll_bench.rs`).
+    ///
+    /// The chunks not built between two that are (or an end) stand in as
+    /// one space, their heights summed: a thousand rows in two-row chunks
+    /// are a handful of elements a frame, not five hundred.
     pub fn rows_chunked(
         &self,
         key: impl Into<SharedString>,
@@ -121,48 +153,94 @@ impl LazyRows {
         // space.
         let margin = (bottom - top) / 2.;
         let offset_now = f32::from(scroll.offset().y);
-        let (width, shown): (f32, Vec<(bool, f32)>) = {
+        let rows_in = |chunk: usize| chunk_rows.min(count - chunk * chunk_rows);
+        let (width, heights, near) = {
             let mut lists = self.0.borrow_mut();
-            let list = lists.entry(key.clone()).or_default();
+            let list = lists.drawn(&key);
             list.heights.resize(chunks, None);
-            list.tops.resize(chunks, None);
-            let shown = (0..chunks)
+            let heights: Vec<f32> = (0..chunks)
                 .map(|chunk| {
-                    let rows = chunk_rows.min(count - chunk * chunk_rows);
-                    let height = list.heights[chunk].unwrap_or(estimate * rows as f32 - gap);
-                    let near = match list.tops[chunk] {
-                        // Moved since by however far the page scrolled.
-                        Some((was, offset_then)) => {
-                            let at = was + (offset_now - offset_then);
-                            at < bottom + margin && at + height > top - margin
-                        }
-                        // Not laid out yet (the list just appeared): the
-                        // chunks it opens on.
-                        None if from_end => chunk + 2 >= chunks,
-                        None => chunk < 2,
-                    };
-                    (near, height)
+                    list.heights[chunk].unwrap_or(estimate * rows_in(chunk) as f32 - gap)
                 })
                 .collect();
-            (list.width, shown)
+            let near = match list.top {
+                // Moved since by however far the page scrolled; each chunk
+                // the heights (and gaps) before it below.
+                Some((was, offset_then)) => {
+                    let list_top = was + (offset_now - offset_then);
+                    let (from, to) = (top - margin - list_top, bottom + margin - list_top);
+                    let mut start = 0.;
+                    let mut first = chunks;
+                    let mut last = 0;
+                    for (chunk, height) in heights.iter().enumerate() {
+                        if start >= to {
+                            break;
+                        }
+                        if start + height > from {
+                            first = first.min(chunk);
+                            last = chunk + 1;
+                        }
+                        start += height + gap;
+                    }
+                    first..last.max(first)
+                }
+                // Not laid out yet (the list just appeared): the chunks it
+                // opens on.
+                None if from_end => chunks.saturating_sub(2)..chunks,
+                None => 0..chunks.min(2),
+            };
+            (list.width, heights, near)
         };
-        shown
-            .into_iter()
-            .enumerate()
-            .map(|(chunk, (near, height))| {
-                let stood = height;
-                let first = chunk * chunk_rows;
-                let rows = first..(first + chunk_rows).min(count);
-                let place = Place {
-                    lists: self.0.clone(),
-                    key: key.clone(),
-                    chunk,
-                    stood,
-                    scroll: scroll.clone(),
-                };
-                // Built, once the list's width is known: laid out on its own.
-                if near && width > 0. {
-                    return Chunk {
+        let place = |chunk: usize, stood: f32| Place {
+            lists: self.0.clone(),
+            key: key.clone(),
+            chunk,
+            stood,
+            scroll: scroll.clone(),
+        };
+        // The space standing in for chunks `range`, not built: one box of
+        // their heights and the gaps between them. Never shrunk: in a column
+        // of fixed height (a page's, a pane's), flex shrinks its children to
+        // fit, which squeezed it to nothing, so the list ended early and
+        // jumped as it scrolled. The first notes where the list is.
+        let space = |range: Range<usize>| {
+            let height = heights[range.clone()].iter().sum::<f32>()
+                + gap * range.len().saturating_sub(1) as f32;
+            let chunk = div()
+                .relative()
+                .w_full()
+                .flex_none()
+                .h(px(height));
+            if range.start == 0 {
+                let place = place(0, height);
+                chunk
+                    .child(
+                        canvas(
+                            move |bounds, window, _| place.record(bounds, None, window),
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                    )
+                    .into_any_element()
+            } else {
+                chunk.into_any_element()
+            }
+        };
+        let mut elements = Vec::with_capacity(near.len() + 2);
+        if near.start > 0 {
+            elements.push(space(0..near.start));
+        }
+        for chunk in near.clone() {
+            let first = chunk * chunk_rows;
+            let rows = first..first + rows_in(chunk);
+            let place = place(chunk, heights[chunk]);
+            // Built, once the list's width is known: laid out on its own.
+            if width > 0. {
+                elements.push(
+                    Chunk {
                         rows: div()
                             .w_full()
                             .flex()
@@ -174,62 +252,63 @@ impl LazyRows {
                         height: 0.,
                         place,
                     }
-                    .into_any_element();
-                }
-                // Otherwise in the page: the space standing in for rows not
-                // built, or the list's first frame, its width not known yet.
-                let measure = canvas(
-                    move |bounds, window, _| {
-                        place.record(bounds, near.then_some(bounds.size.height), window)
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full();
-                // Never shrunk: in a column of fixed height (a page's,
-                // a pane's), flex shrinks its children to fit, which squeezed
-                // the space standing in for rows not built to nothing, so the
-                // list ended early and jumped as it scrolled.
-                let chunk = div().relative().w_full().flex_none().child(measure);
-                if near {
-                    chunk
-                        .flex()
-                        .flex_col()
-                        .gap(px(gap))
-                        .children(rows.map(&mut row))
-                        .into_any_element()
-                } else {
-                    chunk.h(px(height)).into_any_element()
-                }
-            })
-            .collect()
+                    .into_any_element(),
+                );
+                continue;
+            }
+            // The list's first frame, its width not known yet: in the page.
+            let measure = canvas(
+                move |bounds, window, _| place.record(bounds, Some(bounds.size.height), window),
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full();
+            elements.push(
+                div()
+                    .relative()
+                    .w_full()
+                    .flex_none()
+                    .child(measure)
+                    .flex()
+                    .flex_col()
+                    .gap(px(gap))
+                    .children(rows.map(&mut row))
+                    .into_any_element(),
+            );
+        }
+        if near.end < chunks {
+            elements.push(space(near.end..chunks));
+        }
+        elements
     }
 
-    /// [`LazyRows::rows`] for rows already made, only those near the screen
-    /// laid out and drawn: where rows depend on the ones before (a chat's
-    /// times and names between its messages).
-    pub fn made(
+    /// [`LazyRows::rows`] for rows that depend on the ones before (a chat's
+    /// times and names between its messages): `rows` are worked out in
+    /// order, cheaply (what each row is), and only those near the screen
+    /// are made into elements by `make`, laid out and drawn.
+    pub fn made<T>(
         &self,
         key: impl Into<SharedString>,
-        rows: Vec<AnyElement>,
+        rows: impl IntoIterator<Item = T>,
         layout: LazyLayout,
         scroll: &ScrollHandle,
+        mut make: impl FnMut(T) -> AnyElement,
     ) -> Vec<AnyElement> {
+        let mut rows: Vec<Option<T>> = rows.into_iter().map(Some).collect();
         let count = rows.len();
-        let mut rows: Vec<Option<AnyElement>> = rows.into_iter().map(Some).collect();
         self.rows(key, count, layout, scroll, |index| {
             rows[index]
                 .take()
-                .unwrap_or_else(|| div().into_any_element())
+                .map_or_else(|| div().into_any_element(), &mut make)
         })
     }
 }
 
 /// Where a chunk is in its list, to note what it measured.
 struct Place {
-    lists: Rc<RefCell<HashMap<SharedString, Chunks>>>,
+    lists: Rc<RefCell<Lists>>,
     key: SharedString,
     chunk: usize,
     /// The height that stood in for it this frame.
@@ -239,10 +318,11 @@ struct Place {
 
 impl Place {
     /// Notes the chunk at `bounds`, with its rows' own height when they
-    /// were built (`measured`), the list's width, and where it was.
+    /// were built (`measured`), the list's width, and, for the first, where
+    /// the list is.
     fn record(&self, bounds: Bounds<Pixels>, measured: Option<Pixels>, window: &mut Window) {
         let mut lists = self.lists.borrow_mut();
-        let Some(list) = lists.get_mut(&self.key) else {
+        let Some(list) = lists.lists.get_mut(&self.key) else {
             return;
         };
         let width = f32::from(bounds.size.width);
@@ -250,17 +330,22 @@ impl Place {
             list.width = width;
             list.heights.iter_mut().for_each(|height| *height = None);
         }
-        let offset = f32::from(self.scroll.offset().y);
-        list.tops[self.chunk] = Some((f32::from(bounds.top()), offset));
+        if self.chunk == 0 {
+            let offset = f32::from(self.scroll.offset().y);
+            list.top = Some((f32::from(bounds.top()), offset));
+        }
         // Only a built chunk's height is its own.
         let Some(measured) = measured.map(f32::from) else {
             return;
         };
-        let known = list.heights[self.chunk];
-        list.heights[self.chunk] = Some(measured);
+        let Some(known) = list.heights.get_mut(self.chunk) else {
+            return;
+        };
+        let was = known.unwrap_or(self.stood);
+        *known = Some(measured);
         // Measured unlike what stood in for it: laid out again with what's
         // now known.
-        let moved = measured - known.unwrap_or(self.stood);
+        let moved = measured - was;
         if moved.abs() > 0.5 {
             // Above the screen, it moved what's on screen by as much: the
             // scroll follows.
@@ -363,5 +448,29 @@ impl Element for Chunk {
         cx: &mut App,
     ) {
         self.rows.paint(window, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A list not drawn for a whole frame is forgotten; one drawn each
+    /// frame is kept.
+    #[test]
+    fn lists_no_longer_drawn_are_forgotten() {
+        let mut lists = Lists::default();
+        let (a, b): (SharedString, SharedString) = ("a".into(), "b".into());
+        lists.drawn(&a);
+        lists.drawn(&b);
+        // Next frame: both again.
+        lists.drawn(&a);
+        lists.drawn(&b);
+        assert_eq!(lists.lists.len(), 2);
+        // Then only `a`, for two frames.
+        lists.drawn(&a);
+        lists.drawn(&a);
+        assert!(lists.lists.contains_key(&a));
+        assert!(!lists.lists.contains_key(&b), "b, not drawn, forgotten");
     }
 }
