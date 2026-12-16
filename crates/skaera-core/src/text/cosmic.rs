@@ -45,6 +45,9 @@ struct CosmicTextSystemState {
     /// Caches the `FontId`s associated with a specific family to avoid iterating the font database
     /// for every font face in a family.
     font_ids_by_family_cache: HashMap<FontKey, SmallVec<[FontId; 4]>>,
+    /// The family fontconfig's configuration gives for sans-serif, read
+    /// when the system's fonts were loaded: what `.SystemUIFont` names.
+    system_sans: String,
 }
 
 struct LoadedFont {
@@ -61,10 +64,18 @@ impl CosmicTextSystem {
     /// A text system with the system's fonts loaded.
     pub fn new() -> Self {
         // todo(linux) make font loading non-blocking
-        let font_system = FontSystem::new();
+        // The database is loaded here rather than by `FontSystem::new`,
+        // which sets sans-serif to Open Sans after fontconfig has named the
+        // desktop's own.
+        let mut db = cosmic_text::fontdb::Database::new();
+        db.load_system_fonts();
+        let system_sans = db.family_name(&Family::SansSerif).to_owned();
+        let locale = sys_locale::get_locale().unwrap_or_else(|| "en-US".into());
+        let font_system = FontSystem::new_with_locale_and_db(locale, db);
 
         Self(RwLock::new(CosmicTextSystemState {
             font_system,
+            system_sans,
             swash_cache: SwashCache::new(),
             scratch: ShapeBuffer::default(),
             loaded_fonts: Vec::new(),
@@ -197,6 +208,41 @@ impl CosmicTextSystemState {
         &self.loaded_fonts[font_id.0]
     }
 
+    /// The family `.SystemUIFont` stands for: the first installed of
+    /// GNOME's interface fonts, the sans-serif fontconfig's configuration
+    /// names, and the common sans families; else any family at all.
+    ///
+    /// GNOME's come first because fontdb's reading of fontconfig takes
+    /// the last `sans-serif` alias among every configuration file, not the
+    /// one fontconfig would match (on Fedora, FreeSans), so it can't be
+    /// trusted ahead of a desktop's own. The desktop's actual choice is
+    /// the settings portal's `font-name`, which nothing reads yet.
+    fn system_ui_family(&self) -> String {
+        let db = self.font_system.db();
+        let installed = |family: &str| {
+            db.faces()
+                .any(|face| face.families.iter().any(|(name, _)| name == family))
+        };
+        [
+            "Adwaita Sans",
+            "Cantarell",
+            self.system_sans.as_str(),
+            "Noto Sans",
+            "DejaVu Sans",
+            "Liberation Sans",
+        ]
+        .into_iter()
+        .find(|family| installed(family))
+        .map(str::to_owned)
+        .or_else(|| {
+            db.faces()
+                .find(|face| !face.post_script_name.contains("Emoji"))
+                .and_then(|face| face.families.first())
+                .map(|(name, _)| name.clone())
+        })
+        .unwrap_or_else(|| self.system_sans.clone())
+    }
+
 
 
     /// `font_id`'s face at `weight`: itself for a static face (its weight
@@ -257,8 +303,13 @@ impl CosmicTextSystemState {
         name: &str,
         features: &FontFeatures,
     ) -> Result<SmallVec<[FontId; 4]>> {
-        // TODO: Determine the proper system UI font.
-        let name = crate::font_name_with_fallbacks(name, "IBM Plex Sans");
+        let system_ui;
+        let name = if name == SYSTEM_UI_FONT {
+            system_ui = self.system_ui_family();
+            system_ui.as_str()
+        } else {
+            name
+        };
 
         let families = self
             .font_system
@@ -619,6 +670,9 @@ fn face_info_into_properties(face_info: &cosmic_text::fontdb::FaceInfo) -> crate
     }
 }
 
+/// The family name that stands for the desktop's interface font.
+const SYSTEM_UI_FONT: &str = ".SystemUIFont";
+
 fn check_is_known_emoji_font(postscript_name: &str) -> bool {
     // TODO: Include other common emoji fonts
     postscript_name == "NotoColorEmoji"
@@ -668,5 +722,16 @@ mod tests {
         assert_eq!(width(FontWeight::BOLD).0, bold);
     }
 
-
+    /// `.SystemUIFont` is an installed family wherever any is installed,
+    /// never a name from another platform.
+    #[test]
+    fn the_system_ui_font_is_installed() {
+        let text_system = CosmicTextSystem::new();
+        if text_system.0.read().font_system.db().is_empty() {
+            return;
+        }
+        let family = text_system.0.read().system_ui_family();
+        assert!(text_system.all_font_names().contains(&family), "{family}");
+        assert!(text_system.font_id(&font(SYSTEM_UI_FONT)).is_ok());
+    }
 }
