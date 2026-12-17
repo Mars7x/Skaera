@@ -839,4 +839,33 @@ mod tests {
     // For compatibility with the test macro
 
     // These seem to vary wildly based on the text system.
+
+    /// A label that fits as it's laid out, its letters' advances rounded to
+    /// whole pixels, is never cut; laid out alone, each letter takes a whole
+    /// pixel more than it sits apart on the line, so measuring a label by its
+    /// letters seemed it wider than it is. (Moved here from Aera.)
+    #[test]
+    fn a_label_that_fits_as_laid_out_is_never_cut() {
+        // Eighteen letters ("Keyboard shortcuts"), each 7.4 wide, laid out
+        // on whole pixels: 7 apart.
+        let advances = [7.4f32; 18];
+        let exact: f32 = advances.iter().sum();
+        let end_shift = advances.iter().map(|a| a.round()).sum::<f32>() - exact;
+        let line = crate::laid_out_width(exact, end_shift);
+        let alone: f32 = advances
+            .iter()
+            .map(|&a| crate::laid_out_width(a, a.round() - a))
+            .sum();
+        assert!(alone >= line + 17., "{alone} {line}");
+        let starts = (0..18).map(|i| (i, px(i as f32 * 7.)));
+        // Room for the line as laid out: whole.
+        assert_eq!(
+            truncation_point(px(line), starts.clone(), px(line), px(10.)),
+            None
+        );
+        // Less: cut where the letters and the ellipsis fit.
+        let cut = truncation_point(px(line), starts, px(line - 8.), px(10.)).unwrap();
+        assert!(cut as f32 * 7. + 10. < line - 8.);
+        assert!((cut + 1) as f32 * 7. + 10. >= line - 8.);
+    }
 }
