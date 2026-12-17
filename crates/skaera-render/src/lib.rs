@@ -20,7 +20,9 @@ mod colour;
 mod context;
 mod damage;
 mod frames;
+mod mapped_images;
 mod renderer;
+mod shared_images;
 
 /// Blade's GPU types, as the renderer's API uses them.
 pub use blade_graphics as gpu;

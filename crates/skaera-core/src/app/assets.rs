@@ -51,6 +51,7 @@ pub struct RenderImage {
     /// own size, 2 for an SVG drawn at twice its size.
     pub(crate) scale_factor: f32,
     data: SmallVec<[Frame; 1]>,
+    pub(crate) surface: Option<crate::platform::SurfaceSource>,
     color_space: crate::ImageColorSpace,
     /// An HDR picture's frames at full brightness, drawn instead of
     /// `data` in windows on an HDR display (`docs/hdr.md`).
@@ -74,9 +75,32 @@ impl RenderImage {
             id: ImageId(NEXT_ID.fetch_add(1, SeqCst)),
             scale_factor: 1.0,
             data: data.into(),
+            surface: None,
             color_space: crate::ImageColorSpace::Srgb,
             hdr: None,
         }
+    }
+
+    /// An already rendered external image. It has one frame and no CPU
+    /// bytes. Image layout, fit, opacity and clipping work as for sprites.
+    pub fn from_shared_frame(frame: crate::SharedImage) -> Self {
+        let mut image = Self::new(SmallVec::new());
+        if frame.descriptor().hdr_peak.is_some() {
+            image.color_space = crate::ImageColorSpace::LinearExtended;
+        }
+        image.surface = Some(crate::platform::SurfaceSource::Shared(frame));
+        image
+    }
+
+    /// A direct-write RGBA8 or linear BT.2020 RGBA32Float frame. The renderer owns its buffer and
+    /// samples it directly, bypassing the CPU sprite atlas.
+    pub fn from_mapped_frame(frame: crate::MappedFrame) -> Self {
+        let mut image = Self::new(SmallVec::new());
+        if frame.hdr_peak().is_some() {
+            image.color_space = crate::ImageColorSpace::LinearExtended;
+        }
+        image.surface = Some(crate::platform::SurfaceSource::Mapped(frame));
+        image
     }
 
     /// An image decoded at `scale_factor` times the size it lays out at.
@@ -110,6 +134,12 @@ impl RenderImage {
     /// where the renderer's tone mapping puts a display's peak; `None` for
     /// an SDR one.
     pub fn hdr_peak(&self) -> Option<f32> {
+        if let Some(crate::platform::SurfaceSource::Shared(frame)) = &self.surface {
+            return frame.descriptor().hdr_peak;
+        }
+        if let Some(crate::platform::SurfaceSource::Mapped(frame)) = &self.surface {
+            return frame.hdr_peak();
+        }
         self.hdr.as_ref().map(|hdr| hdr.peak)
     }
 
@@ -123,7 +153,8 @@ impl RenderImage {
             .map(|frame| frame.as_bytes())
     }
 
-    /// How many bytes its frames take.
+    /// How many bytes its frames occupy on the host. GPU-only images
+    /// have no host allocation for pixel data.
     pub fn byte_size(&self) -> usize {
         self.data
             .iter()
@@ -143,6 +174,11 @@ impl RenderImage {
 
     /// Get the size of this image, in pixels.
     pub fn size(&self, frame_index: usize) -> Size<DevicePixels> {
+        if let Some(surface) = &self.surface {
+            assert_eq!(frame_index, 0);
+            let (width, height) = surface.dimensions();
+            return size(width.into(), height.into());
+        }
         let (width, height) = self.data[frame_index].buffer().dimensions();
         size(width.into(), height.into())
     }
@@ -155,12 +191,16 @@ impl RenderImage {
 
     /// Get the delay of this frame from the previous
     pub fn delay(&self, frame_index: usize) -> Delay {
+        if self.surface.is_some() {
+            assert_eq!(frame_index, 0);
+            return Delay::from_numer_denom_ms(0, 1);
+        }
         self.data[frame_index].delay()
     }
 
     /// Get the number of frames for this image.
     pub fn frame_count(&self) -> usize {
-        self.data.len()
+        self.data.len() + usize::from(self.surface.is_some())
     }
 }
 

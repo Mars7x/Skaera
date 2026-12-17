@@ -1431,6 +1431,11 @@ fn fs_poly_sprite(input: PolySpriteVarying) -> @location(0) vec4<f32> {
 struct SurfaceParams {
     bounds: Bounds,
     content_mask: ContentMask,
+    corner_radii: Corners,
+    opacity: f32,
+    straight_alpha: u32,
+    grayscale: u32,
+    hdr_peak: f32,
 }
 
 var<uniform> surface_locals: SurfaceParams;
@@ -1484,8 +1489,70 @@ var t_surface: texture_2d<f32>;
 @fragment
 fn fs_surface_rgba(input: SurfaceVarying) -> @location(0) vec4<f32> {
     let sample = textureSampleLevel(t_surface, s_surface, input.texture_position, 0.0);
+    return surface_color(input, sample);
+}
+
+// RGBA8 or linear BT.2020 RGBA32Float in coherent storage. Sample at texel centers,
+// clamping to the edge exactly as the regular surface sampler does.
+var<storage, read> b_mapped_pixels: array<u32>;
+var<uniform> mapped_extent: vec2<u32>;
+
+fn mapped_texel(pixel: vec2<u32>) -> vec4<f32> {
+    let i = pixel.y * mapped_extent.x + pixel.x;
+    if (surface_locals.hdr_peak > 0.0) {
+        let base = 4u * i;
+        let rgba = vec4<u32>(b_mapped_pixels[base], b_mapped_pixels[base + 1u],
+                             b_mapped_pixels[base + 2u], b_mapped_pixels[base + 3u]);
+        return bitcast<vec4<f32>>(rgba);
+    }
+    return unpack4x8unorm(b_mapped_pixels[i]);
+}
+
+@fragment
+fn fs_mapped_surface(input: SurfaceVarying) -> @location(0) vec4<f32> {
+    let extent = vec2<f32>(mapped_extent);
+    let last = mapped_extent - vec2<u32>(1u);
+    let point = clamp(input.texture_position * extent - vec2<f32>(0.5),
+                      vec2<f32>(0.0), vec2<f32>(last));
+    let bounds = surface_locals.bounds;
+    if (all(bounds.size == extent) && all(fract(bounds.origin) == vec2<f32>(0.0))) {
+        // A pixel-aligned 1:1 draw needs only a single texel.
+        return surface_color(input, mapped_texel(vec2<u32>(round(point))));
+    }
+    let lo = vec2<u32>(point);
+    let hi = min(lo + vec2<u32>(1u), last);
+    let t = fract(point);
+    let top = mix(mapped_texel(lo), mapped_texel(vec2<u32>(hi.x, lo.y)), t.x);
+    let bottom = mix(mapped_texel(vec2<u32>(lo.x, hi.y)), mapped_texel(hi), t.x);
+    return surface_color(input, mix(top, bottom, t.y));
+}
+
+fn surface_color(input: SurfaceVarying, sample: vec4<f32>) -> vec4<f32> {
     if (any(input.clip_distances < vec4<f32>(0.0))) {
         return vec4<f32>(0.0);
+    }
+    if (surface_locals.straight_alpha != 0u) {
+        var color = sample;
+        if (surface_locals.grayscale != 0u) {
+            color = vec4<f32>(vec3<f32>(dot(color.rgb, GRAYSCALE_FACTORS)), color.a);
+        }
+        let distance = quad_sdf(input.position.xy, surface_locals.bounds, surface_locals.corner_radii);
+        let clip = content_mask_coverage(input.position.xy, surface_locals.content_mask);
+        let coverage = surface_locals.opacity * saturate(0.5 - distance) * clip;
+        if (surface_locals.hdr_peak > 0.0) {
+            if (globals.hdr_output != 0u) {
+                return blend_hdr_color(color, surface_locals.hdr_peak, coverage);
+            }
+            // On an SDR display: compress highlights after the primaries
+            // conversion, keeping hue above the 0.75 knee.
+            var rgb = BT2020_TO_BT709 * color.rgb;
+            let peak = max(rgb.r, max(rgb.g, rgb.b));
+            if (peak > 0.75) {
+                rgb *= (1.0 - 0.0625 / (peak - 0.5)) / peak;
+            }
+            color = vec4<f32>(linear_to_srgb(saturate(rgb)), color.a);
+        }
+        return blend_color(color, coverage);
     }
     // Premultiplied, so coverage scales every channel.
     let clipped = sample * content_mask_coverage(input.position.xy, surface_locals.content_mask);

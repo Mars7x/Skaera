@@ -5,6 +5,10 @@ use ash::{
 use std::{mem, num::NonZeroU32, path::PathBuf, ptr, sync::Mutex};
 
 mod dma_buf;
+mod mapped_buffer;
+pub use mapped_buffer::MappedStorageBuffer;
+mod shared_image;
+pub use shared_image::{ImportedImage, SharedImageImport};
 mod command;
 mod descriptor;
 mod init;
@@ -651,7 +655,7 @@ impl Device {
     fn map_acceleration_structure_meshes(
         &self,
         meshes: &[crate::AccelerationStructureMesh],
-    ) -> BottomLevelAccelerationStructureInput {
+    ) -> BottomLevelAccelerationStructureInput<'_> {
         let mut total_primitive_count = 0;
         let mut max_primitive_counts = Vec::with_capacity(meshes.len());
         let mut build_range_infos = Vec::with_capacity(meshes.len());
