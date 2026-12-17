@@ -43,6 +43,15 @@ pub const PARALLAX: f32 = 0.3;
 /// How far the page underneath fades as another covers it.
 pub const DIM: f32 = 0.5;
 
+/// How much of its [`PARALLAX`] the page underneath has still to come back,
+/// `k` of the way through a page going back off it. It eases on the square
+/// of the leaving page's own way left, so it's home as that page goes out
+/// of sight: on the same curve, a third as far, it was still creeping in
+/// for a few frames after the page above it had gone.
+fn returning(k: f32) -> f32 {
+    (1. - k) * (1. - k)
+}
+
 /// Whether `keystroke` goes back: Alt+Left, as browsers and GNOME's apps
 /// take it. For an app whose keyboard focus sits outside its navigation
 /// view, to pass the key on.
@@ -406,7 +415,7 @@ pub(super) fn stack(
             .child(moving(layer(1. - k, "coming")).child(page)),
         Some(old) if side < 0. => stack
             .child(
-                moving(layer(-PARALLAX * (1. - k), "coming"))
+                moving(layer(-PARALLAX * returning(k), "coming"))
                     .opacity(1. - DIM * (1. - k))
                     .child(page),
             )
@@ -418,7 +427,7 @@ pub(super) fn stack(
         // it keeps its own colour (clear, over a window's art).
         None if side > 0. => stack.child(layer(1. - k, "coming").child(page)),
         None if side < 0. => stack.child(
-            layer(-PARALLAX * (1. - k), "coming")
+            layer(-PARALLAX * returning(k), "coming")
                 .opacity(1. - DIM * (1. - k))
                 .child(page),
         ),
@@ -656,4 +665,27 @@ impl RenderOnce for NavigationView {
 /// for it.
 pub fn header_room(touch: bool) -> f32 {
     size::header_height(touch)
+}
+
+#[cfg(test)]
+mod returning_tests {
+    use super::*;
+
+    #[test]
+    fn the_page_underneath_is_home_as_the_page_above_goes() {
+        // Starts where covering left it, and comes back all the way.
+        assert_eq!(PARALLAX * returning(0.), PARALLAX);
+        assert_eq!(returning(1.), 0.);
+        for step in 0..=100 {
+            let k = step as f32 / 100.;
+            // Never further off than the page going back has left to go,
+            // so it never trails it.
+            assert!(PARALLAX * returning(k) <= (1. - k) * PARALLAX + f32::EPSILON);
+            // With a twentieth of the page above still on screen, under a
+            // thousandth of a page left to come: under a pixel in a phone.
+            if 1. - k <= 0.05 {
+                assert!(PARALLAX * returning(k) < 0.001, "{k}");
+            }
+        }
+    }
 }
