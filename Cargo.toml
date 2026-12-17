@@ -18,10 +18,12 @@ members = [
 exclude = ["vendor/kbvm", "vendor/taffy"]
 resolver = "2"
 
-# Our crates' oldest Rust: the one rust-toolchain.toml pins. The vendored
-# crates keep their own.
+# Our crates' oldest Rust: 1.98, the one Flathub's rust-stable for the
+# 26.08 SDK has, which the apps' Flatpaks build with; everything here,
+# tests and examples too, builds with it. rust-toolchain.toml pins a newer
+# one for working here. The vendored crates keep their own.
 [workspace.package]
-rust-version = "1.100"
+rust-version = "1.98"
 
 # Zed's lints, shared by every crate here.
 [workspace.lints.clippy]
