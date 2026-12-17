@@ -4,9 +4,8 @@ use crate::{
     InteractiveElement, Interactivity, IntoElement, LayoutId, Length, ObjectFit, Pixels,
     RenderImage, Resource, SMOOTH_SVG_SCALE_FACTOR, SharedString, SharedUri, Size, Style,
     StyleRefinement, Styled, Task, Window, decode_image, decode_image_from, decode_trusted_image,
-    sandbox,
     images::loader::{Bucket, ImageLoader, LoadSource},
-    px,
+    px, sandbox,
 };
 use anyhow::Result;
 
@@ -276,7 +275,6 @@ impl Img {
             ImageSource::Render(_) | ImageSource::Custom(_) => None,
         }
     }
-
 }
 
 /// The picture to paint into `bounds` from the shared loader: decoded for
@@ -371,12 +369,42 @@ pub struct ImgLayoutState {
     next_frame_at: Option<Instant>,
 }
 
+/// How long an animation's frame shows. A delay of 10 ms or less shows for
+/// 100 ms, as browsers do: many GIFs say 0 and mean "the usual", and taken
+/// at their word they'd redraw without pause.
+fn shown_for(delay: image::Delay) -> Duration {
+    let delay = Duration::from(delay);
+    if delay <= Duration::from_millis(10) {
+        Duration::from_millis(100)
+    } else {
+        delay
+    }
+}
+
+/// When an animation's next frame counts as shown, if it's due by `now`: the
+/// frame before was shown at `shown` for `delay`. A frame a redraw came late
+/// for counts from when it was due, so the animation keeps its pace. One
+/// that wasn't drawn for longer than a frame (its window hidden, or its page
+/// left) goes on from now instead: counting from when it was due, every
+/// frame after it would be overdue, and it would race through them one a
+/// redraw until it had made up the time.
+fn next_frame_shown(shown: Instant, delay: Duration, now: Instant) -> Option<Instant> {
+    let due = shown + delay;
+    if now < due {
+        None
+    } else if now - due < delay {
+        Some(due)
+    } else {
+        Some(now)
+    }
+}
+
 impl Img {
     /// Redraws an animation's view when its next frame is `due`, while it
     /// can be seen. A timer stands in for asking for every frame of the
     /// display, which redrew the whole window at the display's refresh rate
     /// for as long as an animation showed (its frames change every 100 ms
-    /// or so: the decoders show shorter delays at 100 ms, as browsers do),
+    /// or so: [`shown_for`] shows shorter delays at 100 ms, as browsers do),
     /// and kept on while it was scrolled out of view.
     fn schedule_next_frame(
         global_id: Option<&GlobalElementId>,
@@ -476,17 +504,15 @@ impl Element for Img {
                                 let frame_count = data.frame_count();
                                 if frame_count > 1 {
                                     let current_time = Instant::now();
-                                    if let Some(last_frame_time) = state.last_frame_time {
-                                        let elapsed = current_time - last_frame_time;
-                                        let frame_duration = Duration::from(
-                                            data.delay(state.frame_index % frame_count),
-                                        );
-
-                                        if elapsed >= frame_duration {
+                                    if let Some(shown) = state.last_frame_time {
+                                        let delay =
+                                            shown_for(data.delay(state.frame_index % frame_count));
+                                        if let Some(at) =
+                                            next_frame_shown(shown, delay, current_time)
+                                        {
                                             state.frame_index =
                                                 (state.frame_index + 1) % frame_count;
-                                            state.last_frame_time =
-                                                Some(current_time - (elapsed - frame_duration));
+                                            state.last_frame_time = Some(at);
                                         }
                                     } else {
                                         state.last_frame_time = Some(current_time);
@@ -494,9 +520,8 @@ impl Element for Img {
                                     if global_id.is_some() {
                                         // Shown for its delay from when it
                                         // was shown.
-                                        let delay = Duration::from(
-                                            data.delay(state.frame_index % frame_count),
-                                        );
+                                        let delay =
+                                            shown_for(data.delay(state.frame_index % frame_count));
                                         layout_state.next_frame_at =
                                             state.last_frame_time.map(|shown| shown + delay);
                                     }
@@ -881,6 +906,33 @@ mod tests {
                     .child(img(self.image.clone()).id("animated").size(px(50.))),
             )
         }
+    }
+
+    #[test]
+    fn an_animation_left_unseen_goes_on_at_its_own_pace() {
+        let delay = Duration::from_millis(100);
+        let shown = std::time::Instant::now();
+        let at = |ms| shown + Duration::from_millis(ms);
+        // Not due yet.
+        assert_eq!(super::next_frame_shown(shown, delay, at(99)), None);
+        // A redraw a little late: the frame counts from when it was due.
+        assert_eq!(
+            super::next_frame_shown(shown, delay, at(130)),
+            Some(at(100))
+        );
+        // Back after ten seconds away: from now, so the next frame waits its
+        // whole delay rather than following at once.
+        let back = super::next_frame_shown(shown, delay, at(10_000)).unwrap();
+        assert_eq!(back, at(10_000));
+        assert_eq!(super::next_frame_shown(back, delay, at(10_001)), None);
+    }
+
+    #[test]
+    fn a_frame_without_a_delay_shows_for_the_usual_time() {
+        let ms = |ms| super::shown_for(Delay::from_saturating_duration(Duration::from_millis(ms)));
+        assert_eq!(ms(0), Duration::from_millis(100));
+        assert_eq!(ms(10), Duration::from_millis(100));
+        assert_eq!(ms(20), Duration::from_millis(20));
     }
 
     #[test]
