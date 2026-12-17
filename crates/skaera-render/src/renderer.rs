@@ -11,6 +11,7 @@ use blade_util::{BufferBelt, BufferBeltDescriptor};
 use bytemuck::{Pod, Zeroable};
 use skaera_core::platform::{
     Backdrop, MonochromeSprite, PolychromeSprite, PrimitiveBatch, Quad, Scene, Shadow, Underline,
+    SurfaceSource,
 };
 use skaera_core::{
     Background, Bounds, ContentMask, DevicePixels, GpuSpecs, Path, Point, ScaledPixels, Size,
@@ -102,6 +103,11 @@ struct SurfaceParams {
     // The whole mask, so a frame clips to rounded corners (the
     // window's own) as everything else drawn does.
     content_mask: PodContentMask,
+    corner_radii: [f32; 4],
+    opacity: f32,
+    straight_alpha: u32,
+    grayscale: u32,
+    hdr_peak: f32,
 }
 
 #[derive(blade_macros::ShaderData)]
@@ -172,6 +178,15 @@ struct ShaderRgbaSurfaceData {
     surface_locals: SurfaceParams,
     t_surface: gpu::TextureView,
     s_surface: gpu::Sampler,
+}
+
+/// CPU-composed RGBA, sampled from the renderer's coherent buffer.
+#[derive(blade_macros::ShaderData)]
+struct ShaderMappedSurfaceData {
+    globals: GlobalParams,
+    surface_locals: SurfaceParams,
+    mapped_extent: [u32; 2],
+    b_mapped_pixels: gpu::BufferPiece,
 }
 
 /// A dma-buf imported as a texture, kept while its producer may
@@ -286,6 +301,7 @@ struct BladePipelines {
     poly_sprites: gpu::RenderPipeline,
     surfaces: gpu::RenderPipeline,
     rgba_surfaces: gpu::RenderPipeline,
+    mapped_surfaces: gpu::RenderPipeline,
     blur_down: gpu::RenderPipeline,
     blur_gaussian: gpu::RenderPipeline,
     backdrops: gpu::RenderPipeline,
@@ -502,6 +518,20 @@ impl BladePipelines {
                 color_targets,
                 multisample_state: gpu::MultisampleState::default(),
             }),
+            mapped_surfaces: gpu.create_render_pipeline(gpu::RenderPipelineDesc {
+                name: "mapped_surfaces",
+                data_layouts: &[&ShaderMappedSurfaceData::layout()],
+                vertex: shader.at("vs_surface"),
+                vertex_fetches: &[],
+                primitive: gpu::PrimitiveState {
+                    topology: gpu::PrimitiveTopology::TriangleStrip,
+                    ..Default::default()
+                },
+                depth_stencil: None,
+                fragment: Some(shader.at("fs_mapped_surface")),
+                color_targets,
+                multisample_state: gpu::MultisampleState::default(),
+            }),
             blur_down: blur_pipeline("fs_blur_down"),
             blur_gaussian: blur_pipeline("fs_blur_gaussian"),
             // The shader mixes the blurred and unblurred copies itself (by
@@ -556,6 +586,7 @@ impl BladePipelines {
         gpu.destroy_render_pipeline(&mut self.poly_sprites);
         gpu.destroy_render_pipeline(&mut self.surfaces);
         gpu.destroy_render_pipeline(&mut self.rgba_surfaces);
+        gpu.destroy_render_pipeline(&mut self.mapped_surfaces);
         gpu.destroy_render_pipeline(&mut self.blur_down);
         gpu.destroy_render_pipeline(&mut self.blur_gaussian);
         gpu.destroy_render_pipeline(&mut self.backdrops);
@@ -575,6 +606,8 @@ pub struct BladeRenderer {
     surface_config: gpu::SurfaceConfig,
     command_encoder: gpu::CommandEncoder,
     last_sync_point: Option<gpu::SyncPoint>,
+    shared_images: super::shared_images::SharedImages,
+    mapped_images: super::mapped_images::MappedImages,
     /// The pipelines for the frames' format and alpha, from the context's
     /// cache; taken at the first frame drawn after they change rather than
     /// when they do, so a window that's set up in steps (made see-through,
@@ -609,6 +642,17 @@ pub struct BladeRenderer {
     frame_times: Option<FrameTimes>,
     /// What changed between the frames drawn (`take_damage`).
     damage: Damage,
+}
+
+impl Drop for BladeRenderer {
+    fn drop(&mut self) {
+        // Normal destroy() retires all leases against their sync point.
+        // A panic during submission or an omitted destroy() must not make
+        // a slot writable while a submitted command can still sample it.
+        if self.shared_images.has_pending_frames() || self.mapped_images.has_pending_frames() {
+            self.gpu.wait_for_queue();
+        }
+    }
 }
 
 impl BladeRenderer {
@@ -677,6 +721,8 @@ impl BladeRenderer {
             surface_config,
             command_encoder,
             last_sync_point: None,
+            shared_images: Default::default(),
+            mapped_images: super::mapped_images::MappedImages::new(&context.gpu),
             pipelines: None,
             pipeline_cache: context.pipelines.clone(),
             lost: Arc::clone(&context.lost),
@@ -798,6 +844,8 @@ impl BladeRenderer {
         if let Some(last_sp) = self.last_sync_point.take() {
             super::context::wait_for_gpu(&self.gpu, &last_sp, &self.lost);
         }
+        self.shared_images.retire();
+        self.mapped_images.retire();
     }
 
     /// Whether the GPU was lost, or hung for longer than ten seconds:
@@ -1079,6 +1127,8 @@ impl BladeRenderer {
 
     pub fn destroy(&mut self) {
         self.wait_for_gpu();
+        self.shared_images = Default::default();
+        self.mapped_images = Default::default();
         // The atlas is the context's, shared with its other windows: it
         // goes with the last of them (`BladeAtlas`'s `Drop`).
         self.gpu.destroy_sampler(self.atlas_sampler);
@@ -1291,14 +1341,21 @@ impl BladeRenderer {
         // Dma-bufs new this frame are imported before any drawing,
         // so their textures can be readied for sampling.
         for surface in scene.surfaces() {
-            if !self.dma_bufs.contains_key(&surface.dma_buf.key)
+            if let SurfaceSource::DmaBuf(frame) = &surface.source
+                && !self.dma_bufs.contains_key(&frame.key)
                 && let Some(texture) =
-                    Self::import_dma_buf(&self.gpu, &mut self.dma_bufs, self.frame_count, &surface.dma_buf)
+                    Self::import_dma_buf(&self.gpu, &mut self.dma_bufs, self.frame_count, frame)
             {
                 self.command_encoder.init_texture(texture);
             }
         }
 
+        self.shared_images.acquire(
+            &self.gpu,
+            &mut self.command_encoder,
+            scene.surfaces(),
+            self.frame_count,
+        );
         let frame = self.surface.frame(index);
         self.command_encoder.init_texture(frame.texture());
         // In HDR the scene is drawn into its own target, then converted
@@ -1469,22 +1526,63 @@ impl BladeRenderer {
                     encoder.draw(0, 4, 0, sprites.len() as u32);
                 }
                 PrimitiveBatch::Surfaces(surfaces) => {
-                    let mut encoder = pass.with(&pipelines.rgba_surfaces);
                     for surface in surfaces {
-                        let Some(import) = self.dma_bufs.get_mut(&surface.dma_buf.key)
-                        else {
-                            continue;
+                        let radii = &surface.corner_radii;
+                        let surface_locals = SurfaceParams {
+                            bounds: surface.bounds.into(),
+                            content_mask: (&surface.content_mask).into(),
+                            corner_radii: [
+                                radii.top_left.0,
+                                radii.top_right.0,
+                                radii.bottom_right.0,
+                                radii.bottom_left.0,
+                            ],
+                            opacity: surface.opacity,
+                            straight_alpha: u32::from(!matches!(surface.source, SurfaceSource::DmaBuf(_))),
+                            grayscale: u32::from(surface.grayscale),
+                            hdr_peak: match &surface.source {
+                                SurfaceSource::Mapped(frame) => frame.hdr_peak().unwrap_or(0.0),
+                                SurfaceSource::Shared(frame) => frame.descriptor().hdr_peak.unwrap_or(0.0),
+                                _ => 0.0,
+                            },
                         };
-                        import.used = self.frame_count;
-                        let view = import.view;
+                        let view = match &surface.source {
+                            SurfaceSource::Mapped(frame) => {
+                                let Some(pixels) = self.mapped_images.bind(frame) else {
+                                    continue;
+                                };
+                                let (width, height) = frame.dimensions();
+                                let mut encoder = pass.with(&pipelines.mapped_surfaces);
+                                encoder.bind(0, &ShaderMappedSurfaceData {
+                                    globals,
+                                    surface_locals,
+                                    mapped_extent: [width, height],
+                                    b_mapped_pixels: pixels,
+                                });
+                                encoder.draw(0, 4, 0, 1);
+                                continue;
+                            }
+                            SurfaceSource::DmaBuf(frame) => {
+                                let Some(import) = self.dma_bufs.get_mut(&frame.key) else {
+                                    continue;
+                                };
+                                import.used = self.frame_count;
+                                import.view
+                            }
+                            SurfaceSource::Shared(frame) => {
+                                let Some(view) = self.shared_images.view(frame, self.frame_count)
+                                else {
+                                    continue;
+                                };
+                                view
+                            }
+                        };
+                        let mut encoder = pass.with(&pipelines.rgba_surfaces);
                         encoder.bind(
                             0,
                             &ShaderRgbaSurfaceData {
                                 globals,
-                                surface_locals: SurfaceParams {
-                                    bounds: surface.bounds.into(),
-                                    content_mask: (&surface.content_mask).into(),
-                                },
+                                surface_locals,
                                 t_surface: view,
                                 s_surface: self.atlas_sampler,
                             },
@@ -1567,6 +1665,7 @@ impl BladeRenderer {
             }
         }
 
+        self.shared_images.release(&mut self.command_encoder);
         self.surface.record_readback(&mut self.command_encoder, index);
         // A dma-buf frame's drawing also comes back as a sync file.
         let (sync_point, fence) = if self.surface.sharing() == super::Sharing::DmaBuf {
@@ -1601,6 +1700,8 @@ impl BladeRenderer {
         {
             self.surface.finish(index);
         }
+        self.shared_images.submitted();
+        self.mapped_images.submitted();
         self.last_sync_point = Some(sync_point);
         if let Some(times) = self.frame_times.as_mut() {
             times.cpu(started.elapsed());

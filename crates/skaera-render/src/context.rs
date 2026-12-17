@@ -56,6 +56,13 @@ impl BladeContext {
         })
     }
 
+    /// Whether an opaque frame was exported by the same Vulkan adapter
+    /// and driver. Import can still fail, e.g. due to memory pressure.
+    pub fn supports_shared_device(&self, image: &skaera_core::SharedImage) -> bool {
+        let d = image.descriptor();
+        self.gpu.supports_shared_device(d.device_uuid, d.driver_uuid)
+    }
+
     /// Whether frames can be exported as dma-bufs.
     pub fn supports_dma_buf(&self) -> bool {
         self.gpu.supports_dma_buf()

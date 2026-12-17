@@ -3918,6 +3918,19 @@ impl Window {
 
         let scale_factor = self.scale_factor();
         let bounds = bounds.scale(scale_factor);
+        if let Some(source) = &data.surface {
+            assert_eq!(frame_index, 0);
+            self.insert_zoomed(crate::PaintSurface {
+                order: 0,
+                bounds,
+                content_mask: self.content_mask().scale(scale_factor),
+                source: source.clone(),
+                corner_radii: corner_radii.scale(scale_factor),
+                opacity: self.element_opacity(),
+                grayscale,
+            });
+            return Ok(());
+        }
         // An HDR picture's HDR frame in a window drawn in HDR; its 8-bit,
         // tone-mapped frame everywhere else, its peak negated so the
         // platform knows an HDR picture is showing
@@ -3984,12 +3997,18 @@ impl Window {
             order: 0,
             bounds,
             content_mask,
-            dma_buf: frame,
+            source: crate::platform::SurfaceSource::DmaBuf(frame),
+            corner_radii: Corners::default(),
+            opacity: 1.0,
+            grayscale: false,
         });
     }
 
     /// Removes an image from the sprite atlas.
     pub fn drop_image(&mut self, data: Arc<RenderImage>) -> Result<()> {
+        if data.surface.is_some() {
+            return Ok(());
+        }
         for frame_index in 0..data.frame_count() {
             for hdr in [false, true] {
                 let params = RenderImageParams {
@@ -5343,6 +5362,12 @@ impl Window {
                 );
             }
         }
+    }
+
+    /// Borrow the last painted scene for headless renderer tests.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn rendered_scene(&self) -> &crate::platform::Scene {
+        &self.rendered_frame.scene
     }
 
     /// For testing: set the current modifier keys state.

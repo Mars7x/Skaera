@@ -170,6 +170,10 @@ impl Scene {
         self.polychrome_sprites
             .iter()
             .any(|sprite| sprite.hdr_peak != 0.0)
+            || self.surfaces.iter().any(|surface| {
+                matches!(&surface.source, SurfaceSource::Mapped(frame) if frame.hdr_peak().is_some())
+                    || matches!(&surface.source, SurfaceSource::Shared(frame) if frame.descriptor().hdr_peak.is_some())
+            })
     }
 
     pub(crate) fn finish(&mut self) {
@@ -990,8 +994,28 @@ impl From<PolychromeSprite> for Primitive {
     }
 }
 
-/// Another process's GPU frame, painted with
-/// [`Window::paint_dma_buf`](crate::Window::paint_dma_buf).
+/// A texture source drawn outside the host image atlas.
+#[derive(Clone, Debug)]
+pub enum SurfaceSource {
+    /// A premultiplied BGRA dma-buf plane from an external producer.
+    DmaBuf(DmaBufFrame),
+    /// A leased Vulkan RGBA texture in straight alpha.
+    Shared(crate::SharedImage),
+    /// A CPU-composed straight-alpha RGBA buffer on this renderer's device.
+    Mapped(crate::MappedFrame),
+}
+
+impl SurfaceSource {
+    pub(crate) fn dimensions(&self) -> (u32, u32) {
+        match self {
+            Self::DmaBuf(frame) => (frame.width, frame.height),
+            Self::Shared(frame) => (frame.descriptor().width, frame.descriptor().height),
+            Self::Mapped(frame) => frame.dimensions(),
+        }
+    }
+}
+
+/// A GPU image drawn with the surface pipeline.
 #[derive(Clone, Debug)]
 pub struct PaintSurface {
     /// Its place in drawing order.
@@ -1000,8 +1024,14 @@ pub struct PaintSurface {
     pub bounds: Bounds<ScaledPixels>,
     /// What it's clipped to.
     pub content_mask: ContentMask<ScaledPixels>,
-    /// Another process's GPU frame, drawn without copying.
-    pub dma_buf: DmaBufFrame,
+    /// Image to sample.
+    pub source: SurfaceSource,
+    /// Image corner radii after applying the window scale.
+    pub corner_radii: crate::Corners<ScaledPixels>,
+    /// Accumulated opacity of this image and its ancestors.
+    pub opacity: f32,
+    /// Whether the image is drawn in grayscale.
+    pub grayscale: bool,
 }
 
 /// A frame another process drew on the GPU and shared as a dma-buf

@@ -146,6 +146,30 @@ so its pictures don't count as shown and can be evicted, which leaves the
 reused scene drawing a freed texture until the view draws again. Neither
 app caches views; if one does, give its pictures a budget to match.
 
+## Pictures an app makes
+
+Two kinds of picture come from the app rather than the loader, for live
+previews drawn as fast as they change:
+
+- **`SharedImage`**: an image another Vulkan device in the same process
+  writes, on the same adapter, shared through its dedicated allocation's
+  `OPAQUE_FD` (`SharedImageDescriptor`): RGBA8, or RGBA16F linear BT.2020
+  with its peak for HDR. Each publication holds a lease on the allocation
+  until the scene and every submission that sampled it have retired; an
+  importer that can't take it (another adapter, another driver) reports
+  so, and the app falls back.
+- **`MappedImagePool`**: the app writes tightly packed pixels straight into
+  storage on the window's own device (`MappedWriter`), sRGB RGBA8 or, with
+  `new_hdr`, linear BT.2020 RGBA32Float. A slot is lent for writing only
+  when no frame or submission holds it; a pool stops at four slots or
+  512 MiB, each slot at 256 MiB. Without a single live renderer and
+  compatible memory, frames go through a transfer into a texture instead.
+
+Both draw with the image element's layout, fit, clipping and rounded
+corners. On an SDR display an HDR frame's primaries are converted and its
+highlights compressed above 0.75. They're Vulkan-only and never decoded:
+the pixels are the app's own.
+
 ## Aera
 
 Aera's previews don't move onto the loader: it decodes every file in its

@@ -40,6 +40,8 @@ use crate::{
 
 mod asset_cache;
 mod assets;
+mod mapped_image;
+mod shared_image;
 mod async_context;
 mod context;
 mod entity_map;
@@ -51,6 +53,8 @@ mod test_context;
 
 pub use asset_cache::*;
 pub use assets::*;
+pub use mapped_image::*;
+pub use shared_image::{SharedImage, SharedImageDescriptor};
 pub use global::*;
 pub use shared_uri::*;
 pub use subscription::*;

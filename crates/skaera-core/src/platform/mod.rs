@@ -72,7 +72,7 @@ pub use test::TestDispatcher;
 // system they belong to.
 pub use crate::render::scene::{
     Backdrop, DrawOrder, MonochromeSprite, PaintSurface, PathId, PathVertex, PolychromeSprite,
-    PrimitiveBatch, Quad, Scene, Shadow, Underline,
+    PrimitiveBatch, Quad, Scene, Shadow, SurfaceSource, Underline,
 };
 pub use crate::text::{RenderGlyphParams, cosmic::CosmicTextSystem};
 pub use crate::util::ResultExt;

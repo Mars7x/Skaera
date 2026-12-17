@@ -80,3 +80,17 @@ dma-buf, which `create_texture` with `ExternalMemorySource::Dma(None)`
 makes and otherwise fails outright on. Skaera checks it before making
 16-bit float frames for HDR where no tiled layout is shared with the
 compositor.
+
+**Shared images and mapped buffers**, for pictures an app writes itself on
+the GPU or the CPU (`skaera::SharedImage`, `skaera::MappedImagePool`;
+`docs/images.md`):
+- `vulkan/shared_image.rs`: importing an image another Vulkan device on the
+  same adapter exported as an `OPAQUE_FD`. The importer creates the same
+  image (size, tiling, RGBA8 or RGBA16F), checks the device and driver
+  UUIDs, and binds dedicated memory of the exporter's type and size.
+  Ownership moves through `EXTERNAL` in `GENERAL` layout.
+- `vulkan/mapped_buffer.rs`: a persistently mapped, coherent, CPU-cached
+  storage buffer of tightly packed RGBA on the renderer's own device, at
+  most 256 MiB, never exported.
+- `mod.rs` exports both. `command.rs`, `init.rs` and `pipeline.rs` only
+  take newer Rust's lints: elided lifetimes written as `'_`, and `u64::MAX`.
