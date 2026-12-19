@@ -13,7 +13,8 @@
 //! group, disabled when it is. Each is a Tab stop; Space and Enter toggle
 //! a check and choose a radio. In a row, the whole row is the control.
 //! The arrows, on a radio, move the keyboard to the next radio in its
-//! group or back, going round, as GTK's do, and never out of the group.
+//! group or back, as GTK's do; past either end they go on to what's beside
+//! the group, as every arrow not taken does.
 //! A group's radios are Tab stops one after another; a disabled one in a
 //! group stays one (heard as disabled, choosing nothing), as ARIA allows
 //! in a group, so the arrows can count their way along it.

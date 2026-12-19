@@ -1,5 +1,46 @@
 # Changelog
 
+## Unreleased
+
+### Drawing
+
+- **Whole pixels:** boxes and the shadows under them snap to whole device
+  pixels as they're painted, so a button whose width came from its text
+  no longer has one soft edge. A box being zoomed still moves smoothly.
+- **Shadows:** a box shadow's blur is CSS's blur radius. Before, shadows
+  spread twice as far as written. The popover shadow (also under tooltips
+  and a slider's value bubble) is now libadwaita's.
+- **Pictures an app makes:** `SharedImage` draws an image another Vulkan
+  device in the same process writes, and `MappedImagePool` lets an app
+  write pixels straight into GPU memory, both in SDR or HDR
+  (`docs/images.md`).
+- **Animations:** an animated picture left off screen for a while picks up
+  at its own pace when it comes back, rather than racing through the
+  frames it missed. Frames that ask for 10 ms or less show for 100 ms, as
+  in browsers.
+
+### Keyboard and pointer
+
+- **Keys after the focus goes away:** when the focused element is no
+  longer drawn, keys go to the nearest element still drawn, so window
+  shortcuts (Ctrl+Q, Ctrl+W) keep working without a click.
+- **Pointer:** only links show the hand pointer. Sliders, checks, rows and
+  column headers keep the arrow, as buttons do.
+
+### Widgets
+
+- **Motion:** `motion::appear` and `motion::arrive` (a page fading and
+  rising in, and content fading in once it loads) moved in from Skiff, and
+  `motion::reveal` eases something in under the pointer, such as a tile's
+  name.
+- **Going back:** the page underneath settles in step with the page
+  leaving, rather than creeping on for a few frames after.
+
+### For developers
+
+- **Rust version:** the crates declare Rust 1.98, the oldest that builds
+  them; the repository still pins 1.100 for its own builds.
+
 ## 0.1.0 (2026-12-16)
 
 The first release of Skaera, a UI toolkit for Linux Wayland and the widget

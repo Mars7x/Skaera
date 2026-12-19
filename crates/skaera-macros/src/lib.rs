@@ -1,3 +1,9 @@
+//! Skaera's procedural macros, which apps use through `skaera-core` (and so
+//! `skaera`): the derives (`Action`, `IntoElement`, `Render`, `Refineable`,
+//! `AppContext`, `VisualContext`), `register_action!`, `#[skaera::test]`,
+//! and the macros that generate the `Styled` builder methods. Apps never
+//! name this crate.
+
 mod derive_action;
 mod derive_app_context;
 mod derive_into_element;

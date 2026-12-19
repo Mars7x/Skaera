@@ -50,7 +50,7 @@ channels, and an app that's already compromised.
 ## How it works
 
 1. **`skaera::sandbox::dispatch()`** is the first call in each app's `main`
-   (Skiff, Aera, the `image_grid` example, the sandbox test). In a worker it
+   (Skiff and its daemon, Aera, Luma, every example, the sandbox test). In a worker it
    runs the worker and exits; in the app it returns at once and lets
    workers start.
 2. **Workers are the app itself**, started again from `/proc/self/exe` with
@@ -257,16 +257,13 @@ Skiff's long list (network, X11 for Valve's client, `--device=all` for
 controllers, `--allow=devel` for pressure-vessel, the removable-media
 folders) is its own: none of it is the toolkit's.
 
-**What could move to portals.** `open_with_system` runs `xdg-open` with a
-path (inside a Flatpak that's `flatpak-xdg-open`, which goes to the
-portal anyway); it could call the OpenURI portal's `OpenFile` with a
-descriptor directly, as `open_uri` does. `reveal_path` falls back to
-`open::that_detached` when the portal fails; inside a Flatpak that fallback
-can't work and could be dropped there. Pictures shown from paths are read
-by the app, so an app sees only what its own permissions (or files the
-user picked through the FileChooser portal, which come back as document
-portal paths `img()` reads as any other) let it: the toolkit asks for no
-file access of its own.
+**Links and files open through portals.** `open_url`, `open_with_system`
+and `reveal_path` all go through the OpenURI portal, handing it the file
+itself; the toolkit never starts `xdg-open`, a browser or a file manager.
+Pictures shown from paths are read by the app, so an app sees only what
+its own permissions let it, or files the user picked through the
+FileChooser portal (document portal paths, which `img()` reads like any
+other). The toolkit asks for no file access of its own.
 
 ## Testing
 
@@ -331,10 +328,11 @@ workers' figure counts pages they share (the program and fonts) in each.
 
 ## Gaps and workarounds
 
-- **Workers are shared.** A taken-over worker sees the pictures decoded
-  after it, from any source, and can return wrong pixels for them. Separate
-  pools per source (the network apart from the user's files, say) would
-  close that, at the cost of more processes.
+- **Pictures given no source share workers.** A worker keeps to one
+  source ([below](#one-source-to-a-worker)), but `decode_image` calls that
+  name none share workers with each other, so a taken-over worker sees the
+  sourceless pictures decoded after it and can return wrong pixels for
+  them. Name a source (`decode_image_from`) to keep them apart.
 - **One copy on the way back.** `RenderImage` keeps `image::Frame`s, each a
   `Vec`, and apps build them too, so pixels are copied out of the worker's
   memfd once (`protocol.rs`). Goes when `RenderImage` can hold a mapping.
@@ -350,11 +348,6 @@ workers' figure counts pages they share (the program and fonts) in each.
   nothing). Goes if pixels come back in a memfd the app makes and passes
   to the worker, so it sends none and its limit can be small again.
 - **Not verified in the Flatpak yet** (above).
-- **Outside the toolkit, still in-process:** Skiff's game page art
-  (`crates/skiff/src/view/key_art.rs`) opens cover files with the `image`
-  crate directly, and `skiffd`'s `exe_icon.rs` decodes icons from Windows
-  executables in the daemon. Both should go through `skaera::decode_image`
-  (the daemon would need `dispatch()` too).
 - **Aera keeps its own sandbox** (one process per file, seccomp, stdin to
   stdout) for its previews. It uses `skaera-decode`'s decoders inside it for
   PNG, JPEG, WebP, GIF and JPEG XL; HEIC, AVIF, video, camera raws,

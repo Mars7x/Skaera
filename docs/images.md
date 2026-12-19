@@ -143,8 +143,9 @@ Skiff's cover art (built as `RenderImage`s) is unchanged.
 
 A view drawn from a reused paint (`AnyView::cached`) doesn't call `paint`,
 so its pictures don't count as shown and can be evicted, which leaves the
-reused scene drawing a freed texture until the view draws again. Neither
-app caches views; if one does, give its pictures a budget to match.
+reused scene drawing a freed texture until the view draws again. None of
+Skiff, Aera and Luma caches views; an app that does should give its
+pictures a budget to match.
 
 ## Pictures an app makes
 

@@ -1,8 +1,9 @@
 # Human Interface Guidelines
 
 How to design an app built on Skaera. These are the rules Aera (a file
-browser) and Skiff (a game launcher) are built to, taken out of their own
-design pages and the widget set they share, so a new app fits beside them.
+browser), Skiff (a game launcher) and Luma (a wallpaper library) are built
+to, taken from their design pages and the widget set they share, so a new
+app fits beside them.
 
 Skaera's widgets follow GNOME's conventions and name themselves after
 libadwaita's and GTK's (`docs/widgets.md`), but they draw in Skaera's own
@@ -32,8 +33,8 @@ date: fix it.
   progress, the focus ring, the text caret and selected text.
 - **Quiet chrome.** No frames round things that don't need them, no ruled
   lines where space or a fill already separates, no dot separators in text.
-- **Crisp on the pixel grid.** Edges, outlines, text and icons land on whole
-  device pixels, scrolled content too.
+- **Crisp on the pixel grid.** Boxes, their shadows, outlines, text and
+  icons land on whole device pixels, scrolled content too.
 - **Motion that explains.** Things move to show where they came from or
   went. Nothing animates for its own sake, and nothing pops in. With the
   desktop's animations off, everything happens at once.
@@ -99,9 +100,9 @@ and list it in `docs/widgets.md`.
   nothing. Only a double click on a header's empty space does what GNOME is
   set to do (maximize by default); a right click there shows the window
   menu (`HeaderBar`).
-- The pointer stays an arrow everywhere, as in GNOME's apps: no hand over
-  buttons, rows or links. The text beam is for text fields only, the resize
-  arrows for the window's edge.
+- The pointer stays an arrow over buttons, rows, sliders and checks, as in
+  GNOME's apps. Only links (`LinkButton`) show the hand. The text beam is
+  for text fields only, the resize arrows for the window's edge.
 
 ### The sidebar
 
@@ -341,11 +342,14 @@ a controller's d-pad.
   their pane; Left and Right go anywhere (`Window::focus_toward`,
   `crates/skaera-core/src/input/spatial.rs`). A widget with its own arrows
   (a list, a toggle group, a menu) uses them first and passes on what it
-  doesn't take.
+  doesn't take; past its first or last item the arrow goes on to what's
+  beside it. Menus go round from the last item to the first.
 - **Escape goes back**, closes what's open, or empties a field or clears a
   list's selection first (`has_selection`: with nothing selected it goes
   on). Alt+Left and the mouse's back button go back too. Skiff also leaves a game's page
   or a profile with Backspace.
+- If the focused control goes away, keys go to the nearest control still
+  drawn round where it was, so window shortcuts keep working.
 - **Enter and Space** activate the focused control. A destructive dialog
   never starts with Enter on its destructive answer.
 - **No F keys.** Every action is a chord away (Aera: Rename is Ctrl+R, the
@@ -397,6 +401,10 @@ Two kinds of motion (`crates/skaera-widgets/src/motion.rs`):
   size; every click holds at least 70 ms so a quick one shows. The label
   stays put (`press.rs`). Accent buttons, pills and tabs spring; others
   only change colour.
+- Pages and tabs come in with `motion::appear` (fading and rising),
+  content that loads fades in with `motion::arrive` (`LOAD`, 240 ms), and
+  something shown on hover, such as a tile's name, eases in with
+  `motion::reveal`. Use these rather than timing a fade yourself.
 - A switch's knob slides on the shared bounce, a damping ratio of about 0.7
   (`motion::bounce`, `SwitchSpring`).
 
@@ -493,6 +501,7 @@ plain pages.
   dimmed page (`sheet_shadow`).
 - A floating surface's shadow is soft: black 18% in dark, 12% in light
   (`Colours::shadow_opacity`). Keep shadows to floating things.
+- A shadow's blur is written as in CSS: the distance it fades over.
 
 ### HDR
 
