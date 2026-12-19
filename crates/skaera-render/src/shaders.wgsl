@@ -314,6 +314,13 @@ fn over(below: vec4<f32>, above: vec4<f32>) -> vec4<f32> {
 }
 
 // A standard gaussian function, used for weighting samples
+// A box shadow's blur radius is CSS's: the Gaussian's standard deviation is
+// half of it (CSS Backgrounds 3, "box-shadow"). Taken as the deviation
+// itself, as GPUI did, every shadow spread twice as far as it was written.
+fn shadow_sigma(blur_radius: f32) -> f32 {
+    return 0.5 * blur_radius;
+}
+
 fn gaussian(x: f32, sigma: f32) -> f32{
     return exp(-(x * x) / (2.0 * sigma * sigma)) / (sqrt(2.0 * M_PI_F) * sigma);
 }
@@ -1069,7 +1076,7 @@ fn vs_shadow(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) ins
     let unit_vertex = vec2<f32>(f32(vertex_id & 1u), 0.5 * f32(vertex_id & 2u));
     var shadow = b_shadows[instance_id];
 
-    let margin = 3.0 * shadow.blur_radius;
+    let margin = 3.0 * shadow_sigma(shadow.blur_radius);
     // Set the bounds of the shadow and adjust its size based on the shadow's
     // spread radius to achieve the spreading effect
     shadow.bounds.origin -= vec2<f32>(margin);
@@ -1105,12 +1112,13 @@ fn fs_shadow(input: ShadowVarying) -> @location(0) vec4<f32> {
     let center_to_point = input.position.xy - center;
 
     let corner_radius = pick_corner_radius(center_to_point, shadow.corner_radii);
+    let sigma = shadow_sigma(shadow.blur_radius);
 
     // The signal is only non-zero in a limited range, so don't waste samples
     let low = center_to_point.y - half_size.y;
     let high = center_to_point.y + half_size.y;
-    let start = clamp(-3.0 * shadow.blur_radius, low, high);
-    let end = clamp(3.0 * shadow.blur_radius, low, high);
+    let start = clamp(-3.0 * sigma, low, high);
+    let end = clamp(3.0 * sigma, low, high);
 
     // Accumulate samples (we can get away with surprisingly few samples)
     let step = (end - start) / 4.0;
@@ -1118,8 +1126,8 @@ fn fs_shadow(input: ShadowVarying) -> @location(0) vec4<f32> {
     var alpha = 0.0;
     for (var i = 0; i < 4; i += 1) {
         let blur = blur_along_x(center_to_point.x, center_to_point.y - y,
-            shadow.blur_radius, corner_radius, half_size);
-        alpha +=  blur * gaussian(y, shadow.blur_radius) * step;
+            sigma, corner_radius, half_size);
+        alpha +=  blur * gaussian(y, sigma) * step;
         y += step;
     }
 

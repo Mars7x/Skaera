@@ -12,8 +12,7 @@
 
 use skaera_core::collections::FxHasher;
 use skaera_core::platform::{
-    Backdrop, MonochromeSprite, PaintSurface, PolychromeSprite, PrimitiveBatch, Quad, Scene,
-    Shadow,
+    Backdrop, MonochromeSprite, PaintSurface, PolychromeSprite, PrimitiveBatch, Quad, Scene, Shadow,
 };
 use skaera_core::{Bounds, ContentMask, DevicePixels, Path, ScaledPixels, TransformationMatrix};
 use std::hash::Hasher;
@@ -192,10 +191,18 @@ fn primitives(scene: &Scene) -> (Vec<(u64, Rect)>, Vec<Rect>) {
     for batch in scene.batches() {
         match batch {
             PrimitiveBatch::Quads(quads) => {
-                all.extend(quads.iter().map(|quad| (hash_pod(quad, 1), quad_rect(quad))));
+                all.extend(
+                    quads
+                        .iter()
+                        .map(|quad| (hash_pod(quad, 1), quad_rect(quad))),
+                );
             }
             PrimitiveBatch::Shadows(shadows) => {
-                all.extend(shadows.iter().map(|shadow| (hash_pod(shadow, 2), shadow_rect(shadow))));
+                all.extend(
+                    shadows
+                        .iter()
+                        .map(|shadow| (hash_pod(shadow, 2), shadow_rect(shadow))),
+                );
             }
             PrimitiveBatch::Underlines(underlines) => all.extend(
                 underlines
@@ -203,11 +210,20 @@ fn primitives(scene: &Scene) -> (Vec<(u64, Rect)>, Vec<Rect>) {
                     .map(|line| (hash_pod(line, 3), clipped(&line.bounds, &line.content_mask))),
             ),
             PrimitiveBatch::MonochromeSprites { sprites, .. } => {
-                all.extend(sprites.iter().map(|sprite| (hash_pod(sprite, 4), mono_rect(sprite))));
+                all.extend(
+                    sprites
+                        .iter()
+                        .map(|sprite| (hash_pod(sprite, 4), mono_rect(sprite))),
+                );
             }
-            PrimitiveBatch::PolychromeSprites { sprites, .. } => all.extend(sprites.iter().map(
-                |sprite| (poly_hash(sprite), clipped(&sprite.bounds, &sprite.content_mask)),
-            )),
+            PrimitiveBatch::PolychromeSprites { sprites, .. } => {
+                all.extend(sprites.iter().map(|sprite| {
+                    (
+                        poly_hash(sprite),
+                        clipped(&sprite.bounds, &sprite.content_mask),
+                    )
+                }))
+            }
             PrimitiveBatch::Paths(paths) => all.extend(
                 paths
                     .iter()
@@ -254,8 +270,9 @@ fn quad_rect(quad: &Quad) -> Rect {
 }
 
 fn shadow_rect(shadow: &Shadow) -> Rect {
-    // The shaders draw a shadow three blur radii past its rectangle.
-    let margin = 3. * shadow.blur_radius.0.max(0.);
+    // The shaders draw a shadow three deviations past its rectangle: its
+    // blur radius is CSS's, twice the deviation (`shadow_sigma`).
+    let margin = 1.5 * shadow.blur_radius.0.max(0.);
     let mut bounds = shadow.bounds;
     bounds.origin.x.0 -= margin;
     bounds.origin.y.0 -= margin;

@@ -305,7 +305,8 @@ pub struct BoxShadow {
     pub color: Hsla,
     /// How should it be offset from its element?
     pub offset: Point<Pixels>,
-    /// How much should the shadow be blurred?
+    /// How much should the shadow be blurred? CSS's blur radius: the
+    /// shadow fades over about this far, a Gaussian of half its deviation.
     pub blur_radius: Pixels,
     /// How much should the shadow spread?
     pub spread_radius: Pixels,
