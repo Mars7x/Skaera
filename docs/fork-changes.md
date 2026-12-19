@@ -78,7 +78,13 @@ the whole path, antialiased far edges, unrounded layout and sprite bounds, SVG
 icons rasterized at their device-pixel size, glyph advances on whole pixels,
 truncation by the laid-out line with cached truncation points, box shadows
 drawn only outside their element (as CSS does, so translucent or frosted
-elements don't show their own shadow).
+elements don't show their own shadow). Layout stays unrounded, but an
+unzoomed quad's edges, and its shadow's, snap to whole device pixels as
+they're painted, as browsers snap backgrounds and borders, so a box that
+starts part way into a pixel isn't soft on one side. A box shadow's
+`blur_radius` is CSS's blur radius, twice the Gaussian's standard
+deviation; GPUI took it as the deviation itself, so every shadow spread
+twice as far as written.
 
 **Layout**: text has a min-content width, its widest word, as CSS's: a
 text that can wrap shrinks to the room a row or a column with only a

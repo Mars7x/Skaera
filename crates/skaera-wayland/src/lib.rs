@@ -1,7 +1,6 @@
 //! Skaera's platform: Wayland windows, input, the clipboard, drag and drop
 //! and colour management, the desktop portal (appearance, file choosers,
-//! links), the keyring, and a headless fallback where there's no
-//! compositor. It implements `skaera-core`'s platform traits
+//! links), and a headless fallback where there's no compositor. It implements `skaera-core`'s platform traits
 //! (`skaera::platform`), and draws with `skaera-render`.
 //!
 //! Apps don't name this crate: `skaera::Application::new` starts the
