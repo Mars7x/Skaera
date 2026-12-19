@@ -496,12 +496,12 @@ pub(crate) fn width(config: &Config, style: &Style, window: &Window) -> f32 {
                                 + ROW_GAP
                                 + item.detail.as_ref().map_or(0., |detail| {
                                     measure(
-                                            detail,
-                                            text::SECONDARY.px(),
-                                            FontWeight::NORMAL,
-                                            style,
-                                            window,
-                                        )
+                                        detail,
+                                        text::SECONDARY.px(),
+                                        FontWeight::NORMAL,
+                                        style,
+                                        window,
+                                    )
                                 })
                                 + item.shortcut.as_ref().map_or(0., |shortcut| {
                                     2. * ROW_GAP
