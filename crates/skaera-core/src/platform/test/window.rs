@@ -98,6 +98,15 @@ impl TestWindow {
         self.0.lock().resize_callback = Some(callback);
     }
 
+    /// The pointer entering (`true`) or leaving the window.
+    pub(crate) fn simulate_hover(&self, hovered: bool) {
+        let Some(mut callback) = self.0.lock().hover_status_change_callback.take() else {
+            return;
+        };
+        callback(hovered);
+        self.0.lock().hover_status_change_callback = Some(callback);
+    }
+
     /// The window moving to a display that shows `colour`, as the
     /// compositor's colour-management feedback would say.
     pub(crate) fn simulate_display_colour(&self, colour: crate::DisplayColour) {

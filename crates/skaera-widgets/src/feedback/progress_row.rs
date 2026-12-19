@@ -303,7 +303,6 @@ impl ProgressRow {
             Some(activate) => row
                 .role(skaera::Role::Button)
                 .tab_index(0)
-                .cursor_pointer()
                 .on_click(move |event, window, cx| activate(event, window, cx)),
         }
     }

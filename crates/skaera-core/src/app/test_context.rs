@@ -293,6 +293,11 @@ impl TestAppContext {
         self.test_platform.read_from_clipboard()
     }
 
+    /// The pointer's shape, as the window last set it.
+    pub fn cursor_style(&self) -> crate::CursorStyle {
+        self.test_platform.cursor_style()
+    }
+
     /// Simulates choosing a File in the platform's "Open" dialog.
     pub fn simulate_new_path_selection(
         &self,
@@ -635,6 +640,13 @@ impl VisualTestContext {
     /// Simulates the user resizing the window to the new size.
     pub fn simulate_resize(&self, size: Size<Pixels>) {
         self.simulate_window_resize(self.window, size)
+    }
+
+    /// The pointer entering (`true`) or leaving the window, as the
+    /// compositor would tell it. Only a hovered window sets the cursor.
+    pub fn simulate_window_hover(&mut self, hovered: bool) {
+        self.cx.test_window(self.window).simulate_hover(hovered);
+        self.run_until_parked();
     }
 
     /// The window moving to a display that shows `colour` (an HDR one, say),

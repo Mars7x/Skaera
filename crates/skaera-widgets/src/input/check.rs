@@ -474,7 +474,6 @@ impl CheckButton {
         if disabled {
             return check;
         }
-        check = check.cursor_pointer();
         if let Some(toggle) = on_toggle {
             check = check
                 .on_click(move |_, window, cx| toggle(&(radio || state.toggled()), window, cx));
@@ -687,7 +686,7 @@ impl CheckRow {
                 None => row,
             };
         }
-        row = row.tab_index(0).cursor_pointer();
+        row = row.tab_index(0);
         if radio.is_some() {
             row = radio_arrows(row, radio);
         }

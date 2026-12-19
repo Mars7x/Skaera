@@ -241,7 +241,6 @@ fn title(
     if sortable && let Some(on_sort) = on_sort {
         label = label
             .tab_index(0)
-            .cursor_pointer()
             .on_click(move |_, window, cx| on_sort(index, window, cx));
     }
     // The title's pill is as wide as its words; its column, as the cells'.

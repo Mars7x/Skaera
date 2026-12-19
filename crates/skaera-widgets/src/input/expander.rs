@@ -205,7 +205,7 @@ impl ExpanderRow {
                 header.aria_description(description)
             });
         if enabled {
-            header = header.tab_index(0).cursor_pointer();
+            header = header.tab_index(0);
             if let Some(expand) = on_expand {
                 header = header.on_click(move |_, window, cx| expand(&!expanded, window, cx));
             }

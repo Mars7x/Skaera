@@ -303,7 +303,6 @@ impl Scale {
         let following = (dragging, place);
         let keyed = change;
         scale
-            .cursor_pointer()
             .on_mouse_down(MouseButton::Left, move |event, window, cx| {
                 let (focus, dragging, place) = &pressed;
                 window.focus(focus);
