@@ -3563,9 +3563,18 @@ impl Window {
         let scale_factor = self.scale_factor();
         let content_mask = self.content_mask();
         let opacity = self.element_opacity();
+        let mut bounds = quad.bounds.scale(scale_factor);
+        // Unzoomed, a box's edges sit on whole device pixels, as browsers
+        // snap backgrounds and borders: the layout isn't rounded, so a box
+        // whose width came from its text started a fraction into a pixel,
+        // one side soft and the other sharp. Zoomed, it's mid-animation and
+        // moves smoothly instead.
+        if self.element_zoom.is_none() {
+            bounds = snap_to_pixels(bounds);
+        }
         self.insert_zoomed(Quad {
             order: 0,
-            bounds: quad.bounds.scale(scale_factor),
+            bounds,
             content_mask: content_mask.scale(scale_factor),
             background: quad.background.opacity(opacity),
             border_color: quad.border_color.opacity(opacity),
@@ -6293,5 +6302,23 @@ mod display_colour_tests {
         });
         assert_eq!(peaks, [0.0]);
         assert!(!cx.update(|window, _| window.rendered_frame.scene.shows_hdr_pictures()));
+    }
+}
+
+/// `bounds`, in device pixels, with each edge on the nearest whole pixel.
+/// Something there but less than a pixel across keeps one pixel, so a
+/// hairline never vanishes.
+fn snap_to_pixels(bounds: Bounds<ScaledPixels>) -> Bounds<ScaledPixels> {
+    let edges = |start: f32, length: f32| {
+        let from = start.round();
+        let to = (start + length).round();
+        let to = if length > 0. && to <= from { from + 1. } else { to };
+        (from, to - from)
+    };
+    let (x, width) = edges(bounds.origin.x.0, bounds.size.width.0);
+    let (y, height) = edges(bounds.origin.y.0, bounds.size.height.0);
+    Bounds {
+        origin: point(ScaledPixels(x), ScaledPixels(y)),
+        size: size(ScaledPixels(width), ScaledPixels(height)),
     }
 }
