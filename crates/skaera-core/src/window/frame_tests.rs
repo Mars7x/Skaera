@@ -324,3 +324,23 @@ fn the_windows_shortcuts_work_after_the_focused_element_is_gone(cx: &mut TestApp
     cx.simulate_keystrokes("ctrl-q");
     assert_eq!(*closed.borrow(), 1);
 }
+
+/// A box a fraction into a pixel is drawn with both edges on whole ones,
+/// alike on either side; a hairline keeps its pixel.
+#[test]
+fn a_box_is_drawn_on_whole_pixels() {
+    use crate::{ScaledPixels, point, size};
+    let at = |x: f32, y: f32, w: f32, h: f32| crate::Bounds {
+        origin: point(ScaledPixels(x), ScaledPixels(y)),
+        size: size(ScaledPixels(w), ScaledPixels(h)),
+    };
+    assert_eq!(
+        super::snap_to_pixels(at(9.6, 12.3, 97.4, 39.5)),
+        at(10., 12., 97., 40.)
+    );
+    assert_eq!(
+        super::snap_to_pixels(at(4.4, 0., 0.3, 8.)),
+        at(4., 0., 1., 8.)
+    );
+    assert_eq!(super::snap_to_pixels(at(3., 3., 0., 0.)), at(3., 3., 0., 0.));
+}
