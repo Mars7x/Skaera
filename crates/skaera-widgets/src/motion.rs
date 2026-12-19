@@ -627,7 +627,9 @@ impl Element for Layer {
     ) {
         let faded = self.faded();
         // By whole pixels, as everything that moves (`pixels::whole`).
-        let offset = self.offset.map(|distance| crate::pixels::whole(distance, window));
+        let offset = self
+            .offset
+            .map(|distance| crate::pixels::whole(distance, window));
         let child = &mut self.child;
         window.with_inert(self.inert, |window| {
             window.with_element_offset(offset, |window| {
@@ -647,7 +649,9 @@ impl Element for Layer {
     ) {
         let faded = self.faded();
         // About its centre where it's drawn: moved as it was in prepaint.
-        let offset = self.offset.map(|distance| crate::pixels::whole(distance, window));
+        let offset = self
+            .offset
+            .map(|distance| crate::pixels::whole(distance, window));
         let centre = bounds.center() + offset;
         let scale = self.scale;
         let child = &mut self.child;
@@ -656,6 +660,197 @@ impl Element for Layer {
                 window.with_element_zoom(centre, scale, |window| child.paint(window, cx))
             })
         });
+    }
+}
+
+/// How long something arriving after loading takes to fade in ([`arrive`]).
+pub const LOAD: f32 = 0.24;
+
+/// Its child fading in (and rising, for a page) when it comes: the first
+/// time it's drawn, whenever its key changes ([`appear`]), or once it's
+/// ready after being drawn not ([`arrive`]).
+pub struct Appear {
+    id: ElementId,
+    key: u64,
+    ready: Option<bool>,
+    seconds: f32,
+    rise: bool,
+    /// Only a change of key brings it in, not its first drawing.
+    changes_only: bool,
+    child: AnyElement,
+}
+
+/// `child` coming in the first time it's drawn, and again whenever `key`
+/// changes (another place, another tab). What it keeps between frames is
+/// under `id`, which stays the same, so what's inside keeps its own.
+pub fn appear(
+    id: impl Into<ElementId>,
+    key: impl std::hash::Hash,
+    child: impl IntoElement,
+) -> Appear {
+    use std::hash::BuildHasher as _;
+    let key = std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default().hash_one(key);
+    Appear {
+        id: id.into(),
+        key,
+        ready: None,
+        seconds: ENTER,
+        rise: false,
+        changes_only: false,
+        child: child.into_any_element(),
+    }
+}
+
+/// Content that arrives after loading: fading in over [`LOAD`] when `ready`
+/// after being drawn not ready; ready from the first, it's simply there.
+pub fn arrive(id: impl Into<ElementId>, ready: bool, child: impl IntoElement) -> Appear {
+    Appear {
+        id: id.into(),
+        key: 0,
+        ready: Some(ready),
+        seconds: LOAD,
+        rise: false,
+        changes_only: false,
+        child: child.into_any_element(),
+    }
+}
+
+impl Appear {
+    /// Rising as it fades in: a page or a tab.
+    pub fn rise(mut self) -> Self {
+        self.rise = true;
+        self
+    }
+
+    /// Coming in over `seconds`.
+    pub fn seconds(mut self, seconds: f32) -> Self {
+        self.seconds = seconds;
+        self
+    }
+
+    /// Coming in only when the key changes, not when first drawn: a tab
+    /// inside a page, which comes in with the page.
+    pub fn changes_only(mut self) -> Self {
+        self.changes_only = true;
+        self
+    }
+}
+
+/// What [`Appear`] keeps between frames.
+struct AppearState {
+    key: u64,
+    /// When it began coming in; `None` while it isn't (still loading, or
+    /// long since in).
+    since: Option<Instant>,
+    /// Drawn not ready yet, so it fades in once ready.
+    waited: bool,
+}
+
+impl IntoElement for Appear {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl Element for Appear {
+    type RequestLayoutState = ();
+    type PrepaintState = Option<f32>;
+
+    fn id(&self) -> Option<ElementId> {
+        Some(self.id.clone())
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<f32> {
+        let animate = animate(cx);
+        let (key, ready, seconds) = (self.key, self.ready, self.seconds);
+        let changes_only = self.changes_only;
+        let eased = window.with_element_state(
+            id.expect("it has an id"),
+            |state: Option<AppearState>, window| {
+                // Another key: an entry comes in now. New: it does too,
+                // unless only changes bring it in; an arrival waits until
+                // it's ready, unless it is from the first.
+                let mut state = match state {
+                    Some(state) if state.key == key => state,
+                    Some(_) => AppearState {
+                        key,
+                        since: ready.is_none().then(now),
+                        waited: false,
+                    },
+                    None => AppearState {
+                        key,
+                        since: (ready.is_none() && !changes_only).then(now),
+                        waited: false,
+                    },
+                };
+                match ready {
+                    Some(false) => {
+                        state.since = None;
+                        state.waited = true;
+                    }
+                    Some(true) if state.waited => {
+                        state.since = Some(now());
+                        state.waited = false;
+                    }
+                    _ => {}
+                }
+                let eased = match state.since {
+                    Some(since) if animate => {
+                        let (eased, moving) = progress(since, seconds);
+                        if moving {
+                            next_frame(window);
+                        } else {
+                            state.since = None;
+                        }
+                        eased
+                    }
+                    _ => {
+                        state.since = None;
+                        1.
+                    }
+                };
+                (eased, state)
+            },
+        );
+        let rise = self.rise;
+        let offset = Point::new(px(0.), px(if rise { RISE * (1. - eased) } else { 0. }));
+        let faded = (eased < 1.).then_some(eased);
+        let child = &mut self.child;
+        window.with_element_offset(offset, |window| {
+            window.with_element_opacity(faded, |window| child.prepaint(window, cx))
+        });
+        faded
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        faded: &mut Option<f32>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let child = &mut self.child;
+        window.with_element_opacity(*faded, |window| child.paint(window, cx));
     }
 }
 
@@ -706,7 +901,10 @@ mod tests {
         assert_eq!((end, active), (0., false));
         // With motion off, it's there at once.
         spring.retarget(true, false);
-        assert_eq!(spring.sample(middle_at + Duration::from_secs(1)), (1., false));
+        assert_eq!(
+            spring.sample(middle_at + Duration::from_secs(1)),
+            (1., false)
+        );
         freeze_clock(None);
     }
 
@@ -714,7 +912,9 @@ mod tests {
     fn the_spring_curve_overshoots_and_lands() {
         assert_eq!(spring(0.), 0.);
         assert_eq!(spring(1.), 1.);
-        let peak = (1..100).map(|i| spring(i as f32 / 100.)).fold(0f32, f32::max);
+        let peak = (1..100)
+            .map(|i| spring(i as f32 / 100.))
+            .fold(0f32, f32::max);
         assert!(peak > 1. && peak < 1.1, "{peak}");
         // A bounce at rest stays at rest.
         assert_eq!(bounce(0., 0., 0.5), (0., 0.));
