@@ -1,5 +1,6 @@
-//! Ready-made pieces for apps built on skaera-core, shared by Skiff and Aera so the
-//! two look and move alike.
+//! Ready-made pieces for apps built on skaera-core, shared by Skiff, Aera
+//! and Luma so they look and move alike. Apps reach this crate as
+//! `skaera::widgets`; call [`init`] before the first window.
 //!
 //! This first part is the foundations every component stands on:
 //!
@@ -11,6 +12,7 @@
 //! - [`press`]: how a button's fill answers hover and a press.
 //! - [`focus`]: the keyboard focus ring.
 //! - [`icons`]: crisp icons, the icons every app has, and the typeface.
+//! - [`pixels`]: placing things on whole device pixels.
 //!
 //! Then the components, named as libadwaita and GTK name theirs
 //! (`docs/widgets.md` lists each with its counterpart, what screen readers
@@ -26,11 +28,13 @@
 //! - [`ToggleGroup`]: a few [`Toggle`]s side by side, one active.
 //! - [`toast`]: [`Toast`]s at the window's foot ([`Toasts`],
 //!   [`ToastOverlay`]).
-//! - [`dialog`]: the [`AlertDialog`], and the [`Dialog`] it stands on.
+//! - [`dialog`]: the [`Dialog`], the [`AlertDialog`] built on it, and the
+//!   [`ShortcutsDialog`].
 //! - [`Scrim`]: the dimmed layer under a dialog.
 //! - [`preferences`]: headed groups of rows on cards ([`PreferencesGroup`],
 //!   [`ActionRow`], [`SwitchRow`], [`ComboRow`], [`EntryRow`],
-//!   [`ButtonRow`], [`Footnote`]), a page of them ([`PreferencesPage`]),
+//!   [`PasswordEntryRow`], [`ButtonRow`], [`ColourRow`], [`Footnote`]), a
+//!   page of them ([`PreferencesPage`]),
 //!   and a dialog of pages ([`PreferencesDialog`]).
 //! - [`about`]: an app's [`AboutDialog`], with what's new, the system's
 //!   details to copy, and credits.
@@ -38,7 +42,7 @@
 //!   views ([`NavigationSplitView`], [`OverlaySplitView`]),
 //!   [`NavigationView`], the view switchers ([`ViewSwitcher`],
 //!   [`ViewSwitcherBar`], [`InlineViewSwitcher`]), [`Sidebar`], [`Clamp`],
-//!   [`PathBar`], and the breakpoints a window adapts at.
+//!   [`PathBar`], [`ActionBar`], and the breakpoints a window adapts at.
 //! - [`menu`]: menus and popovers: [`MenuButton`], [`PopoverMenu`] (in the
 //!   window, or a native popup for a context menu) built from a [`Menu`]
 //!   of [`MenuItem`]s, [`SplitButton`], [`Popover`] (a card opened from a
@@ -57,6 +61,7 @@
 //!   [`ListView`], [`GridView`] and [`ColumnView`] with their
 //!   [`Selection`], [`LazyRows`] for long lists in a page, and drag and
 //!   drop's [`DragIcon`], [`drop_highlight`] and [`DropZone`].
+//! - [`surface_view`]: [`SurfaceView`], another process's live frame.
 //!
 //! Widgets keep no app state: they take plain data and callbacks, and keep
 //! their own state (hover, press, springs, fades) in Skaera's element state.
@@ -65,7 +70,8 @@
 //! value and states) and from the keyboard. The focus ring is the window's
 //! ([`focus::Ring`]): each widget's focusable parts take one from the app
 //! (through `build_with`, a `wrap`, or `focus_ring`), and the app shows it
-//! while the keyboard is in use.
+//! while the keyboard is in use. Arrow keys a widget doesn't take move the
+//! focus to the nearest control on screen, in the core.
 
 // The macros generate `skaera::...` paths, as apps see them through the
 // `skaera` crate; here they reach the core directly.

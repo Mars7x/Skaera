@@ -1,13 +1,31 @@
 # Architecture
 
-Skaera is six crates and a facade: `skaera-core` (the toolkit),
-`skaera-macros` (its procedural macros), `skaera-wayland` (the platform it
-runs on), `skaera-render` (the renderer that platform draws with),
-`skaera-decode` (picture decoding with no UI dependencies, and the
-sandboxed worker processes it runs in: `docs/sandboxing.md`),
-`skaera-widgets` (the widget set) and `skaera`, which apps depend on. This
-page is about the core, and the seam between it and the platform and
-renderer.
+How Skaera is put together: its crates, how a frame gets drawn, and the
+ideas an app works with. A few words first:
+
+- The **compositor** is the program that puts windows on screen (GNOME's
+  is Mutter). Skaera talks to it over **Wayland**.
+- The **platform** is the code that speaks to the compositor and the
+  desktop: windows, input, the clipboard, portals.
+- The **renderer** draws a window's contents with the GPU.
+- A **scene** is the list of shapes, text and pictures one frame paints.
+- A **dma-buf** is a GPU image shared between processes, so a frame
+  reaches the compositor without being copied.
+
+## The crates
+
+| Crate | What it is |
+| --- | --- |
+| `skaera` | What apps depend on: the core, the widgets (`skaera::widgets`) and the Wayland platform behind one name |
+| `skaera-core` | The toolkit: app state, windows, elements, layout, text, input, accessibility, and the seam a platform plugs into |
+| `skaera-macros` | Its procedural macros (`#[derive(IntoElement)]`, `#[derive(Action)]`, `#[skaera::test]` and others) |
+| `skaera-wayland` | The platform: Wayland windows and input, the desktop portals, and a headless fallback |
+| `skaera-render` | The Vulkan renderer the platform draws with |
+| `skaera-decode` | Picture decoding with no UI dependencies, and the sandboxed worker processes it runs in ([sandboxing.md](sandboxing.md)) |
+| `skaera-widgets` | The widget set ([widgets.md](widgets.md)) |
+
+This page is mostly about the core, and the seam between it and the
+platform and renderer.
 
 ```
 skaera (facade) ──> skaera-widgets ──> skaera-core <── skaera-render
@@ -110,6 +128,8 @@ Wayland's dma-buf formats, so a trait there would only add a layer.
 
 ## A frame
 
+How a change in an app's state becomes pixels on screen:
+
 1. The `App` owns every entity's state. An `Entity<T>` is a handle to it,
    read and updated through a context (`cx`). A view is an entity that
    implements `Render`.
@@ -135,6 +155,13 @@ Wayland's dma-buf formats, so a trait there would only add a layer.
 5. Input comes back the other way: `skaera-wayland`'s client turns events
    into `PlatformInput`, the window hit-tests mouse events against the frame's
    hitboxes and dispatches keys through the key-dispatch tree.
+
+Boxes are placed on whole device pixels as they're painted. Layout itself
+isn't rounded, so a box whose width came from its text could start part
+way into a pixel; when it's painted unzoomed, a quad's edges, and the
+shadow under it, snap to the nearest device pixel, as browsers snap
+backgrounds and borders. A box being zoomed (mid-animation) moves smoothly
+instead. Text and icons are drawn on whole pixels too.
 
 Only what changed is sent on: the renderer compares the frame's primitives
 with the last frame's and the window damages only those rectangles
@@ -180,7 +207,27 @@ Actions are types declared with `actions!` or `#[derive(Action)]`. A view
 handles one with `.on_action(cx.listener(...))` on an element that has a
 `key_context`, and keys are bound with `cx.bind_keys`. Dispatch starts at
 the focused element and bubbles out, so an inner context's bindings win
-over its parents'. Bindings can be sequences (`"ctrl-k left"`).
+over its parents'. Bindings can be sequences (`"ctrl-k left"`). If the
+focused element isn't drawn any more (a button that removed itself, a
+closed page's field), dispatch starts at the nearest element still drawn
+round where it was, so window shortcuts keep working.
+
+### Focus
+
+- An element with a `tab_index` is a *tab stop*: somewhere the keyboard
+  focus can rest. Each frame records where each stop was painted.
+- `.focus_section()` marks a part of the window (a sidebar, a header bar,
+  a page). Tab and Shift+Tab move between sections, in the order they're
+  painted (`Window::focus_next_section`), entering one where its focus last
+  was or at its stop nearest the top left.
+- An arrow key nothing else takes moves the focus to the nearest stop that
+  way on screen (`Window::focus_toward`, `input/spatial.rs`). Up and Down
+  keep to the column they started in and to their scroll area's pane, so
+  they never jump into a sidebar beside it; Left and Right go anywhere. A
+  stop the keyboard moves to is scrolled into view.
+- `Window::focus_visible` says whether the keyboard is in use (on with any
+  key, off with a pointer press), as GTK's `:focus-visible` does. The
+  widgets' focus ring shows only then.
 
 ## Accessibility
 
@@ -218,8 +265,5 @@ follow relations), and `a11y_focused` the focused node.
 
 ## Conventions
 
-- Every workaround has a comment saying why it's there and when it can go.
-- Never run `cargo fmt --all` or rustfmt over the whole tree: the code from
-  gpui and `vendor/` isn't rustfmt-clean, and a blanket format would bury
-  real changes. Format only what you wrote.
-- Changes to vendored crates are listed in each one's `PATCHES.md`.
+The project's conventions (formatting, workarounds, vendored crates) are in
+the README's [Contributing](../README.md#contributing) section.
