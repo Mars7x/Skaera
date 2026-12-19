@@ -84,26 +84,27 @@ impl Anchor {
     }
 }
 
-/// The shadows a popover casts, a step above the page: a wide soft one and
-/// a tight one under it.
+/// The shadows a popover casts, a step above the page: libadwaita's, a
+/// tight one at its edge and a soft one round it. Tooltips and a slider's
+/// value cast them too, so every floating thing has the one shadow.
 pub fn shadows(style: &Style) -> Vec<BoxShadow> {
-    let (wide, tight) = if style.light {
-        (0.14, 0.08)
+    let (tight, wide) = if style.light {
+        (0.09, 0.05)
     } else {
-        (0.5, 0.35)
+        (0.25, 0.15)
     };
     vec![
         BoxShadow {
-            color: skaera::black().opacity(wide),
-            offset: point(px(0.), px(12.)),
-            blur_radius: px(32.),
-            spread_radius: px(0.),
+            color: skaera::black().opacity(tight),
+            offset: point(px(0.), px(1.)),
+            blur_radius: px(5.),
+            spread_radius: px(1.),
         },
         BoxShadow {
-            color: skaera::black().opacity(tight),
+            color: skaera::black().opacity(wide),
             offset: point(px(0.), px(2.)),
-            blur_radius: px(8.),
-            spread_radius: px(0.),
+            blur_radius: px(14.),
+            spread_radius: px(3.),
         },
     ]
 }

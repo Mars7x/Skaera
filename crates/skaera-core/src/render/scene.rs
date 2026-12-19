@@ -799,7 +799,8 @@ impl From<Underline> for Primitive {
 pub struct Shadow {
     /// Its place in drawing order.
     pub order: DrawOrder,
-    /// How far it's blurred.
+    /// How far it's blurred: CSS's blur radius, twice the Gaussian's
+    /// standard deviation.
     pub blur_radius: ScaledPixels,
     /// The shadow's own rectangle, before blurring.
     pub bounds: Bounds<ScaledPixels>,
