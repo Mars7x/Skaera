@@ -138,7 +138,7 @@ impl Render for Example {
                         .into_any_element()
                 }
                 Open::EmptyTrash => AlertDialog::new("empty-trash", "Empty Trash?")
-                    .icon("user-trash")
+                    .icon("dialog-warning")
                     .body("12 items will be deleted for good. This can't be undone.")
                     .response("cancel", "Cancel", ResponseAppearance::Default)
                     .response("empty", "Empty Trash", ResponseAppearance::Destructive)
