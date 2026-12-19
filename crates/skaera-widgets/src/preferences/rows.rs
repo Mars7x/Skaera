@@ -290,7 +290,6 @@ impl ActionRow {
             Some(click) => row
                 .tab_index(0)
                 .role(skaera::Role::Button)
-                .cursor_pointer()
                 .on_click(move |event, window, cx| click(event, window, cx)),
         }
     }

@@ -846,6 +846,26 @@ fn a_scale_is_set_by_a_press_a_drag_and_the_keys(cx: &mut TestAppContext) {
     view.read_with(window, |form, _| assert_eq!(form.volume, 0.25));
 }
 
+#[skaera::test]
+fn only_a_link_shows_the_hand(cx: &mut TestAppContext) {
+    let (_, window) = form(cx, 600., false);
+    window.simulate_window_hover(true);
+    let over = |window: &mut VisualTestContext, selector: &'static str| {
+        let at = window.debug_bounds(selector).unwrap().center();
+        window.simulate_mouse_move(at, None, Modifiers::default());
+        window.run_until_parked();
+        window.cursor_style()
+    };
+    for control in ["volume", "speed-header", "all"] {
+        assert_eq!(
+            over(window, control),
+            skaera::CursorStyle::Arrow,
+            "{control}"
+        );
+    }
+    assert_eq!(over(window, "store"), skaera::CursorStyle::PointingHand);
+}
+
 // ExpanderRow.
 
 #[skaera::test]

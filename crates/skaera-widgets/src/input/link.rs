@@ -122,6 +122,8 @@ impl LinkButton {
         }
         let link = link
             .tab_index(0)
+            // Only links show the hand, as in GNOME: every other control
+            // (buttons, rows, switches, checks, sliders) keeps the arrow.
             .cursor_pointer()
             .hover(|link| link.underline())
             .on_click(move |event, window, cx| match &on_click {

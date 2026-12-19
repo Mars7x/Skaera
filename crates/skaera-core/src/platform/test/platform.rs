@@ -95,6 +95,10 @@ impl TestPlatform {
         prompt.tx.send(ix).ok();
     }
 
+    pub(crate) fn cursor_style(&self) -> CursorStyle {
+        *self.active_cursor.lock()
+    }
+
     pub(crate) fn has_pending_prompt(&self) -> bool {
         !self.prompts.borrow().multiple_choice.is_empty()
     }
