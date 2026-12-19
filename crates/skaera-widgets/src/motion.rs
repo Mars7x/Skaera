@@ -854,6 +854,100 @@ impl Element for Appear {
     }
 }
 
+/// `child` while `shown`, easing in rising from its foot over [`HOVER_IN`]
+/// and back out over [`HOVER_OUT`]: a tile's name coming in under the
+/// pointer. Draw it every frame, shown or not; gone, it paints nothing and
+/// takes no presses. Its easing is kept under `id`. In paint only, so the
+/// layout holds; with animations off it comes and goes at once.
+pub fn reveal(id: impl Into<ElementId>, shown: bool, child: impl IntoElement) -> Reveal {
+    Reveal {
+        id: id.into(),
+        shown,
+        child: child.into_any_element(),
+    }
+}
+
+/// See [`reveal`].
+pub struct Reveal {
+    id: ElementId,
+    shown: bool,
+    child: AnyElement,
+}
+
+impl IntoElement for Reveal {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl Element for Reveal {
+    type RequestLayoutState = ();
+    /// Its eased opacity, `None` when fully there.
+    type PrepaintState = Option<f32>;
+
+    fn id(&self) -> Option<ElementId> {
+        Some(self.id.clone())
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<f32> {
+        let (shown, animate) = (self.shown, animate(cx));
+        let (t, moving) =
+            window.with_element_state(id.expect("it has an id"), |state: Option<Track>, _| {
+                let mut track = state.unwrap_or_else(|| Track::new(HOVER_IN, HOVER_OUT, 0.));
+                track.set(shown, animate);
+                (track.sample(), track)
+            });
+        if moving {
+            next_frame(window);
+        }
+        let eased = ease_out(t);
+        if eased <= 0. {
+            return Some(0.);
+        }
+        let offset = Point::new(px(0.), px(RISE * (1. - eased)));
+        let faded = (eased < 1.).then_some(eased);
+        let child = &mut self.child;
+        window.with_element_offset(offset, |window| {
+            window.with_element_opacity(faded, |window| child.prepaint(window, cx))
+        });
+        faded
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        faded: &mut Option<f32>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if *faded == Some(0.) {
+            return;
+        }
+        let child = &mut self.child;
+        window.with_element_opacity(*faded, |window| child.paint(window, cx));
+    }
+}
+
 #[cfg(test)]
 mod tests {
 
