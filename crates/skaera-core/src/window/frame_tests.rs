@@ -265,3 +265,62 @@ fn a_prepaint_undone_leaves_no_a11y_nodes(cx: &mut TestAppContext) {
     assert_eq!(labels(cx), ["retried"]);
     assert_eq!(focused_label(cx).as_deref(), Some("retried"));
 }
+
+skaera::actions!(frame_tests, [CloseWindow]);
+
+/// A window whose own shortcut sits on its outermost element, with a button
+/// inside that goes away when pressed, as Skiff's Play turns into Stop.
+struct Shortcuts {
+    root: FocusHandle,
+    button: FocusHandle,
+    button_shown: bool,
+    closed: Rc<RefCell<u32>>,
+}
+
+impl Render for Shortcuts {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let closed = self.closed.clone();
+        div()
+            .key_context("Shortcuts")
+            .track_focus(&self.root)
+            .size_full()
+            .on_action(cx.listener(move |_, _: &CloseWindow, _, _| *closed.borrow_mut() += 1))
+            .children(
+                self.button_shown
+                    .then(|| div().track_focus(&self.button).size(px(40.))),
+            )
+    }
+}
+
+#[skaera::test]
+fn the_windows_shortcuts_work_after_the_focused_element_is_gone(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.bind_keys([crate::KeyBinding::new(
+            "ctrl-q",
+            CloseWindow,
+            Some("Shortcuts"),
+        )])
+    });
+    let closed = Rc::new(RefCell::new(0));
+    let (view, cx) = cx.add_window_view(|window, cx| {
+        let view = Shortcuts {
+            root: cx.focus_handle(),
+            button: cx.focus_handle(),
+            button_shown: true,
+            closed: closed.clone(),
+        };
+        window.focus(&view.button);
+        view
+    });
+    cx.run_until_parked();
+    view.update(cx, |view, cx| {
+        view.button_shown = false;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    // The focus is still the button's, which isn't drawn: Ctrl+Q goes to
+    // the element around it, not to the root view's node outside the
+    // window's key context, where it reached nothing until a click.
+    cx.simulate_keystrokes("ctrl-q");
+    assert_eq!(*closed.borrow(), 1);
+}

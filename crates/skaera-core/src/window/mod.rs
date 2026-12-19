@@ -1005,6 +1005,10 @@ pub struct Window {
     listeners_out: bool,
     pub(crate) activation_observers: SubscriberSet<(), AnyObserver>,
     pub(crate) focus: Option<FocusId>,
+    /// The focus path (outermost first) the last time the focused element
+    /// was drawn: where keys go while what's focused isn't
+    /// ([`Window::focus_node_id_in_rendered_frame`]).
+    drawn_focus_path: SmallVec<[FocusId; 8]>,
     focus_enabled: bool,
     pending_input: Option<PendingInput>,
     pending_modifier: ModifierState,
@@ -1419,6 +1423,7 @@ impl Window {
             listeners_out: false,
             activation_observers: SubscriberSet::new(),
             focus: None,
+            drawn_focus_path: SmallVec::new(),
             focus_enabled: true,
             pending_input: None,
             pending_modifier: ModifierState::default(),
@@ -1890,7 +1895,7 @@ impl Window {
 
     /// Dispatch the given action on the currently focused element.
     pub fn dispatch_action(&mut self, action: Box<dyn Action>, cx: &mut App) {
-        let focus_id = self.focused(cx).map(|handle| handle.id);
+        let focus_id = self.focus;
 
         let window = self.handle;
         cx.defer(move |cx| {
@@ -2438,9 +2443,8 @@ impl Window {
     }
 
     /// Determine whether the given action is available along the dispatch path to the currently focused element.
-    pub fn is_action_available(&self, action: &dyn Action, cx: &mut App) -> bool {
-        let node_id =
-            self.focus_node_id_in_rendered_frame(self.focused(cx).map(|handle| handle.id));
+    pub fn is_action_available(&self, action: &dyn Action, _cx: &mut App) -> bool {
+        let node_id = self.focus_node_id_in_rendered_frame(self.focus);
         self.rendered_frame
             .dispatch_tree
             .is_action_available(action, node_id)
@@ -2536,6 +2540,9 @@ impl Window {
         self.forget_gone_sections();
         let current_focus_path = self.rendered_frame.focus_path();
         let current_window_active = self.rendered_frame.window_active;
+        if !current_focus_path.is_empty() {
+            self.drawn_focus_path = current_focus_path.clone();
+        }
 
         if previous_focus_path != current_focus_path
             || previous_window_active != current_window_active
@@ -4859,14 +4866,28 @@ impl Window {
         }
     }
 
+    /// Where keys and actions go: the focused element, or, while it isn't
+    /// drawn (a pressed button that went away, a closed page's field), the
+    /// nearest element still drawn around where the focus last was. With
+    /// nothing focused, the root.
+    ///
+    /// The root is the root view's own node, outside every element the view
+    /// draws: falling back to it, a gone element took the window's own key
+    /// context (bindings such as Ctrl+Q on the outermost element) with it,
+    /// and the window answered no shortcut until a click focused something.
     fn focus_node_id_in_rendered_frame(&self, focus_id: Option<FocusId>) -> DispatchNodeId {
-        focus_id
-            .and_then(|focus_id| {
-                self.rendered_frame
-                    .dispatch_tree
-                    .focusable_node_id(focus_id)
+        let tree = &self.rendered_frame.dispatch_tree;
+        let Some(focus_id) = focus_id else {
+            return tree.root_node_id();
+        };
+        tree.focusable_node_id(focus_id)
+            .or_else(|| {
+                self.drawn_focus_path
+                    .iter()
+                    .rev()
+                    .find_map(|&around| tree.focusable_node_id(around))
             })
-            .unwrap_or_else(|| self.rendered_frame.dispatch_tree.root_node_id())
+            .unwrap_or_else(|| tree.root_node_id())
     }
 
     fn dispatch_action_on_node(
