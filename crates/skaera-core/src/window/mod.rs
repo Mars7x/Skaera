@@ -3500,16 +3500,26 @@ impl Window {
         let scale_factor = self.scale_factor();
         let content_mask = self.content_mask();
         let opacity = self.element_opacity();
+        // On the same whole pixels as the box it's under (`paint_quad`), so
+        // no seam opens between the box's edge and where its shadow starts.
+        let unzoomed = self.element_zoom.is_none();
+        let snap = |bounds: Bounds<ScaledPixels>| {
+            if unzoomed {
+                snap_to_pixels(bounds)
+            } else {
+                bounds
+            }
+        };
         for shadow in shadows {
             let shadow_bounds = (bounds + shadow.offset).dilate(shadow.spread_radius);
             self.insert_zoomed(Shadow {
                 order: 0,
                 blur_radius: shadow.blur_radius.scale(scale_factor),
-                bounds: shadow_bounds.scale(scale_factor),
+                bounds: snap(shadow_bounds.scale(scale_factor)),
                 content_mask: content_mask.scale(scale_factor),
                 corner_radii: corner_radii.scale(scale_factor),
                 color: shadow.color.opacity(opacity),
-                element_bounds: bounds.scale(scale_factor),
+                element_bounds: snap(bounds.scale(scale_factor)),
             });
         }
     }
