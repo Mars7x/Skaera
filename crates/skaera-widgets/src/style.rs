@@ -84,37 +84,38 @@ pub struct Colours {
 }
 
 impl Colours {
-    /// The dark scheme's colours.
+    /// The dark scheme's colours: OLED black, a true-black page and header
+    /// with charcoal sidebars and surfaces a step above it.
     pub const DARK: Colours = Colours {
-        main: 0x101010,
-        sidebar: 0x171717,
-        pane: 0x131313,
-        surface: 0x191919,
-        inset: 0x1c1c1c,
-        fill: 0x242424,
-        selected: 0x2b2b2b,
+        main: 0x000000,
+        sidebar: 0x0c0c0c,
+        pane: 0x070707,
+        surface: 0x131313,
+        inset: 0x0f0f0f,
+        fill: 0x1a1a1a,
+        selected: 0x222222,
         text: 0xf0f0f0,
         muted: 0x9a9a9a,
         error: 0xf28b82,
-        rule: 0x1f1f1f,
-        window_button_hover: 0x303030,
-        window_button_pressed: 0x3a3a3a,
+        rule: 0x141414,
+        window_button_hover: 0x262626,
+        window_button_pressed: 0x303030,
         switch_off: 0x3b3b3b,
         knob_off: 0xbdbdbd,
-        border: 0x303030,
-        divider: 0x262626,
-        settings_divider: 0x242424,
+        border: 0x262626,
+        divider: 0x1a1a1a,
+        settings_divider: 0x1a1a1a,
         control_edge: 0x474747,
         settings_heading: 0xbdbdbd,
         settings_description: 0xa3a3a3,
-        row_button: 0x303030,
-        row_button_hover: 0x3a3a3a,
-        button_neutral: 0x262626,
-        button_neutral_hover: 0x303030,
+        row_button: 0x262626,
+        row_button_hover: 0x303030,
+        button_neutral: 0x1c1c1c,
+        button_neutral_hover: 0x262626,
         destructive: 0xb3261e,
         destructive_hover: 0xc03228,
         success: 0x26a269,
-        menu_over_dialog: 0x232323,
+        menu_over_dialog: 0x1c1c1c,
     };
 
     /// The light scheme's colours.
@@ -403,8 +404,8 @@ impl Style {
             window_button_hover: hsla(c.window_button_hover),
             window_button_pressed: hsla(c.window_button_pressed),
             on_accent: skaera::white(),
-            badge: hsla(0x101010).opacity(0.72),
-            on_badge: hsla(0xf0f0f0),
+            badge: hsla(Colours::DARK.main).opacity(0.72),
+            on_badge: hsla(Colours::DARK.text),
             knob_on: hsla(blend(0xffffff, chosen, 0.14)),
             switch_off: hsla(c.switch_off),
             knob_off: hsla(c.knob_off),
@@ -964,11 +965,11 @@ mod tests {
         let dark = Style::new("Inter".into(), WindowAppearance::Dark, DEFAULT_ACCENT);
         let light = Style::new("Inter".into(), WindowAppearance::Light, DEFAULT_ACCENT);
         assert!(!dark.light && light.light);
-        assert_eq!(dark.main, hsla(0x101010));
+        assert_eq!(dark.main, hsla(0x000000));
         assert_eq!(light.main, hsla(0xfafafa));
         assert_eq!(dark.text, hsla(0xf0f0f0));
         assert_eq!(light.text, hsla(0x1f1f1f));
-        assert_eq!(dark.divider, hsla(0x262626));
+        assert_eq!(dark.divider, hsla(0x1a1a1a));
         assert_eq!(light.control_edge, hsla(0xcdcdcd));
         assert_eq!(dark.scrim, skaera::black().opacity(0.44));
         assert_eq!(light.edge, skaera::black().opacity(0.12));
