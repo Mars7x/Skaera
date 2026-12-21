@@ -1353,6 +1353,11 @@ impl WaylandWindowStatePtr {
         self.set_size_and_scale(None, Some(scale));
     }
 
+    /// Whether this window is a popup: a menu or popover over its parent.
+    pub fn is_popup(&self) -> bool {
+        self.state.borrow().popup.is_some()
+    }
+
     pub fn close(&self) {
         let mut callbacks = self.callbacks.borrow_mut();
         if let Some(fun) = callbacks.close.take() {

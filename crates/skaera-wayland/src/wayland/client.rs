@@ -44,6 +44,9 @@ use wayland_protocols::wp::linux_dmabuf::zv1::client::{
 use wayland_protocols::wp::cursor_shape::v1::client::{
     wp_cursor_shape_device_v1, wp_cursor_shape_manager_v1,
 };
+use wayland_protocols::wp::pointer_gestures::zv1::client::{
+    zwp_pointer_gesture_swipe_v1, zwp_pointer_gestures_v1,
+};
 use wayland_protocols::wp::fractional_scale::v1::client::{
     wp_fractional_scale_manager_v1, wp_fractional_scale_v1,
 };
@@ -118,6 +121,8 @@ pub struct Globals {
     pub viewporter: Option<wp_viewporter::WpViewporter>,
     pub fractional_scale_manager:
         Option<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1>,
+    /// Touchpad gestures, to close menus when a workspace swipe starts.
+    pub pointer_gestures: Option<zwp_pointer_gestures_v1::ZwpPointerGesturesV1>,
     pub decoration_manager: Option<zxdg_decoration_manager_v1::ZxdgDecorationManagerV1>,
     pub blur_manager: Option<org_kde_kwin_blur_manager::OrgKdeKwinBlurManager>,
     /// The standard background blur (GNOME 51, Plasma 6.7).
@@ -181,6 +186,7 @@ impl Globals {
             wm_base: globals.bind(&qh, 2..=6, ()).unwrap(),
             viewporter: globals.bind(&qh, 1..=1, ()).ok(),
             fractional_scale_manager: globals.bind(&qh, 1..=1, ()).ok(),
+            pointer_gestures: globals.bind(&qh, 1..=3, ()).ok(),
             decoration_manager: globals.bind(&qh, 1..=1, ()).ok(),
             blur_manager: globals.bind(&qh, 1..=1, ()).ok(),
             background_effect_manager: globals.bind(&qh, 1..=1, ()).ok(),
@@ -300,6 +306,8 @@ pub(crate) struct WaylandClientState {
     gpu_context: BladeContext,
     wl_seat: wl_seat::WlSeat, // TODO: Multi seat support
     wl_pointer: Option<wl_pointer::WlPointer>,
+    /// The pointer's touchpad swipes (`zwp_pointer_gestures_v1`).
+    swipe_gesture: Option<zwp_pointer_gesture_swipe_v1::ZwpPointerGestureSwipeV1>,
     /// The touchscreen, its finger, and the window it's on.
     wl_touch: Option<wl_touch::WlTouch>,
     touch: Touch,
@@ -940,6 +948,7 @@ impl WaylandClient {
             gpu_context,
             wl_seat: seat,
             wl_pointer: None,
+            swipe_gesture: None,
             wl_touch: None,
             touch: Touch::default(),
             touch_window: None,
@@ -1490,6 +1499,41 @@ impl Dispatch<wl_buffer::WlBuffer, super::window::FrameBuffer> for WaylandClient
 }
 delegate_noop!(WaylandClientStatePtr: ignore wl_region::WlRegion);
 delegate_noop!(WaylandClientStatePtr: ignore wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1);
+delegate_noop!(WaylandClientStatePtr: ignore zwp_pointer_gestures_v1::ZwpPointerGesturesV1);
+
+/// A workspace swipe (three fingers or more) closes every open menu, as
+/// GTK's do: GNOME holds a menu's grab until it closes, and only then can
+/// the shell follow the swipe, which it takes up from the next movement.
+impl Dispatch<zwp_pointer_gesture_swipe_v1::ZwpPointerGestureSwipeV1, ()>
+    for WaylandClientStatePtr
+{
+    fn event(
+        this: &mut Self,
+        _: &zwp_pointer_gesture_swipe_v1::ZwpPointerGestureSwipeV1,
+        event: zwp_pointer_gesture_swipe_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let zwp_pointer_gesture_swipe_v1::Event::Begin { fingers, .. } = event else {
+            return;
+        };
+        if fingers < 3 {
+            return;
+        }
+        let client = this.get_client();
+        let popups: Vec<_> = client
+            .borrow()
+            .windows
+            .values()
+            .filter(|window| window.is_popup())
+            .cloned()
+            .collect();
+        for popup in popups {
+            popup.close();
+        }
+    }
+}
 delegate_noop!(WaylandClientStatePtr: ignore zxdg_decoration_manager_v1::ZxdgDecorationManagerV1);
 delegate_noop!(WaylandClientStatePtr: ignore org_kde_kwin_blur_manager::OrgKdeKwinBlurManager);
 delegate_noop!(WaylandClientStatePtr: ignore zwp_text_input_manager_v3::ZwpTextInputManagerV3);
@@ -1798,6 +1842,15 @@ impl Dispatch<wl_seat::WlSeat, ()> for WaylandClientStatePtr {
                     .cursor_shape_manager
                     .as_ref()
                     .map(|cursor_shape_manager| cursor_shape_manager.get_pointer(&pointer, qh, ()));
+
+                if let Some(swipe) = state.swipe_gesture.take() {
+                    swipe.destroy();
+                }
+                state.swipe_gesture = state
+                    .globals
+                    .pointer_gestures
+                    .as_ref()
+                    .map(|gestures| gestures.get_swipe_gesture(&pointer, qh, ()));
 
                 if let Some(wl_pointer) = &state.wl_pointer {
                     wl_pointer.release();
