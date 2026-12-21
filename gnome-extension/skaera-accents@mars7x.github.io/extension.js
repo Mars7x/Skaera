@@ -9,12 +9,16 @@
 //
 // Off, or under High Contrast, which keeps GNOME's own colours, the Shell's
 // theme is left as it was.
+//
+// It also tells apps the accent through the XDG desktop portal
+// (portal.js), once the portal is set to ask it (README.md).
 
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import {AccentPortal} from './portal.js';
 
 const A = St.SystemAccentColor;
 
@@ -58,6 +62,10 @@ export default class SkaeraAccents extends Extension {
         this._signals = ['notify::accent-color', 'notify::color-scheme', 'notify::high-contrast']
             .map(signal => this._settings.connect(signal, () => this._queue()));
         this._cache = GLib.build_filenamev([GLib.get_user_cache_dir(), this.uuid]);
+        // The accent apps get: the colour itself, not a scheme's shade (Skaera
+        // apps find it among their accents and take their own shade).
+        this._portal = new AccentPortal(() => ACCENTS.get(this._settings?.accentColor)?.[1] ?? null);
+        this._accentChanged = this._settings.connect('notify::accent-color', () => this._portal.changed());
         this._apply();
     }
 
@@ -65,6 +73,9 @@ export default class SkaeraAccents extends Extension {
         for (const id of this._signals ?? [])
             this._settings.disconnect(id);
         this._signals = null;
+        this._settings.disconnect(this._accentChanged);
+        this._portal.destroy();
+        this._portal = null;
         if (this._idle)
             GLib.source_remove(this._idle);
         this._idle = 0;
