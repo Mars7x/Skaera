@@ -464,11 +464,19 @@ Hover, selection and the current place stay neutral grey.
 - The accent comes from the desktop, through the portal's
   `org.freedesktop.appearance accent-color`, falling back to GNOME's blue
   #3584e4 (`DEFAULT_ACCENT` in `style.rs`; read by `crates/skaera-widgets/src/desktop.rs`).
-- Skaera doesn't draw the desktop's accent as it is. It takes the nearest in
-  hue of nine muted accents (Slate Blue, Smoky Teal, Moss Green, Honey
-  Gold, Terracotta, Rosewood, Dusty Rose, Dusty Plum, or Cool Graphite for a
-  greyish accent), each with a dark and a light shade, so it sits with the
-  greys (`ACCENTS`, `muted_accent`).
+- Skaera doesn't draw the desktop's accent as it is. It takes the nearest
+  in colour (OKLab hue and chroma, not lightness) of ten named accents (Cerulean, Cornflower, Lavender, Rose, Coral,
+  Amber, Lime, Jade, Turquoise, or Graphite for a greyish accent), each
+  with a dark and a light shade (`ACCENTS`, `muted_accent`). Each is a
+  colour the xkcd colour survey's people call by its name, at its hue's
+  natural lightness and the least chroma that keeps the name, and stands
+  out from its page; text on it is white or black, whichever APCA reads as
+  stronger (`on_accent`).
+- GNOME's ten swatches are one accent each, so every one can be chosen in
+  GNOME's Settings (`GNOME_ACCENTS`): blue Cerulean, teal Turquoise, green
+  Jade, yellow Lime, orange Amber, red Coral, pink Rose, purple Lavender,
+  slate Cornflower, brown Graphite. The Skaera Accents extension
+  (`gnome-extension/`) draws GNOME Shell's accent from the same pairs.
 - The accent marks: the one main action, a switch that's on, a check that's
   ticked, progress, the focus ring, the caret, selected text, a drop
   target's ring. Not hover, not selection, not counts.
