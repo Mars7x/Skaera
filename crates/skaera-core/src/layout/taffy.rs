@@ -76,6 +76,12 @@ pub struct TaffyLayoutEngine {
     /// as it's requested, and so on up. Taffy clears up its own parent
     /// links too, but those aren't kept (see `parents`).
     relaid: FxHashSet<NodeId>,
+    /// The scale factor the kept nodes were laid out at. Taffy works in
+    /// device pixels, so what it cached at another scale is in other units:
+    /// the first frame at a new scale reuses nothing (`fresh`).
+    scale_factor: Option<f32>,
+    /// This frame is at a new scale: no node from the last is reused.
+    fresh: bool,
 }
 
 const EXPECT_MESSAGE: &str = "we should avoid taffy layout errors by construction if possible";
@@ -92,6 +98,8 @@ impl TaffyLayoutEngine {
             previous: Vec::new(),
             parents: FxHashMap::default(),
             relaid: FxHashSet::default(),
+            scale_factor: None,
+            fresh: false,
         }
     }
 
@@ -112,6 +120,17 @@ impl TaffyLayoutEngine {
         self.relaid.clear();
         self.absolute_layout_bounds.clear();
         self.computed_layouts.clear();
+        self.fresh = false;
+    }
+
+    /// Notes the scale this frame lays out at: at a new one (a window
+    /// moved to another display, or told its scale after opening, as a
+    /// popup is), nothing laid out at the old one is reused.
+    fn at_scale(&mut self, scale_factor: f32) {
+        if self.scale_factor != Some(scale_factor) {
+            self.fresh = self.scale_factor.is_some();
+            self.scale_factor = Some(scale_factor);
+        }
     }
 
     /// The previous frame's node at this one's place in the order, if it was
@@ -122,6 +141,9 @@ impl TaffyLayoutEngine {
         children: &[LayoutId],
         key: Option<&dyn LayoutKey>,
     ) -> Option<NodeId> {
+        if self.fresh {
+            return None;
+        }
         let node = *self.previous.get(self.requested.len())?;
         let same_measure = match (self.taffy.get_node_context(node), key) {
             (None, None) => true,
@@ -142,6 +164,9 @@ impl TaffyLayoutEngine {
     /// The previous frame's node at this one's place in the order, if it
     /// was a measured leaf with `style`, measuring anything.
     fn remeasured(&self, style: &taffy::style::Style) -> Option<NodeId> {
+        if self.fresh {
+            return None;
+        }
         let node = *self.previous.get(self.requested.len())?;
         (self.taffy.get_node_context(node).is_some()
             && self.taffy.child_count(node) == 0
@@ -165,6 +190,7 @@ impl TaffyLayoutEngine {
         scale_factor: f32,
         children: &[LayoutId],
     ) -> LayoutId {
+        self.at_scale(scale_factor);
         let taffy_style = style.to_taffy(rem_size, scale_factor);
         if let Some(node) = self.reusable(&taffy_style, children, None) {
             if !self.relaid.is_empty() && children.iter().any(|child| self.relaid.contains(&child.0)) {
@@ -210,6 +236,7 @@ impl TaffyLayoutEngine {
         ) -> Size<Pixels>
         + 'static,
     ) -> (LayoutId, Option<Rc<dyn Any>>) {
+        self.at_scale(scale_factor);
         let taffy_style = style.to_taffy(rem_size, scale_factor);
         let context = NodeContext {
             measure: Box::new(measure),
@@ -1001,6 +1028,28 @@ mod tests {
                 .size_full()
                 .child(div().size_full().flex().child(split))
         }
+    }
+
+    #[test]
+    fn nothing_is_reused_across_a_change_of_scale() {
+        use super::TaffyLayoutEngine;
+        let mut engine = TaffyLayoutEngine::new();
+        let mut frame = |engine: &mut TaffyLayoutEngine, scale: f32| {
+            engine.clear();
+            let style = crate::Style::default();
+            let leaf = engine.request_layout(style.clone(), px(16.), scale, &[]);
+            let root = engine.request_layout(style, px(16.), scale, &[leaf]);
+            (leaf, root)
+        };
+        let first = frame(&mut engine, 1.);
+        assert_eq!(frame(&mut engine, 1.), first, "the same scale: kept");
+        // Taffy's sizes are device pixels: at a new scale, what it cached
+        // (a popup's text measured before it learned its scale) is in other
+        // units, so the nodes are made anew, and kept again after.
+        let rescaled = frame(&mut engine, 2.);
+        assert_ne!(rescaled.0, first.0);
+        assert_ne!(rescaled.1, first.1);
+        assert_eq!(frame(&mut engine, 2.), rescaled);
     }
 
     #[skaera::test]
