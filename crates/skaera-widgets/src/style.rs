@@ -403,7 +403,7 @@ impl Style {
             light,
             window_button_hover: hsla(c.window_button_hover),
             window_button_pressed: hsla(c.window_button_pressed),
-            on_accent: skaera::white(),
+            on_accent: on_accent(chosen),
             badge: hsla(Colours::DARK.main).opacity(0.72),
             on_badge: hsla(Colours::DARK.text),
             knob_on: hsla(blend(0xffffff, chosen, 0.14)),
@@ -653,6 +653,7 @@ impl Style {
             accent: rgb(chosen).into(),
             accent_hover: rgb(blend(chosen, 0xffffff, 0.12)).into(),
             desktop_accent: accent,
+            on_accent: on_accent(chosen),
             knob_on: rgb(blend(0xffffff, chosen, 0.14)).into(),
             text_selection: selection(chosen, self.light),
             ..self.clone()
@@ -683,56 +684,104 @@ fn selection_wash(light: bool) -> f32 {
     if light { 0.3 } else { 0.4 }
 }
 
-/// One of the muted accent colours: the desktop's accent hue it stands for
-/// (`None` for a desktop accent with too little colour to match), and the
-/// colour in the dark palette and in the light one.
+/// One of the accent colours: the colour in the dark palette and in the
+/// light one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AccentFamily {
-    pub anchor: Option<u32>,
     pub dark: u32,
     pub light: u32,
 }
 
-/// The muted accents: for each of the desktop's accent hues (GNOME's, with
-/// its blue first), a colour muted to sit with the palette's greys. The
-/// last, with no hue, is for a desktop accent too grey to match. These are
-/// also the colours of Aera's folders.
-pub const ACCENTS: [AccentFamily; 9] = [
-    family(Some(DEFAULT_ACCENT), 0x668db6, 0x4e729c), // Slate Blue
-    family(Some(0x2190a4), 0x5e9b96, 0x607a76),       // Smoky Teal
-    family(Some(0x3a944a), 0x849765, 0x5d713d),       // Moss Green
-    family(Some(0xc88800), 0xb39357, 0x7f632c),       // Honey Gold
-    family(Some(0xed5b00), 0xbb8768, 0x93563c),       // Terracotta
-    family(Some(0xe62d42), 0xbc8080, 0x934d55),       // Rosewood
-    family(Some(0xd56199), 0xb887a1, 0x8c5272),       // Dusty Rose
-    family(Some(0x9141ac), 0x9883ad, 0x74588d),       // Dusty Plum
-    family(None, 0x828b98, 0x636e7d),                 // Cool Graphite
+/// The accents: distinctive named colours, each where the xkcd colour
+/// survey's name for it sits (the colour is among the three nearest of its
+/// 400 most used names), at its hue's natural lightness and the least
+/// chroma that keeps the name; every one stands out from its page (APCA Lc
+/// 40 on black, 55 on white, Graphite a little less as the quiet choice)
+/// and takes a label ([`on_accent`]). Picked as the set whose closest pair
+/// is furthest apart, for normal vision and for deuteranopia. The light
+/// shades are dark enough for WCAG's 3:1 for graphics against the page and
+/// a selected tile, as folders need; all but Amber's, which past ochre
+/// turns brown, and keeps 3:1 against the page only.
+///
+/// The system's accent picks the nearest of them, or a GNOME swatch its own
+/// ([`accent_family`]); the last, Graphite, is for an accent with too
+/// little colour to match. Lime
+/// and Amber are too light to show on a white page, so their light shades
+/// are their darker namesakes, grass green and ochre. These are also the
+/// colours of Aera's folders.
+pub const ACCENTS: [AccentFamily; 10] = [
+    family(0x469cdf, 0x3b7db1), // Cerulean
+    family(0x7a87c9, 0x616fc3), // Cornflower
+    family(0xa388bf, 0x9373ba), // Lavender
+    family(0xe16e89, 0xac4a5b), // Rose
+    family(0xd36d63, 0xcd6056), // Coral
+    family(0xdea645, 0xad8522), // Amber
+    family(0xa5e956, 0x538f34), // Lime
+    family(0x5c9f84, 0x3e9065), // Jade
+    family(0x84c7ba, 0x179084), // Turquoise
+    family(0x737b85, 0x616a76), // Graphite
 ];
 
-const fn family(anchor: Option<u32>, dark: u32, light: u32) -> AccentFamily {
-    AccentFamily {
-        anchor,
-        dark,
-        light,
-    }
+const fn family(dark: u32, light: u32) -> AccentFamily {
+    AccentFamily { dark, light }
 }
 
-/// Which of [`ACCENTS`] is closest in hue to the desktop's `accent`; a
-/// greyish accent takes the last, Cool Graphite.
+/// OKLab's a and b, the colour without its lightness, of 0xRRGGBB.
+fn oklab_ab(colour: u32) -> (f32, f32) {
+    let [r, g, b] = [16, 8, 0].map(|shift| {
+        let c = ((colour >> shift) & 255) as f32 / 255.;
+        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    });
+    let l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b).cbrt();
+    let m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b).cbrt();
+    let s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b).cbrt();
+    (
+        1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+        0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+    )
+}
+
+/// GNOME's ten accent swatches, as the portal reports them, each with the
+/// one of [`ACCENTS`] it stands for: one each, so every accent can be
+/// chosen in GNOME's Settings, pairing each swatch with the accent nearest
+/// it in hue that's left. The Skaera Accents GNOME Shell extension
+/// (`gnome-extension/` in Skaera's repository) draws the Shell's accent
+/// from the same pairs.
+pub const GNOME_ACCENTS: [(u32, usize); 10] = [
+    (0x3584e4, 0), // blue: Cerulean
+    (0x2190a4, 8), // teal: Turquoise
+    (0x3a944a, 7), // green: Jade
+    (0xc88800, 6), // yellow: Lime
+    (0xed5b00, 5), // orange: Amber
+    (0xe62d42, 4), // red: Coral
+    (0xd56199, 3), // pink: Rose
+    (0x9141ac, 2), // purple: Lavender
+    (0x6f8396, 1), // slate: Cornflower
+    (0xb39169, 9), // brown (Ubuntu's): Graphite
+];
+
+/// Which of [`ACCENTS`] the system's `accent` is: a GNOME swatch's own
+/// ([`GNOME_ACCENTS`]), or else the nearest, in OKLab's colour plane, its
+/// hue and chroma, not its lightness, which the palette sets for each
+/// scheme. An accent with too little colour (OKLCH chroma under 0.04)
+/// takes the last, Graphite.
 pub fn accent_family(accent: u32) -> usize {
-    let desktop = Hsla::from(rgb(accent));
-    if desktop.s <= 0.18 {
-        return ACCENTS.len() - 1;
+    if let Some(&(_, family)) = GNOME_ACCENTS.iter().find(|(swatch, _)| *swatch == accent) {
+        return family;
     }
-    ACCENTS
+    let (a, b) = oklab_ab(accent);
+    let graphite = ACCENTS.len() - 1;
+    if a.hypot(b) < 0.04 {
+        return graphite;
+    }
+    ACCENTS[..graphite]
         .iter()
         .enumerate()
-        .filter_map(|(index, family)| {
-            let anchor = Hsla::from(rgb(family.anchor?));
-            let difference = (desktop.h - anchor.h).abs();
-            Some((index, difference.min(1. - difference)))
+        .map(|(index, family)| {
+            let (fa, fb) = oklab_ab(family.dark);
+            (index, (fa - a).hypot(fb - b))
         })
-        .min_by(|(_, a), (_, b)| a.total_cmp(b))
+        .min_by(|(_, x), (_, y)| x.total_cmp(y))
         .map_or(0, |(index, _)| index)
 }
 
@@ -741,6 +790,38 @@ pub fn accent_family(accent: u32) -> usize {
 pub fn muted_accent(accent: u32, light: bool) -> u32 {
     let family = &ACCENTS[accent_family(accent)];
     if light { family.light } else { family.dark }
+}
+
+/// Text on `accent`: white or black, whichever APCA reads as the stronger
+/// contrast. The light accents (Amber, Lime and Turquoise on black) take
+/// black, the rest white.
+pub fn on_accent(accent: u32) -> Hsla {
+    if apca(0xffffff, accent).abs() >= apca(0x000000, accent).abs() {
+        skaera::white()
+    } else {
+        skaera::black()
+    }
+}
+
+/// APCA 0.0.98G's lightness contrast (Lc) of `text` on `background`, both
+/// 0xRRGGBB: positive for dark text on light, negative for light on dark.
+pub fn apca(text: u32, background: u32) -> f32 {
+    let luminance = |colour: u32| {
+        let [r, g, b] = [16, 8, 0].map(|shift| ((colour >> shift) & 255) as f32 / 255.);
+        let y = 0.2126729 * r.powf(2.4) + 0.7151522 * g.powf(2.4) + 0.072175 * b.powf(2.4);
+        if y > 0.022 { y } else { y + (0.022 - y).powf(1.414) }
+    };
+    let (text, background) = (luminance(text), luminance(background));
+    if (background - text).abs() < 0.0005 {
+        return 0.;
+    }
+    if background > text {
+        let s = (background.powf(0.56) - text.powf(0.57)) * 1.14;
+        if s < 0.1 { 0. } else { (s - 0.027) * 100. }
+    } else {
+        let s = (background.powf(0.65) - text.powf(0.62)) * 1.14;
+        if s > -0.1 { 0. } else { (s + 0.027) * 100. }
+    }
 }
 
 /// `a` moved `t` of the way to `b`, per channel, as 0xRRGGBB.
@@ -1008,25 +1089,56 @@ mod tests {
         assert_ne!(light.main, dark.main);
         let teal = dark.with_accent(0x2190a4);
         assert_eq!(teal.accent_rgb(), 0x2190a4);
-        assert_eq!(teal.accent, hsla(0x5e9b96));
+        assert_eq!(teal.accent, hsla(0x84c7ba));
+        assert_eq!(teal.on_accent, skaera::black());
         assert_eq!(teal.main, dark.main);
     }
 
     #[test]
     fn the_accent_is_the_muted_one_closest_to_the_desktops() {
-        // GNOME's teal is Smoky Teal, in each palette's shade.
-        assert_eq!(muted_accent(0x2190a4, false), 0x5e9b96);
-        assert_eq!(muted_accent(0x2190a4, true), 0x607a76);
-        // A near-teal still finds it; a grey takes Cool Graphite.
-        assert_eq!(muted_accent(0x1a9aa8, false), 0x5e9b96);
-        assert_eq!(muted_accent(0x808080, false), 0x828b98);
+        // GNOME's teal is Turquoise, in each palette's shade.
+        assert_eq!(muted_accent(0x2190a4, false), 0x84c7ba);
+        assert_eq!(muted_accent(0x2190a4, true), 0x179084);
+        // Each of GNOME's swatches is a different accent, so all can be
+        // chosen there.
+        let mut chosen: Vec<_> = GNOME_ACCENTS.iter().map(|&(swatch, _)| accent_family(swatch)).collect();
+        chosen.sort();
+        assert_eq!(chosen, (0..ACCENTS.len()).collect::<Vec<_>>());
+        assert_eq!(accent_family(0xc88800), 6, "GNOME's yellow is Lime");
+        assert_eq!(accent_family(0x6f8396), 1, "GNOME's slate is Cornflower");
+        // A near-teal still finds it; a grey takes Graphite.
+        assert_eq!(muted_accent(0x1a9aa8, false), 0x84c7ba);
+        assert_eq!(muted_accent(0x808080, false), 0x737b85);
         assert_eq!(accent_family(0x808080), ACCENTS.len() - 1);
-        // GNOME's blue is Slate Blue.
-        assert_eq!(muted_accent(DEFAULT_ACCENT, false), 0x668db6);
+        // The default blue is Cerulean.
+        assert_eq!(muted_accent(DEFAULT_ACCENT, false), 0x469cdf);
         assert_eq!(accent_family(DEFAULT_ACCENT), 0);
+        // Each accent is nearest itself, darker or lighter.
+        for (index, family) in ACCENTS.iter().enumerate() {
+            assert_eq!(accent_family(family.dark), index, "{:06x}", family.dark);
+        }
         let style = Style::new("Inter".into(), WindowAppearance::Dark, 0x2190a4);
-        assert_eq!(style.accent, hsla(0x5e9b96));
-        assert_eq!(style.accent_hover, hsla(blend(0x5e9b96, 0xffffff, 0.12)));
+        assert_eq!(style.accent, hsla(0x84c7ba));
+        assert_eq!(style.accent_hover, hsla(blend(0x84c7ba, 0xffffff, 0.12)));
+    }
+
+    #[test]
+    fn every_accent_shows_on_its_page_and_takes_a_label() {
+        for family in &ACCENTS {
+            let graphite = std::ptr::eq(family, ACCENTS.last().unwrap());
+            for (accent, page, least) in [
+                (family.dark, Colours::DARK.main, if graphite { 30. } else { 40. }),
+                (family.light, Colours::LIGHT.main, 55.),
+            ] {
+                let shown = apca(accent, page).abs();
+                assert!(shown >= least, "{accent:06x} on {page:06x}: Lc {shown}");
+                let label = apca(0xffffff, accent).abs().max(apca(0x000000, accent).abs());
+                assert!(label >= 59., "{accent:06x} takes a label at Lc {label}");
+            }
+        }
+        // Dark text on the light accents on black, white on the rest.
+        assert_eq!(on_accent(0xa5e956), skaera::black());
+        assert_eq!(on_accent(0x469cdf), skaera::white());
     }
 
     #[test]
