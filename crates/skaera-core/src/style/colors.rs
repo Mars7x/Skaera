@@ -47,10 +47,10 @@ impl Colors {
             selected_text: rgb(0xffffff),
             disabled: rgb(0x565656),
             selected: rgb(0x2457ca),
-            background: rgb(0x222222),
+            background: rgb(0x000000),
             border: rgb(0x000000),
             separator: rgb(0xd9d9d9),
-            container: rgb(0x262626),
+            container: rgb(0x0c0c0c),
         }
     }
 
