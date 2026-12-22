@@ -2167,7 +2167,7 @@ impl Window {
     /// Says the next frame is one of something moving across the window (a
     /// page swiped, a list scrolled), so what [`crate::kept`] holds and
     /// hasn't changed is painted from its recording. Not for a colour fading
-    /// or a button pressed: a recording doesn't show those.
+    /// or a button pressed, which move nothing.
     pub fn set_moving(&mut self) {
         self.recordings.moving = true;
     }
@@ -2195,6 +2195,31 @@ impl Window {
         let start = self.text_system.layout_index();
         self.text_system.reuse_layouts(lines);
         start..self.text_system.layout_index()
+    }
+
+    /// How many frames have been asked for so far, for whether something
+    /// asked for one as it was drawn.
+    pub(crate) fn frames_asked(&self) -> usize {
+        RefCell::borrow(&self.next_frame_callbacks).len()
+    }
+
+    /// The pointer, if it's in the window and what's being drawn isn't
+    /// clipped away there.
+    pub(crate) fn pointer_in_sight(&self) -> Option<Point<Pixels>> {
+        let seen = !self.pointer_outside && self.content_mask().bounds.contains(&self.mouse_position);
+        seen.then_some(self.mouse_position)
+    }
+
+    /// What answers the pointer of all that's been laid out since `start`,
+    /// from `origin`.
+    pub(crate) fn hitboxes_since(
+        &self,
+        start: &PrepaintStateIndex,
+        origin: Point<Pixels>,
+    ) -> Vec<Bounds<Pixels>> {
+        let hitboxes = &self.next_frame.hitboxes[start.hitboxes_index..];
+        let seen = hitboxes.iter().map(|hitbox| hitbox.bounds.intersect(&hitbox.content_mask.bounds));
+        seen.map(|seen| Bounds::new(seen.origin - origin, seen.size)).collect()
     }
 
     /// Ends the prepaint of something recorded with nothing clipping it: what

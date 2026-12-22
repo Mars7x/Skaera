@@ -6,12 +6,16 @@
 //! last time, somewhere else. [`kept`] records what its child painted and,
 //! while the window moves, paints that again where it is now.
 //!
-//! What's painted from a recording is a picture. It has nothing to press,
-//! hover or focus, so it's only for frames in motion
+//! What's painted from a recording is a picture. It has nothing to press or
+//! focus, so it's only for frames in motion
 //! ([`Window::set_moving`]): once that stops, or a button or key is pressed,
 //! or the pointer moves, the child is drawn itself again, before the press
 //! is handed on. Nor is it used while a screen reader listens, which needs
 //! every element told where it is.
+//!
+//! What lights under the pointer still does as it goes by: a recording is
+//! made again when the pointer comes to be over something else in it, and
+//! while anything in it asks for another frame, as a highlight fading does.
 
 use crate::render::scene::Scene;
 use crate::text::LineLayoutIndex;
@@ -100,6 +104,12 @@ struct Recording<K> {
     lines: [Range<LineLayoutIndex>; 2],
     /// The frame `lines` are in.
     frame: u64,
+    /// What answers the pointer, from the recording's corner, and which of
+    /// it the pointer was over.
+    spots: Vec<Bounds<Pixels>>,
+    under: Vec<usize>,
+    /// Whether nothing in it was still changing.
+    settled: bool,
 }
 
 /// The lines a phase of drawing shaped, and the states it used.
@@ -120,6 +130,16 @@ impl<K> Default for KeptState<K> {
     }
 }
 
+/// Which of `spots`, from `origin`, the pointer is over.
+fn under(spots: &[Bounds<Pixels>], origin: Point<Pixels>, window: &Window) -> Vec<usize> {
+    let Some(pointer) = window.pointer_in_sight() else {
+        return Vec::new();
+    };
+    let at = pointer - origin;
+    let over = |(ix, spot): (usize, &Bounds<Pixels>)| spot.contains(&at).then_some(ix);
+    spots.iter().enumerate().filter_map(over).collect()
+}
+
 impl<K> Recording<K> {
     /// Whether it's of `key`, drawn as it would be now.
     fn is_of(&self, key: Option<&K>, window: &Window) -> bool
@@ -132,6 +152,14 @@ impl<K> Recording<K> {
     }
 }
 
+/// What in a recording answers the pointer, and whether laying it out left
+/// nothing changing.
+struct Pointed {
+    spots: Vec<Bounds<Pixels>>,
+    under: Vec<usize>,
+    settled: bool,
+}
+
 /// How this frame draws a [`Kept`] child.
 pub struct Drawing(Phase);
 
@@ -139,7 +167,7 @@ enum Phase {
     Itself(AnyElement),
     /// Painting it fills in the recording, unless something in it can't be
     /// told by a picture.
-    Recording(AnyElement, Option<Drawn>),
+    Recording(AnyElement, Option<Drawn>, Pointed),
     Recorded,
 }
 
@@ -230,6 +258,8 @@ impl<K: PartialEq + 'static> Element for Kept<K> {
                 && recording.is_of(self.key.as_ref(), window)
                 && recording.size == bounds.size
                 && recording.opacity == window.element_opacity
+                && recording.settled
+                && recording.under == under(&recording.spots, bounds.origin, window)
             {
                 window.keep_states(&recording.states);
                 if recording.frame + 1 == window.frame_generation {
@@ -245,11 +275,18 @@ impl<K: PartialEq + 'static> Element for Kept<K> {
             // All of it, not only what's in sight: the rest may be next.
             let start = window.prepaint_index();
             let clip = window.content_mask();
+            let asked = window.frames_asked();
             window.content_mask_stack.push(ContentMask::new(bounds));
             let child = draw(window, cx);
             window.content_mask_stack.pop();
+            let spots = window.hitboxes_since(&start, bounds.origin);
+            let pointed = Pointed {
+                under: under(&spots, bounds.origin, window),
+                spots,
+                settled: window.frames_asked() == asked,
+            };
             let drawn = window.end_recorded_prepaint(start, &clip);
-            (Phase::Recording(child, drawn), without(None))
+            (Phase::Recording(child, drawn, pointed), without(None))
         }))
     }
 
@@ -264,13 +301,14 @@ impl<K: PartialEq + 'static> Element for Kept<K> {
     ) {
         let (child, laid_out) = match &mut drawing.0 {
             Phase::Itself(child) => return child.paint(window, cx),
-            Phase::Recording(child, drawn) => (Some(child), drawn.take()),
+            Phase::Recording(child, drawn, pointed) => (Some((child, pointed)), drawn.take()),
             Phase::Recorded => (None, None),
         };
         window.with_element_state(id.unwrap(), |state: Option<KeptState<K>>, window| {
             let mut state = state.unwrap_or_default();
-            if let Some(child) = child {
+            if let Some((child, pointed)) = child {
                 let start = window.paint_index();
+                let asked = window.frames_asked();
                 window.content_mask_stack.push(ContentMask::new(bounds));
                 let outer = std::mem::take(&mut window.next_frame.scene);
                 child.paint(window, cx);
@@ -293,6 +331,9 @@ impl<K: PartialEq + 'static> Element for Kept<K> {
                         states,
                         lines: [shaped, drawn],
                         frame: window.frame_generation,
+                        spots: std::mem::take(&mut pointed.spots),
+                        under: std::mem::take(&mut pointed.under),
+                        settled: pointed.settled && window.frames_asked() == asked,
                     });
                     window.painted_recording();
                 }
@@ -379,6 +420,8 @@ mod tests {
         cx.disable_accessibility();
         let (view, cx) = cx.add_window_view(|_, _| Sliding::default());
         let built = cx.update(|_, cx| view.read(cx).built.clone());
+        // The pointer is clear of its way.
+        cx.simulate_mouse_move(point(px(90.), px(90.)), None, Modifiers::default());
         let start = built.get();
         // Recorded partly out of sight, it's whole when it comes in.
         slide(cx, &view, 80.);
@@ -431,6 +474,83 @@ mod tests {
         assert_eq!(pressed.get(), 1);
         cx.simulate_click(point(px(20.), px(20.)), Modifiers::default());
         assert_eq!(pressed.get(), 1);
+    }
+
+    /// Two boxes, one over the other, the lower lit under the pointer.
+    struct Lit {
+        y: f32,
+        built: Rc<Cell<usize>>,
+        /// Asks for another frame each time it's drawn.
+        fading: Rc<Cell<bool>>,
+    }
+
+    impl Render for Lit {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let (built, fading) = (self.built.clone(), self.fading.clone());
+            div().relative().size(px(100.)).overflow_hidden().child(
+                kept("boxes", (), move |window, _| {
+                    built.set(built.get() + 1);
+                    if fading.get() {
+                        window.request_animation_frame();
+                    }
+                    let lit = div().id("lit").h(px(50.)).bg(rgb(0xff0000));
+                    div()
+                        .child(div().h(px(50.)).bg(rgb(0x111111)))
+                        .child(lit.hover(|style| style.bg(rgb(0x00ff00))))
+                        .into_any_element()
+                })
+                .absolute()
+                .left_0()
+                .top(px(self.y))
+                .size(px(100.)),
+            )
+        }
+    }
+
+    #[skaera::test]
+    fn whats_kept_lights_under_the_pointer_as_it_goes_by(cx: &mut TestAppContext) {
+        cx.disable_accessibility();
+        let (built, fading) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(false)));
+        let lit = Lit {
+            y: 0.,
+            built: built.clone(),
+            fading: fading.clone(),
+        };
+        let (view, cx) = cx.add_window_view(|_, _| lit);
+        cx.simulate_mouse_move(point(px(20.), px(30.)), None, Modifiers::default());
+        let slide = |cx: &mut VisualTestContext, y: f32| {
+            cx.update(|window, cx| {
+                window.set_moving();
+                view.update(cx, |view, cx| {
+                    view.y = y;
+                    cx.notify();
+                });
+            });
+            cx.update(|window, _| {
+                let quads = &window.rendered_frame.scene.quads;
+                quads.last().unwrap().background.solid == rgb(0x00ff00).into()
+            })
+        };
+        // Still over the upper one: a picture will do.
+        assert!(!slide(cx, -5.));
+        let start = built.get();
+        assert!(!slide(cx, -10.));
+        assert_eq!(built.get(), start);
+        // The lower one comes under the pointer, and lights at once; then
+        // it's a picture again.
+        assert!(slide(cx, -30.));
+        assert!(slide(cx, -35.));
+        assert_eq!(built.get(), start + 1);
+        // And goes out as it leaves.
+        assert!(!slide(cx, -10.));
+        assert_eq!(built.get(), start + 2);
+        // One that's changing by itself is drawn each time.
+        fading.set(true);
+        slide(cx, -30.);
+        let start = built.get();
+        slide(cx, -31.);
+        slide(cx, -32.);
+        assert!(built.get() >= start + 2);
     }
 
     #[skaera::test]
