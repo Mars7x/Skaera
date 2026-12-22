@@ -11,7 +11,7 @@
 
 use super::placement::{self, Align};
 use super::{Anchor, CARD_RADIUS, outside_closes, shadows};
-use crate::dialog::{cycle_focus, step_focus};
+use crate::dialog::cycle_focus;
 use crate::motion::{self, Phase, Track};
 use crate::style::{Style, text};
 use skaera::prelude::*;
@@ -299,8 +299,7 @@ impl RenderOnce for Popover {
                         cx.stop_propagation();
                         cycle_focus(&own, event.keystroke.modifiers.shift, window, cx);
                     }
-                    _ if step_focus(&own, &event.keystroke, window) => cx.stop_propagation(),
-                    _ => {}
+                    _ => window.keep_arrows_within(&own),
                 },
             )
             .child(

@@ -33,7 +33,8 @@
   shortcuts (Ctrl+Q, Ctrl+W) keep working without a click.
 - **Arrows in a dialog:** the arrow keys stay inside an open `Dialog` or
   `Popover`, as Tab does, rather than moving to the page behind it
-  (`Window::focus_toward_within`).
+  (`Window::keep_arrows_within`). An app that gives them a meaning there,
+  such as stepping through pictures, still gets them first.
 - **Focus scrolled into view:** with animations off, what Tab moves to is
   scrolled to at once, not at the next thing drawn.
 - **Pointer:** only links show the hand pointer. Sliders, checks, rows and
