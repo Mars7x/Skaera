@@ -1,0 +1,584 @@
+//! A month of days, one to be chosen: [`Calendar`].
+
+use super::layout::{add_days, add_months, days_between, month_weeks, week_start};
+use super::*;
+use crate::button::{Button, ButtonSize};
+use crate::focus::Ring;
+use skaera::{FocusHandle, Role, relative};
+
+type OnDate = Rc<dyn Fn(&Date, &mut Window, &mut App)>;
+type HasEvents = Rc<dyn Fn(Date) -> bool>;
+
+/// A month of days, one chosen, as GTK's `GtkCalendar`: in a sidebar, or in
+/// a [`crate::Popover`] under a date.
+///
+/// It shows the month its cursor is in, and no other's days: the arrows by the month's name move
+/// the cursor by a month, and the keyboard by days. Choosing a day is
+/// another matter ([`Calendar::on_select`]), so looking through the months
+/// chooses nothing.
+///
+/// One Tab stop, as GTK's: the arrows move by day and on into the next
+/// month, Home and End to the week's ends, Page Up and Page Down by month
+/// (by year with Shift), and Enter or Space chooses. Screen readers hear a
+/// grid named by its month, weekdays heading its columns.
+#[derive(IntoElement)]
+pub struct Calendar {
+    id: SharedString,
+    cursor: Date,
+    selected: Option<Date>,
+    today: Option<Date>,
+    week_starts: Weekday,
+    day_size: f32,
+    heading: bool,
+    years: bool,
+    week_numbers: bool,
+    showing: Option<(Date, Date)>,
+    one_week: bool,
+    has_events: Option<HasEvents>,
+    weekdays: bool,
+    going: f32,
+    sliding: bool,
+    focus: Option<FocusHandle>,
+    ring: Option<Ring>,
+    on_cursor: Option<OnDate>,
+    on_select: Option<OnDate>,
+}
+
+impl Calendar {
+    /// The month holding `cursor`, the day the keyboard is on.
+    pub fn new(id: impl Into<SharedString>, cursor: Date) -> Self {
+        Calendar {
+            id: id.into(),
+            cursor,
+            selected: None,
+            today: None,
+            week_starts: Weekday::Monday,
+            day_size: 34.,
+            heading: true,
+            years: false,
+            week_numbers: false,
+            showing: None,
+            one_week: false,
+            has_events: None,
+            weekdays: true,
+            going: 0.,
+            sliding: false,
+            focus: None,
+            ring: None,
+            on_cursor: None,
+            on_select: None,
+        }
+    }
+
+    /// The day chosen, filled.
+    pub fn selected(mut self, date: Option<Date>) -> Self {
+        self.selected = date;
+        self
+    }
+
+    /// Today, its number red, or its fill where it's selected.
+    pub fn today(mut self, date: Date) -> Self {
+        self.today = Some(date);
+        self
+    }
+
+    /// The day weeks start on; Monday, unless said.
+    pub fn week_starts(mut self, day: Weekday) -> Self {
+        self.week_starts = day;
+        self
+    }
+
+    /// How tall and wide a day is at most: 34 points, or more to touch.
+    pub fn day_size(mut self, size: f32) -> Self {
+        self.day_size = size;
+        self
+    }
+
+    /// Whether the month's name and its arrows are over the days, as they
+    /// are unless said: not where the page says the month and has arrows of
+    /// its own.
+    pub fn heading(mut self, heading: bool) -> Self {
+        self.heading = heading;
+        self
+    }
+
+    /// Whether the year has arrows of its own beside the month's, for going
+    /// far: as GNOME's calendars have.
+    pub fn year_arrows(mut self, arrows: bool) -> Self {
+        self.years = arrows;
+        self
+    }
+
+    /// Whether each week's number, as ISO 8601 counts them, is before it.
+    pub fn week_numbers(mut self, numbers: bool) -> Self {
+        self.week_numbers = numbers;
+        self
+    }
+
+    /// Whether only the cursor's week shows: a strip of days, for over a
+    /// [`WeekView`] of a day or two on a phone.
+    pub fn one_week(mut self, one: bool) -> Self {
+        self.one_week = one;
+        self
+    }
+
+    /// Whether the weekdays' letters are over the days, as they are unless
+    /// said: not where [`weekday_letters`](Self::weekday_letters) are over
+    /// weeks that slide by under them.
+    pub fn weekdays(mut self, shown: bool) -> Self {
+        self.weekdays = shown;
+        self
+    }
+
+    /// The weekdays' letters by themselves, for weeks starting on `start`.
+    /// Each day says its own to a screen reader, so these aren't read out.
+    pub fn weekday_letters(start: Weekday, style: &Style) -> Stateful<Div> {
+        let day = |column| add_days(week_start(Date::constant(2024, 1, 7), start), column);
+        letters((0..7).map(day), style).id("weekday-letters").aria_hidden(true)
+    }
+
+    /// How many days on from where they are the fill and the band are drawn:
+    /// going along with a swipe over the days shown elsewhere. The band
+    /// slides, and the fill goes from one day as it comes to the next.
+    pub fn going(mut self, days: f32) -> Self {
+        self.going = days;
+        self
+    }
+
+    /// Whether the days are sliding by: none lights up then, for the pointer
+    /// they pass under.
+    pub fn sliding(mut self, sliding: bool) -> Self {
+        self.sliding = sliding;
+        self
+    }
+
+    /// The `count` days from `first` with a band behind them: those a
+    /// [`WeekView`] beside it shows.
+    pub fn showing(mut self, first: Date, count: usize) -> Self {
+        self.showing = Some((first, add_days(first, count as i32 - 1)));
+        self
+    }
+
+    /// Which days have events: each has a dot under its number.
+    pub fn has_events(mut self, has: impl Fn(Date) -> bool + 'static) -> Self {
+        self.has_events = Some(Rc::new(has));
+        self
+    }
+
+    /// The keyboard: with it the days are a Tab stop, their arrows moving
+    /// the cursor.
+    pub fn focus(mut self, focus: &FocusHandle) -> Self {
+        self.focus = Some(focus.clone());
+        self
+    }
+
+    /// The window's focus ring, round the day the keyboard is on and the
+    /// month's arrows.
+    pub fn focus_ring(mut self, ring: &Ring) -> Self {
+        self.ring = Some(ring.clone());
+        self
+    }
+
+    /// What moving the cursor does: keep the date, to be given back.
+    pub fn on_cursor(mut self, handler: impl Fn(&Date, &mut Window, &mut App) + 'static) -> Self {
+        self.on_cursor = Some(Rc::new(handler));
+        self
+    }
+
+    /// What choosing a day does (a click, Enter or Space). The cursor moves
+    /// to it first.
+    pub fn on_select(mut self, handler: impl Fn(&Date, &mut Window, &mut App) + 'static) -> Self {
+        self.on_select = Some(Rc::new(handler));
+        self
+    }
+
+    /// The calendar drawn in `style`.
+    pub fn build(self, style: &Style, window: &Window, cx: &App) -> Div {
+        let header = self.heading.then(|| self.header(style, cx));
+        let days = self.days(style, window);
+        div().w_full().flex().flex_col().children(header).child(days)
+    }
+
+    fn header(&self, style: &Style, cx: &App) -> Div {
+        let arrow = |name: &str, icon: &'static str, label: &'static str, months: i32| {
+            let id = SharedString::from(format!("{}-{name}", self.id));
+            let to = add_months(self.cursor, months);
+            let button = Button::new(id.clone())
+                .flat()
+                .size(ButtonSize::Icon)
+                .icon(icon)
+                .label(label)
+                .tooltip(label)
+                .when_some(self.on_cursor.clone(), |button, on_cursor| {
+                    button.on_click(move |_, window, cx| on_cursor(&to, window, cx))
+                })
+                .build(style)
+                .debug_selector({
+                    let id = id.clone();
+                    move || id.to_string()
+                });
+            match &self.ring {
+                Some(ring) => ring.control(button, id.into(), radius::BUTTON, cx),
+                None => button,
+            }
+        };
+        let named = |words: String| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_center()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(text::BODY.px())
+                .text_color(style.text)
+                .child(words)
+        };
+        if self.years {
+            let pair = || div().min_w_0().flex().items_center();
+            return div()
+                .flex()
+                .items_center()
+                .pb(px(space::XS))
+                .child(
+                    pair()
+                        .flex_1()
+                        .child(arrow("previous", "go-previous", "Previous month", -1))
+                        .child(named(month_name(self.cursor).to_string()))
+                        .child(arrow("next", "go-next", "Next month", 1)),
+                )
+                .child(
+                    pair()
+                        .child(arrow("previous-year", "go-previous", "Previous year", -12))
+                        .child(named(self.cursor.year().to_string()).px(px(space::XS)))
+                        .child(arrow("next-year", "go-next", "Next year", 12)),
+                );
+        }
+        div()
+            .flex()
+            .items_center()
+            .pl(px(space::S))
+            .pb(px(space::XS))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(text::BODY.px())
+                    .text_color(style.text)
+                    .child(month_title(self.cursor)),
+            )
+            .child(arrow("previous", "go-previous", "Previous month", -1))
+            .child(arrow("next", "go-next", "Next month", 1))
+    }
+
+    fn days(self, style: &Style, window: &Window) -> Stateful<Div> {
+        let (start, weeks) = match self.one_week {
+            true => (super::WeekView::start(self.cursor, self.week_starts), 1),
+            // Six weeks of every month, so what's under it stays put.
+            false => (month_weeks(self.cursor, self.week_starts).0, 6),
+        };
+        let keyboard = self
+            .focus
+            .as_ref()
+            .is_some_and(|focus| focus.is_focused(window) && window.focus_visible());
+        let week_id = |week: usize| SharedString::from(format!("{}-week-{week}", self.id));
+        let headings = self.weekdays.then(|| {
+            letters((0..7).map(|column| add_days(start, column)), style)
+                .id(SharedString::from(format!("{}-weekdays", self.id)))
+                .role(Role::Row)
+        });
+        let rows = (0..weeks).map(|week| {
+            let first = add_days(start, week as i32 * 7);
+            div()
+                .id(week_id(week))
+                .role(Role::Row)
+                .relative()
+                .flex()
+                .children(self.band(first, style))
+                .when(self.week_numbers, |row| {
+                    row.child(self.week_number(first, week_id(week), style))
+                })
+                .children((0..7).map(|column| {
+                    let date = add_days(start, (week * 7 + column) as i32);
+                    self.day(date, column, keyboard, style)
+                }))
+        });
+        let at = layout::days_between(start, self.cursor) as usize;
+        let selector = self.id.clone();
+        div()
+            .id(self.id.clone())
+            .debug_selector(move || selector.to_string())
+            .role(Role::Grid)
+            .aria_label(month_title(self.cursor))
+            .aria_row_count(weeks + usize::from(self.weekdays))
+            .aria_column_count(7)
+            .flex()
+            .flex_col()
+            .children(headings)
+            .children(rows)
+            .when_some(self.focus.clone(), |grid, focus| {
+                grid.track_focus(&focus.tab_stop(true))
+                    .aria_active_descendant([
+                        week_id(at / 7).into(),
+                        skaera::ElementId::Name(day_id(self.cursor)),
+                    ])
+            })
+            .on_key_down(move |event, window, cx| {
+                let keys = &event.keystroke;
+                let modifiers = keys.modifiers;
+                if modifiers.control || modifiers.alt || modifiers.platform {
+                    return;
+                }
+                if let ("enter" | "space", false) = (keys.key.as_str(), modifiers.shift) {
+                    if let Some(on_select) = &self.on_select {
+                        cx.stop_propagation();
+                        if !event.is_held {
+                            on_select(&self.cursor, window, cx);
+                        }
+                    }
+                } else if let (Some(to), Some(on_cursor)) = (
+                    date_key(&keys.key, modifiers.shift, self.cursor, self.week_starts),
+                    &self.on_cursor,
+                ) {
+                    cx.stop_propagation();
+                    on_cursor(&to, window, cx);
+                }
+            })
+    }
+
+    /// The number of the week from `first`: its Thursday's, which is in the
+    /// same ISO week whichever day weeks start on.
+    fn week_number(&self, first: Date, week: SharedString, style: &Style) -> Stateful<Div> {
+        let thursday = (0..7)
+            .map(|day| add_days(first, day))
+            .find(|day| day.weekday() == Weekday::Thursday)
+            .unwrap_or(first);
+        let number = thursday.iso_week_date().week();
+        div()
+            .id(SharedString::from(format!("{week}-number")))
+            .role(Role::RowHeader)
+            .aria_label(format!("Week {number}"))
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .h(px(self.day_size))
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(text::CAPTION.px())
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(style.muted)
+            .child(number.to_string())
+    }
+
+    /// Whether `date` shows: a month has its own days and no others.
+    fn shows(&self, date: Date) -> bool {
+        self.one_week || date.first_of_month() == self.cursor.first_of_month()
+    }
+
+    /// The band behind the days being shown, in the week from `first`: round
+    /// wherever it stops. A strip's runs on past its end, onto the next.
+    fn band(&self, first: Date, style: &Style) -> Option<Div> {
+        let (from, to) = self.showing?;
+        let from = days_between(first, from) as f32 + self.going;
+        let to = days_between(first, to) as f32 + self.going;
+        let (from, to) = match self.one_week {
+            // Each week it's partly over draws its part.
+            true => (to > -1. && from < 7.).then_some((from, to))?,
+            false => {
+                let inside = |column: &i32| self.shows(add_days(first, *column));
+                let first = (0..7).find(inside)?;
+                let last = (0..7).rev().find(inside)?;
+                (from.max(first as f32), to.min(last as f32))
+            }
+        };
+        if from > to {
+            return None;
+        }
+        let round = px(self.day_size / 2.);
+        // The week's number, where there is one, is as wide as a day.
+        let before = if self.week_numbers { 1. } else { 0. };
+        let middle = |column: f32| (column + before + 0.5) / (7. + before);
+        let band = div()
+            .absolute()
+            .top_0()
+            .h(px(self.day_size))
+            .left(relative(middle(from)))
+            .ml(-round)
+            .right(relative(1. - middle(to)))
+            .mr(-round)
+            .rounded_full()
+            .bg(style.selected);
+        Some(div().absolute().inset_0().overflow_hidden().child(band))
+    }
+
+    /// How tall a week is.
+    fn row_height(&self) -> f32 {
+        // The dots are under the days.
+        self.day_size + if self.has_events.is_some() { 10. } else { 4. }
+    }
+
+    fn day(&self, date: Date, column: usize, keyboard: bool, style: &Style) -> Stateful<Div> {
+        if !self.shows(date) {
+            return div()
+                .id(("no-day", column))
+                .flex_1()
+                .min_w_0()
+                .h(px(self.row_height()));
+        }
+        let id = day_id(date);
+        let selected = self.selected == Some(date);
+        let on_it = keyboard && date == self.cursor;
+        let today = self.today == Some(date);
+        let plain = plain_day(date, true, style);
+        // How much of the fill is on it: all, unless it's on its way.
+        let near = self.selected.map_or(0_f32, |selected| {
+            let away = days_between(selected, date) as f32 - self.going;
+            (1. - away.abs()).max(0.)
+        });
+        let (_, rest) = super::day_colours(today, false, plain, style);
+        let (chosen, ink) = super::day_colours(today, true, plain, style);
+        let ink = crate::motion::mix(rest, ink, near);
+        let chosen = chosen.unwrap_or(style.selected);
+        let events = self.has_events.as_ref().is_some_and(|has| has(date));
+        let mut spoken = spoken_day(date, self.today, 0);
+        if events {
+            spoken.push_str(", has events");
+        }
+        let selector = id.clone();
+        let (on_cursor, on_select) = (self.on_cursor.clone(), self.on_select.clone());
+        div()
+            .id(id.clone())
+            .debug_selector(move || selector.to_string())
+            .role(Role::GridCell)
+            .aria_label(spoken)
+            .aria_selected(selected)
+            .aria_column_index(column)
+            .flex_1()
+            .min_w_0()
+            .relative()
+            .h(px(self.row_height()))
+            .flex()
+            .justify_center()
+            .on_click(move |_, window, cx| {
+                if let Some(on_cursor) = &on_cursor {
+                    on_cursor(&date, window, cx);
+                }
+                if let Some(on_select) = &on_select {
+                    on_select(&date, window, cx);
+                }
+            })
+            .child(
+                div()
+                    .relative()
+                    .w_full()
+                    .max_w(px(self.day_size))
+                    .h(px(self.day_size))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(press_fill(
+                        format!("{id}-fill"),
+                        Fill {
+                            rest: if on_it { style.fill } else { style.fill.opacity(0.) },
+                            hover: match self.sliding {
+                                true => style.fill.opacity(0.),
+                                false => style.fill,
+                            },
+                            pressed: style.selected,
+                            radius: self.day_size / 2.,
+                            spring: false,
+                        },
+                    ))
+                    // Over it, so it goes with the number and not after it.
+                    .when(near > 0., |day| {
+                        let size = self.day_size * near;
+                        day.child(
+                            div()
+                                .absolute()
+                                .top(px((self.day_size - size) / 2.))
+                                .left(relative(0.5))
+                                .ml(px(-size / 2.))
+                                .size(px(size))
+                                .rounded_full()
+                                .bg(chosen.opacity((near * 2.).min(1.))),
+                        )
+                    })
+                    .child(
+                        div()
+                            .relative()
+                            .text_size(text::SECONDARY.px())
+                            .font_weight(if selected || today {
+                                FontWeight::SEMIBOLD
+                            } else {
+                                FontWeight::MEDIUM
+                            })
+                            .text_color(ink)
+                            .child(date.day().to_string()),
+                    )
+                    .when(events, |day| {
+                        day.child(
+                            div()
+                                .absolute()
+                                .top(px(self.day_size + 2.))
+                                .size(px(4.))
+                                .rounded_full()
+                                .bg(style.muted),
+                        )
+                    })
+                    .when(on_it, |day| {
+                        day.when_some(self.ring.clone(), |day, ring| {
+                            day.child(ring.marker(
+                                id.clone().into(),
+                                self.day_size / 2.,
+                                self.focus.clone(),
+                            ))
+                        })
+                    }),
+            )
+    }
+}
+
+/// The letters of the weekdays of `dates`, over them.
+fn letters(dates: impl Iterator<Item = Date>, style: &Style) -> Div {
+    div().flex().children(dates.map(|date| {
+        let name = day_name(date.weekday());
+        div()
+            .id(name)
+            .role(Role::ColumnHeader)
+            .aria_label(name)
+            .flex_1()
+            .min_w_0()
+            .text_center()
+            .text_size(text::CAPTION.px())
+            .line_height(px(line() + space::S))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(plain_day(date, true, style))
+            .child(&name[..1])
+    }))
+}
+
+/// Where a key moves a cursor going by days: `None` for a key that doesn't.
+pub(super) fn date_key(key: &str, shift: bool, at: Date, week: Weekday) -> Option<Date> {
+    Some(match (key, shift) {
+        ("left", false) => add_days(at, -1),
+        ("right", false) => add_days(at, 1),
+        ("up", false) => add_days(at, -7),
+        ("down", false) => add_days(at, 7),
+        ("home", false) => week_start(at, week),
+        ("end", false) => add_days(week_start(at, week), 6),
+        ("pageup", false) => add_months(at, -1),
+        ("pagedown", false) => add_months(at, 1),
+        ("pageup", true) => add_months(at, -12),
+        ("pagedown", true) => add_months(at, 12),
+        _ => return None,
+    })
+}
+
+impl RenderOnce for Calendar {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        self.build(&style, window, cx)
+    }
+}

@@ -68,7 +68,7 @@ pub enum FrameFormat {
 }
 
 impl FrameFormat {
-    pub fn texture_format(self) -> gpu::TextureFormat {
+    pub const fn texture_format(self) -> gpu::TextureFormat {
         match self {
             FrameFormat::Bgra8 => gpu::TextureFormat::Bgra8Unorm,
             FrameFormat::Rgba16Float => gpu::TextureFormat::Rgba16Float,

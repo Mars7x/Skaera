@@ -47,12 +47,14 @@ pub struct ColourRow {
     on_change: Option<Change>,
     on_custom: Option<Open>,
     ring: Option<Ring>,
+    stacked: bool,
 }
 
 impl ColourRow {
     /// The row called `id`, titled `title`, its colour `value`.
     pub fn new(id: impl Into<SharedString>, title: impl Into<SharedString>, value: Hsla) -> Self {
         ColourRow {
+            stacked: false,
             id: id.into(),
             title: title.into(),
             subtitle: None,
@@ -74,6 +76,13 @@ impl ColourRow {
     /// A colour to choose, called `name`.
     pub fn swatch(mut self, name: impl Into<SharedString>, colour: Hsla) -> Self {
         self.swatches.push((name.into(), colour));
+        self
+    }
+
+    /// The swatches in rows under the title, for a narrow place: a popover,
+    /// or a phone's width, where they don't fit beside it.
+    pub fn stacked(mut self, stacked: bool) -> Self {
+        self.stacked = stacked;
         self
     }
 
@@ -122,6 +131,7 @@ impl ColourRow {
             on_change,
             on_custom,
             ring,
+            stacked,
         } = self;
         let count = swatches.len() + 1;
         let swatch = |key: String,
@@ -217,14 +227,24 @@ impl ColourRow {
             .flex()
             .items_center()
             .gap(px(4.))
+            .when(stacked, |swatches| swatches.flex_wrap())
             .children(row_swatches);
         let row = ActionRow::new(title)
             .id(id.clone())
-            .when_some(subtitle, |row, subtitle| row.subtitle(subtitle))
-            .suffix(swatch_row)
-            .build(style);
+            .when_some(subtitle, |row, subtitle| row.subtitle(subtitle));
+        let row = if stacked {
+            div()
+                .flex()
+                .flex_col()
+                .child(row.build(style))
+                // The rings' room hangs out, the swatches under the title.
+                .child(swatch_row.mx(px(-RING - RING_GAP)).pb(px(12.)))
+                .into_any_element()
+        } else {
+            row.suffix(swatch_row).build(style).into_any_element()
+        };
         if !custom_open {
-            return row.into_any_element();
+            return row;
         }
         // Hue in degrees, saturation and lightness in percent.
         let mut slider =
@@ -260,7 +280,7 @@ impl ColourRow {
             .child(row)
             .child(
                 div()
-                    .px(px(16.))
+                    .when(!stacked, |sliders| sliders.px(px(16.)))
                     .pb(px(12.))
                     .flex()
                     .flex_col()

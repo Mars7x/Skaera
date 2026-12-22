@@ -3,6 +3,8 @@
 //!
 //! - `about`: an app's About dialog.
 //! - `backdrop_blur`: frosted glass over busy art.
+//! - `calendar`: a calendar window of sample events, with a sidebar, month,
+//!   week and agenda, and cards and dialogs to add and change them.
 //! - `collections`: 800 files as a grid, a list and a column view, a page
 //!   of covers, and drag and drop.
 //! - `controls`: buttons, the switch, the spinner, a progress bar and a

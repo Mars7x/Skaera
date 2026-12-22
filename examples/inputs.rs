@@ -33,6 +33,7 @@ struct Gallery {
     password: Entity<TextInput>,
     search: Entity<TextInput>,
     note: Entity<TextInput>,
+    about: Entity<TextInput>,
     fixed: Entity<TextInput>,
     passphrase: Entity<TextInput>,
     searching: bool,
@@ -59,6 +60,8 @@ impl Gallery {
         let password = cx.new(|cx| TextInput::new("", "", cx).secret());
         let search = cx.new(|cx| TextInput::new("", "Search library", cx));
         let note = cx.new(|cx| TextInput::new("", "For example, -dx12", cx));
+        let about =
+            cx.new(|cx| TextInput::new("", "Anything to remember", cx).lines(3..=8));
         let fixed = cx.new(|cx| TextInput::new("Set by your administrator", "", cx));
         let passphrase = cx.new(|cx| TextInput::new("", "", cx).secret());
         let subscriptions = vec![
@@ -79,6 +82,7 @@ impl Gallery {
             password,
             search,
             note,
+            about,
             fixed,
             passphrase,
             searching: false,
@@ -334,6 +338,12 @@ impl Render for Gallery {
                     .row(
                         EntryRow::new("launch", self.note.clone())
                             .title("Launch options")
+                            .focus_ring(&ring)
+                            .build(&style, cx),
+                    )
+                    .row(
+                        EntryRow::new("about", self.about.clone())
+                            .title("Notes")
                             .focus_ring(&ring)
                             .build(&style, cx),
                     )

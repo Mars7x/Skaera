@@ -942,6 +942,8 @@ pub struct Window {
     pub(crate) rendered_entity_stack: Vec<EntityId>,
     pub(crate) element_offset_stack: Vec<Point<Pixels>>,
     pub(crate) element_opacity: f32,
+    /// Where glyphs fade out ([`Window::with_text_fade`]).
+    text_fade: Option<Bounds<Pixels>>,
     /// What what's painted now is scaled by ([`Window::with_element_zoom`]).
     pub(crate) element_zoom: Option<crate::render::scene::Zoom>,
     /// How many [`Window::with_inert`] scopes are open.
@@ -998,11 +1000,13 @@ pub struct Window {
     pub(crate) refreshing: bool,
     /// Counts the frames drawn, so what holds on to a part of the rendered
     /// frame can tell whether a new one replaced it meanwhile.
-    frame_generation: u64,
+    pub(crate) frame_generation: u64,
     /// The rendered frame's mouse or accessibility action listeners are out
     /// being called ([`Window::dispatch_mouse_event`]): a frame drawn
     /// meanwhile can't reuse a cached view's from it.
     listeners_out: bool,
+    /// Recordings painted in place of what they're of (`element::kept`).
+    recordings: Recordings,
     pub(crate) activation_observers: SubscriberSet<(), AnyObserver>,
     pub(crate) focus: Option<FocusId>,
     /// The focus path (outermost first) the last time the focused element
@@ -1025,6 +1029,35 @@ pub struct Window {
     background_blurred: Cell<bool>,
     pub(crate) a11y: A11y,
 }
+
+/// What [`crate::kept`]'s recordings need of the window.
+#[derive(Default)]
+struct Recordings {
+    /// The next frame is of something moving ([`Window::set_moving`]).
+    moving: bool,
+    /// How many were painted in the frame being drawn, and in the last.
+    painted: usize,
+    shown: usize,
+    /// The frames of motion there have been: whether more came while waiting
+    /// for it to stop.
+    motions: usize,
+    /// Waits for the motion to stop, and draws the window itself. Frames
+    /// until then paint recordings too, so one something else asked for (a
+    /// scroll bar fading) doesn't make everything afresh between two.
+    stopping: Option<Task<()>>,
+}
+
+impl Recordings {
+    fn stop(&mut self) {
+        self.moving = false;
+        self.stopping = None;
+    }
+}
+
+/// How long after the last frame of a motion what was painted from a
+/// recording is drawn itself again: past the gaps between a slow finger's
+/// events, and too short to notice.
+const RECORDINGS_STOP: Duration = Duration::from_millis(60);
 
 #[derive(Clone, Debug, Default)]
 struct ModifierState {
@@ -1384,6 +1417,7 @@ impl Window {
             element_offset_stack: Vec::new(),
             content_mask_stack: Vec::new(),
             element_opacity: 1.0,
+            text_fade: None,
             element_zoom: None,
             inert_depth: 0,
             requested_autoscroll: None,
@@ -1419,6 +1453,7 @@ impl Window {
             press_moved_window: Cell::new(false),
             needs_present,
             refreshing: false,
+            recordings: Recordings::default(),
             frame_generation: 0,
             listeners_out: false,
             activation_observers: SubscriberSet::new(),
@@ -1471,6 +1506,18 @@ pub struct ContentMask<P: Clone + Debug + Default + PartialEq> {
     /// half under a list's edge), so its corners keep their own radius
     /// however little of it shows.
     pub corner_bounds: Bounds<P>,
+}
+
+impl ContentMask<ScaledPixels> {
+    /// As [`ContentMask::intersect`] is for points.
+    pub(crate) fn intersect(&self, other: &Self) -> Self {
+        let points = |mask: &Self| ContentMask {
+            bounds: mask.bounds.map(|at| Pixels(at.0)),
+            corner_radii: mask.corner_radii.map(|radius| Pixels(radius.0)),
+            corner_bounds: mask.corner_bounds.map(|at| Pixels(at.0)),
+        };
+        points(self).intersect(&points(other)).scale(1.)
+    }
 }
 
 impl ContentMask<Pixels> {
@@ -1787,7 +1834,8 @@ impl Window {
     /// drawn no longer has, so the map doesn't grow with every section a
     /// window ever showed.
     fn forget_gone_sections(&mut self) {
-        if self.section_focus.is_empty() {
+        // What's painted from a recording has its sections still.
+        if self.section_focus.is_empty() || self.recordings.painted > 0 {
             return;
         }
         let present: FxHashSet<u64> = self.rendered_frame.tab_stops.sections().collect();
@@ -1818,6 +1866,17 @@ impl Window {
     /// row. With nothing focused, the stop nearest the top left. Whether
     /// focus moved.
     pub fn focus_toward(&mut self, direction: FocusDirection) -> bool {
+        self.step_toward(direction, None)
+    }
+
+    /// As [`Window::focus_toward`], but only to a stop inside `area`: for a
+    /// dialog's arrows, which never reach the page behind it. With the
+    /// focus on `area` itself, to its stop nearest the top left.
+    pub fn focus_toward_within(&mut self, direction: FocusDirection, area: &FocusHandle) -> bool {
+        self.step_toward(direction, Some(area))
+    }
+
+    fn step_toward(&mut self, direction: FocusDirection, area: Option<&FocusHandle>) -> bool {
         if !self.focus_enabled {
             return false;
         }
@@ -1830,7 +1889,12 @@ impl Window {
             }
             _ => None,
         };
-        let Some(handle) = stops.toward(self.focus.as_ref(), direction, line) else {
+        let own = area.map(|area| area.id);
+        let from = self.focus.as_ref().filter(|focus| Some(**focus) != own);
+        let inside = |stop: &FocusHandle| {
+            area.is_none_or(|area| stop.id != area.id && area.contains(stop, self))
+        };
+        let Some(handle) = stops.toward(from, direction, line, inside) else {
             return false;
         };
         self.remember_section();
@@ -2079,6 +2143,145 @@ impl Window {
     /// failed and animates the drag icon back to where it began.
     pub fn set_drop_accepted(&self, accepted: bool) {
         self.platform_window.set_drop_accepted(accepted);
+    }
+
+    /// As [`Window::request_animation_frame`], for something moving across
+    /// the window ([`Window::set_moving`]).
+    pub fn request_moving_frame(&self) {
+        let entity = self.current_view();
+        self.on_next_frame(move |window, cx| {
+            window.set_moving();
+            cx.notify(entity);
+        });
+    }
+
+    /// Says the next frame is one of something moving across the window (a
+    /// page swiped, a list scrolled), so what [`crate::kept`] holds and
+    /// hasn't changed is painted from its recording. Not for a colour fading
+    /// or a button pressed: a recording doesn't show those.
+    pub fn set_moving(&mut self) {
+        self.recordings.moving = true;
+    }
+
+    /// Whether this frame paints recordings where it has them.
+    pub(crate) fn draws_recordings(&self, cx: &App) -> bool {
+        (self.recordings.moving || self.recordings.stopping.is_some())
+            && !self.a11y.is_active()
+            && !cx.has_active_drag()
+            && self.element_zoom.is_none()
+    }
+
+    pub(crate) fn painted_recording(&mut self) {
+        self.recordings.painted += 1;
+    }
+
+    /// Keeps element states for another frame, their elements not drawn.
+    pub(crate) fn keep_states(&mut self, states: &[(GlobalElementId, TypeId)]) {
+        self.next_frame.accessed_element_states.extend(states);
+    }
+
+    /// Keeps lines of text shaped for the last frame, and says where they
+    /// are in this one.
+    pub(crate) fn keep_lines(&mut self, lines: Range<LineLayoutIndex>) -> Range<LineLayoutIndex> {
+        let start = self.text_system.layout_index();
+        self.text_system.reuse_layouts(lines);
+        start..self.text_system.layout_index()
+    }
+
+    /// Ends the prepaint of something recorded with nothing clipping it: what
+    /// can be pressed there is clipped to `clip` again. Gives the lines it
+    /// shaped and the states its elements keep, or nothing if a recording can't stand for it: it has the
+    /// focus, or something drawn over the window.
+    pub(crate) fn end_recorded_prepaint(
+        &mut self,
+        start: PrepaintStateIndex,
+        clip: &ContentMask<Pixels>,
+    ) -> Option<(Range<LineLayoutIndex>, Vec<(GlobalElementId, TypeId)>)> {
+        for hitbox in &mut self.next_frame.hitboxes[start.hitboxes_index..] {
+            hitbox.content_mask = hitbox.content_mask.intersect(clip);
+        }
+        let over = self.next_frame.deferred_draws.len() > start.deferred_draws_index;
+        let focused = self.next_frame.dispatch_tree.focused_since(start.dispatch_tree_index, self.focus);
+        let states = &self.next_frame.accessed_element_states[start.accessed_element_states_index..];
+        (!over && !focused)
+            .then(|| (start.line_layout_index..self.text_system.layout_index(), states.to_vec()))
+    }
+
+    /// Ends the paint of something recorded: its lines and the states its
+    /// elements keep, or nothing if text is typed there.
+    pub(crate) fn end_recorded_paint(
+        &mut self,
+        start: PaintIndex,
+    ) -> Option<(Range<LineLayoutIndex>, Vec<(GlobalElementId, TypeId)>)> {
+        let typed = self.next_frame.input_handlers.len() > start.input_handlers_index;
+        let states = self.next_frame.accessed_element_states[start.accessed_element_states_index..].to_vec();
+        (!typed).then(|| (start.line_layout_index..self.text_system.layout_index(), states))
+    }
+
+    /// Paints what was recorded, `by` further on.
+    pub(crate) fn paint_recording(&mut self, scene: &Scene, depth: u32, by: Point<Pixels>) {
+        let scale = self.scale_factor;
+        // On whole pixels, as it was recorded: letters are.
+        let by = by.map(|by| ScaledPixels((by.0 * scale).round()));
+        let clip = self.content_mask().scale(scale);
+        self.next_frame.scene.paint_moved(scene, by, &clip, depth);
+    }
+
+    /// Ends a frame's recordings: if it had any, they're drawn themselves
+    /// again once no more come.
+    fn finish_recordings(&mut self, cx: &mut App) {
+        let recordings = &mut self.recordings;
+        recordings.motions += mem::take(&mut recordings.moving) as usize;
+        recordings.shown = mem::take(&mut recordings.painted);
+        if recordings.shown == 0 || recordings.stopping.is_some() {
+            return;
+        }
+        let mut motions = recordings.motions;
+        self.recordings.stopping = Some(self.spawn(cx, async move |cx| {
+            loop {
+                cx.background_executor().timer(RECORDINGS_STOP).await;
+                let stopped = cx.update(|window, _| {
+                    let stopped = window.recordings.motions == motions;
+                    motions = window.recordings.motions;
+                    if stopped {
+                        window.recordings.stop();
+                        window.refresh();
+                    }
+                    stopped
+                });
+                if stopped.unwrap_or(true) {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// Draws the window itself if it shows recordings, for an event that
+    /// what they're of should hear.
+    fn draw_recorded(&mut self, event: &PlatformInput, cx: &mut App) {
+        if self.recordings.shown == 0 {
+            return;
+        }
+        match event {
+            PlatformInput::MouseDown(_) | PlatformInput::MouseUp(_) | PlatformInput::KeyDown(_) => {
+                self.recordings.stop();
+                self.draw(cx).clear();
+                self.refresh();
+            }
+            // The start of a swipe: what's under it may scroll.
+            PlatformInput::ScrollWheel(wheel) if wheel.touch_phase == crate::TouchPhase::Started => {
+                self.recordings.stop();
+                self.draw(cx).clear();
+                self.refresh();
+            }
+            // Lit as it's drawn: the pointer is where it was in a swipe on a
+            // touchpad.
+            PlatformInput::MouseMove(_) => {
+                self.recordings.stop();
+                self.refresh();
+            }
+            _ => {}
+        }
     }
 
     /// Schedule a frame to be drawn on the next animation frame.
@@ -2574,6 +2777,7 @@ impl Window {
         self.record_entities_accessed(cx);
         self.reset_cursor_style(cx);
         self.refreshing = false;
+        self.finish_recordings(cx);
         self.invalidator.set_phase(DrawPhase::None);
         self.needs_present.set(true);
 
@@ -3225,6 +3429,63 @@ impl Window {
     /// Obtain the current element opacity. This method should only be called during the
     /// prepaint phase of element drawing.
     #[inline]
+    /// Paints what `f` does with its glyphs fading out across `zone`, whole at
+    /// its left and gone at its right.
+    pub(crate) fn with_text_fade<R>(
+        &mut self,
+        zone: Option<Bounds<Pixels>>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let outer = std::mem::replace(&mut self.text_fade, zone);
+        let result = f(self);
+        self.text_fade = outer;
+        result
+    }
+
+    /// The parts of a glyph at `bounds` to paint, and how opaque each is: all
+    /// of it as it is, but where text fades out ([`Self::with_text_fade`]) a
+    /// strip for each pixel across. So it fades evenly over whatever is
+    /// behind, and only the last few letters are painted more than once.
+    fn glyph_parts(
+        &self,
+        bounds: Bounds<ScaledPixels>,
+    ) -> SmallVec<[(ContentMask<ScaledPixels>, f32); 1]> {
+        let scale_factor = self.scale_factor();
+        let mask = self.content_mask();
+        let zone = self.text_fade.map(|zone| zone.scale(scale_factor));
+        let Some(zone) = zone.filter(|zone| {
+            // By its middle: a letter's tail may reach the next row.
+            bounds.right() > zone.left() && bounds.center().y > zone.top()
+        }) else {
+            return smallvec::smallvec![(mask.scale(scale_factor), 1.)];
+        };
+        let (start, end) = (zone.left().0.round(), zone.right().0);
+        let strip = scale_factor.round().max(1.);
+        let part = |left: f32, right: f32, opacity| {
+            let bounds = Bounds::from_corners(
+                point(px(left / scale_factor), px(bounds.top().0 / scale_factor)),
+                point(px(right / scale_factor), px(bounds.bottom().0 / scale_factor)),
+            );
+            let part = ContentMask {
+                bounds,
+                corner_radii: Corners::default(),
+                corner_bounds: bounds,
+            };
+            (part.intersect(&mask).scale(scale_factor), opacity)
+        };
+        let mut parts = SmallVec::new();
+        if bounds.left().0 < start {
+            parts.push(part(bounds.left().0, start, 1.));
+        }
+        let mut left = start + ((bounds.left().0 - start) / strip).floor().max(0.) * strip;
+        while left < bounds.right().0.min(end) {
+            let opacity = 1. - (left + strip / 2. - start) / (end - start);
+            parts.push(part(left, left + strip, opacity.clamp(0., 1.)));
+            left += strip;
+        }
+        parts
+    }
+
     pub(crate) fn element_opacity(&self) -> f32 {
         self.invalidator.debug_assert_paint_or_prepaint();
         self.element_opacity
@@ -3793,16 +4054,17 @@ impl Window {
                 origin: glyph_origin.map(|px| px.floor()) + raster_bounds.origin.map(Into::into),
                 size: tile.bounds.size.map(Into::into),
             };
-            let content_mask = self.content_mask().scale(scale_factor);
-            self.insert_zoomed(MonochromeSprite {
-                order: 0,
-                pad: 0,
-                bounds,
-                content_mask,
-                color: color.opacity(element_opacity),
-                tile,
-                transformation: TransformationMatrix::unit(),
-            });
+            for (content_mask, part) in self.glyph_parts(bounds) {
+                self.insert_zoomed(MonochromeSprite {
+                    order: 0,
+                    pad: 0,
+                    bounds,
+                    content_mask,
+                    color: color.opacity(element_opacity * part),
+                    tile: tile.clone(),
+                    transformation: TransformationMatrix::unit(),
+                });
+            }
         }
         Ok(())
     }
@@ -3848,19 +4110,20 @@ impl Window {
                 origin: glyph_origin.map(|px| px.floor()) + raster_bounds.origin.map(Into::into),
                 size: tile.bounds.size.map(Into::into),
             };
-            let content_mask = self.content_mask().scale(scale_factor);
-            let opacity = self.element_opacity();
+            for (content_mask, part) in self.glyph_parts(bounds) {
+                let opacity = self.element_opacity();
 
-            self.insert_zoomed(PolychromeSprite {
-                order: 0,
-                hdr_peak: 0.0,
-                grayscale: false,
-                bounds,
-                corner_radii: Default::default(),
-                content_mask,
-                tile,
-                opacity,
-            });
+                self.insert_zoomed(PolychromeSprite {
+                    order: 0,
+                    hdr_peak: 0.0,
+                    grayscale: false,
+                    bounds,
+                    corner_radii: Default::default(),
+                    content_mask,
+                    tile: tile.clone(),
+                    opacity: opacity * part,
+                });
+            }
         }
         Ok(())
     }
@@ -4548,6 +4811,7 @@ impl Window {
             _ => {}
         }
 
+        self.draw_recorded(&event, cx);
         if let Some(any_mouse_event) = event.mouse_event() {
             self.dispatch_mouse_event(any_mouse_event, cx);
         } else if let Some(any_key_event) = event.keyboard_event() {

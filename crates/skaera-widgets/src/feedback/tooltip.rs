@@ -395,14 +395,17 @@ impl Element for Host {
         // Where the widget is, for placing the tooltip next frame; and
         // whether it has the keyboard focus: its own handle, or the
         // focused tab stop drawn over it.
-        let focused = self
-            .tip
-            .focus
-            .as_ref()
-            .is_some_and(|handle| handle.is_focused(window))
-            || window
-                .focused_tab_stop()
-                .is_some_and(|stop| bounds.contains(&stop.bounds.center()));
+        // Only the keyboard's: a click or a tap leaves the focus there too,
+        // and says nothing more is wanted.
+        let focused = window.focus_visible()
+            && (self
+                .tip
+                .focus
+                .as_ref()
+                .is_some_and(|handle| handle.is_focused(window))
+                || window
+                    .focused_tab_stop()
+                    .is_some_and(|stop| bounds.contains(&stop.bounds.center())));
         let hovered = hitbox.is_hovered(window);
         let moved = state.read(cx).anchor != Some(bounds);
         let (was_focused, was_hovered) = {

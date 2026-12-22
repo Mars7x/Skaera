@@ -20,6 +20,7 @@ workspace = true
 [dev-dependencies]
 skaera = { path = "../crates/skaera" }
 env_logger = "0.11"
+jiff = { version = "1", default-features = false, features = ["std"] }
 image = { version = "0.25.1", default-features = false, features = ["jpeg", "png", "webp"] }
 
 [[example]]
@@ -33,6 +34,11 @@ path = "about.rs"
 [[example]]
 name = "backdrop_blur"
 path = "backdrop_blur.rs"
+
+[[example]]
+name = "calendar"
+path = "calendar/main.rs"
+test = true
 
 [[example]]
 name = "collections"

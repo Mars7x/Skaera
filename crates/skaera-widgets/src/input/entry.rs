@@ -92,6 +92,8 @@ impl Field {
             ring,
         } = self;
         let focus = input.read(cx).focus_handle(cx);
+        // One of several lines is as tall as they are.
+        let lines = input.read(cx).has_lines();
         // Taking no input either way; only a disabled one fades.
         let inert = disabled || passive;
         let field_id = SharedString::from(format!("{id}-field"));
@@ -102,17 +104,23 @@ impl Field {
             input.into_any_element()
         };
         let held = focus.clone();
+        let corner = match lines {
+            true => crate::style::radius::CONTROL,
+            false => crate::style::radius::BUTTON,
+        };
         div()
             .id(field_id.clone())
             .debug_selector(move || selector.to_string())
             .relative()
             .w_full()
-            .h(px(field_height(touch)))
             .px(px(FIELD_PADDING))
             .flex()
-            .items_center()
+            .map(|field| match lines {
+                true => field.py(px(8.)).items_start(),
+                false => field.h(px(field_height(touch))).items_center(),
+            })
             .gap(px(8.))
-            .rounded(px(crate::style::radius::BUTTON))
+            .rounded(px(corner))
             .bg(style.fill)
             .text_size(text::BODY.px())
             .when(!inert, |field| {
@@ -121,7 +129,7 @@ impl Field {
                     .child(hover_fill(
                         format!("{field_id}-hover"),
                         style.window_button_hover,
-                        crate::style::radius::BUTTON,
+                        corner,
                     ))
                     .cursor_text()
                     // A press anywhere on it puts the caret in it.
@@ -135,7 +143,14 @@ impl Field {
             // A rim on frosted glass, as the neutral buttons have.
             .when(!error, |field| crate::button::rim(field, style))
             .children(prefix.map(|prefix| div().relative().flex_none().child(prefix)))
-            .child(div().relative().flex_1().min_w_0().h_full().child(text))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    .when(!lines, |inner| inner.h_full())
+                    .child(text),
+            )
             .children(
                 suffix
                     .into_iter()
@@ -143,7 +158,11 @@ impl Field {
             )
             .when(disabled, |field| field.opacity(0.5))
             .when_some(ring.filter(|_| !inert), |field, ring| {
-                field.child(ring.marker(field_id.into(), 999., Some(focus)))
+                field.child(ring.marker(
+                    field_id.into(),
+                    corner,
+                    Some(focus),
+                ))
             })
     }
 }

@@ -221,7 +221,7 @@ impl Ring {
     /// `animations` are on. Its colour is the [`Style`]'s accent.
     pub fn overlay(&self, keyboard: bool, animations: bool) -> impl IntoElement + use<> {
         let ring = self.clone();
-        canvas(
+        let drawn = canvas(
             |_, _, _| {},
             move |_, _, w, cx| {
                 let colour = cx.global::<Style>().accent;
@@ -338,7 +338,17 @@ impl Ring {
             },
         )
         .absolute()
-        .inset_0()
+        .inset_0();
+        // As late as a popover, and after those placed before it, so it's
+        // over the cards whose controls it goes round.
+        skaera::deferred(drawn).with_priority(1)
+    }
+
+    /// The ring's corners, from the item's centre outwards.
+    #[cfg(test)]
+    pub(crate) fn corners(&self) -> Option<f32> {
+        let state = self.0.borrow();
+        state.target.as_ref().map(|(_, shape)| f32::from(shape.radius) - OFFSET)
     }
 
     /// Where the current ring appears from and settles, and where the

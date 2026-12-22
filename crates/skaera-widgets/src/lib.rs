@@ -81,6 +81,7 @@ extern crate skaera_core as skaera;
 mod a11y_tests;
 pub mod about;
 pub mod button;
+pub mod calendar;
 pub mod collections;
 pub mod desktop;
 pub mod dialog;
@@ -89,6 +90,7 @@ pub mod focus;
 pub mod header_bar;
 pub mod icons;
 pub mod input;
+mod island;
 pub mod level_bar;
 pub mod menu;
 pub mod motion;
@@ -109,6 +111,10 @@ pub mod window;
 
 pub use about::AboutDialog;
 pub use button::{Button, ButtonRole, ButtonSize};
+pub use calendar::{
+    Calendar, CalendarClock, CalendarColour, CalendarCursor, CalendarEvent, CalendarOpened,
+    CalendarPlace, CalendarSlot, EventTime, MonthView, WeekView,
+};
 pub use collections::{
     CardPart, Column, ColumnView, ColumnViewHeader, DragCard, DragIcon, DropTarget, DropZone,
     GridLayout, GridView,
@@ -136,7 +142,7 @@ pub use menu::{
 };
 pub use navigation::{
     ActionBar, Clamp, EdgeShadow, InlineViewSwitcher, NavigationPage, NavigationSplitView,
-    NavigationView, OverlaySplitView, PathBar, PathSegment, Sidebar, SidebarItem, SidebarSection,
+    NavigationView, OverlaySplitView, Pager, PagerState, PathBar, PathSegment, Sidebar, SidebarItem, SidebarSection,
     ToolbarView, ViewSwitcher, ViewSwitcherBar, ViewSwitcherItem,
 };
 pub use preferences::{

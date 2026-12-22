@@ -221,7 +221,7 @@ impl RenderOnce for Banner {
         let full = measured.get().unwrap_or(HEIGHT) + 2. * self.inset.min(8.);
         let eased = motion::ease_out(t);
         let inset = self.inset;
-        let pill = self.pill(&style, measured, cx);
+        let pill = self.pill(&style.raised(), measured, cx);
         let pill = div().px(px(inset)).py(px(inset.min(8.))).child(
             Phase {
                 t,
@@ -253,7 +253,7 @@ impl Banner {
             ..
         } = self;
         let wrap = |element: Stateful<Div>, id: SharedString, cx: &App| match &ring {
-            Some(ring) => ring.control(element, id.into(), 999., cx),
+            Some(ring) => ring.control(element, id.into(), crate::style::radius::BUTTON, cx),
             None => element,
         };
         let buttons: Vec<_> = buttons

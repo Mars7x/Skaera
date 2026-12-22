@@ -11,7 +11,7 @@
 
 use super::placement::{self, Align};
 use super::{Anchor, CARD_RADIUS, outside_closes, shadows};
-use crate::dialog::cycle_focus;
+use crate::dialog::{cycle_focus, step_focus};
 use crate::motion::{self, Phase, Track};
 use crate::style::{Style, text};
 use skaera::prelude::*;
@@ -52,6 +52,9 @@ pub struct Popover {
     label: Option<SharedString>,
     anchor: Anchor,
     align: Align,
+    beside: bool,
+    held: bool,
+    initial_focus: Option<FocusHandle>,
     open: bool,
     width: f32,
     palette: Option<Style>,
@@ -67,6 +70,9 @@ impl Popover {
             label: None,
             anchor: Anchor::Point(Point::default()),
             align: Align::End,
+            beside: false,
+            held: false,
+            initial_focus: None,
             open: true,
             width: WIDTH,
             palette: None,
@@ -91,6 +97,28 @@ impl Popover {
     /// Which edges it lines up with along what it opens from.
     pub fn align(mut self, align: Align) -> Self {
         self.align = align;
+        self
+    }
+
+    /// Opens beside its anchor rather than under it, where there's room: for
+    /// a card about something in the page, such as a calendar's event.
+    pub fn beside(mut self) -> Self {
+        self.beside = true;
+        self
+    }
+
+    /// Whether something opened from it (a menu) is open over it: a press
+    /// outside the card is that one's until it closes.
+    pub fn held(mut self, held: bool) -> Self {
+        self.held = held;
+        self
+    }
+
+    /// What takes the focus as it opens, rather than the card itself: a
+    /// field to type in, say. The focus still goes back, as it closes, to
+    /// what had it before.
+    pub fn initial_focus(mut self, focus: &FocusHandle) -> Self {
+        self.initial_focus = Some(focus.clone());
         self
     }
 
@@ -141,7 +169,7 @@ impl RenderOnce for Popover {
         // Frosted only over a view that already blurs ([`Style::blurred`]);
         // solid everywhere else.
         let frosted = style.blurred;
-        let style = if frosted { style.on_glass() } else { style };
+        let style = if frosted { style.on_glass() } else { style.raised() };
         let state = window.use_keyed_state(self.id.clone(), cx, |_, cx| PopoverState {
             focus: cx.focus_handle(),
             open: false,
@@ -175,9 +203,10 @@ impl RenderOnce for Popover {
         // It takes the focus after this frame, so a field the app focused
         // as it opened is seen to be inside it and keeps it.
         if let Some(focus) = take {
+            let first = self.initial_focus.clone();
             window.defer(cx, move |window, cx| {
                 if !focus.contains_focused(window, cx) {
-                    window.focus(&focus);
+                    window.focus(first.as_ref().unwrap_or(&focus));
                 }
             });
         }
@@ -203,13 +232,13 @@ impl RenderOnce for Popover {
         // Its height as last drawn; a guess the first time, put right on
         // the next frame.
         let height = measured.get().unwrap_or(200.);
-        let placed = placement::place(
-            self.anchor.bounds(),
-            skaera::size(px(self.width), px(height)),
-            placement::area(window),
-            self.align,
-            self.anchor.gap(),
-        );
+        let wanted = skaera::size(px(self.width), px(height));
+        let (from, gap) = (self.anchor.bounds(), self.anchor.gap());
+        let area = placement::area(window);
+        let beside = self.beside.then(|| placement::place_beside(from, wanted, area, gap));
+        let placed = beside
+            .flatten()
+            .unwrap_or_else(|| placement::place(from, wanted, area, self.align, gap));
         let close = {
             let state = state.clone();
             let on_close = self.on_close.clone();
@@ -232,6 +261,8 @@ impl RenderOnce for Popover {
             .role(skaera::Role::Dialog)
             .when_some(self.label.clone(), |card, label| card.aria_label(label))
             .track_focus(&focus)
+            // A field in it lets Escape on, once it has nothing to cancel.
+            .key_context(crate::dialog::DIALOG_CONTEXT)
             .occlude()
             .relative()
             .w(placed.bounds.size.width)
@@ -268,6 +299,7 @@ impl RenderOnce for Popover {
                         cx.stop_propagation();
                         cycle_focus(&own, event.keystroke.modifiers.shift, window, cx);
                     }
+                    _ if step_focus(&own, &event.keystroke, window) => cx.stop_propagation(),
                     _ => {}
                 },
             )
@@ -285,7 +317,7 @@ impl RenderOnce for Popover {
                 .absolute()
                 .size_full(),
             )
-            .when(!leaving, |card| {
+            .when(!leaving && !self.held, |card| {
                 let close = close.clone();
                 card.child(outside_closes(close))
             })

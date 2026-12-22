@@ -122,6 +122,14 @@ pub trait Styled: Sized {
         self.overflow_hidden().whitespace_nowrap().text_ellipsis()
     }
 
+    /// Keeps text to one line, fading it out at the edge where it doesn't fit rather than ending
+    /// it in an ellipsis: for names in small places, where three dots cost a letter or two.
+    fn text_fade(self) -> Self {
+        self.overflow_hidden()
+            .whitespace_nowrap()
+            .text_overflow(TextOverflow::Fade)
+    }
+
     /// Sets number of lines to show before truncating the text.
     /// [Docs](https://tailwindcss.com/docs/line-clamp)
     fn line_clamp(mut self, lines: usize) -> Self {

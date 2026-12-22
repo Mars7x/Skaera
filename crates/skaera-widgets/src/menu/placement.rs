@@ -90,6 +90,33 @@ pub fn place(
     }
 }
 
+/// Where a popover of `wanted` size goes beside `anchor`: past its end, else
+/// before its start, their tops together, shifted to stay inside `area`; for
+/// one about a thing in a page, which it then leaves in sight. `None` where
+/// there's room on neither side: [`place`] it.
+pub fn place_beside(
+    anchor: Bounds<Pixels>,
+    wanted: Size<Pixels>,
+    area: Bounds<Pixels>,
+    gap: f32,
+) -> Option<Placement> {
+    let after = anchor.right() + px(gap);
+    let before = anchor.left() - px(gap) - wanted.width;
+    let x = if after + wanted.width <= area.right() - px(MARGIN) {
+        after
+    } else if before >= area.left() + px(MARGIN) {
+        before
+    } else {
+        return None;
+    };
+    let lowest = area.bottom() - px(MARGIN) - wanted.height;
+    let y = anchor.top().min(lowest).max(area.top() + px(MARGIN));
+    Some(Placement {
+        bounds: Bounds::new(point(x, y), wanted),
+        above: false,
+    })
+}
+
 /// The part of `window` a popover can use: where the window shows, short
 /// of the margin round a floating one, in the window's coordinates.
 pub fn area(window: &Window) -> Bounds<Pixels> {
@@ -146,6 +173,20 @@ mod tests {
         let placed = place(low, size(px(220.), px(118.)), window(), Align::End, GAP);
         assert!(placed.above);
         assert_eq!(placed.bounds.origin.y, px(520. - 4. - 118.));
+    }
+
+    #[test]
+    fn beside_a_thing_it_goes_past_the_end_then_before_the_start() {
+        let wanted = size(px(300.), px(200.));
+        let beside = |anchor| place_beside(anchor, wanted, window(), GAP);
+        let at = |x, y| Some(point(px(x), px(y)));
+        let origin = |placed: Option<Placement>| placed.map(|placed| placed.bounds.origin);
+        assert_eq!(origin(beside(bounds(100., 100., 50., 40.))), at(154., 100.));
+        assert_eq!(origin(beside(bounds(600., 100., 50., 40.))), at(296., 100.));
+        // Up from the window's foot.
+        assert_eq!(origin(beside(bounds(100., 500., 50., 40.))), at(154., 392.));
+        // As wide as the window: neither side.
+        assert_eq!(beside(bounds(100., 100., 600., 40.)), None);
     }
 
     #[test]

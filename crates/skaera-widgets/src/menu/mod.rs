@@ -44,7 +44,7 @@ pub use split_button::SplitButton;
 use crate::style::Style;
 use skaera::prelude::*;
 use skaera::{
-    App, Bounds, BoxShadow, DispatchPhase, MouseDownEvent, Pixels, Point, ScrollWheelEvent, Window,
+    App, Bounds, BoxShadow, DispatchPhase, MouseDownEvent, Pixels, Point, ScrollWheelEvent, TouchPhase, Window,
     canvas, point, px,
 };
 use std::rc::Rc;
@@ -126,7 +126,12 @@ pub(crate) fn outside_closes(dismiss: Rc<dyn Fn(&mut Window, &mut App)>) -> impl
             });
             let close = dismiss.clone();
             window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
-                if phase == DispatchPhase::Capture && !bounds.contains(&event.position) {
+                // A finger going down hasn't scrolled: its tap closes this.
+                let scrolled = event.touch_phase != TouchPhase::Started;
+                if scrolled
+                    && phase == DispatchPhase::Capture
+                    && !bounds.contains(&event.position)
+                {
                     cx.stop_propagation();
                     close(window, cx);
                 }

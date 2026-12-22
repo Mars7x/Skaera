@@ -3,8 +3,14 @@ use crate::geometry::Size;
 use crate::style::AvailableSpace;
 use crate::tree::{LayoutOutput, RunMode};
 
+/// The number of slots [`Cache::compute_cache_slot`] gives
+const SLOTS: usize = 9;
+
 /// The number of cache entries for each node in the tree
-const CACHE_SIZE: usize = 9;
+///
+/// Skaera: a slot each, as upstream, and some to spare for when a slot is
+/// taken. See `vendor/taffy/PATCHES.md`.
+const CACHE_SIZE: usize = SLOTS + 9;
 
 /// Cached intermediate layout results
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -181,7 +187,15 @@ impl Cache {
                 // for a measurement (a sidebar's rows at their content width,
                 // its footer under its last row). See `vendor/taffy/PATCHES.md`.
                 self.final_layout_entry = None;
-                let cache_slot = Self::compute_cache_slot(known_dimensions, available_space);
+                // Skaera: a slot already taken is left as it is while there's
+                // one to spare. Upstream wrote over it, so a box asked its
+                // size two ways by turns was measured each time, and so was
+                // all it holds: twice as often for each box they're nested in.
+                let slot = Self::compute_cache_slot(known_dimensions, available_space);
+                let cache_slot = match self.measure_entries[slot] {
+                    Some(_) => (SLOTS..CACHE_SIZE).find(|&at| self.measure_entries[at].is_none()).unwrap_or(slot),
+                    None => slot,
+                };
                 self.measure_entries[cache_slot] =
                     Some(CacheEntry { known_dimensions, available_space, content: layout_output.size });
             }

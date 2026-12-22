@@ -2168,7 +2168,7 @@ impl Interactivity {
                         let now = motion.borrow_mut().input(asked, crate::clock::now());
                         scroll_offset.x += now.x;
                         scroll_offset.y += now.y;
-                        window.request_animation_frame();
+                        window.request_moving_frame();
                     }
                     _ => {
                         scroll_offset.x += asked.x;
@@ -2182,7 +2182,7 @@ impl Interactivity {
                     scroll_offset.x += step.x;
                     scroll_offset.y += step.y;
                     if motion.is_moving() {
-                        window.request_animation_frame();
+                        window.request_moving_frame();
                     }
                 }
             }
@@ -2208,7 +2208,7 @@ impl Interactivity {
                 };
                 if let Some(settling) = settling {
                     *scroll_offset = settling;
-                    window.request_animation_frame();
+                    window.request_moving_frame();
                 } else if *scroll_offset != unclamped {
                     // A glide that reached the end stops there, rather than
                     // pressing on.
@@ -2863,6 +2863,13 @@ impl Interactivity {
             let current_view = window.current_view();
             window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
                 if phase == DispatchPhase::Bubble && hitbox.should_handle_scroll(window) {
+                    if event.touch_phase == crate::TouchPhase::Started {
+                        if wheel_motion.as_ref().is_some_and(|motion| motion.borrow_mut().press()) {
+                            window.prevent_default();
+                            cx.notify(current_view);
+                        }
+                        return;
+                    }
                     let mut scroll_offset = scroll_offset.borrow_mut();
                     let old_scroll_offset = *scroll_offset;
                     let delta = event.delta.pixel_delta(line_height);
@@ -2912,6 +2919,7 @@ impl Interactivity {
                     scroll_offset.y += delta_y;
                     scroll_offset.x += delta_x;
                     if *scroll_offset != old_scroll_offset || gliding {
+                        window.set_moving();
                         cx.notify(current_view);
                     }
                 }
@@ -3797,7 +3805,6 @@ fn reveal(bounds: Bounds<Pixels>, window: &mut Window, cx: &App) {
             let mut offset = offset.borrow_mut();
             offset.x += now.x;
             offset.y += now.y;
-            window.request_animation_frame();
         }
         _ => {
             let mut offset = offset.borrow_mut();
@@ -3805,5 +3812,6 @@ fn reveal(bounds: Bounds<Pixels>, window: &mut Window, cx: &App) {
             offset.y += delta.y;
         }
     }
-    window.refresh();
+    // Asked for as this one's drawn, when a refresh does nothing.
+    window.request_animation_frame();
 }

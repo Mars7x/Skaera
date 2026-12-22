@@ -42,3 +42,13 @@ Skaera's core lays out with it. It is excluded from the workspace, as
   a frame's layout settles, so this costs a re-layout only where something
   changed. taffy 0.10.1's cache has upstream's rule too. Skaera's test:
   `layout::taffy::tests::a_sidebars_rows_keep_their_width_when_the_next_frame_measures_them`.
+- `src/tree/cache.rs`, `Cache::store`: nine spare places for measurements,
+  used when the slot one belongs in is taken. Upstream has a slot for each
+  kind of question (nine) and writes over what's there, so a box asked its
+  size at one width and then at another, by turns, is measured each time
+  with all it holds, and that multiplies for each box they're nested in: a
+  calendar's week, about 800 boxes some 18 deep, took 13,574 layouts a
+  frame, and with the spare places 3,269. `Cache::get` already looked
+  through every place, so the answers are the same.
+  Skaera's test:
+  `layout::taffy::tests::whats_deep_in_nested_boxes_isnt_measured_over_and_over`.

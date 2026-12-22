@@ -239,26 +239,25 @@ impl TabStopMap {
 
     /// The stop to move to from `focused` toward `direction`, keeping to
     /// `line` across (see [`spatial::choose`]); the one nearest the top left
-    /// when nothing has the focus or the focused one wasn't painted.
+    /// when nothing has the focus or the focused one wasn't painted. Only
+    /// stops to `keep` are gone to.
     pub fn toward(
         &self,
         focused: Option<&FocusId>,
         direction: FocusDirection,
         line: Option<Pixels>,
+        keep: impl Fn(&FocusHandle) -> bool,
     ) -> Option<FocusHandle> {
+        let reachable = self.reachable().filter(|(handle, _)| keep(handle));
         let from = focused.and_then(|focus| Some((*focus, self.place(focus)?)));
         let chosen = match from {
             Some((focus, place)) => {
-                let stops: Vec<_> = self
-                    .reachable()
+                let stops: Vec<_> = reachable
                     .filter(|(handle, _)| handle.id != focus)
                     .collect();
                 spatial::toward(place, direction, line, &stops)
             }
-            None => spatial::first(
-                self.reachable()
-                    .map(|(handle, place)| (handle, place.bounds)),
-            ),
+            None => spatial::first(reachable.map(|(handle, place)| (handle, place.bounds))),
         };
         chosen.cloned()
     }

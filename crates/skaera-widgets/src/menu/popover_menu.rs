@@ -1184,7 +1184,7 @@ impl RenderOnce for PopoverMenu {
         // Frosted only over a view that already blurs ([`Style::blurred`]);
         // solid everywhere else.
         let frosted = style.blurred;
-        let style = if frosted { style.on_glass() } else { style };
+        let style = if frosted { style.on_glass() } else { style.raised() };
         let state = window.use_keyed_state(self.config.id.clone(), cx, |_, cx| MenuState::new(cx));
         let animate = motion::animate(cx);
         let focused = window.focused(cx);

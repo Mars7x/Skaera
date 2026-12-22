@@ -1,4 +1,6 @@
 pub(crate) mod cosmic;
+
+pub use cosmic::expect_interface_font;
 mod font_fallbacks;
 mod font_features;
 mod line;

@@ -477,6 +477,12 @@ fn a_press_or_escape_hides_a_tooltip_and_keyboard_focus_shows_it(cx: &mut TestAp
     window.simulate_mouse_move(point(px(500.), px(600.)), None, Modifiers::default());
     window.update(|window, _| window.blur());
     wait(window, tooltip::BROWSE * 2);
+    // The focus alone, as a click leaves it, shows nothing.
+    focus_on(window, Role::Button, "Show Hidden Files");
+    window.update(|window, _| window.refresh());
+    window.run_until_parked();
+    assert!(tooltips(window).is_empty());
+    window.simulate_keystrokes("tab");
     focus_on(window, Role::Button, "Show Hidden Files");
     window.update(|window, _| window.refresh());
     window.run_until_parked();

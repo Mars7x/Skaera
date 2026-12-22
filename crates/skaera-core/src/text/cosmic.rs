@@ -17,7 +17,10 @@ use pathfinder_geometry::{
     vector::{Vector2F, Vector2I},
 };
 use smallvec::SmallVec;
-use std::{borrow::Cow, sync::Arc};
+use std::{
+    borrow::Cow,
+    sync::{Arc, OnceLock},
+};
 
 /// A [`PlatformTextSystem`](crate::platform::PlatformTextSystem) on
 /// cosmic-text: the system's fonts, shaped with rustybuzz and rasterized
@@ -36,7 +39,20 @@ impl FontKey {
     }
 }
 
+/// The font the app's windows are set in, where it brings its own.
+static INTERFACE_FONT: OnceLock<(&'static [u8], &'static str)> = OnceLock::new();
+
+/// Has `font`, an app's own of the name `family`, loaded and made ready with
+/// the system's fonts as the app starts. To be called before making the
+/// `Application`; the font is still to be added (`TextSystem::add_fonts`),
+/// which then finds it there.
+pub fn expect_interface_font(font: &'static [u8], family: &'static str) {
+    let _ = INTERFACE_FONT.set((font, family));
+}
+
 struct CosmicTextSystemState {
+    /// The [`INTERFACE_FONT`] loaded already, not to be added again.
+    interface_font: Option<&'static [u8]>,
     swash_cache: SwashCache,
     /// The glyph `raster_bounds` last rendered, for `rasterize_glyph`.
     last_image: Option<(RenderGlyphParams, SwashImage)>,
@@ -96,6 +112,7 @@ impl CosmicTextSystem {
         );
 
         Self(RwLock::new(CosmicTextSystemState {
+            interface_font: None,
             font_system,
             system_sans,
             swash_cache: SwashCache::new(),
@@ -108,6 +125,39 @@ impl CosmicTextSystem {
             loaded_fonts: Vec::new(),
             font_ids_by_family_cache: HashMap::default(),
         }))
+    }
+
+    /// With the interface's font ([`expect_interface_font`]'s, or else the
+    /// system's) found and matched against every other in the weights
+    /// nearly every window has. The first line laid out in a
+    /// weight looks into each of the system's font files (about 3 ms with
+    /// 450 of them): better on the thread loading them than in the first
+    /// frame.
+    pub fn ready_for_windows(self) -> Self {
+        let mut family = SYSTEM_UI_FONT;
+        if let Some(&(font, name)) = INTERFACE_FONT.get()
+            && self.add_fonts(vec![Cow::Borrowed(font)]).is_ok()
+        {
+            self.0.write().interface_font = Some(font);
+            family = name;
+        }
+        for weight in [
+            FontWeight::NORMAL,
+            FontWeight::MEDIUM,
+            FontWeight::SEMIBOLD,
+            FontWeight::BOLD,
+        ] {
+            let font = Font {
+                weight,
+                ..crate::font(family)
+            };
+            if let Result::Ok(font_id) = self.font_id(&font) {
+                let words = "Aa 0";
+                let len = words.len();
+                self.layout_line(words, crate::px(14.), &[FontRun { len, font_id }]);
+            }
+        }
+        self
     }
 }
 
@@ -440,7 +490,13 @@ impl CosmicTextSystemState {
     }
 
     #[profiling::function]
-    fn add_fonts(&mut self, fonts: Vec<Cow<'static, [u8]>>) -> Result<()> {
+    fn add_fonts(&mut self, mut fonts: Vec<Cow<'static, [u8]>>) -> Result<()> {
+        let there = self.interface_font;
+        fonts.retain(|font| !there.is_some_and(|there| std::ptr::eq(there, &**font)));
+        if fonts.is_empty() {
+            // Changing the database would forget what's been matched.
+            return Ok(());
+        }
         let db = self.font_system.db_mut();
         for bytes in fonts {
             match bytes {
@@ -940,6 +996,26 @@ fn atlas_pixels(image: SwashImage, is_colour: bool) -> Vec<u8> {
 mod tests {
     use super::*;
     use crate::{FontRun, font, px};
+
+    /// An app's font asked for before it starts is there with the system's,
+    /// and adding it after neither loads it twice nor forgets the matching.
+    #[test]
+    fn an_expected_font_is_loaded_once() {
+        static INTER: &[u8] = include_bytes!("../../../skaera-widgets/assets/fonts/InterVariable.ttf");
+        expect_interface_font(INTER, "Inter Variable");
+        let text_system = CosmicTextSystem::new().ready_for_windows();
+        let faces = |system: &CosmicTextSystem| system.0.read().font_system.db().len();
+        let there = faces(&text_system);
+        text_system.add_fonts(vec![Cow::Borrowed(INTER)]).unwrap();
+        assert_eq!(faces(&text_system), there);
+        // Another font still is added, and so is this one elsewhere.
+        text_system.add_fonts(vec![Cow::Owned(INTER.to_vec())]).unwrap();
+        assert_eq!(faces(&text_system), there + 1);
+        let other = CosmicTextSystem::new();
+        let before = faces(&other);
+        other.add_fonts(vec![Cow::Borrowed(INTER)]).unwrap();
+        assert_eq!(faces(&other), before + 1);
+    }
 
     /// One variable file draws each weight at that weight: a bolder word
     /// is wider, as its own glyphs are, and isn't the regular one

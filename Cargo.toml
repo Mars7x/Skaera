@@ -40,6 +40,16 @@ too_many_arguments = "allow"
 type_complexity = "allow"
 style = { level = "allow", priority = -1 }
 
+# What `cargo run` gives is looked at and judged, so it has to move as it
+# should: unoptimized, frames take four to seven times as long and swipes
+# stutter. A little optimization of our own crates, which are rebuilt often,
+# and more of the others, which are built once.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+
 # Releases are built whole: thin LTO across crates and one codegen unit,
 # slower to build but smaller and faster to run. Panics still unwind, as the
 # decoder workers catch a decoder's panic (sandbox/worker.rs) and answer with

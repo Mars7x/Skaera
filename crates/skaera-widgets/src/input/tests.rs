@@ -1052,3 +1052,72 @@ fn a_search_waits_for_a_pause_in_typing(cx: &mut TestAppContext) {
     window.run_until_parked();
     assert_eq!(searched(window), ["ce", ""]);
 }
+
+/// A text field and a number field, sharing the window's ring.
+struct Ringed {
+    ring: crate::focus::Ring,
+    text: Entity<TextInput>,
+}
+
+impl Render for Ringed {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        self.ring.begin();
+        let text = Entry::new("text", self.text.clone())
+            .focus_ring(&self.ring)
+            .build(&style, cx);
+        let number = SpinButton::new("number", Adjustment::new(1., 0., 9.))
+            .focus_ring(&self.ring);
+        div().size_full().child(text).child(number)
+    }
+}
+
+/// The ring follows a field's own corners, never a pill round it.
+#[skaera::test]
+fn a_fields_ring_has_its_corners(cx: &mut TestAppContext) {
+    let (view, window) = open(cx, 400., false, |_, cx| Ringed {
+        ring: Default::default(),
+        text: cx.new(|cx| TextInput::new("10:00", "", cx)),
+    });
+    for field in ["text-field", "number"] {
+        click(window, field);
+        redraw(window);
+        view.read_with(window, |view, _| {
+            assert_eq!(view.ring.corners(), Some(crate::style::radius::BUTTON));
+        });
+    }
+}
+
+/// A flat check: as wide as it's given, a tick at its end only while on.
+#[skaera::test]
+fn a_flat_check_toggles_from_anywhere_along_it(cx: &mut TestAppContext) {
+    struct Flat(bool);
+    impl Render for Flat {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let style = cx.global::<Style>().clone();
+            let toggle = cx.listener(|flat: &mut Flat, &on: &bool, _, cx| {
+                flat.0 = on;
+                cx.notify();
+            });
+            div().w(px(240.)).child(
+                CheckButton::new("home", self.0)
+                    .label("Home")
+                    .flat(skaera::red(), 44.)
+                    .on_toggle(toggle)
+                    .build(&style, cx),
+            )
+        }
+    }
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme("Inter".into(), true, crate::style::DEFAULT_ACCENT));
+        cx.set_animations_enabled(false);
+    });
+    let (flat, window) = cx.add_window_view(|_, _| Flat(true));
+    let row = window.debug_bounds("home").unwrap();
+    assert_eq!(row.size.width, px(240.));
+    for on in [false, true] {
+        window.simulate_click(skaera::point(row.right() - px(4.), row.center().y), Default::default());
+        flat.read_with(window, |flat, _| assert_eq!(flat.0, on));
+        window.run_until_parked();
+    }
+}
