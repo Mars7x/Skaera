@@ -25,12 +25,11 @@
 //! An app with a dialog surface of its own puts [`AboutDialog::build_body`]
 //! in it instead of the whole dialog.
 //!
-//! As libadwaita's `AdwAboutDialog`: screen readers hear a modal dialog
-//! called "About {name}", whose name, version, tagline and pages' words are
-//! all read; its rows are buttons opening their pages, Back a button. Tab
-//! goes round the rows and buttons, Enter and Space press them, Alt+Left
-//! (or the mouse's back button) goes back from a page, and Escape closes
-//! the dialog.
+//! Screen readers hear a modal dialog called "About {name}", whose name,
+//! version, tagline and pages' words are all read; its rows are buttons
+//! opening their pages, Back a button. Tab goes round the rows and buttons,
+//! Enter and Space press them, Alt+Left (or the mouse's back button) goes back
+//! from a page, and Escape closes the dialog.
 //!
 //! Debug selectors, for an `id` of `about`: `about` (the card), `about-main`
 //! (the first page), `about-icon`, `about-version`, `about-rows`, the rows
@@ -1089,8 +1088,8 @@ impl AboutDialog {
                 HEIGHT.min(tall - 24.)
             }
         });
-        // The head: the dialog's title on the first page; on another, Back
-        // and that page's title, as GNOME's dialogs head a page.
+        // The head: the dialog's title on the first page; on another, Back and
+        // that page's title.
         let heading: AnyElement = match shown {
             None => title(
                 self.title
@@ -1133,7 +1132,7 @@ impl AboutDialog {
             .h(px(height))
             .text_color(style.text)
             .track_focus(&body_focus)
-            // Alt+Left goes back from a page, as in GNOME's own navigation.
+            // Alt+Left goes back from a page.
             .on_key_down(move |event, window, cx| {
                 let stroke = &event.keystroke;
                 if keyboard

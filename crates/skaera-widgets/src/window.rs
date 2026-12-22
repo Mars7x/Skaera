@@ -1,18 +1,17 @@
-//! The window's frame, drawn by the app itself (client-side decorations), as
-//! GNOME's own apps draw theirs: room around a floating window for its
-//! shadow, the rounded surface, the faint outline outside it, the edges that
-//! resize it, and the window buttons.
+//! The window's frame, drawn by the app itself (client-side decorations): room
+//! around a floating window for its shadow, the rounded surface, the faint
+//! outline outside it, the edges that resize it, and the window buttons.
 //!
 //! The header bar that moves the window is [`crate::HeaderBar`]; the pieces
 //! it's made of are here for an app that lays out its own:
 //!
 //! - [`frame`], [`surface`], [`floating`] and [`set_inset`]: the window
 //!   itself.
-//! - [`drag_area`]: a backdrop that moves the window when dragged, carries
-//!   out GNOME's double click on title bars ([`TitlebarAction`]), and shows
+//! - [`drag_area`]: a backdrop that moves the window when dragged, carries out
+//!   the desktop's double click on title bars ([`TitlebarAction`]), and shows
 //!   the window menu on a right click.
 //! - [`window_button`], [`round_button`] and [`close_button`]: the round
-//!   buttons, and [`ButtonLayout`], where GNOME puts them.
+//!   buttons, and [`ButtonLayout`], where the desktop puts them.
 //! - [`header_shadow`] and [`footer_shadow`]: the shadow a header or footer
 //!   casts while content has scrolled under it, low-level: pages, panes and
 //!   dialogs take theirs from [`crate::ToolbarView`].
@@ -35,13 +34,11 @@ use std::rc::Rc;
 
 pub use crate::style::size::RESIZE_INSET;
 
-/// How far outside its edge a press still resizes the window. The rest of
-/// the shadow's room ([`RESIZE_INSET`]) passes presses to what's behind, as
-/// GTK's windows do.
+/// How far outside its edge a press still resizes the window. The rest of the
+/// shadow's room ([`RESIZE_INSET`]) passes presses to what's behind.
 pub const RESIZE_REACH: f32 = skaera::CLIENT_RESIZE_REACH;
 
-/// How far a dialog's close button sits from its top and right edges, as
-/// close to the corner as GNOME's.
+/// How far a dialog's close button sits from its top and right edges.
 pub const DIALOG_CLOSE_INSET: f32 = 8.;
 
 /// How far a press must travel before it moves the window: less is a click.
@@ -227,10 +224,10 @@ pub fn recorded_actions(cx: &App) -> Vec<WindowAction> {
         .unwrap_or_default()
 }
 
-/// What a double click on a header does: GNOME's own setting for title bars
-/// (`org.gnome.desktop.wm.preferences action-double-click-titlebar`), which
-/// an app drawing its own header carries out itself; Skaera does nothing with
-/// it. Kept as a global, followed from the desktop by [`crate::init`] (or
+/// What a double click on a header does: the desktop's setting for title bars
+/// (`org.gnome.desktop.wm.preferences action-double-click-titlebar`), which an
+/// app drawing its own header carries out itself; Skaera does nothing with it.
+/// Kept as a global, followed from the desktop by [`crate::init`] (or
 /// [`crate::desktop::follow_window_settings`]); without one, it maximizes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TitlebarAction {
@@ -246,7 +243,7 @@ impl Global for TitlebarAction {}
 impl TitlebarAction {
     /// The setting's value, as gsettings prints it or the portal gives it.
     /// Wayland has no half-maximizing, so the horizontal and vertical ones
-    /// maximize, as GTK's do there, and no lowering, so lower does nothing.
+    /// maximize, and no lowering, so lower does nothing.
     pub fn parse(value: &str) -> Self {
         match value.trim().trim_matches('\'') {
             "minimize" => Self::Minimize,
@@ -320,11 +317,10 @@ impl WindowButton {
     }
 }
 
-/// Which window buttons GNOME shows, at the start of the header and at its
-/// end, in order: its `org.gnome.desktop.wm.preferences button-layout`.
+/// Which window buttons the desktop shows, at the start of the header and at
+/// its end, in order: its `org.gnome.desktop.wm.preferences button-layout`.
 /// Kept as a global, followed from the desktop by [`crate::init`] (or
-/// [`crate::desktop::follow_window_settings`]); without one, Close at the
-/// end, as GNOME's default.
+/// [`crate::desktop::follow_window_settings`]); without one, Close at the end.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ButtonLayout {
     pub start: Vec<WindowButton>,
@@ -384,12 +380,12 @@ pub struct Look {
     pub still: bool,
 }
 
-/// A round button as GNOME's window buttons are: 36 points to press (48 to
-/// touch), showing a 24-point disc with a 16-point glyph. Under the pointer
-/// anywhere on the button the disc lightens at once; pressed, it darkens a
-/// step, fading in and out. The glyph dims while the window isn't active,
-/// as the desktop's own buttons do. A press on it never reaches what's
-/// behind it, so it never moves the window from a header.
+/// A round window button: 36 points to press (48 to touch), showing a 24-point
+/// disc with a 16-point glyph. Under the pointer anywhere on the button the
+/// disc lightens at once; pressed, it darkens a step, fading in and out. The
+/// glyph dims while the window isn't active, as the desktop's own buttons do.
+/// A press on it never reaches what's behind it, so it never moves the window
+/// from a header.
 pub fn round_button(
     id: impl Into<SharedString>,
     glyph: &'static str,
@@ -595,20 +591,19 @@ struct DragState {
     clicked: Cell<bool>,
 }
 
-/// A backdrop that makes what it lies behind a window's title bar: dragged,
-/// it moves the window; double clicked, it does what GNOME does with a
-/// double click on a title bar ([`TitlebarAction`]); right clicked, it
-/// shows the window menu. Place it first in a `relative` element; it fills
-/// it. `id` keeps its state between frames, and must be unique in the
-/// window.
+/// A backdrop that makes what it lies behind a window's title bar: dragged, it
+/// moves the window; double clicked, it does what the desktop does with a
+/// double click on a title bar ([`TitlebarAction`]); right clicked, it shows
+/// the window menu. Place it first in a `relative` element; it fills it. `id`
+/// keeps its state between frames, and must be unique in the window.
 ///
-/// A press on a control in front of it (anything drawn over it that takes
-/// the pointer: a button, a field, a pill) can still move the window when
-/// dragged, as in GNOME, but never counts toward a double click: it's the
-/// control's click. A control that stops its press from propagating (as
-/// [`round_button`] does) never moves the window. This is told apart by
-/// whether the backdrop itself is the frontmost thing under the pointer
-/// ([`skaera::Hitbox::is_topmost`]), so controls need nothing of their own.
+/// A press on a control in front of it (anything drawn over it that takes the
+/// pointer: a button, a field, a pill) can still move the window when dragged,
+/// but never counts toward a double click: it's the control's click. A control
+/// that stops its press from propagating (as [`round_button`] does) never
+/// moves the window. This is told apart by whether the backdrop itself is the
+/// frontmost thing under the pointer ([`skaera::Hitbox::is_topmost`]), so
+/// controls need nothing of their own.
 pub fn drag_area(id: impl Into<SharedString>) -> impl IntoElement {
     let id: SharedString = id.into();
     skaera::canvas(

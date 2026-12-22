@@ -1,11 +1,9 @@
-//! [`ShortcutsDialog`]: an app's keyboard shortcuts, as libadwaita's
-//! `AdwShortcutsDialog`, in sections of rows, each row what a shortcut does
-//! and its keys as caps ([`ShortcutLabel`]). A search field over them
-//! filters every section at once.
+//! [`ShortcutsDialog`]: an app's keyboard shortcuts, in sections of rows, each
+//! row what a shortcut does and its keys as caps ([`ShortcutLabel`]). A search
+//! field over them filters every section at once.
 //!
 //! The app fills a model ([`ShortcutsSection`], [`ShortcutsItem`]) from its
-//! own key bindings, and opens the dialog from its main menu and with
-//! Ctrl+?, as GNOME apps do.
+//! own key bindings, and opens the dialog from its main menu and with Ctrl+?.
 
 use super::{Dialog, content_palette, is_sheet};
 use crate::collections::{ScrollBar, ScrolledWindow};
@@ -32,10 +30,10 @@ pub const TWO_COLUMNS: f32 = 560.;
 /// A row's height.
 const ROW_HEIGHT: f32 = 36.;
 
-/// One shortcut: what it does and its keys, as libadwaita's
-/// `AdwShortcutsItem`. Keys are written as [`ShortcutLabel`] takes them
-/// (`"ctrl-shift-n"` or `"Ctrl+Shift+N"`); a word in lower case among them
-/// ("Ctrl+click", "start typing") is something to do, drawn as words.
+/// One shortcut: what it does and its keys. Keys are written as
+/// [`ShortcutLabel`] takes them (`"ctrl-shift-n"` or `"Ctrl+Shift+N"`); a word
+/// in lower case among them ("Ctrl+click", "start typing") is something to do,
+/// drawn as words.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShortcutsItem {
     pub title: SharedString,
@@ -87,8 +85,8 @@ impl ShortcutsItem {
     }
 }
 
-/// A section of shortcuts under a heading, as libadwaita's
-/// `AdwShortcutsSection`: grouped as the app's menus are ("Files", "View").
+/// A section of shortcuts under a heading: grouped as the app's menus are
+/// ("Files", "View").
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShortcutsSection {
     pub title: SharedString,

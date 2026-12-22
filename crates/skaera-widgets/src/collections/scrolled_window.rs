@@ -1,7 +1,7 @@
-//! A scrolled area, as GTK's `GtkScrolledWindow`: its content scrolls
-//! under an overlay scrollbar ([`ScrollBar`]), with a soft shadow along an
-//! edge that content has scrolled past (the top, once it's scrolled down;
-//! the foot, while there's more below), as libadwaita's undershoot shows.
+//! A scrolled area: its content scrolls under an overlay scrollbar
+//! ([`ScrollBar`]), with a soft shadow along an edge that content has scrolled
+//! past (the top, once it's scrolled down; the foot, while there's more
+//! below).
 //!
 //! The scrolling is Skaera's own: a mouse wheel's notch glides in over a
 //! few frames, a touchpad moves at once, and a touchpad's fingers lifting

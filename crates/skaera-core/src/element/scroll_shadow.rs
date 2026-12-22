@@ -1,8 +1,7 @@
-//! A shadow falling from an edge of a scrolled area, as GNOME's
-//! headers and footers cast one only while content has scrolled beneath
-//! them. [`scroll_shadow`] draws it as a gradient from `color` to clear,
-//! whole as soon as the area has scrolled past that edge, easing in and
-//! out over [`SHADOW_FADE`], so it doesn't flicker as content
+//! A shadow falling from an edge of a scrolled area, cast only while content
+//! has scrolled beneath them. [`scroll_shadow`] draws it as a gradient from
+//! `color` to clear, whole as soon as the area has scrolled past that edge,
+//! easing in and out over [`SHADOW_FADE`], so it doesn't flicker as content
 //! crosses the edge. Place and size it as any element: absolutely, a few
 //! points tall, along the edge of a `relative` container over the scrolled
 //! area.
@@ -17,9 +16,9 @@ use std::time::{Duration, Instant};
 pub const SHADOW_FADE: Duration = Duration::from_millis(240);
 
 /// How far content must be scrolled past the edge for the shadow to show
-/// whole: at once, as GNOME's headers do, so content the edge cuts across
-/// (a rounded card's top) reads as passing under it, not as cut square.
-/// The fade over [`SHADOW_FADE`] keeps it from flickering on.
+/// whole: at once, so content the edge cuts across (a rounded card's top)
+/// reads as passing under it, not as cut square. The fade over [`SHADOW_FADE`]
+/// keeps it from flickering on.
 const FULL_AT: f32 = 2.;
 
 /// The edge of a scrolled area a [`scroll_shadow`] falls from.

@@ -1,5 +1,5 @@
-//! A keyboard shortcut drawn as key caps, as GTK's `GtkShortcutLabel`: one
-//! small rounded cap a key, "Ctrl", "Shift" and "N" side by side.
+//! A keyboard shortcut drawn as key caps: one small rounded cap a key, "Ctrl",
+//! "Shift" and "N" side by side.
 //!
 //! A shortcut is written either as Skaera binds keys (`"ctrl-shift-n"`) or
 //! as people read them (`"Ctrl+Shift+N"`); both draw the same caps, and both

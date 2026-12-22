@@ -5,14 +5,13 @@ later releases. Each is its own piece of work; none is started.
 
 ## Widgets
 
-- **Multi-line text view** (GtkTextView): `TextInput` is one line only.
-- **Tabs**: a tab bar, tab view and tab overview (AdwTabBar, AdwTabView,
-  AdwTabOverview).
-- **Indicator dots** for `Pager` (AdwCarouselIndicatorDots).
-- **Bottom sheet** (AdwBottomSheet).
-- **Window title** with a subtitle (AdwWindowTitle).
+- **Multi-line text view**: `TextInput` is one line only.
+- **Tabs**: a tab bar, tab view and tab overview.
+- **Indicator dots** for `Pager`.
+- **Bottom sheet**.
+- **Window title** with a subtitle.
 - **Moving events by keyboard and drag** in `MonthView` and `WeekView`.
-- **Dropdown** on its own (GtkDropDown), and a model and menu built into
+- **Dropdown** on its own, and a model and menu built into
   `ComboRow` rather than one the app opens.
 - **Resizable and reorderable columns** in `ColumnView`.
 - **Variable-height rows** in self-scrolling `ListView`/`GridView` (they

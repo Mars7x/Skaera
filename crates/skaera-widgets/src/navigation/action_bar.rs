@@ -1,8 +1,8 @@
-//! A bar of actions on what's chosen, as GTK's `GtkActionBar`: Aera's
-//! Copy, Cut and Trash for the files picked in selection mode. In Skaera's
-//! look it floats: a pill on the raised surface, with its edge and a soft
-//! shadow, over the content near the window's foot. The app places it and
-//! times its coming and going (it rises with the mode it belongs to).
+//! A bar of actions on what's chosen: Aera's Copy, Cut and Trash for the files
+//! picked in selection mode. In Skaera's look it floats: a pill on the raised
+//! surface, with its edge and a soft shadow, over the content near the
+//! window's foot. The app places it and times its coming and going (it rises
+//! with the mode it belongs to).
 //!
 //! Screen readers hear a toolbar named by its `label`, holding its
 //! buttons. It takes no keys of its own: each button is a Tab stop.

@@ -1,7 +1,7 @@
-//! News about the page that stays until it's dealt with, as libadwaita's
-//! `AdwBanner`, in Skaera's look: a floating pill inset from the page's
-//! edges, under its header bar ("Steam is offline", "Signed out of Epic"),
-//! with an optional button and a way to dismiss it.
+//! News about the page that stays until it's dealt with, in Skaera's look: a
+//! floating pill inset from the page's edges, under its header bar ("Steam is
+//! offline", "Signed out of Epic"), with an optional button and a way to
+//! dismiss it.
 //!
 //! The app says whether it's revealed; it opens, growing and fading in,
 //! and closes the same way back (at once with animations off). At a

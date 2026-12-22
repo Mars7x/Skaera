@@ -245,10 +245,10 @@ impl Change {
     }
 }
 
-/// Follows changes to the desktop's settings for as long as the app runs:
-/// the [`Style`] global takes the new accent and contrast, text takes the
-/// new scale, Skaera turns motion on or off, and the [`ButtonLayout`] and
-/// [`TitlebarAction`] globals change with GNOME's. One portal proxy and
+/// Follows changes to the desktop's settings for as long as the app runs: the
+/// [`Style`] global takes the new accent and contrast, text takes the new
+/// scale, Skaera turns motion on or off, and the [`ButtonLayout`] and
+/// [`TitlebarAction`] globals change with the desktop's. One portal proxy and
 /// one stream of its changes, those to other settings passed over.
 pub fn follow(cx: &mut App) {
     let window = !cx.has_global::<FollowingWindowSettings>();
@@ -270,11 +270,11 @@ pub fn apply_accessibility(high_contrast: bool, text_scale: f32, cx: &mut App) {
     cx.refresh_windows();
 }
 
-/// Reads where GNOME puts the window buttons and what a double click on a
-/// title bar does, into the [`ButtonLayout`] and [`TitlebarAction`]
-/// globals, and follows them for as long as the app runs, redrawing every
-/// window as they change. [`crate::init`] does this; it's here for an app
-/// that sets the rest up itself.
+/// Reads where the desktop puts the window buttons and what a double click on
+/// a title bar does, into the [`ButtonLayout`] and [`TitlebarAction`] globals,
+/// and follows them for as long as the app runs, redrawing every window as
+/// they change. [`crate::init`] does this; it's here for an app that sets the
+/// rest up itself.
 pub fn follow_window_settings(cx: &mut App) {
     // Once for the app, however often it's asked (once a window, say).
     if cx.has_global::<FollowingWindowSettings>() {

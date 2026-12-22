@@ -4,11 +4,9 @@
 //! muted grey, then the game's share in the accent (in red where it won't
 //! fit).
 //!
-//! GTK's `GtkLevelBar` is the counterpart, with its offsets (`low`,
-//! `high`, `full`) colouring one value; here each part is a value of its
-//! own, which a level bar of one segment also covers. It's drawn as
-//! Skaera's [`crate::ProgressBar`] is: a thin rounded track, each part
-//! clipped to its curve.
+//! Each part is a value of its own; one segment makes a plain level bar. It's
+//! drawn as Skaera's [`crate::ProgressBar`] is: a thin rounded track, each
+//! part clipped to its curve.
 //!
 //! Screen readers hear a meter (AT-SPI's level bar) named by its
 //! [`LevelBar::label`], its value how full it is in all (0 to 100), and
@@ -34,7 +32,7 @@ pub enum LevelTone {
     Accent,
     /// Within bounds: the success colour.
     Success,
-    /// Nearly too much: GNOME's yellow.
+    /// Nearly too much: yellow.
     Warning,
     /// Too much, or won't fit: the error colour.
     Error,

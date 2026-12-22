@@ -1,3 +1,0 @@
-[portal]
-DBusName=org.freedesktop.impl.portal.desktop.skaera
-Interfaces=org.freedesktop.impl.portal.Settings;

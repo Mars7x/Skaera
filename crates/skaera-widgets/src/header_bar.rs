@@ -1,8 +1,8 @@
-//! The bar across the top of a window or pane, as libadwaita's
-//! `AdwHeaderBar`: content at its start, a title, content at its end, and
-//! the window buttons where GNOME puts them. Dragging it moves the window;
-//! a double click does what GNOME does with one on a title bar, and a right
-//! click shows the window menu ([`crate::window::drag_area`]).
+//! The bar across the top of a window or pane: content at its start, a title,
+//! content at its end, and the window buttons where the desktop puts them.
+//! Dragging it moves the window; a double click does what the desktop does
+//! with one on a title bar, and a right click shows the window menu
+//! ([`crate::window::drag_area`]).
 //!
 //! Screen readers hear a title bar holding its content and the window
 //! buttons, each a button named for what it does (Minimize, Maximize or
@@ -15,14 +15,12 @@ use skaera::prelude::*;
 use skaera::{AnyElement, App, Div, SharedString, Stateful, StyleRefinement, Window, div, px};
 use std::rc::Rc;
 
-/// The room between the things on each side, as GTK's header bar spaces
-/// them.
+/// The room between the things on each side.
 const SIDE_GAP: f32 = 6.;
 
 /// The room at a header bar's either end: as much as above and below its
-/// buttons, so Close sits square in the window's corner, as far from the
-/// top as from the side, as GNOME's does; and in the same place in every
-/// header of every app.
+/// buttons, so Close sits square in the window's corner, as far from the top
+/// as from the side; and in the same place in every header of every app.
 pub const fn padding(touch: bool) -> f32 {
     (size::header_height(touch) - size::control_height(touch)) / 2.
 }
@@ -32,18 +30,18 @@ type OnClose = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// A header bar: `HeaderBar::new(id).start(..).title(..).end(..)`.
 ///
-/// It's a row [`size::header_height`] tall, its children centred on its
-/// middle line: at the start, the window buttons GNOME puts there,
-/// [`HeaderBar::back`] and the start content; the title, centred on the
-/// whole bar as GTK's are (it moves off the middle only where one side's
-/// content leaves it no room, and is cut short before either side is); at
-/// the end, the end content, [`HeaderBar::trailing`] and the window buttons
-/// GNOME puts there. A title is [`page_title`](crate::navigation::page_title),
-/// the same in every header: an app's name over its sidebar, a page's name
-/// over the page. The row's padding is the app's to set, as on any element
-/// (it's [`Styled`]), but for its padding beside the window buttons and
-/// Back: six points, in every header, so they don't move between pages.
-/// Its gap is the least room between the title and either side.
+/// It's a row [`size::header_height`] tall, its children centred on its middle
+/// line: at the start, the window buttons the desktop puts there,
+/// [`HeaderBar::back`] and the start content; the title, centred on the whole
+/// bar (it moves off the middle only where one side's content leaves it no
+/// room, and is cut short before either side is); at the end, the end content,
+/// [`HeaderBar::trailing`] and the window buttons the desktop puts there. A
+/// title is [`page_title`](crate::navigation::page_title), the same in every
+/// header: an app's name over its sidebar, a page's name over the page. The
+/// row's padding is the app's to set, as on any element (it's [`Styled`]), but
+/// for its padding beside the window buttons and Back: six points, in every
+/// header, so they don't move between pages. Its gap is the least room between
+/// the title and either side.
 ///
 /// A window split into panes, each with its own header (a sidebar's and a
 /// page's), shows the start buttons in the first and the end buttons in the
@@ -153,13 +151,15 @@ impl HeaderBar {
         self
     }
 
-    /// Whether this bar shows the buttons GNOME puts at the window's start.
+    /// Whether this bar shows the buttons the desktop puts at the window's
+    /// start.
     pub fn start_buttons(mut self, show: bool) -> Self {
         self.start_buttons = show;
         self
     }
 
-    /// Whether this bar shows the buttons GNOME puts at the window's end.
+    /// Whether this bar shows the buttons the desktop puts at the window's
+    /// end.
     pub fn end_buttons(mut self, show: bool) -> Self {
         self.end_buttons = show;
         self
@@ -247,8 +247,8 @@ impl RenderOnce for HeaderBar {
         });
         let start: Vec<AnyElement> = start.into_iter().chain(back).collect();
         // The two sides share the room the title leaves equally (from no
-        // width, never under their content's), so the title sits on the
-        // bar's middle, as GTK's centre box has it.
+        // width, never under their content's), so the title sits on the bar's
+        // middle.
         let side = || div().flex_1().flex().items_center().gap(px(SIDE_GAP));
         let start_side = side()
             .when(!start.is_empty(), |side| side.child(group(start)))
@@ -346,7 +346,7 @@ mod tests {
         window.run_until_parked();
         let header = window.debug_bounds("header").unwrap();
         let close = window.debug_bounds(WindowButton::Close.id()).unwrap();
-        // As far from the side as from the top, as GNOME's.
+        // As far from the side as from the top.
         assert_eq!(header.right() - close.right(), close.top() - header.top());
     }
 
@@ -422,7 +422,7 @@ mod tests {
     fn a_double_click_does_what_gnome_is_set_to(cx: &mut TestAppContext) {
         let window = open(cx, "appmenu:close");
         let at = empty(window);
-        // Without the setting, it maximizes, as GNOME's default.
+        // Without the setting, it maximizes.
         double_click(window, at);
         assert_eq!(actions(window), [WindowAction::ToggleMaximize]);
         for (setting, done) in [

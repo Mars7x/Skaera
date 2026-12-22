@@ -1,15 +1,15 @@
-//! Dialogs: [`Dialog`], the surface every dialog stands on, with a header
-//! bar of its own for a form ("Cancel" and the action, as libadwaita's
-//! dialogs have them); [`AlertDialog`], a question with its answers as
-//! buttons; and [`ShortcutsDialog`], an app's keyboard shortcuts.
+//! Dialogs: [`Dialog`], the surface every dialog stands on, with a header bar
+//! of its own for a form ("Cancel" and the action); [`AlertDialog`], a
+//! question with its answers as buttons; and [`ShortcutsDialog`], an app's
+//! keyboard shortcuts.
 //!
 //! A dialog is a card ([`radius::SURFACE`] corners, the page's own dark
 //! colour, [`Style::main`], with the [`Style::edge`] outline) over the window
 //! dimmed by a [`Scrim`], centred on whole device pixels. At a phone's width
 //! ([`crate::navigation::breakpoints`]) it's a bottom sheet instead, rising
-//! from the window's foot across its width, as libadwaita's `AdwDialog`; an
-//! alert stays in the middle, its answers stacked. Escape or a press on the
-//! scrim closes it ([`Dialog::on_close`]).
+//! from the window's foot across its width; an alert stays in the middle, its
+//! answers stacked. Escape or a press on the scrim closes it
+//! ([`Dialog::on_close`]).
 //!
 //! One surface rule, as for menus and popovers: solid, and frosted only over
 //! a view that already blurs what's behind it, which the palette says
@@ -25,13 +25,13 @@
 //! [`footer`], [`tick_box`], [`centred`], [`sheet_backing`]) are here too,
 //! for an app that lays one out itself.
 //!
-//! As libadwaita's `AdwDialog`, `AdwAlertDialog` and `AdwShortcutsDialog`:
-//! screen readers hear a modal dialog (an alert dialog for [`AlertDialog`])
-//! called by its title, with its description. The keyboard stays inside
-//! while it's open: Tab and Shift+Tab go round its controls, Escape closes
-//! it and Enter gives its default answer.
+//! Screen readers hear a modal dialog (an alert dialog for [`AlertDialog`])
+//! called by its title, with its description. The keyboard stays inside while
+//! it's open: Tab and Shift+Tab go round its controls, Escape closes it and
+//! Enter gives its default answer.
 
 mod alert;
+mod sheet;
 mod shortcuts;
 #[cfg(test)]
 mod tests;
@@ -48,6 +48,7 @@ use crate::navigation::breakpoints;
 use crate::scrim::{Scrim, keep_presses};
 use crate::style::{Style, radius, size, space, text};
 use crate::window::{self, Look, close_button};
+use self::sheet::SheetSwipe;
 use skaera::prelude::*;
 use skaera::{
     AnyElement, App, Bounds, BoxShadow, ContentMask, Corners, Display, Div, Element, ElementId,
@@ -178,14 +179,18 @@ pub fn sheet_handle(style: &Style) -> Div {
 
 /// How far a sheet has risen `t` (0 to 1) through its coming
 /// ([`motion::SNAP`]): a critically damped spring, quick away and settling
-/// gently into place with no overshoot, as libadwaita's bottom sheets.
+/// gently into place with no overshoot.
 fn sheet_rise(t: f32) -> f32 {
     if t >= 1. {
         return 1.;
     }
-    const RATE: f32 = 18.;
-    let time = t.max(0.) * motion::SNAP;
-    1. - (-RATE * time).exp() * (1. + RATE * time)
+    const RATE: f32 = 16.;
+    let t = t.max(0.);
+    let time = t * motion::SNAP;
+    let spring = (-RATE * time).exp() * (1. + RATE * time);
+    // The spring alone never quite arrives: cut off here, a tall sheet jumped
+    // its last 20 points. This leaves its start be and brings it to rest.
+    1. - spring * (1. - t.powi(3)).powi(2)
 }
 
 /// A sheet's own colour, painted up to the window's visible foot, even
@@ -372,8 +377,8 @@ pub fn content_palette(style: &Style) -> Style {
     }
 }
 
-/// Whether a dialog in `window` is a bottom sheet: at a phone's width, as
-/// libadwaita's `AdwDialog` is ([`breakpoints::Layout::Phone`]).
+/// Whether a dialog in `window` is a bottom sheet: at a phone's width
+/// ([`breakpoints::Layout::Phone`]).
 pub fn is_sheet(window: &Window) -> bool {
     breakpoints::Layout::of(breakpoints::available_width(window)) == breakpoints::Layout::Phone
 }
@@ -386,6 +391,8 @@ struct Kept {
     /// Where content too tall for the window has scrolled to.
     scroll: ScrollHandle,
     bar: ScrollBar,
+    /// How far down a swipe has it, as a sheet.
+    swipe: SheetSwipe,
 }
 
 /// The action in a form dialog's header: its label, how it looks, and
@@ -402,13 +409,12 @@ struct Action {
 /// width, holding what's given it ([`ParentElement`]) in a column. Style it
 /// as any element to change its card ([`Styled`]): its width, room inside.
 ///
-/// Given a [`Dialog::title`], it has a header bar as libadwaita's dialogs
-/// do: the title in the middle, and at its ends a form's Cancel
-/// ([`Dialog::cancel`]) and action ([`Dialog::action`]), or a close button
-/// ([`Dialog::close_button`]), or what the app puts there
-/// ([`Dialog::header_start`], [`Dialog::header_end`]). The header moves the
-/// window as a header bar does. Its content goes under the header, with
-/// room round it.
+/// Given a [`Dialog::title`], it has a header bar: the title in the middle,
+/// and at its ends a form's Cancel ([`Dialog::cancel`]) and action
+/// ([`Dialog::action`]), or a close button ([`Dialog::close_button`]), or what
+/// the app puts there ([`Dialog::header_start`], [`Dialog::header_end`]). The
+/// header moves the window as a header bar does. Its content goes under the
+/// header, with room round it.
 ///
 /// ```ignore
 /// Dialog::new("rename")
@@ -514,16 +520,15 @@ impl Dialog {
         self
     }
 
-    /// How wide its content wants to be, as libadwaita's `content-width`;
-    /// never wider than the window has room for. [`WIDTH`] without.
+    /// How wide its content wants to be; never wider than the window has room
+    /// for. [`WIDTH`] without.
     pub fn content_width(mut self, width: f32) -> Self {
         self.content_width = Some(width);
         self
     }
 
-    /// How tall it wants to be, header and all, as libadwaita's
-    /// `content-height`; never taller than the window has room for. As tall
-    /// as its content without.
+    /// How tall it wants to be, header and all; never taller than the window
+    /// has room for. As tall as its content without.
     pub fn content_height(mut self, height: f32) -> Self {
         self.content_height = Some(height);
         self
@@ -618,8 +623,8 @@ impl Dialog {
         self
     }
 
-    /// A close button (×) at the header's end, as libadwaita's dialogs have
-    /// when they aren't a form: it calls [`Dialog::on_close`].
+    /// A close button (×) at the header's end, unless it's a form: it calls
+    /// [`Dialog::on_close`].
     pub fn close_button(mut self, shown: bool) -> Self {
         self.close_button = shown;
         self
@@ -856,7 +861,9 @@ impl RenderOnce for Dialog {
             focused: false,
             scroll: ScrollHandle::new(),
             bar: ScrollBar::default(),
+            swipe: SheetSwipe::default(),
         });
+        let swipe = kept.read(cx).swipe.clone();
         let (focus, focused, scroll, bar) = {
             let kept = kept.read(cx);
             let (scroll, bar) = (kept.scroll.clone(), kept.bar.clone());
@@ -934,6 +941,9 @@ impl RenderOnce for Dialog {
                 .pt(px(if has_header { 8. } else { PADDING + 8. }))
                 .rounded_t(px(radius::SHEET))
                 .rounded_b(px(window_radius))
+                .when_some(self.on_close.clone().filter(|_| !phase.leaving), |card, close| {
+                    card.child(swipe.listen(close))
+                })
                 .child(sheet_backing(
                     window_radius,
                     style.main,
@@ -972,8 +982,8 @@ impl RenderOnce for Dialog {
             .on_key_down(move |event, window, cx| {
             let plain = !event.keystroke.modifiers.modified();
             match event.keystroke.key.as_str() {
-                // An alert's arrows move between its choice and answers, as
-                // libadwaita's do (a form's fields keep theirs).
+                // An alert's arrows move between its choice and answers (a
+                // form's fields keep theirs).
                 "left" | "up" if alert && plain && !in_field(window) => {
                     cx.stop_propagation();
                     cycle_focus(&own, true, window, cx);
@@ -993,8 +1003,7 @@ impl RenderOnce for Dialog {
                     }
                 }
                 // Enter on the dialog itself, or in one of its fields that
-                // passes Enter on (`TextInput::pass_enter_and_escape`), as
-                // GTK's entries activate a dialog's default.
+                // passes Enter on (`TextInput::pass_enter_and_escape`).
                 "enter" if own.is_focused(window) || in_field(window) => {
                     if let Some(enter) = &on_enter {
                         cx.stop_propagation();
@@ -1056,17 +1065,23 @@ impl RenderOnce for Dialog {
             // The scrim fades; the sheet rises from below the foot as it
             // comes, slowing into place, and sinks as it goes, starting
             // gently and speeding away.
-            let eased = phase.opacity();
+            // A swipe has it further down, and its dim fainter; closed by
+            // one, it's moving already, and goes on from there.
+            if phase.leaving {
+                swipe.leave();
+            }
+            let down = swipe.down();
+            let eased = phase.opacity() * (1. - swipe.gone());
             let sunk = if phase.leaving {
                 let t = 1. - phase.t;
-                t * t
+                if down > 0. { t } else { t * t }
             } else {
                 // Its own curve: a sheet travels its whole height, which on
                 // the dialog's quick spring shot up the window.
                 1. - sheet_rise(phase.t)
             };
             // By whole pixels, as everything that moves (`pixels::whole`).
-            let card = card.top(crate::pixels::whole(px(sunk * (height - SHEET_GAP)), window));
+            let card = card.top(crate::pixels::whole(px(down + sunk * (height - SHEET_GAP - down).max(0.)), window));
             motion::layer(
                 scrim
                     .opacity(eased)

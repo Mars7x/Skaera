@@ -1,6 +1,6 @@
-//! A page with nothing to show, or that couldn't load, as libadwaita's
-//! `AdwStatusPage`: a large plain icon, a title, a line saying what to do
-//! next, and whatever the app puts under it (a button or two), centred.
+//! A page with nothing to show, or that couldn't load: a large plain icon, a
+//! title, a line saying what to do next, and whatever the app puts under it (a
+//! button or two), centred.
 //!
 //! The title is a name, not a sentence ("Folder Is Empty", "Can't Reach
 //! the Store"); the description is a sentence. Its words wrap in a column

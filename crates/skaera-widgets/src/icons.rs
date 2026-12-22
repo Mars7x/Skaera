@@ -59,29 +59,101 @@ impl Assets {
             };
         }
         icons!(
+            "alarm",
+            "application",
+            "arrow-left",
+            "arrow-right",
+            "bookmark",
+            "bsd",
+            "calendars",
+            "camera",
+            "certificate",
+            "circle-check",
+            "cloud",
+            "code",
+            "cube",
+            "database",
             "dialog-warning",
+            "disc",
+            "disk-image",
             "document-open-recent",
+            "download",
+            "drive",
             "edit-clear",
             "edit-copy",
+            "eject",
             "external-link",
+            "file",
+            "file-archive",
+            "file-code",
+            "file-font",
+            "file-text",
+            "flatpak",
+            "folder",
+            "gauge",
+            "globe",
             "go-next",
             "go-previous",
+            "grid",
+            "grip",
+            "heart",
+            "heart-filled",
             "help-about",
+            "history",
+            "house",
+            "image",
             "input-gaming",
+            "layout-template",
+            "library",
+            "link",
+            "list",
             "list-add",
             "list-remove",
+            "location",
+            "lock",
+            "monitor",
+            "music",
+            "news",
+            "notes",
             "object-select",
             "open-menu",
+            "package",
             "pan-down",
             "pan-end",
             "pan-up",
+            "pause",
+            "pencil",
+            "phone",
+            "play",
+            "presentation",
             "process-working",
+            "repeat",
+            "scissors",
+            "sd-card",
+            "server",
+            "settings",
+            "sidebar",
+            "sliders",
+            "sort",
+            "ssd",
+            "stop",
+            "store",
+            "subtitles",
+            "swap",
             "system-search",
             "system-users",
+            "table",
+            "terminal",
+            "trash",
+            "trophy",
+            "usb-stick",
+            "video",
             "view-conceal",
+            "view-month",
             "view-more",
             "view-refresh",
             "view-reveal",
+            "view-week",
             "window-close",
             "window-maximize",
             "window-minimize",
@@ -144,7 +216,27 @@ mod tests {
                 checked += 1;
             }
         }
-        assert_eq!(checked, 27);
+        assert_eq!(checked, 99);
         assert!(Assets.load("no-such-icon").unwrap().is_none());
+    }
+
+    /// One weight for the whole set, so a toolbar, a sidebar and a menu read
+    /// alike. Moved here from Aera with its icons.
+    #[test]
+    fn every_icon_has_one_stroke_weight() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/icons");
+        let mut checked = 0;
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|ext| ext == "svg") {
+                let svg = std::fs::read_to_string(&path).unwrap();
+                for width in svg.split("stroke-width=\"").skip(1) {
+                    let width = width.split('"').next().unwrap();
+                    assert_eq!(width, "1.5", "{}", path.display());
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 90, "{checked} strokes");
     }
 }

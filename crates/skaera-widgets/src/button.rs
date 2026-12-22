@@ -19,12 +19,12 @@
 //! a plain `Stateful<Div>` an app can go on styling and giving handlers to;
 //! or, drawn in the window's palette, used as an element itself.
 //!
-//! As GTK's `GtkButton`: screen readers hear a button called by its label,
-//! pressed or not once it's been told [`Button::chosen`] (a toggle button),
-//! busy while its spinner turns, disabled when it is, and opening a menu
-//! when it has a chevron. It's a Tab stop unless disabled or
-//! [`Button::spoken_for`]; Enter and Space press it. Its focus ring is the
-//! app's ([`crate::focus::Ring::control`] round what `build` returns).
+//! Screen readers hear a button called by its label, pressed or not once it's
+//! been told [`Button::chosen`] (a toggle button), busy while its spinner
+//! turns, disabled when it is, and opening a menu when it has a chevron. It's
+//! a Tab stop unless disabled or [`Button::spoken_for`]; Enter and Space press
+//! it. Its focus ring is the app's ([`crate::focus::Ring::control`] round what
+//! `build` returns).
 //!
 //! Two more things a button can show:
 //!
@@ -57,7 +57,7 @@ pub enum ButtonRole {
     /// Cancel and other actions: a plain fill.
     #[default]
     Neutral,
-    /// Irreversible actions: tinted GNOME red, its label in red.
+    /// Irreversible actions: tinted red, its label in red.
     Destructive,
     /// No fill until the pointer is over it, or it's [`Button::chosen`]:
     /// chips, tabs and icon buttons.
@@ -240,9 +240,9 @@ impl Button {
         self
     }
 
-    /// It opens a popover (`kind`: a menu, a dialog), open or not, as a
-    /// `GtkMenuButton`: screen readers hear that it opens one and whether
-    /// it's open (not a toggle button), and it keeps its fill while it is.
+    /// It opens a popover (`kind`: a menu, a dialog), open or not: screen
+    /// readers hear that it opens one and whether it's open (not a toggle
+    /// button), and it keeps its fill while it is.
     pub fn popup(mut self, kind: skaera::HasPopup, open: bool) -> Self {
         self.popup = Some((kind, open));
         self
@@ -274,8 +274,8 @@ impl Button {
     }
 
     /// Whether Tab stops on it, as it does unless it's disabled. A button
-    /// inside another control (a password entry's eye) isn't one, as
-    /// GTK's aren't: screen readers still find and press it.
+    /// inside another control (a password entry's eye) isn't one: screen
+    /// readers still find and press it.
     pub fn tab_stop(mut self, tab_stop: bool) -> Self {
         self.tab_stop = tab_stop;
         self
@@ -288,25 +288,24 @@ impl Button {
         self
     }
 
-    /// libadwaita's `.pill` style: fully round ends, a capsule, for the
-    /// one main action of a view (a game's Play, Install or Update).
+    /// Fully round ends, a capsule, for the one main action of a view (a
+    /// game's Play, Install or Update).
     pub fn pill(self) -> Self {
         self.corners(ROUND)
     }
 
-    /// Its corners' radius: [`radius::BUTTON`], an icon alone's too (a
-    /// rounded square, as GNOME's), unless [`Button::corners`] says
-    /// otherwise. A focus ring round it takes the same.
+    /// Its corners' radius: [`radius::BUTTON`], an icon alone's too (a rounded
+    /// square), unless [`Button::corners`] says otherwise. A focus ring round
+    /// it takes the same.
     pub fn radius(&self) -> f32 {
         self.corners.unwrap_or(radius::BUTTON)
     }
 
-    /// libadwaita's `.circular` style, in Skaera's shape: a square as high
-    /// as its size (34, 36 or 40 points), rounded as every control is,
-    /// holding its icon alone, flat until the pointer is over it (give it another role after, such as
-    /// [`Button::primary`], for one main action beside a game's art). Its
-    /// label is what screen readers say and its tooltip, unless it's given
-    /// a tooltip of its own.
+    /// A square as high as its size (34, 36 or 40 points), rounded as every
+    /// control is, holding its icon alone, flat until the pointer is over it
+    /// (give it another role after, such as [`Button::primary`], for one main
+    /// action beside a game's art). Its label is what screen readers say and
+    /// its tooltip, unless it's given a tooltip of its own.
     pub fn circular(mut self) -> Self {
         self.circular = true;
         self.role = ButtonRole::Flat;
@@ -400,8 +399,7 @@ impl Button {
                 style.destructive_hover,
                 style.on_accent,
             ),
-            // Tinted red, its words in red, as libadwaita's
-            // `.destructive-action` in a dialog: it stands out without
+            // Tinted red, its words in red in a dialog: it stands out without
             // shouting louder than the way back.
             ButtonRole::Destructive => {
                 let tint = |light: f32, dark: f32| {

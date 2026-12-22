@@ -1,5 +1,5 @@
-//! Inputs, libadwaita's and GTK's widgets for typing, choosing and setting
-//! numbers, in Skaera's look:
+//! Inputs, the widgets for typing, choosing and setting numbers, in Skaera's
+//! look:
 //!
 //! - [`Entry`] and [`PasswordEntry`]: the app's [`crate::TextInput`] in a
 //!   filled pill with its label above; an error rings it in red with its

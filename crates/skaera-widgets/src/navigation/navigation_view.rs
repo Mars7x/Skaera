@@ -1,15 +1,15 @@
-//! A navigation view, as libadwaita's `AdwNavigationView`: pages pushed on
-//! one another, each filling the view, with Back to the one before.
+//! A navigation view: pages pushed on one another, each filling the view, with
+//! Back to the one before.
 //!
-//! The app keeps the stack (it knows what each page shows) and hands the
-//! view the page on top ([`NavigationView::page`]) and how deep it is
+//! The app keeps the stack (it knows what each page shows) and hands the view
+//! the page on top ([`NavigationView::page`]) and how deep it is
 //! ([`NavigationView::depth`]). As the top page changes, the view moves
-//! between them as libadwaita's do: a deeper page slides in from the end
-//! over the one before, which drifts back and dims; going back, the top page
-//! slides away, uncovering the one under it. A page that's neither deeper
-//! nor shallower fades in where it is. With the desktop's animations off,
-//! pages change at once. The page being left is drawn only if the app hands
-//! it over ([`NavigationView::leaving`]); otherwise the new page moves alone.
+//! between them: a deeper page slides in from the end over the one before,
+//! which drifts back and dims; going back, the top page slides away,
+//! uncovering the one under it. A page that's neither deeper nor shallower
+//! fades in where it is. With the desktop's animations off, pages change at
+//! once. The page being left is drawn only if the app hands it over
+//! ([`NavigationView::leaving`]); otherwise the new page moves alone.
 //!
 //! Each page has a header bar ([`NavigationPage`]): its title centred, and
 //! Back, an icon alone, at its start on every page but the first.
@@ -55,9 +55,8 @@ fn returning(k: f32) -> f32 {
     (1. - k) * (1. - k)
 }
 
-/// Whether `keystroke` goes back: Alt+Left, as browsers and GNOME's apps
-/// take it. For an app whose keyboard focus sits outside its navigation
-/// view, to pass the key on.
+/// Whether `keystroke` goes back: Alt+Left, as in browsers. For an app whose
+/// keyboard focus sits outside its navigation view, to pass the key on.
 pub fn is_back_key(keystroke: &Keystroke) -> bool {
     let m = keystroke.modifiers;
     keystroke.key == "left" && m.alt && !(m.control || m.platform || m.shift)
@@ -88,8 +87,8 @@ enum Header {
     Hidden,
 }
 
-/// A page, as libadwaita's `AdwNavigationPage`: its tag (which page it
-/// is), its title, its header's content and the content under it.
+/// A page: its tag (which page it is), its title, its header's content and the
+/// content under it.
 pub struct NavigationPage {
     pub(super) tag: SharedString,
     pub(super) title: SharedString,
@@ -603,7 +602,7 @@ impl NavigationView {
         self
     }
 
-    /// Whether Escape goes back, as it does by default in libadwaita.
+    /// Whether Escape goes back.
     pub fn pop_on_escape(mut self, pop: bool) -> Self {
         self.pop_on_escape = pop;
         self
@@ -639,8 +638,8 @@ impl NavigationView {
         self
     }
 
-    /// Which window buttons the pages' header bars show: those GNOME puts
-    /// at the start, and at the end. Both, by default.
+    /// Which window buttons the pages' header bars show: those the desktop
+    /// puts at the start, and at the end. Both, by default.
     pub fn window_buttons(mut self, start: bool, end: bool) -> Self {
         self.buttons = (start, end);
         self

@@ -1,5 +1,5 @@
-//! [`AlertDialog`]: a question before something happens, with its answers
-//! as buttons, as libadwaita's `AdwAlertDialog`.
+//! [`AlertDialog`]: a question before something happens, with its answers as
+//! buttons.
 
 use super::{Dialog, body, content_palette, is_sheet, title};
 use crate::input::CheckButton;
@@ -29,7 +29,7 @@ type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 type ResponseHandler = Rc<dyn Fn(&SharedString, &mut Window, &mut App)>;
 type ToggleHandler = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
 
-/// How an answer's button looks, as libadwaita's `AdwResponseAppearance`.
+/// How an answer's button looks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ResponseAppearance {
     /// A plain button: Cancel, Skip.
@@ -199,10 +199,10 @@ impl ComparedFile {
     }
 }
 
-/// A question before something happens, as libadwaita's `AdwAlertDialog`:
-/// maybe an icon, a heading, what it means, maybe two files compared, a
-/// [`Choice`] or something of the app's, and its answers as buttons along
-/// its foot, Cancel first and the action last.
+/// A question before something happens: maybe an icon, a heading, what it
+/// means, maybe two files compared, a [`Choice`] or something of the app's,
+/// and its answers as buttons along its foot, Cancel first and the action
+/// last.
 ///
 /// ```ignore
 /// AlertDialog::new("confirm", "Uninstall Celeste?")
@@ -214,12 +214,12 @@ impl ComparedFile {
 ///     .on_close(|window, cx| ...)
 /// ```
 ///
-/// It closes, telling [`AlertDialog::on_close`], on Escape or a press on
-/// the scrim. It opens with the keyboard on itself, so Enter answers with
-/// its [`AlertDialog::default_response`]; but with a destructive answer it
-/// opens on its close answer (Cancel), so Enter never does what can't be
-/// taken back by accident. It stays in the middle of the window at a
-/// phone's width, its answers stacked, as libadwaita's does.
+/// It closes, telling [`AlertDialog::on_close`], on Escape or a press on the
+/// scrim. It opens with the keyboard on itself, so Enter answers with its
+/// [`AlertDialog::default_response`]; but with a destructive answer it opens
+/// on its close answer (Cancel), so Enter never does what can't be taken back
+/// by accident. It stays in the middle of the window at a phone's width, its
+/// answers stacked.
 ///
 /// It's drawn on a [`Dialog`] called `id`; its tick box is `{id}-choice`,
 /// the files compared `{id}-existing` and `{id}-incoming`.
@@ -310,8 +310,7 @@ impl AlertDialog {
         self
     }
 
-    /// Something more under the body (and the tick box): a field to fill
-    /// in, as libadwaita's `extra-child`.
+    /// Something more under the body (and the tick box): a field to fill in.
     pub fn extra_child(mut self, child: impl IntoElement) -> Self {
         self.extra = Some(child.into_any_element());
         self
@@ -349,9 +348,8 @@ impl AlertDialog {
         self
     }
 
-    /// The answer that's the way back (libadwaita's `close-response`): the
-    /// keyboard starts on it when an answer is destructive. The first plain
-    /// answer without.
+    /// The answer that's the way back: the keyboard starts on it when an
+    /// answer is destructive. The first plain answer without.
     pub fn close_response(mut self, id: impl Into<SharedString>) -> Self {
         self.close_response = Some(id.into());
         self

@@ -7,8 +7,9 @@
 //! Narrow the window to a phone's width: the banner's buttons go under its
 //! words and the rows' details under their titles. Tab and the arrows go
 //! everywhere, with the focus ring; a tooltip shows on keyboard focus, and
-//! Escape hides it. Turn off animations in GNOME's settings and the banner
-//! and tooltips come and go at once, the indeterminate bar standing still.
+//! Escape hides it. Turn off animations in the desktop's settings and the
+//! banner and tooltips come and go at once, the indeterminate bar standing
+//! still.
 //!
 //! `cargo run -p skaera-examples --example feedback`
 

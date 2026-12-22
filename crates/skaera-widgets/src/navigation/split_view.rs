@@ -1,5 +1,4 @@
-//! Split views, as libadwaita's `AdwNavigationSplitView` and
-//! `AdwOverlaySplitView`: a sidebar beside the content.
+//! Split views: a sidebar beside the content.
 //!
 //! On a desktop the sidebar runs the window's full height, flush with its
 //! edge, set apart from the content by its own colour alone: no line is
@@ -12,13 +11,13 @@
 //! two pages: the sidebar fills the window, and choosing in it pushes the
 //! content full screen, with Back in its header.
 //!
-//! The two differ as libadwaita's do. In a `NavigationSplitView` the
-//! sidebar is where you start: collapsed, it's the first page and the
-//! content the pushed one. An `OverlaySplitView`'s sidebar can be hidden
-//! and shown ([`OverlaySplitView::show_sidebar`]) and can sit at either
-//! side; collapsed, the content is the first page and the sidebar the one
-//! pushed over it. A sidebar shown on a desktop takes its room at once and
-//! fades in; hidden, it goes at once. Nothing slides.
+//! The two differ. In a `NavigationSplitView` the sidebar is where you start:
+//! collapsed, it's the first page and the content the pushed one. An
+//! `OverlaySplitView`'s sidebar can be hidden and shown
+//! ([`OverlaySplitView::show_sidebar`]) and can sit at either side; collapsed,
+//! the content is the first page and the sidebar the one pushed over it. A
+//! sidebar shown on a desktop takes its room at once and fades in; hidden, it
+//! goes at once. Nothing slides.
 //!
 //! Neither is heard by screen readers itself: its pages are, the sidebar
 //! first. Collapsed, the keys are a navigation view's: Back, Alt+Left, the

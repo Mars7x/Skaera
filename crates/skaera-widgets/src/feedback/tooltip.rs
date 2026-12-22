@@ -1,5 +1,4 @@
-//! What an icon button does, said in a word or two beside it, as GTK's
-//! tooltips: [`Tooltip`].
+//! What an icon button does, said in a word or two beside it: [`Tooltip`].
 //!
 //! It shows after the pointer rests on its widget for [`DELAY`] (at once
 //! when another tooltip went within [`BROWSE`], as the pointer runs along a
@@ -31,8 +30,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-/// How long the pointer rests on a widget before its tooltip shows: GTK's
-/// hover timeout.
+/// How long the pointer rests on a widget before its tooltip shows.
 pub const DELAY: Duration = Duration::from_millis(500);
 /// After a tooltip goes, how long another shows at once rather than after
 /// [`DELAY`]: the pointer running along a row of buttons.
@@ -277,8 +275,8 @@ impl TipState {
         self.press(cx);
     }
 
-    /// A press elsewhere, or a scroll: it goes, as GTK's do, and shows again once the pointer rests on the
-    /// widget after it next moves.
+    /// A press elsewhere, or a scroll: it goes, and shows again once the
+    /// pointer rests on the widget after it next moves.
     fn interrupt(&mut self, cx: &mut Context<Self>) {
         self.timer = None;
         self.hovered = false;

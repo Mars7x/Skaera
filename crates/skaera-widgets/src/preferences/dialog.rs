@@ -1,6 +1,6 @@
-//! A dialog of preference pages: their list down its side, the chosen
-//! page's title and groups beside it. At phone width it's a sheet, its
-//! pages as tabs along its foot. As libadwaita's `AdwPreferencesDialog`.
+//! A dialog of preference pages: their list down its side, the chosen page's
+//! title and groups beside it. At phone width it's a sheet, its pages as tabs
+//! along its foot.
 //!
 //! Screen readers hear a modal dialog called by its title, holding a tab
 //! list (its pages, each saying whether it's shown and its place among
@@ -9,6 +9,7 @@
 //! and right along the tabs), Home and End move to another and show it.
 //! Escape closes the dialog.
 
+use crate::navigation::view_switcher::BAR_INSET;
 use crate::dialog::{Dialog, SHEET_GAP};
 use crate::focus::Ring;
 use crate::icons::icon;
@@ -292,7 +293,12 @@ impl PreferencesDialog {
         let count = self.pages.len();
         // In the side list, rows concentric with the dialog's corners, as a
         // sidebar's; along the foot, tabs, rounded as every tab.
-        let corners = if tab { radius::BUTTON } else { radius::ROW };
+        // As a view switcher bar's.
+        let corners = if tab {
+            radius::SURFACE - BAR_INSET
+        } else {
+            radius::ROW
+        };
         self.pages
             .iter()
             .enumerate()
@@ -330,15 +336,15 @@ impl PreferencesDialog {
                     .items_center()
                     .rounded(px(corners))
                     .child(press_fill(format!("{}-fill", page.id), fill))
-                    .child(icon(page.icon.clone(), 18.).text_color(ink));
+                    .child(icon(page.icon.clone(), if tab { 16. } else { 18. }).text_color(ink));
                 entry = if tab {
                     entry
                         .flex_1()
                         .min_w_0()
-                        .h(px(size::header_height(touch) - 2. * space::S))
+                        .h(px(size::header_height(touch) - 2. * BAR_INSET))
                         .flex_col()
                         .justify_center()
-                        .gap(px(2.))
+                        .gap(px(3.))
                         .text_size(text::CAPTION.px())
                         .line_height(text::CAPTION.line_px())
                         .text_color(ink)
@@ -463,9 +469,8 @@ impl PreferencesDialog {
             toolbar = toolbar.content(content);
         }
         if self.sheet {
-            // At phone width the tabs are the page's bottom bar, as
-            // libadwaita's view switcher bar: the page casts the standard
-            // shadow over them while there's more beneath.
+            // At phone width the tabs are the page's bottom bar: the page
+            // casts the standard shadow over them while there's more beneath.
             let selector = nav_selector.clone();
             toolbar = toolbar.bottom_bar(
                 div()
@@ -476,10 +481,10 @@ impl PreferencesDialog {
                     .aria_orientation(skaera::Orientation::Horizontal)
                     .flex_none()
                     .h(px(size::header_height(self.touch)))
-                    .px(px(space::S))
+                    .px(px(BAR_INSET))
                     .flex()
                     .items_center()
-                    .gap(px(space::XS))
+                    .gap(px(2.))
                     .children(std::mem::take(&mut entries)),
             );
         }

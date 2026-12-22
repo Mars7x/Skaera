@@ -1,6 +1,5 @@
-//! A colour setting, as a row: libadwaita has none (GTK's
-//! `GtkColorDialogButton` opens a dialog); this keeps the choice in the
-//! row, as GNOME Settings' accent colours do.
+//! A colour setting, as a row: the choice is made in the row, with no dialog
+//! to open.
 //!
 //! The row's title, then its swatches at its end, round, the chosen one
 //! ringed in the accent; and one more, a colour of your own, which opens

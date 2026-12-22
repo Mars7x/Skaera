@@ -1,11 +1,11 @@
-//! Feedback and identity, libadwaita's widgets for saying how things stand
-//! and who someone is: [`StatusPage`] (a page with nothing to show, or that
-//! couldn't load), [`Banner`] (a floating pill with news and a button),
-//! [`Tooltip`] (what an icon button does, on hover or keyboard focus),
-//! [`Avatar`] (a picture or initials, with a status dot), [`Badge`] and
-//! [`Tag`] (libadwaita's `.pill` and `.tag`: counts, sales, file types),
-//! [`StatusIndicator`] (a coloured dot before words: someone's presence on
-//! a status button) and [`ProgressRow`] (work under way in a boxed list).
+//! Feedback and identity, the widgets for saying how things stand and who
+//! someone is: [`StatusPage`] (a page with nothing to show, or that couldn't
+//! load), [`Banner`] (a floating pill with news and a button), [`Tooltip`]
+//! (what an icon button does, on hover or keyboard focus), [`Avatar`] (a
+//! picture or initials, with a status dot), [`Badge`] and [`Tag`] ( counts,
+//! sales, file types), [`StatusIndicator`] (a coloured dot before words:
+//! someone's presence on a status button) and [`ProgressRow`] (work under way
+//! in a boxed list).
 //!
 //! Each works at a phone's width: a status page's words wrap in a
 //! narrower column, a banner's button drops under its words, and a
@@ -37,8 +37,8 @@ pub use tooltip::Tooltip;
 use crate::style::Style;
 use skaera::{Hsla, rgb};
 
-/// The warning colour, for a banner's or a tag's warning: GNOME's yellow,
-/// darkened on the light palette so it reads as text.
+/// The warning colour, for a banner's or a tag's warning: yellow, darkened on
+/// the light palette so it reads as text.
 pub fn warning(style: &Style) -> Hsla {
     if style.light {
         rgb(0x8a5a00).into()

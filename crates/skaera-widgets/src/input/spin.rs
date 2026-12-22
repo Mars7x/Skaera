@@ -1,5 +1,4 @@
-//! Numbers, GTK's `GtkSpinButton` and libadwaita's `AdwSpinRow`, and the
-//! [`Adjustment`] they and the [`crate::Scale`] share.
+//! Numbers, and the [`Adjustment`] they and the [`crate::Scale`] share.
 //!
 //! A spin button is a filled pill: minus, the number, plus. The buttons
 //! are flat circles, lit under the pointer, faded at the limits. Typing a
@@ -27,9 +26,8 @@ use skaera::{
 };
 use std::rc::Rc;
 
-/// A number's range and steps, as GTK's `GtkAdjustment`: where it is
-/// between `lower` and `upper`, how far a step and a page move it, and
-/// how many decimal places it keeps.
+/// A number's range and steps: where it is between `lower` and `upper`, how
+/// far a step and a page move it, and how many decimal places it keeps.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Adjustment {
     pub value: f64,
@@ -278,7 +276,7 @@ impl SpinButton {
                     .icon(icon)
                     .label(label)
                     .disabled(disabled || off)
-                    // The pill is the Tab stop, as GTK's spin button is.
+                    // The pill is the Tab stop.
                     .tab_stop(false)
                     .on_click(move |_, window, cx| change(&to, window, cx))
                     .build(style)
@@ -500,9 +498,8 @@ fn wheel_step(
     (steps != 0.).then(|| adjustment.moved(f64::from(steps) * adjustment.step))
 }
 
-/// A row in a [`crate::PreferencesGroup`] with a [`SpinButton`] at its end:
-/// libadwaita's `AdwSpinRow`. The spin button is named by the row's title,
-/// its subtitle its description.
+/// A row in a [`crate::PreferencesGroup`] with a [`SpinButton`] at its end.
+/// The spin button is named by the row's title, its subtitle its description.
 #[derive(IntoElement)]
 pub struct SpinRow {
     palette: Option<Style>,

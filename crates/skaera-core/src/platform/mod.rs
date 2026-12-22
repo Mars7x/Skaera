@@ -388,9 +388,9 @@ pub struct RequestFrameOptions {
     pub force_render: bool,
 }
 
-/// How far outside a client-decorated window's edge, into its
-/// shadow, presses still reach it (to resize it). Further out, the shadow
-/// passes them to whatever is behind, as GTK's windows do.
+/// How far outside a client-decorated window's edge, into its shadow, presses
+/// still reach it (to resize it). Further out, the shadow passes them to
+/// whatever is behind.
 pub const CLIENT_RESIZE_REACH: f32 = 8.0;
 
 /// A rounded rectangle, in the window's logical pixels, that the

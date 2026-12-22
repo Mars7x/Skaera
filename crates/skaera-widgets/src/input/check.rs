@@ -1,6 +1,5 @@
-//! Check boxes and radio buttons, GTK's `GtkCheckButton`, and the rows
-//! that hold them: [`CheckRow`] and [`RadioRow`], libadwaita's action rows
-//! with a check or radio before the title.
+//! Check boxes and radio buttons, and the rows that hold them: [`CheckRow`]
+//! and [`RadioRow`], rows with a check or radio before the title.
 //!
 //! A check is a 20-point rounded square (6-point corners); a radio is a
 //! circle. Unchecked, each is the plain fill with an edge; checked, the
@@ -8,16 +7,15 @@
 //! lightens under the pointer and shrinks a little on a press, and a
 //! change fades in place: nothing slides.
 //!
-//! As GTK's: screen readers hear a check box (or radio button) named by
-//! its label, checked, unchecked or mixed, a radio with its place in its
-//! group, disabled when it is. Each is a Tab stop; Space and Enter toggle
-//! a check and choose a radio. In a row, the whole row is the control.
-//! The arrows, on a radio, move the keyboard to the next radio in its
-//! group or back, as GTK's do; past either end they go on to what's beside
-//! the group, as every arrow not taken does.
-//! A group's radios are Tab stops one after another; a disabled one in a
-//! group stays one (heard as disabled, choosing nothing), as ARIA allows
-//! in a group, so the arrows can count their way along it.
+//! Screen readers hear a check box (or radio button) named by its label,
+//! checked, unchecked or mixed, a radio with its place in its group, disabled
+//! when it is. Each is a Tab stop; Space and Enter toggle a check and choose a
+//! radio. In a row, the whole row is the control. The arrows, on a radio, move
+//! the keyboard to the next radio in its group or back; past either end they
+//! go on to what's beside the group, as every arrow not taken does. A group's
+//! radios are Tab stops one after another; a disabled one in a group stays one
+//! (heard as disabled, choosing nothing), as ARIA allows in a group, so the
+//! arrows can count their way along it.
 //!
 //! Over a picture (selection mode on a photo, [`CheckButton::over_picture`])
 //! a check is a circle with a white ring and a soft shadow, barely
@@ -31,7 +29,7 @@ use crate::preferences::{CARD_PADDING, INSET_ROW_HEIGHT, INSET_ROW_PADDING, INSE
 use crate::press::{Fill, ROUND, hover_fill, press_fill};
 use crate::style::{Style, text};
 use skaera::prelude::*;
-use skaera::{AnimationExt, AnyElement, App, Div, FontWeight, SharedString, Stateful, Window, div, px};
+use skaera::{AnyElement, App, Div, FontWeight, SharedString, Stateful, Window, div, px};
 use std::rc::Rc;
 
 /// How large a check or radio is drawn.
@@ -77,6 +75,16 @@ impl CheckState {
 
 type ToggleHandler = Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
 type ActivateHandler = Rc<dyn Fn(&skaera::ClickEvent, &mut Window, &mut App) + 'static>;
+
+/// What a check shows once ticked, fading in when `state` changes. One
+/// ticked when it's first drawn simply is: in a sidebar sliding out, which
+/// moves as it was first drawn, the ticks were missing until it stopped.
+fn fading_in(id: &SharedString, state: CheckState, ticked: Option<Div>) -> crate::motion::Appear {
+    let id = SharedString::from(format!("{id}-ticked"));
+    crate::motion::appear(id, state.spoken() as u8, ticked.unwrap_or_else(div))
+        .changes_only()
+        .seconds(crate::motion::QUICK)
+}
 
 /// The box (or circle) alone, `id` its fill's: drawn by a check button and
 /// the rows.
@@ -162,8 +170,7 @@ fn indicator_sized(
             indicator.rounded(px(CHECK_RADIUS))
         }
     };
-    // Ticked, the accent and its mark fade in over the empty box, as GTK's
-    // check does (at once with the desktop's animations off).
+    // Ticked, the accent and its mark fade in over the empty box.
     let ticked = on.then(|| {
         shape(div().absolute().inset_0())
             .flex()
@@ -171,13 +178,8 @@ fn indicator_sized(
             .justify_center()
             .child(press_fill(format!("{id}-fill"), fill))
             .children(mark)
-            .with_animation(
-                SharedString::from(format!("{id}-ticked")),
-                skaera::Animation::new(std::time::Duration::from_secs_f32(crate::motion::QUICK))
-                    .with_easing(crate::motion::ease_out),
-                |ticked, t| ticked.opacity(t),
-            )
     });
+    let ticked = fading_in(id, state, ticked);
     let empty = Fill {
         rest: style.fill,
         hover: style.window_button_hover,
@@ -202,7 +204,7 @@ fn indicator_sized(
         .when(!on, |indicator| {
             indicator.child(press_fill(format!("{id}-fill"), if disabled { Fill { hover: empty.rest, pressed: empty.rest, ..empty } } else { empty }))
         })
-        .children(ticked)
+        .child(ticked)
         .when(disabled, |indicator| indicator.opacity(0.5))
 }
 
@@ -259,10 +261,10 @@ fn picture_indicator(id: &SharedString, on: bool, edge: f32, style: &Style) -> D
 }
 
 /// Moves the keyboard to the next radio in its group (or back) on an arrow
-/// key, as GTK's radio buttons do, past either end going on to what's
-/// beside the group (`Window::focus_toward`): only within the group
-/// (`place`, its position from 1 of its size), whose radios are Tab stops
-/// one after another. A radio without a place in a group stays put.
+/// key, past either end going on to what's beside the group
+/// (`Window::focus_toward`): only within the group (`place`, its position from
+/// 1 of its size), whose radios are Tab stops one after another. A radio
+/// without a place in a group stays put.
 fn radio_arrows(element: Stateful<Div>, place: Option<(usize, usize)>) -> Stateful<Div> {
     let Some((position, size)) = place.filter(|(position, size)| *size > 1 && *position >= 1)
     else {
@@ -312,13 +314,8 @@ fn flat_row(
             .justify_center()
             // The page's own colour reads on any seen against the page.
             .child(icon(mark, 14.).text_color(skaera::rgb(crate::style::Colours::of(style.light).main)))
-            .with_animation(
-                SharedString::from(format!("{id}-ticked")),
-                skaera::Animation::new(std::time::Duration::from_secs_f32(crate::motion::QUICK))
-                    .with_easing(crate::motion::ease_out),
-                |filled, t| filled.opacity(t),
-            )
     });
+    let filled = fading_in(&id, state, filled);
     let ring = div().absolute().inset_0().rounded_full().border_2().border_color(colour);
     let circle = crate::pixels::snapped(
         div()
@@ -326,7 +323,7 @@ fn flat_row(
             .flex_none()
             .size(px(SIZE))
             .child(ring)
-            .children(filled),
+            .child(filled),
     );
     div()
         .id(id.clone())
@@ -420,9 +417,8 @@ impl CheckButton {
         self
     }
 
-    /// A radio button called `id`, the chosen one in its group or not.
-    /// GTK makes one by putting a check in a group; here the app keeps
-    /// which is chosen, and says where each is in its group
+    /// A radio button called `id`, the chosen one in its group or not. The app
+    /// keeps which is chosen, and says where each is in its group
     /// ([`CheckButton::group`]).
     pub fn radio(id: impl Into<SharedString>, active: bool) -> Self {
         CheckButton {

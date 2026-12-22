@@ -1,6 +1,5 @@
-//! A sidebar, as libadwaita's `AdwSidebar`: places to go, in sections under
-//! headings, each a row with an icon, a title and, at its end, a count or
-//! a note.
+//! A sidebar: places to go, in sections under headings, each a row with an
+//! icon, a title and, at its end, a count or a note.
 //!
 //! The row you're on is filled grey; choosing another, the fill fades out
 //! of the old row and into the new one, each where it is: nothing slides
@@ -34,11 +33,16 @@ use std::rc::Rc;
 
 type Handler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
+/// An icon's edge, and a logo's.
+const ICON: f32 = 16.;
+const LOGO: f32 = 20.;
+
 /// A row: where it goes and how it reads.
 pub struct SidebarItem {
     id: ElementId,
     title: SharedString,
     icon: Option<SharedString>,
+    logo: bool,
     suffix: Option<SharedString>,
     count: Option<usize>,
     end: Option<AnyElement>,
@@ -56,6 +60,7 @@ impl SidebarItem {
             id: id.into(),
             title: title.into(),
             icon: None,
+            logo: false,
             suffix: None,
             count: None,
             end: None,
@@ -74,6 +79,16 @@ impl SidebarItem {
     /// The icon before its title.
     pub fn icon(mut self, name: impl Into<SharedString>) -> Self {
         self.icon = Some(name.into());
+        self.logo = false;
+        self
+    }
+
+    /// A service's logo in the icon's place, drawn larger (20 points to an
+    /// icon's 16) about the same centre: its lettering needs the room, and
+    /// the titles stay in line.
+    pub fn logo(mut self, name: impl Into<SharedString>) -> Self {
+        self.icon = Some(name.into());
+        self.logo = true;
         self
     }
 
@@ -367,6 +382,7 @@ fn row(
         id,
         title,
         icon: symbol,
+        logo,
         suffix,
         count: waiting,
         end,
@@ -434,7 +450,11 @@ fn row(
         .children(symbol.map(|name| {
             // A dimmed row's icon takes its text's colour, brightening with
             // it under the pointer.
-            let icon = icon(name, 16.).relative();
+            let edge = if logo { LOGO } else { ICON };
+            let icon = icon(name, edge)
+                .relative()
+                .mx(px((ICON - edge) / 2.))
+                .debug_selector(|| format!("{count_id}-icon"));
             if dimmed {
                 icon
             } else {

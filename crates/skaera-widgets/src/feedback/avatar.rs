@@ -1,6 +1,5 @@
-//! Someone's picture in a circle, or their initials on a colour of their
-//! own, as libadwaita's `AdwAvatar`, with a dot in the corner for how they
-//! are: [`Avatar`], [`Presence`].
+//! Someone's picture in a circle, or their initials on a colour of their own,
+//! with a dot in the corner for how they are: [`Avatar`], [`Presence`].
 //!
 //! The picture comes through Skaera's image loader (decoded at the size
 //! shown, in a sandboxed worker for a file); the initials show while it

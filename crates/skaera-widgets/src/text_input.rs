@@ -3,8 +3,8 @@
 //! The core had no text field of its own, only the pieces: an entity
 //! implementing [`EntityInputHandler`] receives typing, input-method
 //! composition and the clipboard through the platform, and an element draws
-//! the text, caret and selection. This puts them together, starting from
-//! Zed's `examples/input.rs`, and behaves as GTK's entries do:
+//! the text, caret and selection. This puts them together, starting from Zed's
+//! `examples/input.rs`, and behaves:
 //!
 //! - **Moving**: by character (grapheme), by word (Ctrl+Left and Right), to
 //!   either end (Home, End, Ctrl+Home, Ctrl+End); Shift with any of these
@@ -41,11 +41,11 @@
 //! ([`TextInput::with_selection`]), and [`TextInput::passive`] draws it
 //! without taking input, as it fades out.
 //!
-//! As GTK's `GtkText`: screen readers hear a text field (a password field
-//! when [`TextInput::secret`]) called by its [`TextInput::label`] (or, for
-//! want of one, its placeholder), with what's typed as its value (dots for
-//! a password) and its placeholder. They can set its text too. It's a Tab
-//! stop where the app gives it one, as its focus handle is its own.
+//! Screen readers hear a text field (a password field when
+//! [`TextInput::secret`]) called by its [`TextInput::label`] (or, for want of
+//! one, its placeholder), with what's typed as its value (dots for a password)
+//! and its placeholder. They can set its text too. It's a Tab stop where the
+//! app gives it one, as its focus handle is its own.
 
 mod rows;
 
@@ -159,8 +159,8 @@ pub enum TextInputEvent {
 pub struct TextInputStyle {
     /// The placeholder's colour; else the text's, at half strength.
     pub placeholder: Option<Hsla>,
-    /// The caret's colour; else the accent ([`crate::Style::accent`]), as
-    /// GNOME's text caret takes it, or the text's without a palette.
+    /// The caret's colour; else the accent ([`crate::Style::accent`]), or the
+    /// text's without a palette.
     pub caret: Option<Hsla>,
     /// The selection's colour; else the palette's ([`crate::Style::text_selection`]),
     /// or a translucent blue without one.

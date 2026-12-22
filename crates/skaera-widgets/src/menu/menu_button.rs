@@ -1,6 +1,6 @@
-//! A button that opens a menu or a popover, as GTK's `GtkMenuButton`: an
-//! icon alone (a header's main menu), or a label with a chevron (a sort
-//! menu). It keeps its fill while what it opens is open.
+//! A button that opens a menu or a popover: an icon alone (a header's main
+//! menu), or a label with a chevron (a sort menu). It keeps its fill while
+//! what it opens is open.
 //!
 //! It keeps whether it's open itself, unless the app says
 //! ([`MenuButton::open`]), when the app keeps it and is told of each
@@ -97,24 +97,21 @@ impl MenuButton {
         }
     }
 
-    /// libadwaita's `.circular` style, as [`Button::circular`], at `size`:
-    /// an icon menu button among other circular buttons (a game's More
-    /// beside its favourite).
+    /// Round, as [`Button::circular`], at `size`: an icon menu button among
+    /// other circular buttons (a game's More beside its favourite).
     pub fn circular(mut self, size: ButtonSize) -> Self {
         self.circular = Some(size);
         self
     }
 
-    /// An icon alone on a round button, its label for screen readers only:
-    /// libadwaita's `open-menu-symbolic` for a main menu.
+    /// An icon alone on a round button, its label for screen readers only.
     pub fn icon(mut self, name: impl Into<SharedString>) -> Self {
         self.icon = Some(name.into());
         self
     }
 
-    /// Something of the app's in the round button in place of an icon, as
-    /// `GtkMenuButton`'s child: a portrait. Give it a `label` too, for
-    /// screen readers.
+    /// Something of the app's in the round button in place of an icon: a
+    /// portrait. Give it a `label` too, for screen readers.
     pub fn child(mut self, child: impl IntoElement) -> Self {
         self.custom = Some(child.into_any_element());
         self
@@ -376,10 +373,9 @@ impl RenderOnce for MenuButton {
     }
 }
 
-/// What opens a popover: the press, as GNOME's menus open (and a native
-/// popup's grab needs a button still down); from the keyboard, Enter or
-/// Space as they're let go. The press that closes an open one never gets
-/// here: the popover takes it.
+/// What opens a popover: the press (a native popup's grab needs a button still
+/// down); from the keyboard, Enter or Space as they're let go. The press that
+/// closes an open one never gets here: the popover takes it.
 ///
 /// The press takes the focus to the button (`focus`), as a press on any
 /// button does, so Escape gives it back there; and goes no further, so

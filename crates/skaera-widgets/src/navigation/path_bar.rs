@@ -1,5 +1,5 @@
 //! A path bar, as Files (Nautilus) has: the folders on the way to the one
-//! shown, in one rounded track. libadwaita has none of its own.
+//! shown, in one rounded track.
 //!
 //! Each folder on the way is a button that opens it; the folder shown,
 //! last, is drawn stronger, and a press on it (or on the track beside the

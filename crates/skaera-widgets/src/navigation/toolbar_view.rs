@@ -1,7 +1,6 @@
-//! A toolbar view, as libadwaita's `AdwToolbarView`: bars along the top
-//! (a [`HeaderBar`](crate::HeaderBar), a search bar) and the foot (a
-//! [`ViewSwitcherBar`](super::ViewSwitcherBar), an action bar) round the
-//! content between them.
+//! A toolbar view: bars along the top (a [`HeaderBar`](crate::HeaderBar), a
+//! search bar) and the foot (a [`ViewSwitcherBar`](super::ViewSwitcherBar), an
+//! action bar) round the content between them.
 //!
 //! Content scrolled under the top bar gives it a soft shadow, and content
 //! running on below the bottom bar casts one up over it, each easing in and
@@ -120,9 +119,9 @@ impl ToolbarView {
     }
 
     /// The shadow over the bottom bars, set by `shadow` in place of
-    /// [`ToolbarView::scroll`]'s. Only ever under a bottom bar, as
-    /// libadwaita's: content running on past the window's own foot casts
-    /// none (it read as a stray shadow with no bar to cast it).
+    /// [`ToolbarView::scroll`]'s. Only ever under a bottom bar: content
+    /// running on past the window's own foot casts none (it read as a stray
+    /// shadow with no bar to cast it).
     pub fn bottom_shadow(mut self, shadow: EdgeShadow) -> Self {
         self.bottom_shadow = Some(shadow);
         self

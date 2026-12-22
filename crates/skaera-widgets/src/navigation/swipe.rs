@@ -1,7 +1,7 @@
-//! Going back and forward between pages with a swipe, as libadwaita's
-//! navigation views take them: [`NavigationView`](super::NavigationView) and
-//! a collapsed [`NavigationSplitView`](super::NavigationSplitView) do once
-//! the app gives them a [`SwipeState`].
+//! Going back and forward between pages with a swipe:
+//! [`NavigationView`](super::NavigationView) and a collapsed
+//! [`NavigationSplitView`](super::NavigationSplitView) do once the app gives
+//! them a [`SwipeState`].
 //!
 //! - Fingers going right take the page with them, uncovering the one it was
 //!   pushed over. Let go past half way, or while still moving, it goes; else
@@ -51,7 +51,7 @@ const SETTLE: f32 = 14.;
 const THERE: f32 = 0.003;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-enum Swipe {
+pub(crate) enum Swipe {
     #[default]
     None,
     /// How far, before it's plain which way.
@@ -63,31 +63,33 @@ enum Swipe {
 
 /// Where a swipe asks the app to go.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Go {
+pub(crate) enum Go {
     Back,
     Forward,
 }
 
+/// A swipe one way or the other, and what it moves coming to rest: a page
+/// here, and a bottom sheet (`crate::dialog`).
 #[derive(Default)]
-struct Motion {
+pub(crate) struct Motion {
     /// How far the fingers have gone, in page widths: right above nought.
-    gone: f32,
+    pub(crate) gone: f32,
     /// Where the page is on its way to, once let go.
-    goal: Option<f32>,
-    swipe: Swipe,
-    last: Option<Instant>,
-    heard: Option<Instant>,
+    pub(crate) goal: Option<f32>,
+    pub(crate) swipe: Swipe,
+    pub(crate) last: Option<Instant>,
+    pub(crate) heard: Option<Instant>,
     /// A finger is on a touchscreen, whose lifting is always told.
     held: bool,
     samples: Vec<(Instant, f32)>,
     /// The page's width, as last drawn.
-    extent: f32,
-    back: bool,
+    pub(crate) extent: f32,
+    pub(crate) back: bool,
     forward: bool,
     /// The page forward comes with the fingers, rather than being pulled for.
     follows: bool,
-    animate: bool,
-    ticking: bool,
+    pub(crate) animate: bool,
+    pub(crate) ticking: bool,
     /// The page shown when last drawn.
     tag: Option<SharedString>,
     /// Gone to by a swipe, so the page shown next is in its place already.
@@ -96,7 +98,7 @@ struct Motion {
 
 impl Motion {
     /// How far right the page is drawn, of its width.
-    fn offset(&self) -> f32 {
+    pub(crate) fn offset(&self) -> f32 {
         if self.gone >= 0. {
             self.gone.min(1.)
         } else if self.follows {
@@ -106,14 +108,14 @@ impl Motion {
         }
     }
 
-    fn paused(&self, now: Instant) -> bool {
+    pub(crate) fn paused(&self, now: Instant) -> bool {
         let still = |heard| now.saturating_duration_since(heard) > PAUSE;
         !self.held && self.heard.is_none_or(still)
     }
 
     /// A finger went down on a touchscreen: whether it caught a page still
     /// moving, which then stays with it.
-    fn touched(&mut self, now: Instant) -> bool {
+    pub(crate) fn touched(&mut self, now: Instant) -> bool {
         let caught = self.goal.take().is_some();
         self.swipe = if caught { Swipe::Ours } else { Swipe::None };
         self.held = true;
@@ -123,7 +125,7 @@ impl Motion {
     }
 
     /// Fingers moving by `delta`: whether it's taken.
-    fn swiped(&mut self, delta: Point<f32>, now: Instant) -> bool {
+    pub(crate) fn swiped(&mut self, delta: Point<f32>, now: Instant) -> bool {
         if self.paused(now) {
             self.swipe = Swipe::None;
         }
@@ -164,7 +166,7 @@ impl Motion {
 
     /// The fingers lifted: whether the swipe was taken, and where it goes at
     /// once.
-    fn lifted(&mut self, now: Instant) -> (bool, Option<Go>) {
+    pub(crate) fn lifted(&mut self, now: Instant) -> (bool, Option<Go>) {
         let ours = std::mem::take(&mut self.swipe) == Swipe::Ours;
         self.held = false;
         self.heard = None;
@@ -217,7 +219,7 @@ impl Motion {
     }
 
     /// On to `now`: where to go, having arrived.
-    fn step(&mut self, now: Instant) -> Option<Go> {
+    pub(crate) fn step(&mut self, now: Instant) -> Option<Go> {
         if self.swipe == Swipe::Ours && self.paused(now) {
             return self.lifted(now).1;
         }
@@ -239,7 +241,7 @@ impl Motion {
         None
     }
 
-    fn moving(&self) -> bool {
+    pub(crate) fn moving(&self) -> bool {
         self.goal.is_some() || self.swipe == Swipe::Ours
     }
 }

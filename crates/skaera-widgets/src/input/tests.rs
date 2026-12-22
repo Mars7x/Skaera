@@ -617,6 +617,32 @@ fn checks_and_radios_say_how_they_stand(cx: &mut TestAppContext) {
     });
 }
 
+/// In a sidebar sliding out, which moves as it was first drawn, ticks that
+/// faded in were missing until it stopped.
+#[skaera::test]
+fn a_tick_is_there_when_first_drawn_and_fades_in_when_ticked(cx: &mut TestAppContext) {
+    struct Ticks(CheckState);
+    impl Render for Ticks {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let style = cx.global::<Style>().clone();
+            CheckButton::new("tick", self.0).label("Home").build(&style, cx)
+        }
+    }
+    style(cx, true);
+    let before = crate::motion::frames_requested();
+    let (view, window) = cx.add_window_view(|_, _| Ticks(CheckState::Checked));
+    window.run_until_parked();
+    assert_eq!(crate::motion::frames_requested(), before, "simply ticked");
+    for state in [CheckState::Unchecked, CheckState::Checked] {
+        view.update(window, |view, cx| {
+            view.0 = state;
+            cx.notify();
+        });
+        window.run_until_parked();
+    }
+    assert!(crate::motion::frames_requested() > before, "ticked, it fades in");
+}
+
 #[skaera::test]
 fn the_keyboard_toggles_checks_and_moves_between_radios(cx: &mut TestAppContext) {
     let (view, window) = form(cx, 600., false);

@@ -1,13 +1,13 @@
-//! The overlay scrollbar a [`crate::ScrolledWindow`] lays over its content,
-//! as GTK's overlay scrollbars: it takes no room.
+//! The overlay scrollbar a [`crate::ScrolledWindow`] lays over its content: it
+//! takes no room.
 //!
 //! A thin thumb shows while its area scrolls and fades after a moment's
-//! stillness. Under the pointer, or while dragged, it widens and a faint
-//! track shows behind it; when the pointer leaves, it lingers before it
-//! fades, as GNOME's do. Dragging the thumb scrolls; a press on the track
-//! glides the thumb to where it was made, and drags on from there while
-//! the button is down. Nothing shows when everything fits. With
-//! animations off, it comes, widens and goes at once.
+//! stillness. Under the pointer, or while dragged, it widens and a faint track
+//! shows behind it; when the pointer leaves, it lingers before it fades.
+//! Dragging the thumb scrolls; a press on the track glides the thumb to where
+//! it was made, and drags on from there while the button is down. Nothing
+//! shows when everything fits. With animations off, it comes, widens and goes
+//! at once.
 //!
 //! Merged from Skiff's `scrollbar.rs` and Aera's `scrollbar.rs` and
 //! `SmoothScroll::scrollbar`. What it scrolls is anything [`Scrolled`]:
@@ -19,7 +19,7 @@
 //! itself, and the keyboard scrolls by moving through what's in it.
 
 use crate::motion::{self, Fade};
-use crate::style::Style;
+use crate::style::{Style, radius};
 use skaera::prelude::*;
 use skaera::{
     BorderStyle, Bounds, Div, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
@@ -31,7 +31,7 @@ use std::time::{Duration, Instant};
 
 /// How long the bar shows after scrolling, before it fades.
 pub const ACTIVE: Duration = Duration::from_millis(800);
-/// How long it stays after the pointer leaves it, as GNOME's linger.
+/// How long it stays after the pointer leaves it.
 pub const LINGER: Duration = Duration::from_millis(1500);
 /// The thumb's opacity (of the text colour) while scrolling, and while
 /// pointed at or dragged.
@@ -42,15 +42,18 @@ pub const TRACK_OPACITY: f32 = 0.08;
 /// The thumb while it's thin: 4 points wide, 4 in from the area's edge.
 pub const THIN: f32 = 4.;
 pub const THIN_INSET: f32 = 4.;
-/// The thumb under the pointer: 8 points wide, 2 in from the edge.
+/// The thumb under the pointer: 8 points wide, as far in from the edge as
+/// the thin one.
 pub const WIDE: f32 = 8.;
-pub const WIDE_INSET: f32 = 2.;
+pub const WIDE_INSET: f32 = THIN_INSET;
 /// The strip along the edge that takes the pointer: the thin thumb with
 /// its inset either side, so a press just beside it reaches what's
 /// beneath (wider, it covered the edge of Aera's tiles).
 pub const HIT_WIDTH: f32 = THIN + 2. * THIN_INSET;
-/// The track stops this far short of the area's top and bottom.
-pub const TRACK_INSET: f32 = 12.;
+/// The track stops this far short of the area's top and bottom: where a
+/// window's corner starts to curve, so scrolled to the end, the thumb's round
+/// foot sits the same distance in from the corner as from the edge.
+pub const TRACK_INSET: f32 = radius::SURFACE - WIDE_INSET;
 /// The shortest the thumb gets.
 pub const MIN_THUMB: f32 = 40.;
 
@@ -349,7 +352,7 @@ impl ScrollBar {
                 .on_hover(move |inside: &bool, window, _| {
                     let mut bar = hover.borrow_mut();
                     bar.hovered = *inside;
-                    // Left, it lingers before it fades, as GNOME's do.
+                    // Left, it lingers before it fades.
                     if !inside {
                         bar.active_until = Some(motion::now() + LINGER);
                     }
@@ -555,12 +558,21 @@ mod tests {
     }
 
     #[test]
+    fn the_thumbs_foot_shares_its_centre_with_the_windows_corner() {
+        // How far in from the edges the middle of the thumb's round end is.
+        let (across, up) = (WIDE_INSET + WIDE / 2., TRACK_INSET + WIDE / 2.);
+        assert_eq!(up, radius::SURFACE);
+        // So it clears the curve by what it clears the edge by.
+        assert!(radius::SURFACE - (radius::SURFACE - across) - WIDE / 2. >= WIDE_INSET);
+    }
+
+    #[test]
     fn geometry_handles_short_content_and_endpoints() {
         assert!(Geometry::new(500., 0., 0.).is_none());
         assert!(Geometry::new(30., 100., 0.).is_none());
         let g = Geometry::new(500., 1500., -1500.).unwrap();
         assert_eq!(g.top, g.travel);
-        assert_eq!(g.thumb, 119.);
+        assert_eq!(g.thumb, 117.);
         assert_eq!(g.dragged_offset(0., g.travel), -1500.);
         assert_eq!(g.dragged_offset(-1500., -g.travel), 0.);
         assert_eq!(g.dragged_offset(0., -500.), 0.);

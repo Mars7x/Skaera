@@ -12,7 +12,7 @@ repository is now `Mars7x/Skaera`, with a capital S.
   no longer has one soft edge. A box being zoomed still moves smoothly.
 - **Shadows:** a box shadow's blur is CSS's blur radius. Before, shadows
   spread twice as far as written. The popover shadow (also under tooltips
-  and a slider's value bubble) is now libadwaita's.
+  and a slider's value bubble) is softer to match.
 - **Pictures an app makes:** `SharedImage` draws an image another Vulkan
   device in the same process writes, and `MappedImagePool` lets an app
   write pixels straight into GPU memory, both in SDR or HDR
@@ -45,6 +45,8 @@ repository is now `Mars7x/Skaera`, with a capital S.
 
 ### Widgets
 
+- **`GNOME_ACCENTS` is `SYSTEM_ACCENTS`** now. The GNOME Shell extension that
+  coloured the desktop's accents is gone.
 - **Several lines of text:** `TextInput::lines(3..=8)` wraps, grows with what's
   typed and then scrolls. `Entry` and `EntryRow` hold one as they do a single
   line. Enter starts a line; Ctrl+Enter submits.
@@ -55,6 +57,28 @@ repository is now `Mars7x/Skaera`, with a capital S.
   buttons a step lighter on them (`Style::raised`). Draw what you put in one
   with `dialog::content_palette`; drawn for the page, its buttons are too
   dark to see there.
+- **Sheets close with a swipe:** a dialog drawn as a bottom sheet follows
+  fingers going down, on a touchpad or a touchscreen, and closes when let go
+  of past half way or still moving. What's in it scrolls first. An app need
+  do nothing beyond `on_close`. `Window::scrolled` tells a wheel listener
+  whether something inside had room to scroll.
+- **`ViewSwitcherBar`:** its tabs are taller, with room round the icon and
+  label, and a `PreferencesDialog`'s along a sheet's foot match them. A tab with a count keeps its label; the count goes beside its icon.
+- **Skaera Icons:** the shared set grows from 27 to 99, so apps no longer
+  keep their own, and all of it is redrawn at one weight: 1.5-point lines
+  with round ends, placed to fill whole pixels at 2×. `SidebarItem::logo` draws a
+  service's logo larger than an icon.
+- **Checks** ticked when they're first drawn are simply ticked, rather than
+  fading in: in a sidebar sliding out they were empty until it stopped.
+- **`WeekView`:** the line down each day's left is whole beside its events.
+- **Scroll bars** keep clear of the window's rounded corners, and stay 4
+  points from the edge when they widen.
+- **The main menu's icon** (`open-menu`) is three thicker, square bars.
+- **Pictures:** `fade_after` says how long one has to take to load for
+  `fade_in` to fade it in. With none, every picture that wasn't there at
+  first fades in, for a page full of them.
+- **Sheets come to rest** as they open, rather than jumping the last few
+  dozen points at the end.
 - **Tooltips** no longer stay up over a button that was clicked or tapped.
 - **`text_fade`:** text too long for its line fades out at the edge
   (`TextOverflow::Fade`), letters and all, whatever is behind it.

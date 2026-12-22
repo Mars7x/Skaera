@@ -4,10 +4,10 @@
 //! in rows, a link, spin buttons and a spin row, a scale with marks, an
 //! expander row with a switch, and circular buttons.
 //!
-//! Narrow the window to a phone's width: fields and the scale take the
-//! width they're given, rows keep their controls at their end. Tab goes
-//! everywhere, with the focus ring. Turn off animations in GNOME's
-//! settings and the search bar and expander open and close at once.
+//! Narrow the window to a phone's width: fields and the scale take the width
+//! they're given, rows keep their controls at their end. Tab goes everywhere,
+//! with the focus ring. Turn off animations in the desktop's settings and the
+//! search bar and expander open and close at once.
 //!
 //! `cargo run -p skaera-examples --example inputs`
 

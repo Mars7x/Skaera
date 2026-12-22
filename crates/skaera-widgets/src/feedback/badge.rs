@@ -1,6 +1,5 @@
-//! Small pills beside text: a [`Badge`] with a count (libadwaita's
-//! `.pill`), and a [`Tag`] with a word or two (a sale, a file type, a
-//! state), tinted by what it sorts.
+//! Small pills beside text: a [`Badge`] with a count, and a [`Tag`] with a
+//! word or two (a sale, a file type, a state), tinted by what it sorts.
 //!
 //! Both sit beside text, never over a game's cover. A file's type can sit
 //! on its picture ([`Tag::over_picture`]), drawn to read there. Neither takes the keyboard. Given an id, each is a
@@ -22,9 +21,8 @@ pub const TAG_HEIGHT: f32 = 22.;
 /// The most a badge counts to; more shows as "99+".
 pub const MOST: usize = 99;
 
-/// A count in a neutral pill, as libadwaita's `.pill`: what waits behind a
-/// tab or a sidebar row. Neutral, never the accent: the count says it, not
-/// its colour.
+/// A count in a neutral pill: what waits behind a tab or a sidebar row.
+/// Neutral, never the accent: the count says it, not its colour.
 #[derive(IntoElement)]
 pub struct Badge {
     count: usize,
@@ -180,8 +178,8 @@ pub fn accent_text(style: &Style) -> Hsla {
     colour
 }
 
-/// A word or two in a tinted pill, as libadwaita's `.tag`: a sale ("-40%")
-/// beside a price, a file's type ("PDF"), a state ("Installed").
+/// A word or two in a tinted pill: a sale ("-40%") beside a price, a file's
+/// type ("PDF"), a state ("Installed").
 #[derive(IntoElement)]
 pub struct Tag {
     text: SharedString,

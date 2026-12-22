@@ -1,5 +1,5 @@
-//! A slider, GTK's `GtkScale`, drawn as a fat pill with no knob: the
-//! accent fills it as far as its value, and the fill is the value.
+//! A slider, drawn as a fat pill with no knob: the accent fills it as far as
+//! its value, and the fill is the value.
 //!
 //! A press on the track sets the value there, and a drag carries on
 //! setting it, with the value in a small bubble over the fill's end while

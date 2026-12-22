@@ -3,9 +3,7 @@
 `skaera-widgets` is Skaera's widget set. Apps reach it as
 `skaera::widgets`. Skiff, Aera and Luma are built from it.
 
-Each widget is named after its libadwaita or GTK counterpart and behaves
-like it, drawn in Skaera's own look. Every widget can be used with a
-screen reader and from the keyboard. [hig.md](hig.md) says how to use them
+Every widget can be used with a screen reader and from the keyboard. [hig.md](hig.md) says how to use them
 to design an app; this page says what each one is and does.
 
 ## Getting started
@@ -22,7 +20,7 @@ Application::new()
     });
 ```
 
-- `icons::Assets` serves the shared icons. An app with icons of its own
+- `icons::Assets` serves Skaera Icons, the shared set. An app with icons of its own
   serves them from its own asset source and hands any name it doesn't know
   to `icons::Assets`.
 - `init` registers the Inter typeface, reads the desktop's settings
@@ -135,7 +133,7 @@ content.
   `divider` adds one where both sides share a colour, such as over art.
 - It's never a floating card, and never a panel over the content on a
   dimmed layer.
-- The two panes' header bars share the window buttons: GNOME's start
+- The two panes' header bars share the window buttons: the start
   buttons go in the sidebar's header, its end buttons in the content's.
 - **Collapsed** (below the breakpoint) the view becomes two pages.
   A `NavigationSplitView` starts on the sidebar, full screen; choosing in
@@ -181,14 +179,15 @@ Tabs choosing which of a few views a page shows.
 
 Each tab is an icon and a label in a pill. The tab shown is filled in
 place: the fill fades in where it is, and nothing slides between tabs. A
-count shows as a neutral `Badge` after the label.
+count shows as a neutral `Badge` after the label, or beside the icon where
+the label is under it.
 
 ### Sidebar
 
 Sections of rows under headings (`Sidebar`, `SidebarSection`,
 `SidebarItem`).
 
-- Each row has an icon, a title, and at its end a note (`suffix`), a
+- Each row has an icon (or a service's `logo`, drawn larger), a title, and at its end a note (`suffix`), a
   count (`count`, a neutral `Badge`), or something of the app's (`end`).
 - The chosen row is filled grey. The fill fades from row to row; it
   doesn't slide or spring.
@@ -228,15 +227,15 @@ days over a timetable.
 
 - **`Clamp`**: a centred column at most `maximum_size` wide (600 points).
   Given its room (`within`), it narrows its margins from
-  `tightening_threshold` (400), as libadwaita's does.
+  `tightening_threshold` (400).
 - **`PathBar`**: the folders on the way to the one shown, in one rounded
-  track, as in GNOME Files. Pressing a folder opens it (`on_activate`).
+  track. Pressing a folder opens it (`on_activate`).
   Pressing the folder shown or the empty track, or Ctrl+L, asks for the
   location field (`on_edit`); the app makes it and hands it back
   (`editing`). A folder a drag would drop into shows an accent ring
   (`drop_target`). A long path keeps its end in view and fades out where
   it's cut.
-- **`ActionBar`**: GTK's action bar, drawn as a floating pill with a soft
+- **`ActionBar`**: actions on what's chosen, in a floating pill with a soft
   shadow, holding the actions for what's selected (Aera's Copy, Cut and
   Trash). The app places it near the window's foot and times its coming
   and going.
@@ -248,7 +247,7 @@ The `menus` example has each one.
 
 ### The menu model
 
-`Menu` and `MenuItem` describe a menu, as GTK's `GMenu` does.
+`Menu` and `MenuItem` describe a menu.
 
 - An item can have an icon, a shortcut, a short `detail` beside its label,
   and a `subtitle`: a second line saying what it does ("Steam deletes its
@@ -287,7 +286,7 @@ window's edge. Use it for context menus.
   it. Where it can't open (in a test, or with no such input), it fails and
   the app draws the menu in the window instead.
 - It's as tall as the level shown, and resizes when a submenu opens.
-- It's always solid, and appears and goes at once, as GNOME's menus do.
+- It's always solid, and appears and goes at once.
 - `MenuPopup::find` gives the open one, for an app or test to close
   (`dismiss`) or choose in (`choose`).
 
@@ -327,7 +326,7 @@ open, `held(true)` lets presses on the menu through without closing the card.
 - at least 8 points from the window's edge (`MARGIN`).
 
 At a phone's width a popover narrows to fit. It never becomes a bottom
-sheet, as libadwaita's popovers don't.
+sheet.
 
 ### Behaviour
 
@@ -363,7 +362,7 @@ What says how things stand, and who someone is, in
   which doesn't take the focus. A failure stays until it's closed.
 - **`Tooltip`**: a small label just below its widget (6 points away), never
   over the pointer. It shows after the pointer rests 500 ms
-  (`tooltip::DELAY`, GTK's delay), at once when another tooltip has just
+  (`tooltip::DELAY`), at once when another tooltip has just
   shown, and at once on keyboard focus. A press on the widget, or Escape,
   hides it until the pointer and focus leave. `Button::tooltip` gives an
   icon button one; `Tooltip::attach` works on any element with an id. Use
@@ -423,7 +422,7 @@ example has each one and narrows to a phone's width.
 - A password entry's eye shows the password (`TextInput::set_revealed`).
   It still can't be copied.
 
-`TextInput` itself is one line of text, behaving as GTK's entries do:
+`TextInput` itself is one line of text:
 moving and selecting by character and word, the clipboard and middle-click
 paste, undo and redo, input methods, a password mode, and a caret that
 blinks as the desktop sets it. It draws only its line; an entry frames it.
@@ -448,8 +447,8 @@ helpers to its keys:
   inside the field.
 - `search::escape`: Escape empties the field, then says to close.
 
-`SearchDelay` waits for a 150 ms pause in typing before a search runs, as
-GTK's `search-delay` does. Emptying the field reports at once.
+`SearchDelay` waits for a 150 ms pause in typing before a search runs.
+Emptying the field reports at once.
 
 ### Checks and radios
 
@@ -531,8 +530,8 @@ covers in a page that scrolls as a whole, and drag and drop.
   then a Tab stop that the arrows, Page Up and Page Down, Space, Home and
   End scroll.
 - **`ScrollBar`**: 4 points thin while its area scrolls, fading soon after.
-  Under the pointer or dragged it widens to 8 points over a faint track,
-  as GNOME's does. It takes no room, and doesn't show when everything
+  Under the pointer or dragged it widens to 8 points over a faint track.
+  It takes no room, and doesn't show when everything
   fits. It can follow anything `Scrolled`, including something scrolled
   elsewhere that reports its position (Skiff's store web view).
 
@@ -602,7 +601,7 @@ and `ExternalPaths`:
 - `DropZone` makes a whole view a target, with a dashed accent edge.
 - `landing` and `gather` animate the dragged items flying into place.
 - Spring-loaded folders (`collections::spring`): a drag resting on a
-  folder opens it, as in GNOME Files. `spring_fill` draws the countdown;
+  folder opens it. `spring_fill` draws the countdown;
   the app times it.
 
 ## Calendars
@@ -675,8 +674,7 @@ The `dialogs` example has a form, a destructive alert, a file conflict and
 the shortcuts dialog, and narrows to a phone's width.
 
 - **`Dialog`**: a card over the window, which is dimmed by a `Scrim`.
-  Given a `title` it has a header bar of its own, as libadwaita's dialogs
-  do: the title in the middle, and either a form's Cancel (`cancel`) at
+  Given a `title` it has a header bar of its own: the title in the middle, and either a form's Cancel (`cancel`) at
   the start and its action (`action`) at the end, a close button
   (`close_button`), or what the app puts there (`header_start`,
   `header_end`). The action stays faded until `action_enabled`, with a
@@ -687,7 +685,9 @@ the shortcuts dialog, and narrows to a phone's width.
   header when that's taller than the window.
 - **Bottom sheets**: at a phone's width (`Layout::Phone`) a dialog becomes
   a sheet across the window, rising from its foot with a handle on top.
-  `sheet(bool)` overrides this.
+  `sheet(bool)` overrides this. A swipe down pulls it with the fingers and
+  closes it (`on_close`), once what's in it has nothing left to scroll up;
+  let go of early, it comes back.
 - **`AlertDialog`**: asks a question. An optional icon, a heading and what
   it means, then the answers sharing the width along its foot (stacked on
   a phone). It can also compare two files side by side (`compare`, each a
@@ -809,8 +809,8 @@ can show its hover state. The `controls` example wires all of this up.
 
 ### The pointer
 
-The pointer stays an arrow over buttons, rows, sliders and checks, as in
-GNOME's apps. Only links (`LinkButton`) show the hand. Text fields show
+The pointer stays an arrow over buttons, rows, sliders and checks.
+Only links (`LinkButton`) show the hand. Text fields show
 the text beam, and the window's edge the resize arrows.
 
 ## The desktop's settings
@@ -849,104 +849,104 @@ is something the keyboard focus can rest on.
 
 ### Buttons and choices
 
-| Widget | GNOME counterpart | Screen readers hear | Keys |
-| --- | --- | --- | --- |
-| `Button` | `GtkButton`, `GtkToggleButton` | A button named by its label (an icon button by its `label`). With `chosen`, a toggle button, pressed or not. With `popup`, that it opens a menu or dialog, and whether that's open. Busy while its spinner turns. With `progress`, how far its work has got (0 to 100). | A Tab stop unless disabled, `spoken_for` or `tab_stop(false)`. Enter and Space press it. |
-| `Switch` | `GtkSwitch` | A switch named by its `label`, on or off. Without `on_toggle` it's drawn for a row that speaks for it. | A Tab stop with `on_toggle`. Enter and Space turn it over. |
-| `ToggleGroup`, `Toggle` | `AdwToggleGroup` | A radio group named by its `label`, of radio buttons, each saying whether it's active and its place in the group. | Each toggle is a Tab stop. With `on_activate`, Left and Right move to the next toggle and make it active; past either end, and with Up and Down, the arrow goes on to what's beside the group. Home and End go to the first and last. Enter and Space activate the focused one. |
-| `CheckButton` | `GtkCheckButton` | A check box (or radio button, with `radio`) named by its label: checked, unchecked or mixed; a radio with its place in its group. | A Tab stop (a disabled radio in a group stays one). Space and Enter toggle a check or choose a radio. On a radio, the arrows move along its group; past either end they go on to what's beside it. |
-| `CheckRow`, `RadioRow` | `AdwActionRow` with a check before the title | A check box or radio button named by its title, its subtitle as its description. | The row is a Tab stop. Space and Enter toggle or choose it. On a radio row, the arrows move along its group, as on `CheckButton`. |
-| `LinkButton` | `GtkLinkButton` | A link named by its words, its address as its value. | A Tab stop. Enter and Space open it. |
-| `MenuButton` | `GtkMenuButton` | A button that opens a menu (or a dialog, for a popover), and whether it's open. | A Tab stop. Enter and Space open it, its first item (in a radio menu, the chosen one) taking the focus. Escape closes it and gives the focus back. |
-| `SplitButton` | `AdwSplitButton` | Two buttons: the action, named by its label, and the arrow, named by `menu_label`, that opens a menu. | Each half is a Tab stop that Enter and Space press. |
-| `window::round_button`, `window_button`, `close_button` | `GtkWindowControls` | A button named for what it does (Minimize, Maximize or Restore, Close). | A Tab stop. Enter and Space press it. |
+| Widget | Screen readers hear | Keys |
+| --- | --- | --- |
+| `Button` | A button named by its label (an icon button by its `label`). With `chosen`, a toggle button, pressed or not. With `popup`, that it opens a menu or dialog, and whether that's open. Busy while its spinner turns. With `progress`, how far its work has got (0 to 100). | A Tab stop unless disabled, `spoken_for` or `tab_stop(false)`. Enter and Space press it. |
+| `Switch` | A switch named by its `label`, on or off. Without `on_toggle` it's drawn for a row that speaks for it. | A Tab stop with `on_toggle`. Enter and Space turn it over. |
+| `ToggleGroup`, `Toggle` | A radio group named by its `label`, of radio buttons, each saying whether it's active and its place in the group. | Each toggle is a Tab stop. With `on_activate`, Left and Right move to the next toggle and make it active; past either end, and with Up and Down, the arrow goes on to what's beside the group. Home and End go to the first and last. Enter and Space activate the focused one. |
+| `CheckButton` | A check box (or radio button, with `radio`) named by its label: checked, unchecked or mixed; a radio with its place in its group. | A Tab stop (a disabled radio in a group stays one). Space and Enter toggle a check or choose a radio. On a radio, the arrows move along its group; past either end they go on to what's beside it. |
+| `CheckRow`, `RadioRow` | A check box or radio button named by its title, its subtitle as its description. | The row is a Tab stop. Space and Enter toggle or choose it. On a radio row, the arrows move along its group, as on `CheckButton`. |
+| `LinkButton` | A link named by its words, its address as its value. | A Tab stop. Enter and Space open it. |
+| `MenuButton` | A button that opens a menu (or a dialog, for a popover), and whether it's open. | A Tab stop. Enter and Space open it, its first item (in a radio menu, the chosen one) taking the focus. Escape closes it and gives the focus back. |
+| `SplitButton` | Two buttons: the action, named by its label, and the arrow, named by `menu_label`, that opens a menu. | Each half is a Tab stop that Enter and Space press. |
+| `window::round_button`, `window_button`, `close_button` | A button named for what it does (Minimize, Maximize or Restore, Close). | A Tab stop. Enter and Space press it. |
 
 ### Text and numbers
 
-| Widget | GNOME counterpart | Screen readers hear | Keys |
-| --- | --- | --- | --- |
-| `TextInput` | `GtkText` | A text field (a password field when `secret`) named by its `label`, or its placeholder. Its text, caret and selection, so a screen reader can follow the caret and read by character and word. Screen readers can set its text and move its caret. | GTK's entry keys: moving and selecting by character and word, Home and End, deleting by word, the clipboard, undo and redo. Enter and Escape are reported as events. With `lines`, Up and Down go by row, Enter starts a line and Ctrl+Enter is reported. |
-| `Entry` | `GtkEntry` | A text field named by its `label` (or placeholder), its error as its description, invalid while it has one. | A Tab stop unless disabled, with `TextInput`'s keys. A press anywhere on the pill focuses it. |
-| `PasswordEntry` | `GtkPasswordEntry` | A password field (dots, even while shown), "Caps Lock is on" as its description while it warns. The eye is a toggle button, "Show password". | As `Entry`. The eye isn't a Tab stop, as GTK's isn't. |
-| `SearchEntry`, `SearchBar` | `GtkSearchEntry`, `GtkSearchBar` | A search field named by its placeholder, its status ("2 games") as its description, and a "Clear search" button while it holds text. | The field is a Tab stop. Ctrl+F, typing and Escape work as in [Search](#search). After emptying, Ctrl+Z brings the text back. |
-| `SpinButton`, `SpinRow` | `GtkSpinButton`, `AdwSpinRow` | A spin button with its number, limits, step and page, and the number in words ("20 MB/s") as its value. Its minus and plus are buttons, "Decrease" and "Increase". | The pill is a Tab stop. Up and Down step, Page Up and Page Down jump a page, Home and End go to the limits. Typing digits enters a number; Enter, Tab or leaving sets it; Escape leaves it. The wheel steps it once it has the focus. |
-| `Scale` | `GtkScale` | A slider with its number, limits, step and page, the number in words ("62%") as its value. | A Tab stop. Left and Down step down, Right and Up step up, Page Up and Page Down jump a page, Home and End go to the limits. |
+| Widget | Screen readers hear | Keys |
+| --- | --- | --- |
+| `TextInput` | A text field (a password field when `secret`) named by its `label`, or its placeholder. Its text, caret and selection, so a screen reader can follow the caret and read by character and word. Screen readers can set its text and move its caret. | Moving and selecting by character and word, Home and End, deleting by word, the clipboard, undo and redo. Enter and Escape are reported as events. With `lines`, Up and Down go by row, Enter starts a line and Ctrl+Enter is reported. |
+| `Entry` | A text field named by its `label` (or placeholder), its error as its description, invalid while it has one. | A Tab stop unless disabled, with `TextInput`'s keys. A press anywhere on the pill focuses it. |
+| `PasswordEntry` | A password field (dots, even while shown), "Caps Lock is on" as its description while it warns. The eye is a toggle button, "Show password". | As `Entry`. The eye isn't a Tab stop. |
+| `SearchEntry`, `SearchBar` | A search field named by its placeholder, its status ("2 games") as its description, and a "Clear search" button while it holds text. | The field is a Tab stop. Ctrl+F, typing and Escape work as in [Search](#search). After emptying, Ctrl+Z brings the text back. |
+| `SpinButton`, `SpinRow` | A spin button with its number, limits, step and page, and the number in words ("20 MB/s") as its value. Its minus and plus are buttons, "Decrease" and "Increase". | The pill is a Tab stop. Up and Down step, Page Up and Page Down jump a page, Home and End go to the limits. Typing digits enters a number; Enter, Tab or leaving sets it; Escape leaves it. The wheel steps it once it has the focus. |
+| `Scale` | A slider with its number, limits, step and page, the number in words ("62%") as its value. | A Tab stop. Left and Down step down, Right and Up step up, Page Up and Page Down jump a page, Home and End go to the limits. |
 
 ### Rows and settings
 
-| Widget | GNOME counterpart | Screen readers hear | Keys |
-| --- | --- | --- | --- |
-| `PreferencesGroup` | `AdwPreferencesGroup` | A list named by its heading, which is a level 2 heading too. | None of its own. |
-| `PreferencesPage` | `AdwPreferencesPage` | Its groups. | Its groups'. |
-| `ActionRow` | `AdwActionRow` | Named by its title, its subtitle as its description. With `on_click` a button, otherwise a list item. Selected when it is. | With `on_click`, a Tab stop that Enter and Space press. |
-| `SwitchRow` | `AdwSwitchRow` | A switch named by its title, on or off. | A Tab stop with `on_toggle`. Enter and Space turn it over. |
-| `ComboRow` | `AdwComboRow` | A combo box named by its title, its value what's chosen, and whether its menu is open. | A Tab stop with `on_open`. Enter and Space open the menu. |
-| `EntryRow`, `PasswordEntryRow` | `AdwEntryRow`, `AdwPasswordEntryRow` | A group named by its title round its field, which is named so too, its error (or the Caps Lock warning) as its description. | The field is a Tab stop, with `TextInput`'s keys. |
-| `ButtonRow` | An `AdwActionRow` with a button at its end | A list item named by its title. Its button says which row it's on. | The button's. |
-| `ExpanderRow` | `AdwExpanderRow` | Its header is a button saying whether it's expanded; its switch is a switch. Its rows while open. | The header and the switch are Tab stops. Enter and Space open and close it, or turn the switch over. |
-| `ColourRow` | None; GTK's `GtkColorDialogButton` opens a dialog instead | A radio group named by its title, of radio buttons named by each colour, the last "A colour of your own". The sliders, open, are sliders. | Each swatch is a Tab stop. Enter and Space choose it. |
-| `ProgressRow` | An `AdwActionRow` with a `GtkProgressBar` | A list item (a button with `on_activate`) holding a progress indicator: how far (0 to 100), "Paused" or "Failed". | With `on_activate`, a Tab stop. Its icon actions are Tab stops with tooltips. |
-| `Footnote` | None | Its link is the app's element. | The link's. |
+| Widget | Screen readers hear | Keys |
+| --- | --- | --- |
+| `PreferencesGroup` | A list named by its heading, which is a level 2 heading too. | None of its own. |
+| `PreferencesPage` | Its groups. | Its groups'. |
+| `ActionRow` | Named by its title, its subtitle as its description. With `on_click` a button, otherwise a list item. Selected when it is. | With `on_click`, a Tab stop that Enter and Space press. |
+| `SwitchRow` | A switch named by its title, on or off. | A Tab stop with `on_toggle`. Enter and Space turn it over. |
+| `ComboRow` | A combo box named by its title, its value what's chosen, and whether its menu is open. | A Tab stop with `on_open`. Enter and Space open the menu. |
+| `EntryRow`, `PasswordEntryRow` | A group named by its title round its field, which is named so too, its error (or the Caps Lock warning) as its description. | The field is a Tab stop, with `TextInput`'s keys. |
+| `ButtonRow` | A list item named by its title. Its button says which row it's on. | The button's. |
+| `ExpanderRow` | Its header is a button saying whether it's expanded; its switch is a switch. Its rows while open. | The header and the switch are Tab stops. Enter and Space open and close it, or turn the switch over. |
+| `ColourRow` | A radio group named by its title, of radio buttons named by each colour, the last "A colour of your own". The sliders, open, are sliders. | Each swatch is a Tab stop. Enter and Space choose it. |
+| `ProgressRow` | A list item (a button with `on_activate`) holding a progress indicator: how far (0 to 100), "Paused" or "Failed". | With `on_activate`, a Tab stop. Its icon actions are Tab stops with tooltips. |
+| `Footnote` | Its link is the app's element. | The link's. |
 
 ### Window and navigation
 
-| Widget | GNOME counterpart | Screen readers hear | Keys |
-| --- | --- | --- | --- |
-| `HeaderBar` | `AdwHeaderBar` | A title bar holding its content and the window buttons. | The window buttons are Tab stops. A drag anywhere on it moves the window, a double click does what GNOME is set to do, and a right click shows the window menu. |
-| `ToolbarView` | `AdwToolbarView` | Its bars and content, top to bottom. | Its bars and content are each a focus section. |
-| `NavigationView`, `NavigationPage` | `AdwNavigationView` | The page's title as a level 1 heading, and Back as a button. | Back is a Tab stop. Alt+Left, the mouse's back button and Escape go back (Escape with `pop_on_escape`, and not while a text field has the focus). Alt+Right and the forward button go forward where the app has `on_forward`. |
-| `NavigationSplitView` | `AdwNavigationSplitView` | The sidebar's page, then the content's. Collapsed, the page shown, with a Back button. | Collapsed, as `NavigationView`: going back returns to the sidebar. |
-| `OverlaySplitView` | `AdwOverlaySplitView` | As `NavigationSplitView`. | Collapsed, going back hides the sidebar. |
-| `ViewSwitcher`, `ViewSwitcherBar`, `InlineViewSwitcher` | `AdwViewSwitcher` and its bar and inline forms | A tab list of tabs, each saying whether it's shown, its place, and its count as its description. | Each tab is a Tab stop. With `on_activate`, Left and Right move to the next tab and show it (skipping disabled ones); past either end they go on to what's beside the tabs. Home and End go to the first and last. Enter and Space show the focused tab. |
-| `Sidebar` | `AdwSidebar` | A navigation landmark; a list per section, its heading a level 2 heading; each row a list item saying whether it's selected and its place. | Each row is a Tab stop that Enter and Space choose. Up and Down move between the rows of a section, Home and End to its first and last; past either end the arrow goes on. |
-| `Pager` | `AdwCarousel` | Only the current page is heard. | None of its own: the page's buttons and keys. |
-| `PathBar`, `PathSegment` | GNOME Files' path bar | A navigation landmark ("Location") of buttons, one per folder; the folder shown says it's current. | Each folder is a Tab stop. Ctrl+L (`path_bar::bind_keys`) asks for the location field. |
-| `ActionBar` | `GtkActionBar` | A toolbar named by its `label`, holding its buttons. | Its buttons are Tab stops. |
-| `Clamp` | `AdwClamp` | Only its content. | None. |
+| Widget | Screen readers hear | Keys |
+| --- | --- | --- |
+| `HeaderBar` | A title bar holding its content and the window buttons. | The window buttons are Tab stops. A drag anywhere on it moves the window, a double click does what the desktop is set to do, and a right click shows the window menu. |
+| `ToolbarView` | Its bars and content, top to bottom. | Its bars and content are each a focus section. |
+| `NavigationView`, `NavigationPage` | The page's title as a level 1 heading, and Back as a button. | Back is a Tab stop. Alt+Left, the mouse's back button and Escape go back (Escape with `pop_on_escape`, and not while a text field has the focus). Alt+Right and the forward button go forward where the app has `on_forward`. |
+| `NavigationSplitView` | The sidebar's page, then the content's. Collapsed, the page shown, with a Back button. | Collapsed, as `NavigationView`: going back returns to the sidebar. |
+| `OverlaySplitView` | As `NavigationSplitView`. | Collapsed, going back hides the sidebar. |
+| `ViewSwitcher`, `ViewSwitcherBar`, `InlineViewSwitcher` | A tab list of tabs, each saying whether it's shown, its place, and its count as its description. | Each tab is a Tab stop. With `on_activate`, Left and Right move to the next tab and show it (skipping disabled ones); past either end they go on to what's beside the tabs. Home and End go to the first and last. Enter and Space show the focused tab. |
+| `Sidebar` | A navigation landmark; a list per section, its heading a level 2 heading; each row a list item saying whether it's selected and its place. | Each row is a Tab stop that Enter and Space choose. Up and Down move between the rows of a section, Home and End to its first and last; past either end the arrow goes on. |
+| `Pager` | Only the current page is heard. | None of its own: the page's buttons and keys. |
+| `PathBar`, `PathSegment` | A navigation landmark ("Location") of buttons, one per folder; the folder shown says it's current. | Each folder is a Tab stop. Ctrl+L (`path_bar::bind_keys`) asks for the location field. |
+| `ActionBar` | A toolbar named by its `label`, holding its buttons. | Its buttons are Tab stops. |
+| `Clamp` | Only its content. | None. |
 
 ### Menus, popovers and dialogs
 
-| Widget | GNOME counterpart | Screen readers hear | Keys |
-| --- | --- | --- | --- |
-| `PopoverMenu`, `Menu`, `MenuItem` | `GtkPopoverMenu`, `GMenu` | A menu of menu items: check and radio items as such, each with its place, its shortcut ("Ctrl+N"), its detail or subtitle as its description, and whether it opens a submenu. A submenu's Back row is named "Back". | Up and Down move, going round from end to end and skipping disabled items. Home and End, and typing an item's first letters, jump. Enter and Space choose. Right opens a submenu and Left goes back. Escape and Tab close it. |
-| `Popover` | `GtkPopover` | A dialog named by its `label`, holding what the app puts in it. | It takes the focus as it opens. Tab goes round its controls and the arrows move between them. Escape closes it and gives the focus back. |
-| `ContextMenuArea` | GTK's secondary-click and long-press gestures | Nothing of its own. | The Menu key or Shift+F10 asks for its menu, which opens with its first item focused. |
-| `Tooltip` | `GtkTooltip` | A tooltip named by its words and shortcut ("Search, Ctrl+F"); its widget is described by it while it shows. | It shows when its widget takes the keyboard focus. Escape hides it, then goes on to do what Escape does there. |
-| `ShortcutLabel` | `GtkShortcutLabel` | With an id, a label named by its keys ("Ctrl+Shift+N"). | None. |
-| `Dialog` | `AdwDialog` | A modal dialog named by its `label` or `title`, with its `description`. | It takes the focus as it opens (`initial_focus` where the app says). Tab goes round its controls and the arrows move between them, never to the page behind. Escape, a press on the dimmed layer, Cancel and Close call `on_close`; in a field, Escape first lets go of a selection or empties a search. Enter calls `on_enter` (or the action, if that isn't set). |
-| `AlertDialog` | `AdwAlertDialog` | An alert dialog named by its heading, its body as its description. Its tick box is a check box; its answers are buttons; two files compared are groups named by what each is. | As `Dialog`. Enter gives the `default_response`, but with a destructive answer the dialog opens on the safe one. Space ticks the box. |
-| `ShortcutsDialog` | `AdwShortcutsDialog` | A modal dialog with a search field; each section a list with a level 2 heading; each row named by what it does, its keys as its description. | It opens on its search field; typing filters every section. Escape empties the search, then closes. |
-| `PreferencesDialog`, `PageTab` | `AdwPreferencesDialog` | A modal dialog holding a tab list of its pages, each saying whether it's shown, and a Close button. | As `Dialog`. Each page in the list is a Tab stop. With `on_page`, Enter and Space show it, and the arrows (Up and Down the side list, Left and Right along the tabs), Home and End move to another page; past either end the arrow goes on. |
-| `AboutDialog` | `AdwAboutDialog` | A modal dialog named "About {name}". Its rows, Back, Copy and Close are buttons. | As `Dialog`. Enter and Space open a row's page. Alt+Left or the mouse's back button goes back. |
-| `Scrim` | Part of `AdwDialog` | Nothing: it only dims. | None. |
+| Widget | Screen readers hear | Keys |
+| --- | --- | --- |
+| `PopoverMenu`, `Menu`, `MenuItem` | A menu of menu items: check and radio items as such, each with its place, its shortcut ("Ctrl+N"), its detail or subtitle as its description, and whether it opens a submenu. A submenu's Back row is named "Back". | Up and Down move, going round from end to end and skipping disabled items. Home and End, and typing an item's first letters, jump. Enter and Space choose. Right opens a submenu and Left goes back. Escape and Tab close it. |
+| `Popover` | A dialog named by its `label`, holding what the app puts in it. | It takes the focus as it opens. Tab goes round its controls and the arrows move between them. Escape closes it and gives the focus back. |
+| `ContextMenuArea` | Nothing of its own. | The Menu key or Shift+F10 asks for its menu, which opens with its first item focused. |
+| `Tooltip` | A tooltip named by its words and shortcut ("Search, Ctrl+F"); its widget is described by it while it shows. | It shows when its widget takes the keyboard focus. Escape hides it, then goes on to do what Escape does there. |
+| `ShortcutLabel` | With an id, a label named by its keys ("Ctrl+Shift+N"). | None. |
+| `Dialog` | A modal dialog named by its `label` or `title`, with its `description`. | It takes the focus as it opens (`initial_focus` where the app says). Tab goes round its controls and the arrows move between them, never to the page behind. Escape, a press on the dimmed layer, Cancel and Close call `on_close`; in a field, Escape first lets go of a selection or empties a search. Enter calls `on_enter` (or the action, if that isn't set). |
+| `AlertDialog` | An alert dialog named by its heading, its body as its description. Its tick box is a check box; its answers are buttons; two files compared are groups named by what each is. | As `Dialog`. Enter gives the `default_response`, but with a destructive answer the dialog opens on the safe one. Space ticks the box. |
+| `ShortcutsDialog` | A modal dialog with a search field; each section a list with a level 2 heading; each row named by what it does, its keys as its description. | It opens on its search field; typing filters every section. Escape empties the search, then closes. |
+| `PreferencesDialog`, `PageTab` | A modal dialog holding a tab list of its pages, each saying whether it's shown, and a Close button. | As `Dialog`. Each page in the list is a Tab stop. With `on_page`, Enter and Space show it, and the arrows (Up and Down the side list, Left and Right along the tabs), Home and End move to another page; past either end the arrow goes on. |
+| `AboutDialog` | A modal dialog named "About {name}". Its rows, Back, Copy and Close are buttons. | As `Dialog`. Enter and Space open a row's page. Alt+Left or the mouse's back button goes back. |
+| `Scrim` | Nothing: it only dims. | None. |
 
 ### Feedback
 
-| Widget | GNOME counterpart | Screen readers hear | Keys |
-| --- | --- | --- | --- |
-| `Toast`, `ToastOverlay`, `Toasts` | `AdwToast`, `AdwToastOverlay` | Each toast as it comes, without it taking the focus: a status (an alert, said at once, for a failure) named by its title. | Its buttons and Dismiss are Tab stops. |
-| `Banner` | `AdwBanner` | A status named by its title, told as it comes (at once for an error), without taking the focus. | Its button and Dismiss are Tab stops. |
-| `StatusPage` | `AdwStatusPage` | A group named by its title, which is a level 1 heading. | None of its own. |
-| `Spinner` | `AdwSpinner` | A busy indicator, "Loading" unless given a `label`. A `decorative` one isn't heard. | None. |
-| `ProgressBar` | `GtkProgressBar` | With an id, a progress indicator named by its `label`, 0 to 100. | None. |
-| `LevelBar`, `LevelSegment` | `GtkLevelBar` | A meter named by its `label`, how full in all as its value, each part in words as its description ("Used 62%, Celeste 8%"). | None. |
-| `Avatar` | `AdwAvatar` | An image named by the person and their status ("juno, in game"). A `decorative` one isn't heard. | None. |
-| `Badge`, `Tag` | libadwaita's `.pill` and `.tag` styles | With an id, a label named by its count or words (`label` to say it otherwise). | None. |
-| `StatusIndicator` | None | A label named by its words ("Online"). The dot isn't heard. | None. |
+| Widget | Screen readers hear | Keys |
+| --- | --- | --- |
+| `Toast`, `ToastOverlay`, `Toasts` | Each toast as it comes, without it taking the focus: a status (an alert, said at once, for a failure) named by its title. | Its buttons and Dismiss are Tab stops. |
+| `Banner` | A status named by its title, told as it comes (at once for an error), without taking the focus. | Its button and Dismiss are Tab stops. |
+| `StatusPage` | A group named by its title, which is a level 1 heading. | None of its own. |
+| `Spinner` | A busy indicator, "Loading" unless given a `label`. A `decorative` one isn't heard. | None. |
+| `ProgressBar` | With an id, a progress indicator named by its `label`, 0 to 100. | None. |
+| `LevelBar`, `LevelSegment` | A meter named by its `label`, how full in all as its value, each part in words as its description ("Used 62%, Celeste 8%"). | None. |
+| `Avatar` | An image named by the person and their status ("juno, in game"). A `decorative` one isn't heard. | None. |
+| `Badge`, `Tag` | With an id, a label named by its count or words (`label` to say it otherwise). | None. |
+| `StatusIndicator` | A label named by its words ("Online"). The dot isn't heard. | None. |
 
 ### Lists, grids and pictures
 
-| Widget | GNOME counterpart | Screen readers hear | Keys |
-| --- | --- | --- | --- |
-| `ScrolledWindow`, `ScrollBar` | `GtkScrolledWindow` | Only its content. | The keyboard scrolls it by moving through its content. With `keyboard(&focus)`, the area is a Tab stop that the arrows, Page Up and Page Down, Space, Home and End scroll. |
-| `ListView` | `GtkListView` | A list (multiselectable in multiple mode) whose current item is the one the keyboard is on; each row a list item saying whether it's selected and its place. | A Tab stop with `focus`. Up and Down, Home and End, Page Up and Page Down move and select. Shift extends, Ctrl moves alone, Ctrl+Space toggles, Ctrl+A selects all, Escape selects none (or, with nothing selected, goes on), Enter activates. Typing a name's first letters goes to it. |
-| `GridView` | `GtkGridView` | A grid with its row and column counts, each cell saying whether it's selected. | As `ListView`, with Left and Right moving by item and Up and Down by row. |
-| `ColumnView`, `ColumnViewHeader` | `GtkColumnView` | A table with a header row of column headers (the sorted one saying which way). | The rows as `ListView`'s. Each sortable title is a Tab stop that Enter and Space sort by. |
-| `DragIcon`, `DropZone`, `drop_highlight` | GTK's drag icon and drop highlight | Nothing: dragging is the pointer's. | None: the keyboard moves things with cut and paste. |
-| `SurfaceView` | `GtkGraphicsOffload` holding a `GtkPicture` | A picture named by its label. | None. |
-| `Calendar` | `GtkCalendar` | A grid named by its month, a row for each week, each day a cell saying its whole date, and whether it's today or has events. | A Tab stop with `focus`. The arrows move by day and week, Home and End to the week's ends, Page Up and Page Down by month (with Shift, by year). Enter and Space pick the day. |
-| `MonthView` | None | A grid as `Calendar`'s, each day saying how many events it has, each event a button saying its title, times, calendar, place and whether it's tentative. | A Tab stop with `focus`. As `Calendar`, but Enter goes into a day's events: Up and Down go through them, Enter opens one and Escape comes back out. |
-| `WeekView` | None | A group named by its dates, with a list for each day and one for all-day events; each event as `MonthView`'s, saying how many others it overlaps. | A Tab stop with `focus`. Up and Down go through a day from its heading, Left and Right to the event nearest the same time in the day beside it, Home and End to a day's first and last, Page Up and Page Down by week. Enter opens an event or a day. |
+| Widget | Screen readers hear | Keys |
+| --- | --- | --- |
+| `ScrolledWindow`, `ScrollBar` | Only its content. | The keyboard scrolls it by moving through its content. With `keyboard(&focus)`, the area is a Tab stop that the arrows, Page Up and Page Down, Space, Home and End scroll. |
+| `ListView` | A list (multiselectable in multiple mode) whose current item is the one the keyboard is on; each row a list item saying whether it's selected and its place. | A Tab stop with `focus`. Up and Down, Home and End, Page Up and Page Down move and select. Shift extends, Ctrl moves alone, Ctrl+Space toggles, Ctrl+A selects all, Escape selects none (or, with nothing selected, goes on), Enter activates. Typing a name's first letters goes to it. |
+| `GridView` | A grid with its row and column counts, each cell saying whether it's selected. | As `ListView`, with Left and Right moving by item and Up and Down by row. |
+| `ColumnView`, `ColumnViewHeader` | A table with a header row of column headers (the sorted one saying which way). | The rows as `ListView`'s. Each sortable title is a Tab stop that Enter and Space sort by. |
+| `DragIcon`, `DropZone`, `drop_highlight` | Nothing: dragging is the pointer's. | None: the keyboard moves things with cut and paste. |
+| `SurfaceView` | A picture named by its label. | None. |
+| `Calendar` | A grid named by its month, a row for each week, each day a cell saying its whole date, and whether it's today or has events. | A Tab stop with `focus`. The arrows move by day and week, Home and End to the week's ends, Page Up and Page Down by month (with Shift, by year). Enter and Space pick the day. |
+| `MonthView` | A grid as `Calendar`'s, each day saying how many events it has, each event a button saying its title, times, calendar, place and whether it's tentative. | A Tab stop with `focus`. As `Calendar`, but Enter goes into a day's events: Up and Down go through them, Enter opens one and Escape comes back out. |
+| `WeekView` | A group named by its dates, with a list for each day and one for all-day events; each event as `MonthView`'s, saying how many others it overlaps. | A Tab stop with `focus`. Up and Down go through a day from its heading, Left and Right to the event nearest the same time in the day beside it, Home and End to a day's first and last, Page Up and Page Down by week. Enter opens an event or a day. |
 
 A list, grid or table without `on_select` lets the arrows and Space go on,
 since nothing hears its selection.

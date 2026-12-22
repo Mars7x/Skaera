@@ -1,5 +1,5 @@
 //! Toasts: a short message in a frosted strip at the window's foot, centred,
-//! that goes by itself after a while, as libadwaita's `AdwToast`.
+//! that goes by itself after a while.
 //!
 //! - [`Toast`]: what one says, and what more it carries: a symbol or a
 //!   picture with a tick or an alert on it, a detail, buttons, a progress
