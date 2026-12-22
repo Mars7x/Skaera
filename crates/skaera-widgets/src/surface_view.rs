@@ -1,7 +1,6 @@
-//! A live frame from another process, GTK's `GtkGraphicsOffload` holding a
-//! `GtkPicture`: a wallpaper engine's or a video decoder's GPU frame,
-//! shared as a dma-buf ([`DmaBufFrame`]) and drawn without copying
-//! ([`skaera::Window::paint_dma_buf`]).
+//! A live frame from another process: a wallpaper engine's or a video
+//! decoder's GPU frame, shared as a dma-buf ([`DmaBufFrame`]) and drawn
+//! without copying ([`skaera::Window::paint_dma_buf`]).
 //!
 //! The frame is placed in the view by [`Fit`]: all of it, with bars where
 //! the shapes differ (the page's colour shows through, black by default),

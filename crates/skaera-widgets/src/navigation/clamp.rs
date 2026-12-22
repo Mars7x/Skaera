@@ -1,20 +1,20 @@
-//! A clamp, as libadwaita's `AdwClamp`: a column at most so wide, centred
-//! in the room it's given, so text never runs from edge to edge of a wide
-//! window. Preferences, About and empty pages sit in one.
+//! A clamp: a column at most so wide, centred in the room it's given, so text
+//! never runs from edge to edge of a wide window. Preferences, About and empty
+//! pages sit in one.
 //!
-//! Given the room it has ([`Clamp::within`]), it tightens as libadwaita's
-//! does: as wide as the room up to the tightening threshold, then growing
-//! more slowly than the room, reaching its maximum only when the room is
-//! well past it. Without, it's the room's width up to its maximum.
+//! Given the room it has ([`Clamp::within`]), it tightens: as wide as the room
+//! up to the tightening threshold, then growing more slowly than the room,
+//! reaching its maximum only when the room is well past it. Without, it's the
+//! room's width up to its maximum.
 //!
 //! It isn't heard by screen readers itself, and has no keys.
 
 use skaera::prelude::*;
 use skaera::{AnyElement, App, Window, div, px};
 
-/// A clamp's maximum width when the app gives none: libadwaita's 600.
+/// A clamp's maximum width when the app gives none.
 pub const MAXIMUM: f32 = 600.;
-/// Where it starts to tighten when the app gives none: libadwaita's 400.
+/// Where it starts to tighten when the app gives none.
 pub const TIGHTENING: f32 = 400.;
 
 /// A clamp: `Clamp::new().child(..)`.
@@ -54,7 +54,7 @@ impl Clamp {
         self
     }
 
-    /// The room the clamp has across, for it to tighten as libadwaita's.
+    /// The room the clamp has across, for it to tighten.
     pub fn within(mut self, width: f32) -> Self {
         self.within = Some(width);
         self
@@ -66,9 +66,8 @@ impl Clamp {
         self
     }
 
-    /// The column's width in `room` points, as libadwaita's `AdwClamp`
-    /// works it out: the room itself up to the threshold, then easing from
-    /// there toward the maximum.
+    /// The column's width in `room` points: the room itself up to the
+    /// threshold, then easing from there toward the maximum.
     pub fn width_in(&self, room: f32) -> f32 {
         let (lower, upper) = (self.tightening.min(self.maximum), self.maximum);
         if room <= lower {
@@ -77,8 +76,8 @@ impl Clamp {
         if room >= upper + (upper - lower) * 2. {
             return upper;
         }
-        // libadwaita's: a cubic ease from the threshold to the maximum, over
-        // three times the gap between them.
+        // A cubic ease from the threshold to the maximum, over three times the
+        // gap between them.
         let span = (upper - lower) * 3.;
         let progress = ((room - lower) / span).clamp(0., 1.);
         let eased = 1. - (1. - progress).powi(3);

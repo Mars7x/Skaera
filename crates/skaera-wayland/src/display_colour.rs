@@ -309,8 +309,8 @@ pub(crate) fn output_luminances(preferred: &Preferred) -> Option<Luminances> {
 }
 
 /// `colour` in SDR: on an HDR display, what a window is drawn in while it
-/// shows no HDR picture, as GTK's are. Its frames are then plain sRGB,
-/// which the compositor shows at the display's SDR brightness.
+/// shows no HDR picture. Its frames are then plain sRGB, which the compositor
+/// shows at the display's SDR brightness.
 pub(crate) fn without_hdr(colour: DisplayColour) -> DisplayColour {
     DisplayColour {
         hdr: false,

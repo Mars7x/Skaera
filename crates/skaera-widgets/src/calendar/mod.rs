@@ -1,6 +1,5 @@
-//! Calendars: [`Calendar`], a month of days to pick one from (GTK's
-//! `GtkCalendar`), and two views of events, [`MonthView`] and [`WeekView`],
-//! which GTK and libadwaita leave to apps (GNOME Calendar draws its own).
+//! Calendars: [`Calendar`], a month of days to pick one from, and two views of
+//! events, [`MonthView`] and [`WeekView`].
 //!
 //! They draw what they're given and say what was asked for. The app keeps
 //! the date (or [`CalendarCursor`]) the keyboard is on and moves the page by

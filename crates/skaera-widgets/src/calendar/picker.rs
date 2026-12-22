@@ -9,18 +9,18 @@ use skaera::{FocusHandle, Role, relative};
 type OnDate = Rc<dyn Fn(&Date, &mut Window, &mut App)>;
 type HasEvents = Rc<dyn Fn(Date) -> bool>;
 
-/// A month of days, one chosen, as GTK's `GtkCalendar`: in a sidebar, or in
-/// a [`crate::Popover`] under a date.
+/// A month of days, one chosen: in a sidebar, or in a [`crate::Popover`] under
+/// a date.
 ///
 /// It shows the month its cursor is in, and no other's days: the arrows by the month's name move
 /// the cursor by a month, and the keyboard by days. Choosing a day is
 /// another matter ([`Calendar::on_select`]), so looking through the months
 /// chooses nothing.
 ///
-/// One Tab stop, as GTK's: the arrows move by day and on into the next
-/// month, Home and End to the week's ends, Page Up and Page Down by month
-/// (by year with Shift), and Enter or Space chooses. Screen readers hear a
-/// grid named by its month, weekdays heading its columns.
+/// One Tab stop: the arrows move by day and on into the next month, Home and
+/// End to the week's ends, Page Up and Page Down by month (by year with
+/// Shift), and Enter or Space chooses. Screen readers hear a grid named by its
+/// month, weekdays heading its columns.
 #[derive(IntoElement)]
 pub struct Calendar {
     id: SharedString,
@@ -103,7 +103,7 @@ impl Calendar {
     }
 
     /// Whether the year has arrows of its own beside the month's, for going
-    /// far: as GNOME's calendars have.
+    /// far.
     pub fn year_arrows(mut self, arrows: bool) -> Self {
         self.years = arrows;
         self

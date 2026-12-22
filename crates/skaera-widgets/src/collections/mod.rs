@@ -1,10 +1,10 @@
-//! Collections, GTK's and libadwaita's widgets for showing many things:
-//! [`ScrolledWindow`] with its overlay [`ScrollBar`], [`ListView`],
-//! [`GridView`] and [`ColumnView`] (with [`ColumnViewHeader`]), the
-//! [`selection`] they share, [`LazyRows`] for long lists in a page that
-//! scrolls as a whole, a cover's [`lift`], and what a drag looks like
-//! ([`dnd`]: [`DragIcon`], [`drop_highlight`], [`DropZone`]), and a folder
-//! opening while a drag rests on it ([`spring_fill`]).
+//! Collections, the widgets for showing many things: [`ScrolledWindow`] with
+//! its overlay [`ScrollBar`], [`ListView`], [`GridView`] and [`ColumnView`]
+//! (with [`ColumnViewHeader`]), the [`selection`] they share, [`LazyRows`] for
+//! long lists in a page that scrolls as a whole, a cover's [`lift`], and what
+//! a drag looks like ([`dnd`]: [`DragIcon`], [`drop_highlight`],
+//! [`DropZone`]), and a folder opening while a drag rests on it
+//! ([`spring_fill`]).
 //!
 //! Each works at a phone's width: a grid fits as many items across as the
 //! room it's given holds ([`GridLayout::spread_gaps`],

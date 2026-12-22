@@ -628,6 +628,24 @@ impl Render for Tabs {
     }
 }
 
+/// A count used to take all the height a label under its icon had.
+#[skaera::test]
+fn at_the_foot_a_tab_with_a_count_keeps_its_label(cx: &mut TestAppContext) {
+    let (_, window) = open(cx, 360., |_, _| Tabs {
+        active: 0,
+        width: 360.,
+    });
+    let plain = window.debug_bounds("store-under").unwrap();
+    let counted = window.debug_bounds("friends-under").unwrap();
+    assert_eq!(
+        (counted.top(), counted.size.height),
+        (plain.top(), plain.size.height)
+    );
+    // And there's room under it, inside the tab's fill.
+    let tab = window.debug_bounds("bar-3").unwrap();
+    assert!(tab.bottom() - counted.bottom() >= px(6.), "{tab:?} {counted:?}");
+}
+
 #[skaera::test]
 fn a_view_switchers_tabs_fill_in_place_as_theyre_chosen(cx: &mut TestAppContext) {
     let (view, window) = open(cx, 900., |_, _| Tabs {
@@ -1117,8 +1135,8 @@ impl Render for NoFootBar {
 
 #[skaera::test]
 fn a_shadow_falls_on_the_foot_only_under_a_bottom_bar(cx: &mut TestAppContext) {
-    // As libadwaita's: content running on past the window's foot casts
-    // none; a bottom bar over it does.
+    // Content running on past the window's foot casts none; a bottom bar over
+    // it does.
     let (_, window) = open(cx, 600., |_, _| NoFootBar { bar: false });
     assert!(window.debug_bounds("foot-bottom-shadow").is_none());
     let (_, window) = open(cx, 600., |_, _| NoFootBar { bar: true });
@@ -1149,4 +1167,30 @@ fn an_overlay_split_views_sidebar_slides_away(cx: &mut TestAppContext) {
     view.update(window, |_, cx| cx.notify());
     window.run_until_parked();
     assert_eq!(content(window), px(900.));
+}
+
+/// A logo is larger than an icon, about the same centre, so the titles and
+/// the icons above it stay in line.
+#[skaera::test]
+fn a_logo_is_larger_than_an_icon_and_centred_with_it(cx: &mut TestAppContext) {
+    struct Rows;
+    impl Render for Rows {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let style = cx.global::<Style>().clone();
+            Sidebar::new("rows")
+                .section(
+                    SidebarSection::new()
+                        .item(SidebarItem::new("all", "All games").icon("library"))
+                        .item(SidebarItem::new("steam", "Steam").logo("steam")),
+                )
+                .build(&style)
+        }
+    }
+    style(cx);
+    let (_, window) = cx.add_window_view(|_, _| Rows);
+    window.run_until_parked();
+    let icon = window.debug_bounds("all-icon").unwrap();
+    let logo = window.debug_bounds("steam-icon").unwrap();
+    assert_eq!((icon.size.width, logo.size.width), (px(16.), px(20.)));
+    assert_eq!(icon.center().x, logo.center().x);
 }

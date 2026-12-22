@@ -58,6 +58,8 @@ type OnSlot = Rc<dyn Fn(&CalendarSlot, &mut Window, &mut App)>;
 
 /// Half the room between one column and the next.
 const GUTTER: f32 = 2.;
+/// The line down a day's left edge, which a block's clear edge stops short of.
+const LINE: f32 = 1.;
 /// Between one all-day event and the next under it.
 const GAP: f32 = 4.;
 /// The page's edge round a block.
@@ -1191,7 +1193,7 @@ impl WeekPage {
                     .border_color(event.colour.colour(&self.style)),
             );
         let place = self.placed(div(), span.from, span.to);
-        Some(place.left(px(GUTTER)).right(px(GUTTER)).child(self.halo()).child(block))
+        Some(place.left(px(LINE + GUTTER)).right(px(GUTTER)).child(self.halo()).child(block))
     }
 
     fn block(&self, day: usize, nth: usize) -> Div {
@@ -1240,7 +1242,7 @@ impl WeekPage {
         let share = 1. / of as f32;
         let place = self
             .placed(div(), span.from, span.to)
-            .left(px(GUTTER + level.min(STEPS) as f32 * STEP))
+            .left(px(LINE + GUTTER + level.min(STEPS) as f32 * STEP))
             .right(px(GUTTER));
         let on = |place: Div| {
             place

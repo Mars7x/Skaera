@@ -1,4 +1,4 @@
-//! Search, GTK's `GtkSearchEntry` and `GtkSearchBar`.
+//! Search.
 //!
 //! - [`SearchEntry`]: the app's [`TextInput`] in a filled pill with a
 //!   search icon, a Clear button while it holds text, and an optional
@@ -7,23 +7,22 @@
 //!   the entry and whatever goes beside it (a filters button), and slides
 //!   up closed. With animations off it opens and closes at once.
 //!
-//! As in GNOME's apps, search opens three ways, which the app wires up
-//! from these helpers:
+//! Search opens three ways, which the app wires up from these helpers:
 //!
 //! - **Ctrl+F** opens the bar and puts the caret in its field; pressed
 //!   again from inside the field (and only there: [`find_closes`]) it
 //!   closes it.
-//! - **Typing** over the view starts a search with what's typed
-//!   ([`typed`], GTK's key capture): a plain printable key, with the focus
-//!   anywhere in the view but a text field.
+//! - **Typing** over the view starts a search with what's typed ([`typed`]): a
+//!   plain printable key, with the focus anywhere in the view but a text
+//!   field.
 //! - The header's search button, lit while the bar is open.
 //!
 //! **Escape** empties the field, and closes the bar once it's empty
 //! ([`escape`]).
 //!
-//! **Searching as it's typed** waits for a pause, as GTK's `search-changed`
-//! does ([`SearchDelay`], 150 ms unless said): a fast typist's every letter
-//! doesn't each run a search. Emptied, it's reported at once.
+//! **Searching as it's typed** waits for a pause ([`SearchDelay`], 150 ms
+//! unless said): a fast typist's every letter doesn't each run a search.
+//! Emptied, it's reported at once.
 //!
 //! Screen readers hear a search field named by its placeholder (or
 //! label), its status as its description, and a "Clear search" button.
@@ -45,15 +44,13 @@ use std::time::Duration;
 /// The bar's height: the field and the room round it.
 pub const BAR_HEIGHT: f32 = 56.;
 
-/// How long a search waits after the last change before it runs, as
-/// GTK's `search-delay`.
+/// How long a search waits after the last change before it runs.
 pub const SEARCH_DELAY: Duration = Duration::from_millis(150);
 
-/// Waits for a pause in typing before a search runs, as GTK's search entry
-/// reports `search-changed`: kept by the view, told of each change to the
-/// field ([`SearchDelay::changed`]). A change while one waits starts the
-/// wait again; emptying the field reports at once. Timed by the app's
-/// executor, so a test moves it on with the executor's clock.
+/// Waits for a pause in typing before a search runs: kept by the view, told of
+/// each change to the field ([`SearchDelay::changed`]). A change while one
+/// waits starts the wait again; emptying the field reports at once. Timed by
+/// the app's executor, so a test moves it on with the executor's clock.
 pub struct SearchDelay {
     delay: Duration,
     waiting: Option<Task<()>>,
@@ -103,11 +100,11 @@ impl SearchDelay {
     }
 }
 
-/// The text a key press starts a search with, if it's one that should:
-/// a plain printable key (no Ctrl, Alt or Super; Shift is fine), while the
-/// keyboard isn't in a text field. Call it from the view's own key handler
-/// (`on_key_down` on its root, GTK's key capture widget) for keys nothing
-/// else took, then open the bar with the text ([`TextInput::set_text`]).
+/// The text a key press starts a search with, if it's one that should: a plain
+/// printable key (no Ctrl, Alt or Super; Shift is fine), while the keyboard
+/// isn't in a text field. Call it from the view's own key handler
+/// (`on_key_down` on its root) for keys nothing else took, then open the bar
+/// with the text ([`TextInput::set_text`]).
 pub fn typed(event: &KeyDownEvent, window: &Window) -> Option<SharedString> {
     let keys = &event.keystroke;
     let modifiers = keys.modifiers;
@@ -233,7 +230,7 @@ impl SearchEntry {
                     .size(ButtonSize::Small)
                     .icon("edit-clear")
                     .label("Clear search")
-                    // Inside the field, as GTK's: Tab goes on past it.
+                    // Inside the field: Tab goes on past it.
                     .tab_stop(false)
                     .on_click(move |_, window, cx| {
                         field.update(cx, |field, cx| field.clear(cx));
@@ -273,10 +270,9 @@ impl RenderOnce for SearchEntry {
     }
 }
 
-/// A bar under a header that slides down open holding a [`SearchEntry`]
-/// (and whatever goes beside it), and slides up closed: GTK's
-/// `GtkSearchBar`. The app says whether it's `open`; the bar keeps its own
-/// slide, under its id.
+/// A bar under a header that slides down open holding a [`SearchEntry`] (and
+/// whatever goes beside it), and slides up closed. The app says whether it's
+/// `open`; the bar keeps its own slide, under its id.
 ///
 /// Closed and still, it draws nothing (an empty element with its id).
 #[derive(IntoElement)]

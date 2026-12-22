@@ -1,10 +1,8 @@
-//! A row that opens to show more rows under it, libadwaita's
-//! `AdwExpanderRow`.
+//! A row that opens to show more rows under it.
 //!
-//! Its header is a row of its own: an optional icon, its title and
-//! subtitle, an optional switch (`switch`, libadwaita's
-//! `show-enable-switch`), and a chevron. A press on the header (or Enter
-//! or Space on it) opens or closes it. The rows under it slide open as
+//! Its header is a row of its own: an optional icon, its title and subtitle,
+//! an optional switch (`switch`), and a chevron. A press on the header (or
+//! Enter or Space on it) opens or closes it. The rows under it slide open as
 //! their height grows, on the pane colour a step below the card, and slide
 //! closed; with animations off they come and go at once.
 //!

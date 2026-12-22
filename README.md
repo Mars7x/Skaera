@@ -13,12 +13,14 @@ Wayland, the display system GNOME and KDE use. It is the toolkit behind
 [Skiff](https://github.com/Mars7x/Skiff) (a game launcher), Aera (a file
 browser) and Luma (a wallpaper library).
 
-It is for apps that want to look and behave like GNOME apps. Its widgets
-follow GNOME's design and are named after their
-[libadwaita](https://gnome.pages.gitlab.gnome.org/libadwaita/) and GTK
-counterparts, so `HeaderBar`, `NavigationSplitView` and `PreferencesDialog`
-do what their GNOME namesakes do. You can build an app from these
-ready-made widgets, draw everything yourself, or mix the two.
+It comes with a full set of widgets in a look of its own, for windows that
+work as well at a phone's width as on a desktop. You can build an app from
+these ready-made widgets, draw everything yourself, or mix the two.
+
+Skaera is a separate project with its own design. That design takes
+inspiration from GNOME and iOS, and many widgets share a name with the one in
+[libadwaita](https://gnome.pages.gitlab.gnome.org/libadwaita/) that does the
+same job.
 
 ## Features
 
@@ -268,7 +270,7 @@ needs a GPU or a running desktop.
 
 ```sh
 git clone https://github.com/Mars7x/Skaera
-cd skaera
+cd Skaera
 cargo test --workspace
 ```
 
@@ -287,7 +289,7 @@ push.
 - **Interface changes start as mockups.** A change to how widgets look or
   behave is drawn as a few options first, and one is chosen before it is
   built ([docs/hig.md](docs/hig.md#principles)).
-- **New widgets** are named after their libadwaita or GTK counterpart, have
+- **New widgets** are named plainly for what they are, have a picture and
   a screen-reader role and keys, and are listed in
   [docs/widgets.md](docs/widgets.md).
 

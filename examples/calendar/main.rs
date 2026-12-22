@@ -1,6 +1,6 @@
-//! A calendar round a made-up December, laid out as GNOME's own: a sidebar
-//! with a small month over the calendars, beside a month, a week or an
-//! agenda (`MonthView`, `WeekView`, rows), and a foot to go through them.
+//! A calendar round a made-up December, with a sidebar with a small month over
+//! the calendars, beside a month, a week or an agenda (`MonthView`,
+//! `WeekView`, rows), and a foot to go through them.
 //!
 //! Click an event to see it, change it or delete it; click an empty time to
 //! add one (or, from the keyboard, Enter on its day). The sidebar is a flap,
@@ -786,13 +786,22 @@ impl Diary {
                 .end(self.main_menu(style, window, cx));
         }
         let out = self.flap_out(room);
-        let label = if out { "Hide sidebar" } else { "Show sidebar" };
-        let flap = move |diary: &mut Diary, _: &mut Window, _: &mut Context<Diary>| {
-            diary.flap = Some(!out);
-        };
+        let act = Self::act(cx, move |diary, _, _| diary.flap = Some(!out));
+        // Lit while the sidebar's out. Pressed or not says the rest, so its
+        // name stays the same.
+        let flap = Button::new("sidebar")
+            .flat()
+            .size(ButtonSize::Icon)
+            .icon("sidebar-show")
+            .label("Sidebar")
+            .tooltip(if out { "Hide sidebar" } else { "Show sidebar" })
+            .chosen(out)
+            .on_click(move |_, window, cx| act(window, cx))
+            .build(style);
+        let flap = self.ring.control(flap, "sidebar".into(), radius::BUTTON, cx);
         header
             .start_buttons(!out)
-            .start(self.icon_button("sidebar", "sidebar-show", label, style, cx, flap))
+            .start(flap)
             .title(page_title("title", self.title(room), style))
             .end(search)
     }
@@ -1426,37 +1435,20 @@ impl Render for Diary {
     }
 }
 
-/// The icons Skaera doesn't have, and then its own.
+/// Skaera's icons, some by the calendar's own names.
 struct Icons;
 
 impl AssetSource for Icons {
     fn load(&self, path: &str) -> skaera::Result<Option<Cow<'static, [u8]>>> {
-        macro_rules! icons {
-            ($($name:literal),* $(,)?) => {
-                match path {
-                    $($name => Some(include_bytes!(concat!("icons/", $name, ".svg")).as_slice()),)*
-                    _ => None,
-                }
-            };
-        }
-        let own = icons!(
-            "alarm",
-            "calendars",
-            "clock",
-            "document-edit",
-            "info",
-            "location",
-            "notes",
-            "sidebar-show",
-            "user-trash",
-            "view-agenda",
-            "view-month",
-            "view-week",
-        );
-        match own {
-            Some(icon) => Ok(Some(Cow::Borrowed(icon))),
-            None => skaera::widgets::icons::Assets.load(path),
-        }
+        skaera::widgets::icons::Assets.load(match path {
+            "clock" => "document-open-recent",
+            "document-edit" => "pencil",
+            "info" => "help-about",
+            "sidebar-show" => "sidebar",
+            "user-trash" => "trash",
+            "view-agenda" => "list",
+            path => path,
+        })
     }
 
     fn list(&self, _: &str) -> skaera::Result<Vec<SharedString>> {

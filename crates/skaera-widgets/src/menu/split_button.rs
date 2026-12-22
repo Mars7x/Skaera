@@ -1,7 +1,6 @@
-//! A main action with a menu of its choices beside it, as libadwaita's
-//! `AdwSplitButton`: one pill, a hairline between its halves. The main
-//! half does the action; the arrow half opens the menu, and keeps its fill
-//! while it's open.
+//! A main action with a menu of its choices beside it: one pill, a hairline
+//! between its halves. The main half does the action; the arrow half opens the
+//! menu, and keeps its fill while it's open.
 //!
 //! Screen readers hear two buttons: the action, named by its label, and
 //! the arrow, named by `menu_label` ("Install options"), saying it opens a

@@ -1,5 +1,5 @@
-//! A link, GTK's `GtkLinkButton`: words in the accent that open a web page
-//! (or any URI), underlined under the pointer.
+//! A link: words in the accent that open a web page (or any URI), underlined
+//! under the pointer.
 //!
 //! It opens through the toolkit's [`App::open_url`], which hands the URI
 //! to the desktop's OpenURI portal: inside Flatpak's sandbox there's no
@@ -66,9 +66,8 @@ impl LinkButton {
         self
     }
 
-    /// What a click does in place of opening the URI: GTK's
-    /// `activate-link`, for a link the app handles itself (an in-app store
-    /// page).
+    /// What a click does in place of opening the URI: for a link the app
+    /// handles itself (an in-app store page).
     pub fn on_click(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -122,8 +121,8 @@ impl LinkButton {
         }
         let link = link
             .tab_index(0)
-            // Only links show the hand, as in GNOME: every other control
-            // (buttons, rows, switches, checks, sliders) keeps the arrow.
+            // Only links show the hand: every other control (buttons, rows,
+            // switches, checks, sliders) keeps the arrow.
             .cursor_pointer()
             .hover(|link| link.underline())
             .on_click(move |event, window, cx| match &on_click {

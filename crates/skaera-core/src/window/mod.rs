@@ -981,6 +981,7 @@ pub struct Window {
     focus_listeners: SubscriberSet<(), AnyWindowFocusListener>,
     pub(crate) focus_lost_listeners: SubscriberSet<(), AnyObserver>,
     default_prevented: bool,
+    scrolled: bool,
     mouse_position: Point<Pixels>,
     /// Whether the pointer has left the window (since it last moved in it):
     /// then nothing in it is under the pointer, wherever it was last.
@@ -1441,6 +1442,7 @@ impl Window {
             focus_listeners: SubscriberSet::new(),
             focus_lost_listeners: SubscriberSet::new(),
             default_prevented: true,
+            scrolled: false,
             mouse_position,
             pointer_outside: false,
             mouse_hit_test: HitTest::default(),
@@ -1847,9 +1849,9 @@ impl Window {
             .retain(|section, _| present.contains(section));
     }
 
-    /// Whether the focus is being moved by the keyboard, as GTK's
-    /// `:focus-visible`: on with any key, off with a press of the pointer.
-    /// While it's on, the focused control shows its ring and its hover state.
+    /// Whether the focus is being moved by the keyboard: on with any key, off
+    /// with a press of the pointer. While it's on, the focused control shows
+    /// its ring and its hover state.
     pub fn focus_visible(&self) -> bool {
         self.focus_visible
     }
@@ -2650,6 +2652,20 @@ impl Window {
     /// Obtain whether default has been prevented for the event currently being dispatched.
     pub fn default_prevented(&self) -> bool {
         self.default_prevented
+    }
+
+    /// Whether something had room to scroll by the wheel event being
+    /// dispatched: whatever holds it hears the event after, and leaves it
+    /// alone then. A dialog drawn as a sheet is pulled down only by a swipe
+    /// nothing in it scrolled for.
+    pub fn scrolled(&self) -> bool {
+        self.scrolled
+    }
+
+    /// Says something had room to scroll by the event being dispatched
+    /// ([`Window::scrolled`]).
+    pub(crate) fn note_scrolled(&mut self) {
+        self.scrolled = true;
     }
 
     /// Determine whether the given action is available along the dispatch path to the currently focused element.
@@ -4725,6 +4741,7 @@ impl Window {
         cx.propagate_event = true;
         // Handlers may set this to true by calling `prevent_default`.
         self.default_prevented = false;
+        self.scrolled = false;
 
         let event = match event {
             // Track the mouse position with our own state, since accessing the platform

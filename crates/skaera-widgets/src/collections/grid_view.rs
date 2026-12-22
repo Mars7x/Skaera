@@ -1,5 +1,5 @@
-//! A grid, as GTK's `GtkGridView`: items in rows across the view, only the
-//! rows in view built, chosen in by press, rubber band and keyboard.
+//! A grid: items in rows across the view, only the rows in view built, chosen
+//! in by press, rubber band and keyboard.
 //!
 //! The app says where items go ([`GridLayout`]: how many across, how big,
 //! how far apart; `spread_gaps` and `spread_lanes` fit them to the room it

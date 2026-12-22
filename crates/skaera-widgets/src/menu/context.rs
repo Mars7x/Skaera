@@ -1,6 +1,6 @@
-//! What opens a context menu, as GTK's gestures for one: a right click, the
-//! Menu key or Shift+F10 while something inside has the focus, and (where
-//! the app asks, for touch) a long press.
+//! What opens a context menu: a right click, the Menu key or Shift+F10 while
+//! something inside has the focus, and (where the app asks, for touch) a long
+//! press.
 //!
 //! [`ContextMenuArea`] wraps what the menu is for and tells the app where
 //! to open it; the app opens a [`super::PopoverMenu`] there, in the window
@@ -16,7 +16,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
-/// How long a press is held for its menu, as GTK's long press.
+/// How long a press is held for its menu.
 pub const LONG_PRESS: Duration = Duration::from_millis(500);
 /// How far a held press can move and still be a long press.
 const SLOP: f32 = 8.;

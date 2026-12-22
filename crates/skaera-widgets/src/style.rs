@@ -17,7 +17,7 @@
 use skaera::{App, Global, Hsla, SharedString, WindowAppearance, rgb};
 use std::cell::RefCell;
 
-/// GNOME's default blue, used until (or unless) the desktop gives an accent.
+/// The default blue, used until (or unless) the desktop gives an accent.
 pub const DEFAULT_ACCENT: u32 = 0x3584e4;
 
 /// The palette's colours for one colour scheme, as 0xRRGGBB. [`Style`] holds
@@ -46,8 +46,8 @@ pub struct Colours {
     pub error: u32,
     /// Lines between rows in a card, on a page of cards.
     pub rule: u32,
-    /// A window button's disc under the pointer, and pressed: steps above
-    /// its rest ([`Colours::fill`]), as GNOME's are.
+    /// A window button's disc under the pointer, and pressed: steps above its
+    /// rest ([`Colours::fill`]).
     pub window_button_hover: u32,
     pub window_button_pressed: u32,
     /// A switch's track when off.
@@ -77,7 +77,7 @@ pub struct Colours {
     /// Irreversible actions, at rest and under the pointer.
     pub destructive: u32,
     pub destructive_hover: u32,
-    /// Something done: GNOME's green.
+    /// Something done: green.
     pub success: u32,
     /// A menu over a dialog: a step above the dialog, so it floats.
     pub menu_over_dialog: u32,
@@ -249,8 +249,8 @@ pub struct Style {
     pub switch_off: Hsla,
     /// A switch's knob when off.
     pub knob_off: Hsla,
-    /// A thin light edge round controls on frosted glass, as GNOME's dock
-    /// draws round its tiles ([`Style::on_glass`]); none elsewhere.
+    /// A thin light edge round controls on frosted glass
+    /// ([`Style::on_glass`]); none elsewhere.
     pub rim: Option<Hsla>,
     /// Lines round menus and between their sections.
     pub border: Hsla,
@@ -316,7 +316,7 @@ fn lifted(colour: u32, lift: u32) -> u32 {
 }
 
 /// Whether Skaera's `appearance` is a light one. "No preference" counts as
-/// light, as GTK treats it.
+/// light.
 pub fn is_light(appearance: WindowAppearance) -> bool {
     matches!(
         appearance,
@@ -432,12 +432,11 @@ impl Style {
     }
 
     /// This palette for the desktop's High Contrast setting (`on`), or the
-    /// usual one: as libadwaita's high-contrast stylesheet, secondary text
-    /// reads nearly as strong as text, lines and edges are drawn at half
-    /// the text colour, chosen fills are stronger, and controls on a fill
-    /// get an outline ([`Style::rim`]) so their shape shows without
-    /// relying on shade alone. Nothing is translucent: [`Style::on_glass`]
-    /// and [`Style::over_art`] keep it as it is.
+    /// usual one: secondary text reads nearly as strong as text, lines and
+    /// edges are drawn at half the text colour, chosen fills are stronger, and
+    /// controls on a fill get an outline ([`Style::rim`]) so their shape shows
+    /// without relying on shade alone. Nothing is translucent:
+    /// [`Style::on_glass`] and [`Style::over_art`] keep it as it is.
     pub fn with_high_contrast(&self, on: bool) -> Style {
         if on == self.high_contrast {
             return self.clone();
@@ -710,8 +709,8 @@ impl Style {
     }
 }
 
-/// Selected text: a wash of the accent, as GNOME's, and the caret's
-/// colour; light enough that the text on it keeps its contrast.
+/// Selected text: a wash of the accent, and the caret's colour; light enough
+/// that the text on it keeps its contrast.
 fn selection(accent: u32, light: bool) -> Hsla {
     Hsla::from(rgb(accent)).opacity(selection_wash(light))
 }
@@ -792,13 +791,11 @@ fn oklab_ab(colour: u32) -> (f32, f32) {
     )
 }
 
-/// GNOME's ten accent swatches, as the portal reports them, each with the
-/// one of [`ACCENTS`] it stands for: one each, so every accent can be
-/// chosen in GNOME's Settings, pairing each swatch with the accent nearest
-/// it in hue that's left. The Skaera Accents GNOME Shell extension
-/// (`gnome-extension/` in Skaera's repository) draws the Shell's accent
-/// from the same pairs.
-pub const GNOME_ACCENTS: [(u32, usize); 10] = [
+/// GNOME's ten accent swatches, as the portal reports them, each with the one
+/// of [`ACCENTS`] it stands for: one each, so every accent can be chosen in
+/// GNOME's Settings, pairing each swatch with the accent nearest it in hue
+/// that's left.
+pub const SYSTEM_ACCENTS: [(u32, usize); 10] = [
     (0x3584e4, 0), // blue: Cerulean
     (0x2190a4, 8), // teal: Turquoise
     (0x3a944a, 7), // green: Jade
@@ -812,12 +809,12 @@ pub const GNOME_ACCENTS: [(u32, usize); 10] = [
 ];
 
 /// Which of [`ACCENTS`] the system's `accent` is: a GNOME swatch's own
-/// ([`GNOME_ACCENTS`]), or else the nearest, in OKLab's colour plane, its
-/// hue and chroma, not its lightness, which the palette sets for each
-/// scheme. An accent with too little colour (OKLCH chroma under 0.04)
-/// takes the last, Graphite.
+/// ([`SYSTEM_ACCENTS`]), or else the nearest, in OKLab's colour plane, its hue
+/// and chroma, not its lightness, which the palette sets for each scheme. An
+/// accent with too little colour (OKLCH chroma under 0.04) takes the last,
+/// Graphite.
 pub fn accent_family(accent: u32) -> usize {
-    if let Some(&(_, family)) = GNOME_ACCENTS.iter().find(|(swatch, _)| *swatch == accent) {
+    if let Some(&(_, family)) = SYSTEM_ACCENTS.iter().find(|(swatch, _)| *swatch == accent) {
         return family;
     }
     let (a, b) = oklab_ab(accent);
@@ -934,27 +931,27 @@ pub mod text {
         SCALE.with(|cell| cell.set(scale));
     }
 
-    // The type scale, as libadwaita's: four title levels over body text,
-    // then the smaller sizes. Every text in an app is one of these, so
-    // nothing is a size of its own.
+    // The type scale: four title levels over body text, then the smaller
+    // sizes. Every text in an app is one of these, so nothing is a size of its
+    // own.
 
-    /// libadwaita's `title-1`: the largest display text, such as a game's
-    /// name over its page or a person's on their profile.
+    /// The largest display text, such as a game's name over its page or a
+    /// person's on their profile.
     pub const TITLE_1: TextSize = TextSize {
         size: 28.,
         line: 34.,
     };
-    /// libadwaita's `title-2`: a page's large title, at phone width.
+    /// A page's large title, at phone width.
     pub const TITLE_2: TextSize = TextSize {
         size: 24.,
         line: 30.,
     };
-    /// libadwaita's `title-3`: a large figure or a section's display line.
+    /// A large figure or a section's display line.
     pub const TITLE_3: TextSize = TextSize {
         size: 20.,
         line: 26.,
     };
-    /// libadwaita's `title-4`: dialog titles.
+    /// Dialog titles.
     pub const TITLE_4: TextSize = TextSize {
         size: 17.,
         line: 24.,
@@ -1012,10 +1009,9 @@ pub mod radius {
     /// phone's sheets are.
     pub const SHEET: f32 = 20.;
     /// Buttons, fields, switchers and bars, everything that was a pill:
-    /// rounded as an alert's answers are (chosen 2026-12-12), GNOME's
-    /// rounded rectangles rather than capsules; an icon button is a rounded
-    /// square. A circular button, an avatar and a dot stay circles,
-    /// [`PILL`].
+    /// rounded as an alert's answers are (chosen 2026-12-12), rounded
+    /// rectangles rather than capsules; an icon button is a rounded square. A
+    /// circular button, an avatar and a dot stay circles, [`PILL`].
     pub const BUTTON: f32 = 12.;
     /// Round at its ends, a pill (or a circle when it's as wide as it's
     /// tall): drawn clamped to half the shorter side.
@@ -1169,7 +1165,7 @@ mod tests {
         assert_eq!(muted_accent(0x2190a4, true), 0x179084);
         // Each of GNOME's swatches is a different accent, so all can be
         // chosen there.
-        let mut chosen: Vec<_> = GNOME_ACCENTS.iter().map(|&(swatch, _)| accent_family(swatch)).collect();
+        let mut chosen: Vec<_> = SYSTEM_ACCENTS.iter().map(|&(swatch, _)| accent_family(swatch)).collect();
         chosen.sort();
         assert_eq!(chosen, (0..ACCENTS.len()).collect::<Vec<_>>());
         assert_eq!(accent_family(0xc88800), 6, "GNOME's yellow is Lime");

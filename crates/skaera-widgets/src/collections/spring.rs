@@ -1,7 +1,6 @@
-//! A folder that opens while a drag rests on it, as Files' do (GTK's
-//! spring-loaded locations): its fill rises from the foot as the drag
-//! waits, then blinks twice before the folder opens with the drag going
-//! on. The app times it (how long the drag has rested); this draws it.
+//! A folder that opens while a drag rests on it: its fill rises from the foot
+//! as the drag waits, then blinks twice before the folder opens with the drag
+//! going on. The app times it (how long the drag has rested); this draws it.
 
 use crate::style::Style;
 use skaera::prelude::*;

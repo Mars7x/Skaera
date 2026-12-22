@@ -1501,9 +1501,9 @@ delegate_noop!(WaylandClientStatePtr: ignore wl_region::WlRegion);
 delegate_noop!(WaylandClientStatePtr: ignore wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1);
 delegate_noop!(WaylandClientStatePtr: ignore zwp_pointer_gestures_v1::ZwpPointerGesturesV1);
 
-/// A workspace swipe (three fingers or more) closes every open menu, as
-/// GTK's do: GNOME holds a menu's grab until it closes, and only then can
-/// the shell follow the swipe, which it takes up from the next movement.
+/// A workspace swipe (three fingers or more) closes every open menu: GNOME
+/// holds a menu's grab until it closes, and only then can the shell follow the
+/// swipe, which it takes up from the next movement.
 impl Dispatch<zwp_pointer_gesture_swipe_v1::ZwpPointerGestureSwipeV1, ()>
     for WaylandClientStatePtr
 {

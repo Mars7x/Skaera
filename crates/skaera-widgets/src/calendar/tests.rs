@@ -323,6 +323,11 @@ fn blocks_are_as_long_as_their_events_and_clear_of_titles(cx: &mut TestAppContex
     assert!(release.left() > critique.left(), "set in over it");
     assert_eq!(release.right(), critique.right());
     assert!(f32::from(release.top() - critique.top()) > line_height() - 1.);
+    // The page's edge round a block stops short of the line down its day's
+    // left, which used to break beside every event.
+    let monday = drawn(window, "column-2026-12-21");
+    assert!(stand_up.left() - monday.left() >= px(3.), "{stand_up:?} {monday:?}");
+    assert!(monday.right() - stand_up.right() >= px(2.));
 }
 
 #[skaera::test]

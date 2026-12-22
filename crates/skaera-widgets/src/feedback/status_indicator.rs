@@ -4,10 +4,7 @@
 //! dot alone, for a control whose label carries the words
 //! ([`crate::Button::indicator`], [`crate::MenuButton::indicator`]).
 //!
-//! GTK and libadwaita have no widget of their own for it: GNOME's apps
-//! (Settings' connection rows, Polari's presence button) draw the dot as
-//! an icon beside a label. Here it's one widget, so the dot is the same
-//! size and colours everywhere.
+//! One widget, so the dot is the same size and colours everywhere.
 //!
 //! The colour is never all it says: the words are always beside it, and
 //! are what screen readers hear (a label named by them). A change of

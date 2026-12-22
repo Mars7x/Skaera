@@ -1,10 +1,9 @@
-//! Structure and navigation, libadwaita's widgets for laying out a window
-//! and moving about it: [`ToolbarView`], the split views
-//! ([`NavigationSplitView`], [`OverlaySplitView`]), [`NavigationView`], the
-//! view switchers ([`ViewSwitcher`], [`ViewSwitcherBar`],
-//! [`InlineViewSwitcher`]), [`Pager`], [`Sidebar`], [`Clamp`], [`PathBar`]
-//! and [`ActionBar`], with [`breakpoints`] for the widths a window changes its
-//! layout at.
+//! Structure and navigation, the widgets for laying out a window and moving
+//! about it: [`ToolbarView`], the split views ([`NavigationSplitView`],
+//! [`OverlaySplitView`]), [`NavigationView`], the view switchers
+//! ([`ViewSwitcher`], [`ViewSwitcherBar`], [`InlineViewSwitcher`]), [`Pager`],
+//! [`Sidebar`], [`Clamp`], [`PathBar`] and [`ActionBar`], with [`breakpoints`]
+//! for the widths a window changes its layout at.
 //!
 //! Each works at a phone's width: the sidebar is never a floating card or
 //! a panel over a scrim, but a full-screen page there, with what it opens

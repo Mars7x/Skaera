@@ -1,5 +1,5 @@
-//! A table, as GTK's `GtkColumnView`: a header of column titles over a
-//! list whose rows hold a cell for each column.
+//! A table: a header of column titles over a list whose rows hold a cell for
+//! each column.
 //!
 //! The header ([`ColumnViewHeader`], also usable alone over rows an app
 //! lays out itself) is plain labels in small semibold type, muted; the

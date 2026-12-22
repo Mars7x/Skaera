@@ -1,6 +1,5 @@
 //! Work under way: a [`Spinner`] while how far it's got isn't known, and a
-//! [`ProgressBar`] once it is, as libadwaita's `AdwSpinner` and GTK's
-//! `GtkProgressBar`.
+//! [`ProgressBar`] once it is.
 //!
 //! Screen readers hear both as progress indicators: a spinner as busy, a
 //! bar with how far it's got, as a percentage. Neither takes the keyboard.

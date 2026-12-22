@@ -1,17 +1,17 @@
-//! A toggle group, as libadwaita's `AdwToggleGroup`: a few [`Toggle`]s side
-//! by side in a rounded track, one active.
+//! A toggle group: a few [`Toggle`]s side by side in a rounded track, one
+//! active.
 //!
 //! The active toggle fills in place, fading in where it is; nothing slides
 //! between toggles. Each lights under the pointer and springs on a press,
 //! as the chips do ([`crate::Button`]).
 //!
 //! Screen readers hear a radio group (named by [`ToggleGroup::label`]) of
-//! radio buttons, each saying whether it's the active one and its place in
-//! the group. Each toggle is a Tab stop; with [`ToggleGroup::on_activate`],
-//! Left and Right move to the toggle before or after (past either end, and
-//! Up and Down, on to what's beside the group, as every arrow not taken) and
-//! make it active, and Home and End go to the first and last, as in a GTK
-//! radio group. Enter and Space activate the focused toggle.
+//! radio buttons, each saying whether it's the active one and its place in the
+//! group. Each toggle is a Tab stop; with [`ToggleGroup::on_activate`], Left
+//! and Right move to the toggle before or after (past either end, and Up and
+//! Down, on to what's beside the group, as every arrow not taken) and make it
+//! active, and Home and End go to the first and last. Enter and Space activate
+//! the focused toggle.
 
 use crate::button::rim;
 use crate::press::{Fill, ROUND, rimmed_press_fill};
@@ -25,8 +25,8 @@ use std::rc::Rc;
 
 type ActivateHandler = Rc<dyn Fn(&usize, &mut Window, &mut App) + 'static>;
 
-/// One choice in a [`ToggleGroup`], as libadwaita's `AdwToggle`: its name
-/// (its element id and debug selector too) and what it reads.
+/// One choice in a [`ToggleGroup`]: its name (its element id and debug
+/// selector too) and what it reads.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Toggle {
     pub name: SharedString,
@@ -66,8 +66,8 @@ impl ToggleGroup {
         }
     }
 
-    /// libadwaita's `.round` style: a capsule track holding capsule
-    /// toggles, rather than rounded as every control is.
+    /// A capsule track holding capsule toggles, rather than rounded as every
+    /// control is.
     pub fn round(mut self) -> Self {
         self.round = true;
         self

@@ -1,5 +1,4 @@
-//! Text entries, GTK's `GtkEntry` and `GtkPasswordEntry`: the app's
-//! [`TextInput`] in a filled pill, its label above it.
+//! Text entries: the app's [`TextInput`] in a filled pill, its label above it.
 //!
 //! - [`Entry`]: a label over the field, an optional icon before the text
 //!   and things after it (a Browse button), an error drawn as a red ring
@@ -38,8 +37,8 @@ pub const CAPS_LOCK: &str = "Caps Lock is on";
 /// The room at either end of a field's pill.
 pub const FIELD_PADDING: f32 = 14.;
 
-/// A field's height: 36 points to the pointer, 40 to touch (a little less
-/// than the buttons, as GNOME's entries are).
+/// A field's height: 36 points to the pointer, 40 to touch (a little less than
+/// the buttons).
 pub fn field_height(touch: bool) -> f32 {
     if touch {
         size::control_height(true) - 8.
@@ -365,9 +364,9 @@ impl RenderOnce for Entry {
     }
 }
 
-/// The eye that shows and hides a password, for a field called `id`
-/// holding `input`: a flat circular button, pressed while the password
-/// shows. It isn't a Tab stop, as GTK's isn't: Tab goes on from the field.
+/// The eye that shows and hides a password, for a field called `id` holding
+/// `input`: a flat circular button, pressed while the password shows. It isn't
+/// a Tab stop: Tab goes on from the field.
 pub(crate) fn reveal_button(
     id: &SharedString,
     input: &Entity<TextInput>,
@@ -395,8 +394,8 @@ pub(crate) fn reveal_button(
             let focus = input.read(cx).focus_handle(cx);
             window.focus(&focus);
         })
-        // Not a Tab stop of its own (as GTK's peek icon isn't); screen
-        // readers still find it, and can press it.
+        // Not a Tab stop of its own; screen readers still find it, and can
+        // press it.
         .tab_stop(false)
         .build(style)
         .size(px(28.))

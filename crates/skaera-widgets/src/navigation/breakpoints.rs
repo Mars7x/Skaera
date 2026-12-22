@@ -1,5 +1,5 @@
-//! Breakpoints, as libadwaita's `AdwBreakpoint`: the widths at which a
-//! window changes its layout, so widgets and apps adapt to a phone's.
+//! Breakpoints: the widths at which a window changes its layout, so widgets
+//! and apps adapt to a phone's.
 //!
 //! Skaera lays out in one pass, so a widget can't see its own width before
 //! it's drawn. The app reads the room it has from the window
@@ -12,15 +12,13 @@ use crate::style::size;
 use skaera::Window;
 
 /// Up to this wide, a window is a phone's: 360 to 412 points across in
-/// portrait, the widths GNOME's mobile shells give apps.
+/// portrait, the widths phones give apps.
 pub const PHONE: f32 = 412.;
-/// Below this, a sidebar and its content can't sit side by side: a split
-/// view collapses to one page at a time, as libadwaita's apps do at
-/// `max-width: 600sp`.
+/// Below this, a sidebar and its content can't sit side by side: a split view
+/// collapses to one page at a time, at `max-width: 600sp`.
 pub const SPLIT: f32 = 600.;
-/// Below this, a header's view switcher gives way to a bar along the
-/// window's foot, as libadwaita's `ViewSwitcherBar` does at
-/// `max-width: 550sp`.
+/// Below this, a header's view switcher gives way to a bar along the window's
+/// foot at `max-width: 550sp`.
 pub const SWITCHER: f32 = 550.;
 
 /// How a window lays out at a width.

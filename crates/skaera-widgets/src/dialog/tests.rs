@@ -107,6 +107,7 @@ impl Render for Asking {
             Showing::Tall => Dialog::new("tall")
                 .title("Tall")
                 .child(stop("First"))
+                .on_close(move |_, _| close.borrow_mut().closes += 1)
                 .child(div().h(px(1200.)).flex_none())
                 .child(stop("Last").debug_selector(|| "last".into()))
                 .into_any_element(),
@@ -612,4 +613,89 @@ fn a_sheet_rises_smoothly_into_place_without_overshooting() {
     assert!(samples[33] < 0.95, "{}", samples[33]);
     // ...and settled by the end.
     assert_eq!(super::sheet_rise(1.), 1.);
+    // Coming to rest there, not stopped short of it: each of a tall sheet's
+    // last steps is shorter than the one before, down to a point or so.
+    let steps: Vec<f32> = (9..=18)
+        .map(|i| 700. * (super::sheet_rise(i as f32 / 18.) - super::sheet_rise((i - 1) as f32 / 18.)))
+        .collect();
+    assert!(steps.windows(2).all(|w| w[1] < w[0]), "{steps:?}");
+    assert!(steps.last().is_some_and(|&last| last < 2.), "{steps:?}");
+}
+
+/// Fingers on the middle of `id` going down by each of `by`, without lifting.
+fn fingers_down(window: &mut VisualTestContext, id: &'static str, by: &[f32]) {
+    let position = window.debug_bounds(id).unwrap().center();
+    for by in by {
+        window.simulate_event(skaera::ScrollWheelEvent {
+            position,
+            delta: skaera::ScrollDelta::Pixels(skaera::point(px(0.), px(*by))),
+            touch_phase: skaera::TouchPhase::Moved,
+            ..Default::default()
+        });
+        window.run_until_parked();
+    }
+}
+
+/// The fingers lifting, still.
+fn lift(window: &mut VisualTestContext, id: &'static str) {
+    let position = window.debug_bounds(id).unwrap().center();
+    // Long enough after they moved to be no flick.
+    std::thread::sleep(std::time::Duration::from_millis(120));
+    window.simulate_event(skaera::ScrollWheelEvent {
+        position,
+        touch_phase: skaera::TouchPhase::Ended,
+        ..Default::default()
+    });
+    window.run_until_parked();
+}
+
+#[skaera::test]
+fn a_swipe_down_closes_a_sheet_and_a_short_one_lets_it_back(cx: &mut TestAppContext) {
+    let (heard, window) = open(cx, Showing::Form { enabled: true }, PHONE);
+    let shown = window.debug_bounds("rename").unwrap();
+    let tenth = f32::from(shown.size.height) / 10.;
+    // It keeps to the fingers.
+    fingers_down(window, "rename", &[tenth; 3]);
+    let pulled = window.debug_bounds("rename").unwrap();
+    assert!((f32::from(pulled.top() - shown.top()) - 3. * tenth).abs() <= 1., "{pulled:?}");
+    lift(window, "rename");
+    assert_eq!(heard.borrow().closes, 0);
+    assert_eq!(window.debug_bounds("rename").unwrap(), shown);
+    // Most of the way. This app stays open, and has its sheet back.
+    fingers_down(window, "rename", &[tenth; 7]);
+    assert_eq!(heard.borrow().closes, 0, "not before they lift");
+    lift(window, "rename");
+    assert_eq!(heard.borrow().closes, 1);
+    assert_eq!(window.debug_bounds("rename").unwrap(), shown);
+    // Up is nothing, and so is a wheel.
+    fingers_down(window, "rename", &[-tenth, -tenth, tenth * 9.]);
+    lift(window, "rename");
+    assert_eq!((heard.borrow().closes, window.debug_bounds("rename").unwrap()), (1, shown));
+
+    // A dialog that's no sheet stays where it is.
+    let (heard, window) = open(cx, Showing::Form { enabled: true }, DESKTOP);
+    let shown = window.debug_bounds("rename").unwrap();
+    fingers_down(window, "rename", &[60.; 5]);
+    lift(window, "rename");
+    assert_eq!((heard.borrow().closes, window.debug_bounds("rename").unwrap()), (0, shown));
+}
+
+#[skaera::test]
+fn what_scrolls_in_a_sheet_does_before_the_sheet_is_pulled(cx: &mut TestAppContext) {
+    let (heard, window) = open(cx, Showing::Tall, PHONE);
+    let shown = window.debug_bounds("tall").unwrap();
+    // Scrolled down, then back to the top and well past it in one go.
+    fingers_down(window, "tall", &[-100.; 3]);
+    lift(window, "tall");
+    let last = window.debug_bounds("last").unwrap();
+    fingers_down(window, "tall", &[100.; 7]);
+    assert_eq!(window.debug_bounds("tall").unwrap(), shown);
+    assert_eq!(window.debug_bounds("last").unwrap().top(), last.top() + px(300.));
+    lift(window, "tall");
+    assert_eq!(heard.borrow().closes, 0);
+    // From the top, it's the sheet's.
+    fingers_down(window, "tall", &[100.; 5]);
+    assert_eq!(window.debug_bounds("tall").unwrap().top(), shown.top() + px(500.));
+    lift(window, "tall");
+    assert_eq!(heard.borrow().closes, 1);
 }

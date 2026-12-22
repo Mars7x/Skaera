@@ -1,7 +1,6 @@
-//! A menu in a popover, as GTK's `GtkPopoverMenu`: built from a [`Menu`]
-//! model, drawn in the window ([`PopoverMenu`]) or, for a context menu, in
-//! a native popup the compositor places ([`PopoverMenu::open_popup`],
-//! [`MenuPopup`]).
+//! A menu in a popover: built from a [`Menu`] model, drawn in the window
+//! ([`PopoverMenu`]) or, for a context menu, in a native popup the compositor
+//! places ([`PopoverMenu::open_popup`], [`MenuPopup`]).
 //!
 //! Rows are pills 34 points tall (44 to touch): an icon, a tick or a radio's
 //! dot in a column at their start, the label (bold for the default action,
@@ -1357,8 +1356,8 @@ impl MenuPopup {
         })
     }
 
-    /// Closes the popup at once, as GNOME's own menus close, then tells the
-    /// app and does what was chosen in the window it opened from.
+    /// Closes the popup at once, then tells the app and does what was chosen
+    /// in the window it opened from.
     fn finish(&mut self, activate: Option<Activate>, window: &mut Window, cx: &mut Context<Self>) {
         if self.closing {
             return;
@@ -1382,8 +1381,8 @@ impl MenuPopup {
 
 impl Render for MenuPopup {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // No motion of its own: like GNOME's menus, it appears and goes at
-        // once, leaving any animation to the desktop.
+        // No motion of its own: it appears and goes at once, leaving any
+        // animation to the desktop.
         let finish = self.finisher(cx);
         let dismiss = finish.clone();
         let style = self.style.clone();

@@ -1,5 +1,4 @@
-//! Preferences: headed groups of rows on rounded cards, as GNOME's settings
-//! lay them out.
+//! Preferences: headed groups of rows on rounded cards.
 //!
 //! - [`PreferencesGroup`]: a heading in small semibold muted type, then a
 //!   card ([`Style::sidebar`], [`radius::SURFACE`] corners, 20 points of
@@ -20,14 +19,13 @@
 //! Rows keep no app state: they take plain data and callbacks. An app with
 //! its own focus ring or key handling wraps what `build` returns.
 //!
-//! As libadwaita's: screen readers hear a group as a list named by its
-//! heading (and the heading as a heading, to jump between groups by), and
-//! each row by its title, with its subtitle as its description. A row to
-//! click is a button; a [`SwitchRow`] a switch saying whether it's on; a
-//! [`ComboRow`] a combo box saying what's chosen and whether its menu is
-//! open; an [`EntryRow`] a group round its field; any other row a list
-//! item, with its value. Each row that does something is a Tab stop, and
-//! Enter and Space do it.
+//! Screen readers hear a group as a list named by its heading (and the heading
+//! as a heading, to jump between groups by), and each row by its title, with
+//! its subtitle as its description. A row to click is a button; a
+//! [`SwitchRow`] a switch saying whether it's on; a [`ComboRow`] a combo box
+//! saying what's chosen and whether its menu is open; an [`EntryRow`] a group
+//! round its field; any other row a list item, with its value. Each row that
+//! does something is a Tab stop, and Enter and Space do it.
 
 pub mod colour;
 pub mod dialog;

@@ -5,10 +5,9 @@ browser), Skiff (a game launcher) and Luma (a wallpaper library) are built
 to, taken from their design pages and the widget set they share, so a new
 app fits beside them.
 
-Skaera's widgets follow GNOME's conventions and name themselves after
-libadwaita's and GTK's (`docs/widgets.md`), but they draw in Skaera's own
-look on every desktop. Where this page and GNOME's HIG agree, that's on
-purpose. Where they differ, this page wins for a Skaera app.
+Skaera's widgets ([widgets.md](widgets.md)) draw in Skaera's own look on every
+desktop. The design takes inspiration from GNOME and iOS; for a Skaera app,
+this page is the one to follow.
 
 Every value given here is checked against the code, and each section says
 where it lives. Paths are in this repository unless they name an app. If
@@ -75,9 +74,9 @@ game art, the store's web view and a chat bubble; Aera's are file pictures
 and its preview area. A new app copies the script, lists its own kinds and
 runs it with its tests or in CI.
 
-If you need a control Skaera doesn't have, add it to Skaera, named after
-its libadwaita or GTK counterpart, with its screen-reader role and keys,
-and list it in `docs/widgets.md`.
+If you need a control Skaera doesn't have, add it to Skaera, named plainly for
+what it is, with its screen-reader role and keys, and list it in
+`docs/widgets.md` with a picture.
 
 ## Layout and adaptivity
 
@@ -92,16 +91,16 @@ and list it in `docs/widgets.md`.
   the content's clip so it stays even at the corners.
 - The window clips everything inside it to its corners. Nothing inside
   rounds itself to match.
-- Window buttons follow GNOME's button layout: Close, and Minimize and
-  Maximize where GNOME shows them, at the start or end as GNOME says.
+- Window buttons follow the desktop's button layout: Close, and Minimize and
+  Maximize where the desktop shows them, at the start or end as it says.
   They're `window::round_button`, `window_button` and `close_button`.
 - Headers move the window from a drag anywhere on them, a button included,
   once the press has travelled. A press that moved the window clicks
-  nothing. Only a double click on a header's empty space does what GNOME is
-  set to do (maximize by default); a right click there shows the window
+  nothing. Only a double click on a header's empty space does what the desktop
+  is set to do (maximize by default); a right click there shows the window
   menu (`HeaderBar`).
-- The pointer stays an arrow over buttons, rows, sliders and checks, as in
-  GNOME's apps. Only links (`LinkButton`) show the hand. The text beam is
+- The pointer stays an arrow over buttons, rows, sliders and checks.
+  Only links (`LinkButton`) show the hand. The text beam is
   for text fields only, the resize arrows for the window's edge.
 
 ### The sidebar
@@ -114,9 +113,9 @@ and list it in `docs/widgets.md`.
 - It's never a floating card, nor a panel over the content on a scrim.
 - Its header is as tall as the page's and moves the window too. The app's
   name sits there, and the main menu at its end (Settings, Keyboard
-  shortcuts, About), as GNOME's apps have it.
-- The two panes' header bars share the window buttons: GNOME's start
-  buttons in the sidebar's, its end buttons in the content's.
+  shortcuts, About).
+- The two panes' header bars share the window buttons: the
+  start buttons in the sidebar's, the end buttons in the content's.
 - One that can be put away is an `OverlaySplitView`: a flap that slides, the
   content taking up its room. Its button (`sidebar-show`) is at the start of
   the content's header.
@@ -172,13 +171,14 @@ each widget how to lay out (`crates/skaera-widgets/src/navigation/breakpoints.rs
   foot, with a handle on top and top corners of `radius::SHEET` (20). It
   stops 64 points short of the window's top (`SHEET_GAP`). Alerts become
   sheets too (`crates/skaera-widgets/src/dialog/mod.rs`, `alert.rs`).
+- Every sheet that can be closed closes with a swipe down, following the
+  fingers (`dialog/sheet.rs`). What's in it scrolls first.
 - `PreferencesDialog` shows its pages as tabs along a sheet's foot.
-- Menus and popovers narrow to fit the window but never become sheets, as
-  libadwaita's don't (`menu::placement`).
+- Menus and popovers narrow to fit the window but never become sheets
+  (`menu::placement`).
 - A view switcher bar's tab is its icon over a smaller label, so several
-  share the width.
-- Design for 360 points wide. Skiff's smallest window is 360 by 294, GNOME's
-  adaptive minimum; Aera's is 320 by 320.
+  share the width. It fills the bar but for 4 points round it.
+- Design for 360 points wide. Skiff's smallest window is 360 by 294; Aera's is 320 by 320.
 
 ## Controls
 
@@ -196,7 +196,7 @@ Corners come from one family (`radius` in `style.rs`):
 | `radius::PILL` | round | Avatars, dots, a radio, and the one capsule below |
 
 Everything is a rounded rectangle, with one exception: **a view's main
-action may be a capsule**, `Button::pill()` (libadwaita's `.pill`). Skiff's
+action may be a capsule**, `Button::pill()`. Skiff's
 Play, Install and Update are. Use it once per view at most, and nowhere
 else. A highlight or a focus ring follows its control's own corners.
 
@@ -216,7 +216,8 @@ else. A highlight or a focus ring follows its control's own corners.
   label red. Never a solid red button.
 - `flat()` is unfilled until hovered or chosen. `circular()` holds an icon
   alone; its label is its tooltip and what screen readers say.
-- `chosen(true)` keeps a chip, tab or icon button filled while it's on.
+- `chosen(true)` keeps a chip, tab or icon button filled while it's on: the
+  button that shows a sidebar, while the sidebar's out.
 - `progress(...)` fills a button under its label as work goes (Skiff's
   Install turning into its download). It doesn't spring, so fill and
   progress stay together.
@@ -281,7 +282,7 @@ else. A highlight or a focus ring follows its control's own corners.
   the wheel, so nothing scrolls under an open menu.
 - A context menu may open as a native popup (`PopoverMenu::open_popup`),
   which can reach past the window's edge. A native popup is always solid,
-  and appears and goes at once, as GNOME's do.
+  and appears and goes at once.
 - `Popover` is a card for content of the app's own (Skiff's account card).
   About something in the page, such as an event, it opens to one side of it
   (`beside`), so what it's about stays in sight. It stays open while a menu
@@ -313,7 +314,7 @@ event's has its title, its time and its calendar.
   light), in the page's own colour with the floating outline. It's 420
   points wide unless the content asks otherwise, and keeps 12 points from
   the window's edges (`dialog::MARGIN`). Its padding is 20 points.
-- Titles and ways out go in the dialog's header bar, as libadwaita's do. A
+- Titles and ways out go in the dialog's header bar. A
   form has Cancel at the start and its action at the end; other dialogs a
   close button.
 - `AlertDialog` asks a question: a heading, what it means, and answers
@@ -455,7 +456,7 @@ switchers, `ToggleGroup`, `PopoverMenu`).
 
 ### Reduced motion
 
-With GNOME's animations off (`enable-animations`, read through the portal
+With the desktop's animations off (`enable-animations`, read through the portal
 into `motion::animate`), every widget's motion happens at once and a
 spinner stands still. Anything an app animates itself must check
 `motion::animate` and ask for frames with `motion::next_frame` only while
@@ -499,8 +500,8 @@ Hover, selection and the current place stay neutral grey.
 ### The accent
 
 - The accent comes from the desktop, through the portal's
-  `org.freedesktop.appearance accent-color`, falling back to GNOME's blue
-  #3584e4 (`DEFAULT_ACCENT` in `style.rs`; read by `crates/skaera-widgets/src/desktop.rs`).
+  `org.freedesktop.appearance accent-color`, falling back to
+  blue #3584e4 (`DEFAULT_ACCENT` in `style.rs`; read by `crates/skaera-widgets/src/desktop.rs`).
 - Skaera doesn't draw the desktop's accent as it is. It takes the nearest
   in colour (OKLab hue and chroma, not lightness) of ten named accents (Cerulean, Cornflower, Lavender, Rose, Coral,
   Amber, Lime, Jade, Turquoise, or Graphite for a greyish accent), each
@@ -510,10 +511,9 @@ Hover, selection and the current place stay neutral grey.
   out from its page; text on it is white or black, whichever APCA reads as
   stronger (`on_accent`).
 - GNOME's ten swatches are one accent each, so every one can be chosen in
-  GNOME's Settings (`GNOME_ACCENTS`): blue Cerulean, teal Turquoise, green
+  GNOME's Settings (`SYSTEM_ACCENTS`): blue Cerulean, teal Turquoise, green
   Jade, yellow Lime, orange Amber, red Coral, pink Rose, purple Lavender,
-  slate Cornflower, brown Graphite. The Skaera Accents extension
-  (`gnome-extension/`) draws GNOME Shell's accent from the same pairs.
+  slate Cornflower, brown Graphite.
 - The accent marks: the one main action, a switch that's on, a check that's
   ticked, progress, the focus ring, the caret, selected text, a drop
   target's ring. Not hover, not selection, not counts.
@@ -605,7 +605,7 @@ Inter, bundled as its variable font (`assets/fonts/InterVariable.ttf`,
 - **Semibold (600)** for titles and headings only. A chosen option isn't
   bolded; its fill marks it.
 
-The scale is libadwaita's (`style::text`):
+The scale (`style::text`):
 
 | Token | Size / line | For |
 | --- | --- | --- |
@@ -618,7 +618,7 @@ The scale is libadwaita's (`style::text`):
 | `CAPTION` | 12 / 16 | Footnotes, descriptions |
 
 Every text is one of these. Size text with `text::BODY.px()` and
-`.line_px()`, never the bare constants, so GNOME's Large Text scales it.
+`.line_px()`, never the bare constants, so the desktop's Large Text scales it.
 Skiff's game title (40 points) is the one size of its own in either app;
 don't add others.
 
@@ -639,7 +639,8 @@ between tightly stacked items.
 ### Scrollbars and scrolling
 
 Every scroll area uses the overlay `ScrollBar`: 4 points thin while
-scrolling, 8 under the pointer over a faint track, taking no room
+scrolling, 8 under the pointer over a faint track, taking no room. It's 4 points in
+from the edge and ends where the window's corners start to curve
 (`collections/scrollbar.rs`). Scrolling is the core's own: a wheel notch
 glides, a touchpad moves at once and flings on. Swiping between pages, and
 lists of dates without end, are `Pager`'s and `PagerState`'s
@@ -650,11 +651,20 @@ and always have buttons that do what a swipe does.
 
 - Draw icons with `icon(name, edge)`, which places them on whole device
   pixels in the text colour (`crates/skaera-widgets/src/icons.rs`).
-- Skaera ships a small shared set under freedesktop names (`open-menu`,
-  `window-close`, `go-previous`, `system-search`, `view-more` and others,
-  in `assets/icons`, Lucide-based, ISC). An app's own asset source serves
-  the rest and falls back to these.
-- Keep one stroke weight. Icons at rest are `muted`.
+- Skaera Icons, in `assets/icons`, is the one set for every app: familiar
+  shapes from Lucide (ISC) redrawn. An app adds only what is its own, such
+  as a service's logo, and falls back to these. An icon another app could
+  use goes in the set.
+- Draw a new one on the 16-point grid with 1.5-point lines, round ends and
+  soft corners. Put a straight line's centre a quarter point off a whole or
+  half one (1.75, 6.25), so it fills whole pixels at 2×. Leave a line's
+  width between lines, and leave out what doesn't fit.
+- Bars that stand alone (a list's rows, a plus) are filled shapes with
+  square ends, their edges on whole and half points. The menu's bars are 2
+  points thick.
+- Icons at rest are `muted`.
+- A logo keeps its own shape and is drawn at 20 points, not 16
+  (`SidebarItem::logo`).
 - An icon-only control always has a label for screen readers and a
   tooltip.
 - An app icon is flat colours with no tile behind it, each part with a

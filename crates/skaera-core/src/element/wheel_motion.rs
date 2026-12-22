@@ -16,10 +16,9 @@
 //! **Kinetic scrolling.** A touchpad's fingers lifting mid-swipe (the
 //! platform's scroll event with [`crate::TouchPhase::Ended`]) carry the
 //! content on at the speed it was moving, slowing with friction until it
-//! stops, as GTK's kinetic scrolling does. The speed is taken from the
-//! precise input of the last [`VELOCITY_WINDOW`]; a slow lift (under
-//! [`MIN_FLING`]) stops where it is. Any scrolling input, or a press in the
-//! container, stops a fling.
+//! stops. The speed is taken from the precise input of the last
+//! [`VELOCITY_WINDOW`]; a slow lift (under [`MIN_FLING`]) stops where it is.
+//! Any scrolling input, or a press in the container, stops a fling.
 //!
 //! The container's content shrinking under the scroll position (a tab
 //! switched to a shorter one, rows removed) would clamp the offset to the new
@@ -54,8 +53,8 @@ const VELOCITY_WINDOW: f32 = 0.1;
 const MIN_FLING: f32 = 120.;
 /// The fastest fling, in pixels a second.
 const MAX_FLING: f32 = 8000.;
-/// How fast a fling slows, per second (exponential): GTK's kinetic
-/// scrolling, which takes a fast swipe about a second to settle.
+/// How fast a fling slows, per second (exponential): a fast swipe takes about
+/// a second to settle.
 const FRICTION: f32 = 3.;
 /// A fling slower than this, in pixels a second, has stopped.
 const STOPPED: f32 = 20.;

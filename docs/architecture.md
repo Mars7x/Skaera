@@ -226,7 +226,7 @@ round where it was, so window shortcuts keep working.
   they never jump into a sidebar beside it; Left and Right go anywhere. A
   stop the keyboard moves to is scrolled into view.
 - `Window::focus_visible` says whether the keyboard is in use (on with any
-  key, off with a pointer press), as GTK's `:focus-visible` does. The
+  key, off with a pointer press). The
   widgets' focus ring shows only then.
 
 ## Accessibility

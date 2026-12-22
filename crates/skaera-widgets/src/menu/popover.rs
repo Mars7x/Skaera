@@ -1,8 +1,7 @@
-//! A card opened from a widget, as GTK's `GtkPopover`: Skiff's account
-//! card, a settings popover. It drops just below what it opens from, with
-//! no arrow, on a solid surface a step above the page (frosted only over a
-//! view that already blurs, [`Style::blurred`]), and holds whatever the
-//! app puts in it, in a column.
+//! A card opened from a widget: Skiff's account card, a settings popover. It
+//! drops just below what it opens from, with no arrow, on a solid surface a
+//! step above the page (frosted only over a view that already blurs,
+//! [`Style::blurred`]), and holds whatever the app puts in it, in a column.
 //!
 //! Open, it takes the keyboard focus, unless something in it has taken it
 //! already; Tab and Shift+Tab go round the controls inside it. Escape, a

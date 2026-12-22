@@ -27,9 +27,9 @@ use super::{Stateful, StatefulInteractiveElement};
 pub const LOADING_DELAY: Duration = Duration::from_millis(200);
 
 /// Whether a picture that took `waited` to arrive fades in: only after a
-/// wait worth seeing. One ready sooner shows at once, with what it's in.
-fn fades_in(waited: Duration) -> bool {
-    waited > LOADING_DELAY
+/// wait `worth` seeing. One ready sooner shows at once, with what it's in.
+fn fades_in(waited: Duration, worth: Duration) -> bool {
+    waited > worth
 }
 
 /// How far outside the visible area (the content mask) a picture starts
@@ -138,6 +138,7 @@ pub struct ImageStyle {
     loading: Option<Box<dyn Fn() -> AnyElement>>,
     fallback: Option<Box<dyn Fn() -> AnyElement>>,
     fade_in: Option<crate::Animation>,
+    fade_after: Duration,
     decode_size: Option<Size<Pixels>>,
 }
 
@@ -149,6 +150,7 @@ impl Default for ImageStyle {
             loading: None,
             fallback: None,
             fade_in: None,
+            fade_after: LOADING_DELAY,
             decode_size: None,
         }
     }
@@ -189,6 +191,15 @@ pub trait StyledImage: Sized {
     /// animations are off.
     fn fade_in(mut self, animation: crate::Animation) -> Self {
         self.image_style().fade_in = Some(animation);
+        self
+    }
+
+    /// How long the picture has to take to load for [`Self::fade_in`] to
+    /// fade it in: [`LOADING_DELAY`] unless said. With none at all, any
+    /// picture that wasn't there when first drawn fades in: for a page of
+    /// them, which would otherwise pop in one by one as the page opens.
+    fn fade_after(mut self, wait: Duration) -> Self {
+        self.image_style().fade_after = wait;
         self
     }
 
@@ -534,7 +545,9 @@ impl Element for Img {
                                 if state
                                     .started_loading
                                     .take()
-                                    .is_some_and(|(started, _)| fades_in(started.elapsed()))
+                                    .is_some_and(|(started, _)| {
+                                        fades_in(started.elapsed(), self.style.fade_after)
+                                    })
                                     && self.style.fade_in.is_some()
                                     && cx.animations_enabled()
                                 {
@@ -938,9 +951,12 @@ mod tests {
     #[test]
     fn a_picture_fades_in_only_after_a_wait_worth_seeing() {
         // Decoded afresh as a popover opens: it comes with the popover.
-        assert!(!super::fades_in(Duration::from_millis(40)));
+        let usual = super::LOADING_DELAY;
+        assert!(!super::fades_in(Duration::from_millis(40), usual));
         // Fetched from afar: it fades in over what stood in for it.
-        assert!(super::fades_in(Duration::from_millis(600)));
+        assert!(super::fades_in(Duration::from_millis(600), usual));
+        // One of a page of pictures: it fades in however soon it comes.
+        assert!(super::fades_in(Duration::from_millis(5), Duration::ZERO));
     }
 
     #[skaera::test]

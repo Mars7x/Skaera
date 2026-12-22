@@ -14,8 +14,7 @@
 //! - [`icons`]: crisp icons, the icons every app has, and the typeface.
 //! - [`pixels`]: placing things on whole device pixels.
 //!
-//! Then the components, named as libadwaita and GTK name theirs
-//! (`docs/widgets.md` lists each with its counterpart, what screen readers
+//! Then the components, (`docs/widgets.md` lists each with what screen readers
 //! hear and its keys):
 //!
 //! - [`window`]: the window's frame, its buttons and the area that moves it.

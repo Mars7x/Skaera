@@ -1,20 +1,18 @@
-//! Menus and popovers, libadwaita's and GTK's: [`MenuButton`],
-//! [`PopoverMenu`] (in the window, or as a native popup for a context
-//! menu), [`SplitButton`], [`Popover`] (a card opened from a widget) and
-//! [`ContextMenuArea`] (what opens a context menu: a right click, the Menu
-//! key or Shift+F10, a long press).
+//! Menus and popovers: [`MenuButton`], [`PopoverMenu`] (in the window, or as a
+//! native popup for a context menu), [`SplitButton`], [`Popover`] (a card
+//! opened from a widget) and [`ContextMenuArea`] (what opens a context menu: a
+//! right click, the Menu key or Shift+F10, a long press).
 //!
-//! A menu is built from a [`Menu`] model: [`MenuItem`]s with icons,
-//! shortcuts (drawn as key caps), checks and radios, sections between
-//! separators under optional headings, submenus, and disabled items. A
-//! submenu slides in in the menu's place, with a Back row at its top, as
-//! libadwaita's do: the menu stays one column, so it never runs off a
-//! narrow window.
+//! A menu is built from a [`Menu`] model: [`MenuItem`]s with icons, shortcuts
+//! (drawn as key caps), checks and radios, sections between separators under
+//! optional headings, submenus, and disabled items. A submenu slides in in the
+//! menu's place, with a Back row at its top: the menu stays one column, so it
+//! never runs off a narrow window.
 //!
 //! Every popover drops just below what it opens from, with no arrow,
-//! [`placement::GAP`] away; above it when there's no room below; along it
-//! as asked, flipped and shifted to stay in the window, and narrowed to fit
-//! a phone. It's never a bottom sheet: libadwaita's popovers aren't.
+//! [`placement::GAP`] away; above it when there's no room below; along it as
+//! asked, flipped and shifted to stay in the window, and narrowed to fit a
+//! phone. It's never a bottom sheet.
 //!
 //! Open, a popover takes the keyboard focus; Escape, a press anywhere
 //! outside it, or the wheel outside it closes it, and the focus goes back
@@ -84,9 +82,9 @@ impl Anchor {
     }
 }
 
-/// The shadows a popover casts, a step above the page: libadwaita's, a
-/// tight one at its edge and a soft one round it. Tooltips and a slider's
-/// value cast them too, so every floating thing has the one shadow.
+/// The shadows a popover casts, a step above the page: a tight one at its edge
+/// and a soft one round it. Tooltips and a slider's value cast them too, so
+/// every floating thing has the one shadow.
 pub fn shadows(style: &Style) -> Vec<BoxShadow> {
     let (tight, wide) = if style.light {
         (0.09, 0.05)

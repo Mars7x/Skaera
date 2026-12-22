@@ -1,9 +1,0 @@
-{
-    "name": "Skaera Accents",
-    "uuid": "skaera-accents@mars7x.github.io",
-    "description": "Draws GNOME Shell's accent in Skaera's colours: each of the ten swatches in Settings' Appearance page is one of Skaera's named accents.",
-    "shell-version": ["51"],
-    "session-modes": ["user", "unlock-dialog"],
-    "url": "https://github.com/Mars7x/Skaera",
-    "version": 1
-}

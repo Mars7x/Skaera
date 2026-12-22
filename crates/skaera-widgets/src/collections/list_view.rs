@@ -1,5 +1,5 @@
-//! A list, as GTK's `GtkListView`: rows of the app's, only those in view
-//! built, chosen in by press, rubber band and keyboard.
+//! A list: rows of the app's, only those in view built, chosen in by press,
+//! rubber band and keyboard.
 //!
 //! Each row is an [`Item`] the app draws: its content, its name for screen
 //! readers, and whether it's selected (filled grey, in place: nothing
@@ -111,8 +111,8 @@ macro_rules! collection_methods {
             self
         }
 
-        /// Whether a single click opens an item, as GTK's
-        /// `single-click-activate` (Skiff's library), rather than a double.
+        /// Whether a single click opens an item (Skiff's library), rather than
+        /// a double.
         pub fn single_click_activate(mut self, single: bool) -> Self {
             self.config.single_click = single;
             self

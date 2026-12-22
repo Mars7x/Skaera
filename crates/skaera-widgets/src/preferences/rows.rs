@@ -136,10 +136,10 @@ impl ActionRow {
         }
     }
 
-    /// Whether it's the row chosen in its list, as a `GtkListBoxRow`
-    /// selected: filled grey (the fill fading in where it is), and so
-    /// heard. For a list whose rows each open something beside it, the
-    /// one open (a conversation beside a list of chats).
+    /// Whether it's the row chosen in its list: filled grey (the fill fading
+    /// in where it is), and so heard. For a list whose rows each open
+    /// something beside it, the one open (a conversation beside a list of
+    /// chats).
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
         self
@@ -230,10 +230,9 @@ impl ActionRow {
             ends.push(icon("go-next", 16.).text_color(style.muted).into_any_element());
         }
         // Clickable, the whole row lights under the pointer, edge to edge
-        // across the card, as GNOME's lists do: square, the card's rounded
-        // corners clipping the first and last. The fill goes first, under
-        // the text.
-        // An inset row lights as a rounded pill, its own size.
+        // across the card: square, the card's rounded corners clipping the
+        // first and last. The fill goes first, under the text. An inset row
+        // lights as a rounded pill, its own size.
         let lit = activatable.then(|| {
             let (reach, radius) = if inset {
                 (0., INSET_ROW_RADIUS)
@@ -715,10 +714,9 @@ impl RenderOnce for EntryRow {
     }
 }
 
-/// An [`EntryRow`] for a password ([`TextInput::secret`]): libadwaita's
-/// `AdwPasswordEntryRow`, with an eye at the field's end to show and hide
-/// it, and a warning while Caps Lock is on and the field has the keyboard,
-/// as a [`crate::PasswordEntry`] has.
+/// An [`EntryRow`] for a password ([`TextInput::secret`]): with an eye at the
+/// field's end to show and hide it, and a warning while Caps Lock is on and
+/// the field has the keyboard, as a [`crate::PasswordEntry`] has.
 #[derive(IntoElement)]
 pub struct PasswordEntryRow(EntryRow);
 

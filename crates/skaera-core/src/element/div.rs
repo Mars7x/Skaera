@@ -2916,6 +2916,11 @@ impl Interactivity {
                             gliding = motion.is_moving();
                         }
                     }
+                    // Back towards the start there's room only from past it.
+                    let room = |by: Pixels, at: Pixels| by < Pixels::ZERO || by > Pixels::ZERO && at < Pixels::ZERO;
+                    if room(delta_x, scroll_offset.x) || room(delta_y, scroll_offset.y) {
+                        window.note_scrolled();
+                    }
                     scroll_offset.y += delta_y;
                     scroll_offset.x += delta_x;
                     if *scroll_offset != old_scroll_offset || gliding {

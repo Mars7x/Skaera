@@ -1,5 +1,5 @@
-//! What a menu holds, as GTK's menu model: items, sections (drawn between
-//! separators, under an optional heading) and submenus.
+//! What a menu holds: items, sections (drawn between separators, under an
+//! optional heading) and submenus.
 
 use skaera::{App, SharedString, Window};
 use std::rc::Rc;

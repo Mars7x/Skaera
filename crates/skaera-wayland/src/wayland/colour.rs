@@ -115,11 +115,10 @@ pub(crate) struct WindowColour {
     described: bool,
     /// What the window is drawn in now.
     applied: DisplayColour,
-    /// Whether its last frame showed an HDR picture: only then is it drawn
-    /// in HDR, as GTK's windows are. The interface alone is plain sRGB
-    /// frames, which every part of the desktop shows right (GNOME's
-    /// overview showed a window's HDR frames over-saturated, seen on
-    /// GNOME 51.1), at half the memory.
+    /// Whether its last frame showed an HDR picture: only then is it drawn in
+    /// HDR. The interface alone is plain sRGB frames, which every part of the
+    /// desktop shows right (GNOME's overview showed a window's HDR frames
+    /// over-saturated, seen on GNOME 51.1), at half the memory.
     hdr_pictures: bool,
 }
 

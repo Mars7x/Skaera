@@ -1,21 +1,20 @@
-//! How lists and grids are chosen in, as GTK's selection models:
-//! [`SelectionMode`] (none, single, or multiple), the change a press, a key
-//! or a rubber band asks for ([`SelectionChange`]), and [`Selection`], a
-//! ready-made set for an app that keeps its own keys.
+//! How lists and grids are chosen in: [`SelectionMode`] (none, single, or
+//! multiple), the change a press, a key or a rubber band asks for
+//! ([`SelectionChange`]), and [`Selection`], a ready-made set for an app that
+//! keeps its own keys.
 //!
 //! A [`crate::ListView`] or [`crate::GridView`] turns presses and keys into
 //! a [`SelectionChange`] and hands it to the app, which applies it to
 //! whatever it keeps (a [`Selection`], or its own set, as Aera keeps file
 //! names with their inodes). The widgets keep no selection of their own.
 //!
-//! As GTK's (and Files'): a plain press selects only the item; Ctrl+press
-//! adds or takes away one; Shift+press selects from the anchor (the last
-//! item pressed alone) to it, and Ctrl+Shift adds that range. The arrows,
-//! Home, End, Page Up and Page Down move the keyboard's place (the cursor)
-//! and select it; with Shift they extend from the anchor; with Ctrl they
-//! move the cursor alone, and Ctrl+Space toggles the item there. Ctrl+A
-//! selects everything, Escape nothing. Typing an item's first letters goes
-//! to it ([`TypeAhead`]).
+//! A plain press selects only the item; Ctrl+press adds or takes away one;
+//! Shift+press selects from the anchor (the last item pressed alone) to it,
+//! and Ctrl+Shift adds that range. The arrows, Home, End, Page Up and Page
+//! Down move the keyboard's place (the cursor) and select it; with Shift they
+//! extend from the anchor; with Ctrl they move the cursor alone, and
+//! Ctrl+Space toggles the item there. Ctrl+A selects everything, Escape
+//! nothing. Typing an item's first letters goes to it ([`TypeAhead`]).
 
 use skaera::{Keystroke, Modifiers};
 use std::collections::HashSet;
@@ -216,12 +215,12 @@ pub fn key_action(
     }))
 }
 
-/// How long typed letters are kept to go on with, as GTK's type-ahead.
+/// How long typed letters are kept to go on with.
 pub const TYPE_AHEAD_KEEP: Duration = Duration::from_millis(1000);
 
-/// Going to an item by typing its first letters, as GTK's lists and Files
-/// do: letters typed within [`TYPE_AHEAD_KEEP`] of each other go on with
-/// the word; one letter typed again steps on to the next item it starts.
+/// Going to an item by typing its first letters: letters typed within
+/// [`TYPE_AHEAD_KEEP`] of each other go on with the word; one letter typed
+/// again steps on to the next item it starts.
 #[derive(Clone, Debug, Default)]
 pub struct TypeAhead {
     typed: String,

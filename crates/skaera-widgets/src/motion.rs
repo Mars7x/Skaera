@@ -41,10 +41,10 @@ pub const HOVER_IN: f32 = 0.1;
 pub const HOVER_OUT: f32 = QUICK;
 /// How far, in points, something coming in rises.
 pub const RISE: f32 = 10.;
-/// How large a dialog starts as it opens, growing to its size about its
-/// centre on the spring, as GNOME's does (measured from a screencast of
-/// Files' Preferences: from about 80%, a touch past full size, settled in
-/// about a quarter of a second, no rise).
+/// How large a dialog starts as it opens, growing to its size about its centre
+/// on the spring (measured from a screencast of Files' Preferences: from about
+/// 80%, a touch past full size, settled in about a quarter of a second, no
+/// rise).
 pub const GROW_FROM: f32 = 0.8;
 /// The share of something's coming over which it fades in: a little over
 /// a tenth of a second over [`SNAP`].
@@ -107,9 +107,9 @@ pub fn ease_out(t: f32) -> f32 {
     1. - (1. - t).powi(3)
 }
 
-/// The spring things open on, as GNOME's: quick and firm, about a twelfth
-/// past their place and back, no wobble.
-/// `t` runs from 0 to 1 over [`SNAP`]; past 1 it's settled at 1.
+/// The spring things open on: quick and firm, about a twelfth past their place
+/// and back, no wobble. `t` runs from 0 to 1 over [`SNAP`]; past 1 it's
+/// settled at 1.
 pub fn snap(t: f32) -> f32 {
     // Damping ratio and natural frequency (radians a second).
     const ZETA: f32 = 0.62;
@@ -541,8 +541,8 @@ impl Phase {
         layer(child).opacity(self.opacity()).inert(self.leaving)
     }
 
-    /// Growing from [`GROW_FROM`] about its centre as it comes, on the
-    /// spring, as GNOME's dialogs do: a dialog, inside its dim.
+    /// Growing from [`GROW_FROM`] about its centre as it comes, on the spring:
+    /// a dialog, inside its dim.
     pub fn rising(self, child: impl IntoElement) -> Layer {
         layer(child).grow(self.motion())
     }

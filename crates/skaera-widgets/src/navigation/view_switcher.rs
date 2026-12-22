@@ -1,6 +1,4 @@
-//! View switchers, as libadwaita's `AdwViewSwitcher`, `AdwViewSwitcherBar`
-//! and `AdwInlineViewSwitcher`: tabs choosing which of a few views a page
-//! shows.
+//! View switchers: tabs choosing which of a few views a page shows.
 //!
 //! Each tab is its icon and label in a pill. The one shown is filled in
 //! place, the fill fading in where it is: nothing slides from tab to tab.
@@ -74,6 +72,9 @@ impl ViewSwitcherItem {
     }
 }
 
+/// The room round the tabs along a window's foot, and a settings sheet's.
+pub(crate) const BAR_INSET: f32 = 4.;
+
 /// How a switcher is laid out.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Look {
@@ -129,7 +130,10 @@ impl Switcher {
                     30.
                 }
             }
-            _ => size::control_height(touch),
+            // Along the foot, all of the bar but 4 points round it: an icon
+            // over a label needs the room above and below them.
+            Look::Bar => size::header_height(touch) - 2. * BAR_INSET,
+            Look::Header => size::control_height(touch),
         };
         let tabs = items.into_iter().enumerate().map(|(index, item)| {
             let ViewSwitcherItem {
@@ -141,14 +145,16 @@ impl Switcher {
             } = item;
             let chosen = index == active;
             let ink = if chosen { style.text } else { style.muted };
-            // Along the foot, as libadwaita's bar on a phone: the icon over
-            // a smaller label, so many tabs share a narrow window's width.
+            // Along the foot: the icon over a smaller label, so many tabs
+            // share a narrow window's width.
             let stacked = look == Look::Bar && symbol.is_some();
             // Inline, concentric with the track round it, inside its 3
             // points.
             let corners = match look {
                 Look::Inline => radius::BUTTON - 3.,
-                _ => radius::BUTTON,
+                // And along the foot, with the window's corners.
+                Look::Bar => radius::SURFACE - BAR_INSET,
+                Look::Header => radius::BUTTON,
             };
             let mut tab = div()
                 .id(name.clone())
@@ -169,10 +175,10 @@ impl Switcher {
                 .when(stacked, |tab| tab.flex_col())
                 .items_center()
                 .justify_center()
-                .gap(px(if stacked { 0. } else { 8. }))
+                .gap(px(if stacked { 3. } else { 8. }))
                 .rounded(px(corners))
-                // Under its icon, a label as small as libadwaita's bar's, so
-                // five tabs' words fit a phone's width.
+                // Under its icon, a label small enough that five tabs' words
+                // fit a phone's width.
                 .text_size(if stacked {
                     text::CAPTION.px()
                 } else if look == Look::Inline {
@@ -205,16 +211,35 @@ impl Switcher {
                     },
                     style.rim.filter(|_| chosen),
                 ))
-                .children(symbol.map(|name| icon(name, 16.).relative().text_color(ink)))
+                .children(symbol.map(|name| {
+                    let symbol = icon(name, 16.).relative().text_color(ink);
+                    // Over a label there's no room after it for a count: it
+                    // goes beside the icon.
+                    let count = badge.filter(|_| stacked).map(|n| {
+                        let count = Badge::new(n).on_fill(chosen).build(style);
+                        div().absolute().left(px(20.)).top(px(-2.)).child(count)
+                    });
+                    div().relative().flex_none().child(symbol).children(count)
+                }))
                 .child(
                     div()
                         .relative()
                         .min_w_0()
-                        .when(stacked, |label| label.max_w_full())
+                        .when(stacked, |label| {
+                            let name = name.clone();
+                            label
+                                .max_w_full()
+                                .line_height(px(16.))
+                                .debug_selector(move || format!("{name}-under"))
+                        })
                         .truncate()
                         .child(label),
                 )
-                .children(badge.map(|n| Badge::new(n).on_fill(chosen).build(style)));
+                .children(
+                    badge
+                        .filter(|_| !stacked)
+                        .map(|n| Badge::new(n).on_fill(chosen).build(style)),
+                );
             if disabled {
                 tab = tab.opacity(0.5).aria_disabled(true);
             } else {
@@ -262,7 +287,7 @@ impl Switcher {
                 .flex_none()
                 .w_full()
                 .h(px(size::header_height(touch)))
-                .px(px(4.))
+                .px(px(BAR_INSET))
                 .gap(px(2.))
                 .children(tabs.collect::<Vec<_>>()),
             Look::Inline => list
@@ -360,23 +385,20 @@ macro_rules! switcher {
 }
 
 switcher!(
-    /// The tabs side by side in a header bar, as libadwaita's
-    /// `AdwViewSwitcher`.
+    /// The tabs side by side in a header bar.
     ViewSwitcher,
     Look::Header
 );
 
 switcher!(
-    /// The tabs along a window's foot, sharing its width, as libadwaita's
-    /// `AdwViewSwitcherBar`: for narrow windows, in place of the header's
-    /// [`ViewSwitcher`].
+    /// The tabs along a window's foot, sharing its width: for narrow windows,
+    /// in place of the header's [`ViewSwitcher`].
     ViewSwitcherBar,
     Look::Bar
 );
 
 switcher!(
-    /// The tabs in a rounded track inside a page, as libadwaita's
-    /// `AdwInlineViewSwitcher`.
+    /// The tabs in a rounded track inside a page.
     InlineViewSwitcher,
     Look::Inline
 );

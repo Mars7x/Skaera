@@ -1,6 +1,6 @@
 //! A window drawn with the widgets' frame and header bar: drag the header to
 //! move the window, double click it, right click it, and resize the window
-//! from its edges. The window buttons follow GNOME's settings.
+//! from its edges. The window buttons follow the desktop's settings.
 //!
 //! `cargo run -p skaera-examples --example header_bar`
 
