@@ -7,9 +7,10 @@
 //! With the desktop's animations off, a spinner stands still.
 
 use crate::motion::{self, Fade};
+use crate::press::ROUND;
 use crate::style::Style;
 use skaera::prelude::*;
-use skaera::{AnimationExt, App, Div, ElementId, Hsla, SharedString, Window, div, px, svg};
+use skaera::{AnimationExt, App, Div, ElementId, Hsla, Pixels, SharedString, Window, div, px, svg};
 
 /// How long a bar takes to glide to a new figure: long enough that a figure
 /// coming in every second or so reads as steady movement, not steps.
@@ -93,12 +94,18 @@ impl RenderOnce for Spinner {
     }
 }
 
-/// A bar's fill, `fraction` of the way across the (rounded) shape it fills,
-/// clipped to that shape: a sliver at the start follows the track's curve,
-/// rather than showing as a circle, and the end meeting the track's own end
-/// rounds with it. With an `id`, it glides to each new figure over
-/// [`GLIDE`], keeping its place between frames under that id.
-pub fn progress_fill(id: Option<ElementId>, fraction: f32, colour: Hsla) -> skaera::Canvas<()> {
+/// A bar's fill, `fraction` of the way across the shape it fills, whose
+/// corners have `radius` ([`ROUND`] for a pill), clipped to that shape: a
+/// sliver at the start follows the track's curve, rather than showing as a
+/// circle, and the end meeting the track's own end rounds with it. With an
+/// `id`, it glides to each new figure over [`GLIDE`], keeping its place
+/// between frames under that id.
+pub fn progress_fill(
+    id: Option<ElementId>,
+    fraction: f32,
+    radius: f32,
+    colour: Hsla,
+) -> skaera::Canvas<()> {
     let target = fraction.clamp(0., 1.);
     skaera::canvas(
         |_, _, _| {},
@@ -122,7 +129,7 @@ pub fn progress_fill(id: Option<ElementId>, fraction: f32, colour: Hsla) -> skae
             }
             let height = bounds.size.height;
             let width = bounds.size.width * now;
-            let track = skaera::ContentMask::rounded(bounds, skaera::Corners::all(height / 2.));
+            let track = track_of(bounds, radius);
             window.with_content_mask(Some(track), |window| {
                 window.paint_quad(skaera::fill(
                     skaera::Bounds::new(bounds.origin, skaera::size(width, height)),
@@ -132,6 +139,12 @@ pub fn progress_fill(id: Option<ElementId>, fraction: f32, colour: Hsla) -> skae
         },
     )
     .size_full()
+}
+
+/// The shape a fill is clipped to: corners of `radius`, a pill's at most.
+fn track_of(bounds: skaera::Bounds<Pixels>, radius: f32) -> skaera::ContentMask<Pixels> {
+    let radius = px(radius).min(bounds.size.height / 2.);
+    skaera::ContentMask::rounded(bounds, skaera::Corners::all(radius))
 }
 
 /// How long an indeterminate fill takes to sweep across once.
@@ -154,15 +167,15 @@ pub fn sweep_at(seconds: f32) -> (f32, f32) {
 
 /// The fill for work whose progress isn't known: [`SWEEP_WIDTH`] of the
 /// shape it fills, sweeping across it ([`sweep_at`]), clipped to that
-/// (rounded) shape, timed from when it was first drawn under `id`. With
-/// the desktop's animations off it stands still a third of the way in
-/// ([`SWEEP_STILL`]), as a [`crate::ProgressRow`]'s does.
-pub fn sweep_fill(id: ElementId, colour: Hsla) -> skaera::Canvas<()> {
+/// shape, whose corners have `radius`, timed from when it was first drawn
+/// under `id`. With the desktop's animations off it stands still a third of
+/// the way in ([`SWEEP_STILL`]), as a [`crate::ProgressRow`]'s does.
+pub fn sweep_fill(id: ElementId, radius: f32, colour: Hsla) -> skaera::Canvas<()> {
     skaera::canvas(
         |_, _, _| {},
         move |bounds, _, window, cx| {
             let height = bounds.size.height;
-            let track = skaera::ContentMask::rounded(bounds, skaera::Corners::all(height / 2.));
+            let track = track_of(bounds, radius);
             let (from, to) = if motion::animate(cx) {
                 let start = window.with_global_id(id, |global, window| {
                     window.with_element_state(global, |start: Option<std::time::Instant>, _| {
@@ -298,6 +311,7 @@ impl ProgressBar {
             .child(progress_fill(
                 self.glide,
                 self.fraction,
+                ROUND,
                 self.fill.unwrap_or(style.text.opacity(0.85)),
             ))
             .children(node)
@@ -381,5 +395,16 @@ mod tests {
         assert!(start > 0.99, "it leaves at the end");
         // And comes round again.
         assert_eq!(sweep_at(SWEEP), sweep_at(0.));
+    }
+
+    #[test]
+    fn a_fill_is_clipped_to_the_corners_of_what_it_fills() {
+        let bounds = skaera::Bounds::new(
+            skaera::point(px(0.), px(0.)),
+            skaera::size(px(200.), px(40.)),
+        );
+        let corner = |radius| track_of(bounds, radius).corner_radii.top_left;
+        assert_eq!(corner(crate::style::radius::BUTTON), px(12.));
+        assert_eq!(corner(ROUND), px(20.), "a pill's ends are half circles");
     }
 }

@@ -465,6 +465,7 @@ impl Button {
             self.size.icon_size()
         };
         let id = self.id.clone();
+        let corners = self.radius();
         let mut button = div()
             .id(id.clone())
             .relative()
@@ -474,7 +475,7 @@ impl Button {
             .justify_center()
             .gap(px(8.))
             .h(px(height))
-            .map(|button| match self.radius() {
+            .map(|button| match corners {
                 ROUND => button.rounded_full(),
                 corners => button.rounded(px(corners)),
             })
@@ -541,13 +542,13 @@ impl Button {
                 .map(|name| icon(name, icon_size).text_color(ink).into_any_element())
         };
         // The progress fill lies over the button's own, under its label,
-        // clipped to the pill.
+        // clipped to the button's own corners.
         let progress = self.progress.map(|progress| {
             let colour = progress_colour;
             let fill_id = ElementId::Name(format!("{id}-progress").into());
             div().absolute().inset_0().child(match progress {
-                Some(fraction) => progress_fill(Some(fill_id), fraction, colour),
-                None => sweep_fill(fill_id, colour),
+                Some(fraction) => progress_fill(Some(fill_id), fraction, corners, colour),
+                None => sweep_fill(fill_id, corners, colour),
             })
         });
         // The status dot goes before the icon and label; the label says it
