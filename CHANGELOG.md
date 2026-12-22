@@ -55,6 +55,9 @@
 - **Tooltips** no longer stay up over a button that was clicked or tapped.
 - **`text_fade`:** text too long for its line fades out at the edge
   (`TextOverflow::Fade`), letters and all, whatever is behind it.
+- **Swipes between pages:** `NavigationView::swipe` and a collapsed
+  `NavigationSplitView::swipe` go back and forward with a swipe, the page
+  following the fingers (`navigation::SwipeState`).
 - **`Pager`:** pages without end turned by a touchpad swipe, only those in
   sight made. `MonthView::scrolling` goes through months without end
   the same way, and `WeekView::scrolling` through days beside hours that

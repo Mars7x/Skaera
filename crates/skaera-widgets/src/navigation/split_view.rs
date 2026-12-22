@@ -24,7 +24,10 @@
 //! first. Collapsed, the keys are a navigation view's: Back, Alt+Left, the
 //! mouse's back button and Escape go back to the first page.
 
-use super::navigation_view::{Handler, Look, Moves, NavigationPage, navigation_keys, stack};
+use super::navigation_view::{
+    Handler, Look, Moves, NavigationPage, navigation_keys, stack, swiped,
+};
+use super::swipe::SwipeState;
 use crate::focus::Ring;
 use crate::island::island;
 use crate::motion::{self, Glide};
@@ -58,6 +61,7 @@ struct Split {
     ring: Option<Ring>,
     back_icon: SharedString,
     palette: Option<Style>,
+    swipe: Option<SwipeState>,
 }
 
 impl Split {
@@ -74,6 +78,7 @@ impl Split {
             ring: None,
             back_icon: "go-previous".into(),
             palette: None,
+            swipe: None,
         }
     }
 
@@ -202,7 +207,12 @@ impl Split {
             window.use_keyed_state(ElementId::Name(format!("{id}-moves").into()), cx, |_, _| {
                 Moves::default()
             });
-        let transition = moves.update(cx, |moves, _| moves.follow(&tag, depth, animate));
+        let swipe = self.swipe.take();
+        // A page a swipe uncovered is in its place already.
+        let there = swipe.as_ref().is_some_and(|swipe| swipe.follow(&tag));
+        let offset = swipe.as_ref().map_or(0., SwipeState::offset);
+        let transition =
+            moves.update(cx, |moves, _| moves.follow(&tag, depth, animate && !there));
         if transition.is_some() {
             motion::next_frame(window);
         }
@@ -218,9 +228,9 @@ impl Split {
         let shown = shown
             .map(|shown| page(shown, pop.clone(), cx))
             .unwrap_or_else(|| div().into_any_element());
-        // The page left is drawn only while the move lasts.
+        // The other page is drawn only while a move or a swipe shows it.
         let leaving = under
-            .filter(|_| transition.is_some())
+            .filter(|_| transition.is_some() || offset > 0.)
             .map(|under| page(under, None, cx));
         let selector = id.clone();
         let root = div()
@@ -230,13 +240,15 @@ impl Split {
             .size_full()
             .min_w_0()
             .min_h_0();
-        navigation_keys(root, pop, None, true).child(stack(
-            &id,
-            shown,
-            leaving,
-            transition,
-            look.style.main,
-        ))
+        let listen = swipe.map(|swipe| swipe.listen(pop.clone(), None));
+        let pages = if offset > 0. {
+            swiped(&id, shown, leaving, offset, &look.style)
+        } else {
+            stack(&id, shown, leaving, transition, look.style.main)
+        };
+        navigation_keys(root, pop, None, true)
+            .children(listen)
+            .child(pages)
     }
 }
 
@@ -296,6 +308,13 @@ macro_rules! split_builders {
         /// The icon Back shows; `go-previous` by default.
         pub fn back_icon(mut self, icon: impl Into<SharedString>) -> Self {
             self.split.back_icon = icon.into();
+            self
+        }
+
+        /// Collapsed, lets a swipe go back to the first page, the one
+        /// pushed over it following the fingers.
+        pub fn swipe(mut self, state: &SwipeState) -> Self {
+            self.split.swipe = Some(state.clone());
             self
         }
 
