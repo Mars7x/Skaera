@@ -156,6 +156,12 @@ A stack of pages, as in a settings app.
   back and dims. Going back uncovers it. A page at the same depth fades in.
 - The page being left is drawn only when the app hands it over
   (`leaving`). An app that times the move itself passes `transition`.
+- With a `SwipeState` the app keeps (`swipe`), two fingers on a touchpad, or
+  one on a touchscreen, go back and forward. The page follows them right,
+  uncovering the one under it, which the app hands over (`under`) while
+  `SwipeState::uncovered` is above nought. Left pulls it a little and goes
+  forward. A collapsed `NavigationSplitView` takes one too (`swipe`). Don't
+  give one to a view holding something that scrolls sideways.
 - A page's header has its title in the middle and Back, an icon alone, at
   its start. A page with its own header (`header`) puts Back in it with
   `navigation::back_button`.

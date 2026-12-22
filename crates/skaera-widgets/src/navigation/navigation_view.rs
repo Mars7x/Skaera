@@ -17,10 +17,13 @@
 //! [`NavigationView::pop_on_escape`] is off) Escape go back
 //! ([`NavigationView::on_pop`]); the mouse's forward button and Alt+Right go
 //! forward where the app has somewhere to ([`NavigationView::on_forward`]).
+//! So do swipes, where the app keeps a [`SwipeState`] for them
+//! ([`NavigationView::swipe`]).
 //!
 //! Screen readers hear the page's title as a heading and Back as a button
 //! named "Back".
 
+use super::swipe::SwipeState;
 use super::toolbar_view::ToolbarView;
 use crate::button::{Button, ButtonSize};
 use crate::focus::Ring;
@@ -377,6 +380,62 @@ impl Moves {
     }
 }
 
+/// The page shown under a swipe, `offset` of its width to the right, and what
+/// it uncovers there, drifting home as it goes. That's cut off at the page's
+/// edge, so a clear page never shows it through; both keep their own colours.
+pub(super) fn swiped(
+    id: &str,
+    page: AnyElement,
+    under: Option<AnyElement>,
+    offset: f32,
+    style: &Style,
+) -> Div {
+    let layer = |name: &'static str| {
+        let selector = format!("{id}-{name}");
+        div()
+            .debug_selector(move || selector)
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .flex()
+            .flex_col()
+    };
+    let under = under.filter(|_| offset > 0.).map(|under| {
+        // As wide as what's uncovered, holding the page at its full width.
+        div()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left_0()
+            .w(relative(offset))
+            .overflow_hidden()
+            .child(
+                layer("under")
+                    .w(relative(1. / offset))
+                    .left(relative(-PARALLAX * returning(offset) / offset))
+                    .opacity(1. - DIM * (1. - offset))
+                    .child(under),
+            )
+    });
+    div()
+        .relative()
+        .size_full()
+        .overflow_hidden()
+        .children(under)
+        .child(layer("page").w_full().left(relative(offset)).child(page))
+        .when(offset > 0., |stack| {
+            stack.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(relative(offset))
+                    .w(px(1.))
+                    .bg(style.edge),
+            )
+        })
+}
+
 /// The page shown, and while one is coming in, the page it replaces,
 /// placed as the move has them, clipped to the view. Pages moving are
 /// filled with `backing`, so the one under doesn't show through.
@@ -446,6 +505,8 @@ pub struct NavigationView {
     on_pop: Option<Handler>,
     on_forward: Option<Handler>,
     pop_on_escape: bool,
+    swipe: Option<SwipeState>,
+    under: Option<NavigationPage>,
     buttons: (bool, bool),
     touch: bool,
     ring: Option<Ring>,
@@ -467,6 +528,8 @@ impl NavigationView {
             on_pop: None,
             on_forward: None,
             pop_on_escape: true,
+            swipe: None,
+            under: None,
             buttons: (true, true),
             touch: false,
             ring: None,
@@ -515,6 +578,21 @@ impl NavigationView {
     /// Whether Escape goes back, as it does by default in libadwaita.
     pub fn pop_on_escape(mut self, pop: bool) -> Self {
         self.pop_on_escape = pop;
+        self
+    }
+
+    /// Lets swipes go back ([`NavigationView::on_pop`]) and forward
+    /// ([`NavigationView::on_forward`]), the page following the fingers.
+    pub fn swipe(mut self, state: &SwipeState) -> Self {
+        self.swipe = Some(state.clone());
+        self
+    }
+
+    /// The page the one on top was pushed over, for a swipe to uncover:
+    /// needed only while it does ([`SwipeState::uncovered`]). Without it
+    /// there's nothing under the page as it goes.
+    pub fn under(mut self, page: NavigationPage) -> Self {
+        self.under = Some(page);
         self
     }
 
@@ -615,6 +693,8 @@ impl RenderOnce for NavigationView {
             on_pop,
             on_forward,
             pop_on_escape,
+            swipe,
+            under,
             buttons,
             touch,
             ring,
@@ -638,7 +718,9 @@ impl RenderOnce for NavigationView {
             window.use_keyed_state(ElementId::Name(format!("{id}-moves").into()), cx, |_, _| {
                 Moves::default()
             });
-        let own = moves.update(cx, |moves, _| moves.follow(&tag, depth, animate));
+        // A page a swipe uncovered is in its place already.
+        let there = swipe.as_ref().is_some_and(|swipe| swipe.follow(&tag));
+        let own = moves.update(cx, |moves, _| moves.follow(&tag, depth, animate && !there));
         let transition = transition.unwrap_or(own);
         if transition.is_some() {
             motion::next_frame(window);
@@ -656,8 +738,18 @@ impl RenderOnce for NavigationView {
             .size_full()
             .min_w_0()
             .min_h_0();
+        let offset = swipe.as_ref().map_or(0., SwipeState::offset);
+        let listen = swipe.map(|swipe| swipe.listen(pop.clone(), on_forward.clone()));
+        let pages = if offset == 0. {
+            stack(&id, shown, leaving, transition, backing)
+        } else {
+            let pop = pop.clone().filter(|_| depth > 1);
+            let under = under.map(|under| under.build(&id, pop, buttons, &look, cx));
+            swiped(&id, shown, under, offset, &look.style)
+        };
         navigation_keys(root, pop, on_forward, pop_on_escape)
-            .child(stack(&id, shown, leaving, transition, backing))
+            .children(listen)
+            .child(pages)
     }
 }
 

@@ -1,0 +1,469 @@
+//! Going back and forward between pages with a swipe, as libadwaita's
+//! navigation views take them: [`NavigationView`](super::NavigationView) and
+//! a collapsed [`NavigationSplitView`](super::NavigationSplitView) do once
+//! the app gives them a [`SwipeState`].
+//!
+//! - Fingers going right take the page with them, uncovering the one it was
+//!   pushed over. Let go past half way, or while still moving, it goes; else
+//!   it comes back.
+//! - Fingers going left pull the page a little way, more and more stiffly:
+//!   the page to come isn't made until it's gone to. Let go far enough, or
+//!   while still moving, the app goes forward.
+//! - It's a swipe once it's plainly sideways, and to where there's a page.
+//!   Anything else is left to what's inside. Something inside that scrolls
+//!   sideways itself never gets these, so don't give a state over one.
+//! - A finger on a touchscreen does as a touchpad's do. A mouse wheel does
+//!   nothing here.
+//! - With animations off, the page still follows the fingers, and arrives at
+//!   once.
+
+use super::navigation_view::Handler;
+use crate::motion;
+use skaera::prelude::*;
+use skaera::{
+    App, Canvas, DispatchPhase, EntityId, Hitbox, HitboxBehavior, Pixels, Point, ScrollDelta,
+    ScrollWheelEvent, SharedString, TouchPhase, Window, canvas,
+};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+/// How far fingers go before it's plain which way, in points.
+const DECIDED: f32 = 8.;
+/// A pause this long ends a swipe whose end isn't told.
+const PAUSE: Duration = Duration::from_millis(1000);
+/// The stretch of a swipe its speed is taken over.
+const SPEED_OVER: Duration = Duration::from_millis(100);
+/// The slowest speed that goes by itself, in points a second.
+const GOES: f32 = 300.;
+/// How far of the page's width uncovers enough to go back when let go.
+const HALF: f32 = 0.5;
+/// How far fingers go left, of the page's width, to go forward when let go,
+/// and the most the page moves for it.
+const FORWARD: f32 = 0.25;
+const PULL: f32 = 0.12;
+/// How fast the page comes to rest, per second (exponential).
+const SETTLE: f32 = 14.;
+/// Nearer its place than this, of its width, it's there.
+const THERE: f32 = 0.003;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Swipe {
+    #[default]
+    None,
+    /// How far, before it's plain which way.
+    Undecided(Point<f32>),
+    Ours,
+    /// For what's inside, until the fingers lift.
+    Theirs,
+}
+
+/// Where a swipe asks the app to go.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Go {
+    Back,
+    Forward,
+}
+
+#[derive(Default)]
+struct Motion {
+    /// How far the fingers have gone, in page widths: right above nought.
+    gone: f32,
+    /// Where the page is on its way to, once let go.
+    goal: Option<f32>,
+    swipe: Swipe,
+    last: Option<Instant>,
+    heard: Option<Instant>,
+    /// A finger is on a touchscreen, whose lifting is always told.
+    held: bool,
+    samples: Vec<(Instant, f32)>,
+    /// The page's width, as last drawn.
+    extent: f32,
+    back: bool,
+    forward: bool,
+    animate: bool,
+    ticking: bool,
+    /// The page shown when last drawn.
+    tag: Option<SharedString>,
+    /// Gone back by a swipe, so the page shown next is in its place already.
+    went: bool,
+}
+
+impl Motion {
+    /// How far right the page is drawn, of its width.
+    fn offset(&self) -> f32 {
+        if self.gone >= 0. {
+            self.gone.min(1.)
+        } else {
+            -PULL * (-self.gone / PULL).tanh()
+        }
+    }
+
+    fn paused(&self, now: Instant) -> bool {
+        let still = |heard| now.saturating_duration_since(heard) > PAUSE;
+        !self.held && self.heard.is_none_or(still)
+    }
+
+    /// A finger went down on a touchscreen: whether it caught a page still
+    /// moving, which then stays with it.
+    fn touched(&mut self, now: Instant) -> bool {
+        let caught = self.goal.take().is_some();
+        self.swipe = if caught { Swipe::Ours } else { Swipe::None };
+        self.held = true;
+        self.heard = Some(now);
+        self.samples.clear();
+        caught
+    }
+
+    /// Fingers moving by `delta`: whether it's taken.
+    fn swiped(&mut self, delta: Point<f32>, now: Instant) -> bool {
+        if self.paused(now) {
+            self.swipe = Swipe::None;
+        }
+        self.heard = Some(now);
+        let moved = match self.swipe {
+            Swipe::Theirs => return false,
+            Swipe::Ours => delta.x,
+            Swipe::None | Swipe::Undecided(_) => {
+                let mut total = delta;
+                if let Swipe::Undecided(before) = self.swipe {
+                    total.x += before.x;
+                    total.y += before.y;
+                }
+                if total.x.abs().max(total.y.abs()) < DECIDED {
+                    self.swipe = Swipe::Undecided(total);
+                    return false;
+                }
+                let somewhere = if total.x > 0. { self.back } else { self.forward };
+                // One that's still on its way is caught either way.
+                if total.x.abs() <= total.y.abs() || !(somewhere || self.goal.is_some()) {
+                    self.swipe = Swipe::Theirs;
+                    return false;
+                }
+                self.swipe = Swipe::Ours;
+                self.went = false;
+                self.goal = None;
+                self.samples.clear();
+                total.x
+            }
+        } / self.extent.max(1.);
+        self.samples.push((now, moved));
+        self.gone = (self.gone + moved).clamp(
+            if self.forward { -1. } else { 0. },
+            if self.back { 1. } else { 0. },
+        );
+        true
+    }
+
+    /// The fingers lifted: whether the swipe was taken, and where it goes at
+    /// once.
+    fn lifted(&mut self, now: Instant) -> (bool, Option<Go>) {
+        let ours = std::mem::take(&mut self.swipe) == Swipe::Ours;
+        self.held = false;
+        self.heard = None;
+        if !ours {
+            return (false, None);
+        }
+        let recent = |at: &Instant| now.saturating_duration_since(*at) <= SPEED_OVER;
+        let first = self.samples.iter().find(|(at, _)| recent(at));
+        let speed = first.map_or(0., |(first, _)| {
+            let moved: f32 = self
+                .samples
+                .iter()
+                .filter(|(at, _)| recent(at))
+                .map(|(_, moved)| moved)
+                .sum();
+            let took = now.saturating_duration_since(*first).as_secs_f32();
+            moved * self.extent / took.max(0.016)
+        });
+        self.samples.clear();
+        let mut go = None;
+        let mut goal = 0.;
+        if self.gone > 0. {
+            if speed > GOES || (self.gone > HALF && speed > -GOES) {
+                goal = 1.;
+            }
+        } else if self.gone < 0. && (speed < -GOES || (self.gone < -FORWARD && speed < GOES)) {
+            go = Some(Go::Forward);
+        }
+        // Drawn from where it is, not from how far the fingers went.
+        self.gone = self.offset();
+        if self.animate {
+            (self.goal, self.last) = (Some(goal), Some(now));
+        } else {
+            self.gone = 0.;
+            if goal == 1. {
+                go = self.arrived();
+            }
+        }
+        (true, go)
+    }
+
+    /// The page is all the way out: back.
+    fn arrived(&mut self) -> Option<Go> {
+        (self.gone, self.goal, self.went) = (0., None, true);
+        Some(Go::Back)
+    }
+
+    /// On to `now`: where to go, having arrived.
+    fn step(&mut self, now: Instant) -> Option<Go> {
+        if self.swipe == Swipe::Ours && self.paused(now) {
+            return self.lifted(now).1;
+        }
+        let goal = self.goal?;
+        // A frame that comes late goes no further than a slow one would.
+        let since = self.last.map_or(0., |last| {
+            now.saturating_duration_since(last).as_secs_f32().min(0.05)
+        });
+        self.last = Some(now);
+        let left = (goal - self.gone) * (-SETTLE * since).exp();
+        if left.abs() > THERE {
+            self.gone = goal - left;
+            return None;
+        }
+        if goal == 1. {
+            return self.arrived();
+        }
+        (self.gone, self.goal) = (0., None);
+        None
+    }
+
+    fn moving(&self) -> bool {
+        self.goal.is_some() || self.swipe == Swipe::Ours
+    }
+}
+
+/// Where a swipe between a view's pages has got to: kept by the app from
+/// frame to frame, one for each view.
+#[derive(Clone, Default)]
+pub struct SwipeState(Rc<RefCell<Motion>>);
+
+impl SwipeState {
+    /// How much of the page underneath is uncovered, from 0 to 1. Above
+    /// nought, give the view that page
+    /// ([`NavigationView::under`](super::NavigationView::under)).
+    pub fn uncovered(&self) -> f32 {
+        self.offset().max(0.)
+    }
+
+    /// How far right the page is, of its width: below nought, pulled left.
+    pub(super) fn offset(&self) -> f32 {
+        self.0.borrow().offset()
+    }
+
+    /// Notes the page drawn: another one is in its place, whatever the swipe
+    /// was doing. Whether a swipe brought it, so nothing need bring it in.
+    pub(super) fn follow(&self, tag: &SharedString) -> bool {
+        let mut motion = self.0.borrow_mut();
+        if motion.tag.as_ref() == Some(tag) {
+            return false;
+        }
+        motion.tag = Some(tag.clone());
+        (motion.gone, motion.goal) = (0., None);
+        if motion.swipe != Swipe::None {
+            motion.swipe = Swipe::Theirs;
+        }
+        std::mem::take(&mut motion.went)
+    }
+
+    fn tick(&self, view: EntityId, back: Option<Handler>, forward: Option<Handler>, window: &Window) {
+        {
+            let mut motion = self.0.borrow_mut();
+            if motion.ticking || !motion.moving() {
+                return;
+            }
+            motion.ticking = true;
+        }
+        let state = self.clone();
+        window.on_next_frame(move |window, cx| {
+            let (before, go) = {
+                let mut motion = state.0.borrow_mut();
+                motion.ticking = false;
+                (motion.gone, motion.step(motion::now()))
+            };
+            window.set_moving();
+            to(go, &back, &forward, window, cx);
+            if go.is_some() || state.0.borrow().gone != before {
+                cx.notify(view);
+            }
+            state.tick(view, back, forward, window);
+        });
+    }
+
+    /// Takes the swipes over its parent: put it first there, so it hears
+    /// them before what's inside does.
+    pub(super) fn listen(&self, back: Option<Handler>, forward: Option<Handler>) -> Canvas<Hitbox> {
+        {
+            let mut motion = self.0.borrow_mut();
+            (motion.back, motion.forward) = (back.is_some(), forward.is_some());
+        }
+        let state = self.clone();
+        let measured = self.clone();
+        canvas(
+            move |bounds, window, cx| {
+                let mut motion = measured.0.borrow_mut();
+                motion.extent = f32::from(bounds.size.width);
+                motion.animate = motion::animate(cx);
+                window.insert_hitbox(bounds, HitboxBehavior::Normal)
+            },
+            move |_, hitbox: Hitbox, window, _| {
+                let view = window.current_view();
+                state.tick(view, back.clone(), forward.clone(), window);
+                window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
+                    if phase != DispatchPhase::Capture || !hitbox.should_handle_scroll(window) {
+                        return;
+                    }
+                    let now = motion::now();
+                    if event.touch_phase == TouchPhase::Started {
+                        if state.0.borrow_mut().touched(now) {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                        }
+                        return;
+                    }
+                    let (taken, go) = {
+                        let mut motion = state.0.borrow_mut();
+                        match event.delta {
+                            _ if event.touch_phase == TouchPhase::Ended => motion.lifted(now),
+                            ScrollDelta::Pixels(delta) => {
+                                (motion.swiped(delta.map(|by: Pixels| f32::from(by)), now), None)
+                            }
+                            ScrollDelta::Lines(_) => (false, None),
+                        }
+                    };
+                    if !taken {
+                        return;
+                    }
+                    cx.stop_propagation();
+                    window.set_moving();
+                    to(go, &back, &forward, window, cx);
+                    cx.notify(view);
+                });
+            },
+        )
+        .absolute()
+        .inset_0()
+    }
+}
+
+fn to(
+    go: Option<Go>,
+    back: &Option<Handler>,
+    forward: &Option<Handler>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let handler = match go {
+        Some(Go::Back) => back,
+        Some(Go::Forward) => forward,
+        None => return,
+    };
+    if let Some(handler) = handler {
+        handler(window, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use skaera::point;
+
+    const EVENT: Duration = Duration::from_millis(8);
+
+    fn motion(back: bool, forward: bool) -> (Motion, Instant) {
+        let motion = Motion {
+            extent: 1000.,
+            animate: true,
+            back,
+            forward,
+            ..Motion::default()
+        };
+        (motion, Instant::now())
+    }
+
+    fn swipe(motion: &mut Motion, by: (f32, f32), events: u32, mut at: Instant) -> Instant {
+        for _ in 0..events {
+            motion.swiped(point(by.0, by.1), at);
+            at += EVENT;
+        }
+        at
+    }
+
+    /// Lets go at `at`, and where that went once all is at rest.
+    fn let_go(motion: &mut Motion, mut at: Instant) -> Option<Go> {
+        let mut went = motion.lifted(at).1;
+        for _ in 0..400 {
+            at += EVENT;
+            went = went.or(motion.step(at));
+        }
+        assert!(!motion.moving() && motion.offset() == 0., "at rest");
+        went
+    }
+
+    #[test]
+    fn the_page_keeps_to_the_fingers_and_goes_from_half_way() {
+        for (events, went) in [(30, None), (70, Some(Go::Back))] {
+            let (mut motion, at) = motion(true, false);
+            let at = swipe(&mut motion, (10., 1.), events, at);
+            assert!((motion.offset() - events as f32 / 100.).abs() < 0.001);
+            // Held a moment, so it's no flick.
+            assert_eq!(let_go(&mut motion, at + EVENT * 30), went);
+        }
+    }
+
+    #[test]
+    fn a_flick_goes_however_short_and_one_back_again_does_not() {
+        let (mut motion, at) = motion(true, false);
+        let at = swipe(&mut motion, (15., 0.), 5, at);
+        assert_eq!(let_go(&mut motion, at), Some(Go::Back));
+        let at = swipe(&mut motion, (15., 0.), 50, at + EVENT * 500);
+        let at = swipe(&mut motion, (-15., 0.), 8, at);
+        assert_eq!(let_go(&mut motion, at), None);
+    }
+
+    #[test]
+    fn left_pulls_the_page_a_little_and_goes_forward() {
+        let (mut motion, at) = motion(true, true);
+        let at = swipe(&mut motion, (-10., 0.), 60, at);
+        assert!((-PULL..-PULL * 0.9).contains(&motion.offset()));
+        assert_eq!(let_go(&mut motion, at + EVENT * 30), Some(Go::Forward));
+        let at = swipe(&mut motion, (-5., 0.), 10, at + EVENT * 500);
+        assert_eq!(let_go(&mut motion, at + EVENT * 30), None);
+    }
+
+    #[test]
+    fn scrolling_and_ways_with_no_page_are_left_alone() {
+        for (back, forward, by) in [
+            (true, true, (3., 10.)),
+            (false, true, (10., 0.)),
+            (true, false, (-10., 0.)),
+        ] {
+            let (mut motion, at) = motion(back, forward);
+            swipe(&mut motion, by, 5, at);
+            assert_eq!((motion.swipe, motion.offset()), (Swipe::Theirs, 0.));
+            // Turning sideways later is still the same scroll.
+            assert!(!motion.swiped(point(50., 0.), at + EVENT * 6));
+        }
+    }
+
+    #[test]
+    fn a_page_on_its_way_can_be_caught() {
+        let (mut motion, at) = motion(true, false);
+        let at = swipe(&mut motion, (15., 0.), 20, at);
+        motion.lifted(at);
+        assert_eq!(motion.step(at + EVENT), None);
+        let caught = motion.offset();
+        assert!(motion.touched(at + EVENT * 2));
+        assert_eq!(motion.step(at + EVENT * 200), None, "held still, it stays");
+        assert_eq!(motion.offset(), caught);
+    }
+
+    #[test]
+    fn with_animations_off_it_arrives_at_once() {
+        let (mut motion, at) = motion(true, false);
+        motion.animate = false;
+        let at = swipe(&mut motion, (15., 0.), 20, at);
+        assert_eq!(motion.lifted(at), (true, Some(Go::Back)));
+        assert!(!motion.moving() && motion.offset() == 0.);
+    }
+}

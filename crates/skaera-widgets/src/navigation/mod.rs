@@ -18,6 +18,7 @@ pub mod pager;
 pub mod path_bar;
 pub mod sidebar;
 pub mod split_view;
+pub mod swipe;
 pub mod toolbar_view;
 pub mod view_switcher;
 
@@ -35,6 +36,7 @@ pub use pager::{Pager, PagerState};
 pub use path_bar::{PathBar, PathSegment};
 pub use sidebar::{Sidebar, SidebarItem, SidebarSection};
 pub use split_view::{NavigationSplitView, OverlaySplitView, SidebarPosition};
+pub use swipe::SwipeState;
 pub use toolbar_view::{EdgeShadow, ToolbarView};
 pub use view_switcher::{InlineViewSwitcher, ViewSwitcher, ViewSwitcherBar, ViewSwitcherItem};
 
