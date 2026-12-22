@@ -967,6 +967,9 @@ pub struct Window {
     /// The line arrows keep to across ([`Window::focus_toward`]): the stop
     /// they last moved to, whether they moved up or down, and the line.
     focus_line: Option<(FocusId, bool, Pixels)>,
+    /// What the key being pressed may move the focus within
+    /// ([`Window::keep_arrows_within`]).
+    arrow_area: Option<FocusHandle>,
     pub(crate) image_cache_stack: Vec<AnyImageCache>,
     pub(crate) rendered_frame: Frame,
     pub(crate) next_frame: Frame,
@@ -1427,6 +1430,7 @@ impl Window {
             reveal_focus: false,
             focus_visible: false,
             focus_line: None,
+            arrow_area: None,
             rendered_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
             next_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
             next_frame_callbacks,
@@ -1869,11 +1873,14 @@ impl Window {
         self.step_toward(direction, None)
     }
 
-    /// As [`Window::focus_toward`], but only to a stop inside `area`: for a
-    /// dialog's arrows, which never reach the page behind it. With the
-    /// focus on `area` itself, to its stop nearest the top left.
-    pub fn focus_toward_within(&mut self, direction: FocusDirection, area: &FocusHandle) -> bool {
-        self.step_toward(direction, Some(area))
+    /// Keeps the arrow being pressed inside `area`, if nothing takes it: it
+    /// moves the focus to a stop in there or not at all, never to the page
+    /// behind. With the focus on `area` itself, to its stop nearest the top
+    /// left. For a dialog's `on_key_down`; what's around it still hears the
+    /// key, so an app can give the arrows a meaning of its own there. The
+    /// innermost area of several counts.
+    pub fn keep_arrows_within(&mut self, area: &FocusHandle) {
+        self.arrow_area.get_or_insert_with(|| area.clone());
     }
 
     fn step_toward(&mut self, direction: FocusDirection, area: Option<&FocusHandle>) -> bool {
@@ -5016,15 +5023,18 @@ impl Window {
         context_stack: Vec<KeyContext>,
         cx: &mut App,
     ) {
+        self.arrow_area = None;
         self.dispatch_key_down_up_event(event, &dispatch_path, cx);
+        let area = self.arrow_area.take();
         if !cx.propagate_event {
             return;
         }
-        // An arrow nothing took moves the focus by where things are.
+        // An arrow nothing took moves the focus by where things are. One
+        // kept inside a dialog ends there, whether or not it moved.
         if let Some(KeyDownEvent { keystroke, .. }) = event.downcast_ref::<KeyDownEvent>()
             && !keystroke.modifiers.modified()
             && let Some(direction) = FocusDirection::from_key(&keystroke.key)
-            && self.focus_toward(direction)
+            && (self.step_toward(direction, area.as_ref()) || area.is_some())
         {
             cx.propagate_event = false;
             return;

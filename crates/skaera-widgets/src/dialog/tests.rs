@@ -1,7 +1,9 @@
 use super::*;
 use crate::a11y_tests::{all, find, focused};
 use crate::button::Button;
-use skaera::{Context, Render, Role, TestAppContext, Toggled, VisualTestContext, size};
+use skaera::{
+    Context, KeyDownEvent, Render, Role, TestAppContext, Toggled, VisualTestContext, size,
+};
 use std::cell::RefCell;
 
 #[derive(Default)]
@@ -352,6 +354,40 @@ fn the_arrows_move_inside_a_dialog_and_never_behind_it(cx: &mut TestAppContext) 
         window.simulate_keystrokes(key);
         assert_eq!(focused(window), Some((Role::Button, label.into())), "{key}");
     }
+}
+
+/// A page that steps through pictures with the arrows, in a dialog over it.
+struct Stepping(i32);
+
+impl Render for Stepping {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                if event.keystroke.key == "right" {
+                    this.0 += 1;
+                    cx.stop_propagation();
+                }
+            }))
+            .child(stop("Behind"))
+            .child(Dialog::new("over").label("Over").child(stop("One")))
+    }
+}
+
+#[skaera::test]
+fn an_app_can_take_the_arrows_in_its_dialog(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT));
+        cx.set_animations_enabled(false);
+    });
+    let (page, window) = cx.add_window_view(|_, _| Stepping(0));
+    window.run_until_parked();
+    window.simulate_keystrokes("right right");
+    assert_eq!(page.read_with(window, |page, _| page.0), 2);
+    assert_eq!(focused(window), Some((Role::Dialog, "Over".into())));
+    // One it leaves still moves inside the dialog.
+    window.simulate_keystrokes("down");
+    assert_eq!(focused(window), Some((Role::Button, "One".into())));
 }
 
 #[skaera::test]

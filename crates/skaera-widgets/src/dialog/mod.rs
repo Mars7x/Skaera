@@ -51,8 +51,8 @@ use crate::window::{self, Look, close_button};
 use skaera::prelude::*;
 use skaera::{
     AnyElement, App, Bounds, BoxShadow, ContentMask, Corners, Display, Div, Element, ElementId,
-    FocusDirection, FocusHandle, FontWeight, GlobalElementId, Keystroke, LayoutId, Pixels,
-    Position, ScrollHandle, SharedString, StyleRefinement, Window, canvas, div, point, px, relative,
+    FocusHandle, FontWeight, GlobalElementId, LayoutId, Pixels, Position, ScrollHandle,
+    SharedString, StyleRefinement, Window, canvas, div, point, px, relative,
 };
 use std::rc::Rc;
 
@@ -826,17 +826,6 @@ pub(crate) fn cycle_focus(own: &FocusHandle, back: bool, window: &mut Window, cx
     window.focus(own);
 }
 
-/// Moves the keyboard focus to the nearest control the way an arrow points
-/// inside the dialog whose focus is `own`, and nowhere if there's none, so
-/// the arrow never reaches the page behind. Whether it was an arrow alone.
-pub(crate) fn step_focus(own: &FocusHandle, key: &Keystroke, window: &mut Window) -> bool {
-    let direction = FocusDirection::from_key(&key.key).filter(|_| !key.modifiers.modified());
-    if let Some(direction) = direction {
-        window.focus_toward_within(direction, own);
-    }
-    direction.is_some()
-}
-
 impl ParentElement for Dialog {
     fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
         self.children.extend(elements);
@@ -1012,8 +1001,7 @@ impl RenderOnce for Dialog {
                         enter(window, cx);
                     }
                 }
-                _ if step_focus(&own, &event.keystroke, window) => cx.stop_propagation(),
-                _ => {}
+                _ => window.keep_arrows_within(&own),
             }
         });
         let card = match header {
