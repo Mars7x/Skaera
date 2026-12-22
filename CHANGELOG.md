@@ -71,6 +71,8 @@ repository is now `Mars7x/Skaera`, with a capital S.
 - **Checks** ticked when they're first drawn are simply ticked, rather than
   fading in: in a sidebar sliding out they were empty until it stopped.
 - **`WeekView`:** the line down each day's left is whole beside its events.
+- **The calendar's events light as they're scrolled** under the pointer, and
+  go out as they leave it, rather than once the scrolling has stopped.
 - **Scroll bars** keep clear of the window's rounded corners, and stay 4
   points from the edge when they widen.
 - **The main menu's icon** (`open-menu`) is three thicker, square bars.
