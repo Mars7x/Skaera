@@ -240,9 +240,9 @@ impl Split {
             .size_full()
             .min_w_0()
             .min_h_0();
-        let listen = swipe.map(|swipe| swipe.listen(pop.clone(), None));
+        let listen = swipe.map(|swipe| swipe.listen(pop.clone(), None, false));
         let pages = if offset > 0. {
-            swiped(&id, shown, leaving, offset, &look.style)
+            swiped(&id, shown, leaving, None, offset, &look.style)
         } else {
             stack(&id, shown, leaving, transition, look.style.main)
         };

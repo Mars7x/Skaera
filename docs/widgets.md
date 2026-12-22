@@ -160,7 +160,9 @@ A stack of pages, as in a settings app.
   one on a touchscreen, go back and forward. The page follows them right,
   uncovering the one under it, which the app hands over (`under`) while
   `SwipeState::uncovered` is above nought. Left pulls it a little and goes
-  forward. A collapsed `NavigationSplitView` takes one too (`swipe`). Don't
+  forward. Where the app can draw the page forward leads to before going
+  there, `forward_follows` has it come in with the fingers instead; hand it
+  over (`over`) while `SwipeState::covered` is above nought. A collapsed `NavigationSplitView` takes one too (`swipe`). Don't
   give one to a view holding something that scrolls sideways.
 - A page's header has its title in the middle and Back, an icon alone, at
   its start. A page with its own header (`header`) puts Back in it with
