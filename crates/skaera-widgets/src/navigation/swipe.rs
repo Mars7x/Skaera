@@ -8,7 +8,10 @@
 //!   it comes back.
 //! - Fingers going left pull the page a little way, more and more stiffly:
 //!   the page to come isn't made until it's gone to. Let go far enough, or
-//!   while still moving, the app goes forward.
+//!   while still moving, the app goes forward. An app that can draw that page
+//!   before going to it says so
+//!   ([`NavigationView::forward_follows`](super::NavigationView::forward_follows)):
+//!   it then comes in with the fingers, as going back does the other way.
 //! - It's a swipe once it's plainly sideways, and to where there's a page.
 //!   Anything else is left to what's inside. Something inside that scrolls
 //!   sideways itself never gets these, so don't give a state over one.
@@ -81,11 +84,13 @@ struct Motion {
     extent: f32,
     back: bool,
     forward: bool,
+    /// The page forward comes with the fingers, rather than being pulled for.
+    follows: bool,
     animate: bool,
     ticking: bool,
     /// The page shown when last drawn.
     tag: Option<SharedString>,
-    /// Gone back by a swipe, so the page shown next is in its place already.
+    /// Gone to by a swipe, so the page shown next is in its place already.
     went: bool,
 }
 
@@ -94,6 +99,8 @@ impl Motion {
     fn offset(&self) -> f32 {
         if self.gone >= 0. {
             self.gone.min(1.)
+        } else if self.follows {
+            self.gone.max(-1.)
         } else {
             -PULL * (-self.gone / PULL).tanh()
         }
@@ -183,6 +190,10 @@ impl Motion {
             if speed > GOES || (self.gone > HALF && speed > -GOES) {
                 goal = 1.;
             }
+        } else if self.gone < 0. && self.follows {
+            if speed < -GOES || (self.gone < -HALF && speed < GOES) {
+                goal = -1.;
+            }
         } else if self.gone < 0. && (speed < -GOES || (self.gone < -FORWARD && speed < GOES)) {
             go = Some(Go::Forward);
         }
@@ -192,17 +203,17 @@ impl Motion {
             (self.goal, self.last) = (Some(goal), Some(now));
         } else {
             self.gone = 0.;
-            if goal == 1. {
-                go = self.arrived();
+            if goal != 0. {
+                go = self.arrived(goal);
             }
         }
         (true, go)
     }
 
-    /// The page is all the way out: back.
-    fn arrived(&mut self) -> Option<Go> {
+    /// The page is all the way out, or another all the way in over it.
+    fn arrived(&mut self, goal: f32) -> Option<Go> {
         (self.gone, self.goal, self.went) = (0., None, true);
-        Some(Go::Back)
+        Some(if goal > 0. { Go::Back } else { Go::Forward })
     }
 
     /// On to `now`: where to go, having arrived.
@@ -221,8 +232,8 @@ impl Motion {
             self.gone = goal - left;
             return None;
         }
-        if goal == 1. {
-            return self.arrived();
+        if goal != 0. {
+            return self.arrived(goal);
         }
         (self.gone, self.goal) = (0., None);
         None
@@ -244,6 +255,14 @@ impl SwipeState {
     /// ([`NavigationView::under`](super::NavigationView::under)).
     pub fn uncovered(&self) -> f32 {
         self.offset().max(0.)
+    }
+
+    /// How much of the page forward leads to has come in over this one, from
+    /// 0 to 1, where it follows the fingers. Above nought, give the view that
+    /// page ([`NavigationView::over`](super::NavigationView::over)).
+    pub fn covered(&self) -> f32 {
+        let motion = self.0.borrow();
+        if motion.follows { (-motion.offset()).max(0.) } else { 0. }
     }
 
     /// How far right the page is, of its width: below nought, pulled left.
@@ -292,10 +311,17 @@ impl SwipeState {
 
     /// Takes the swipes over its parent: put it first there, so it hears
     /// them before what's inside does.
-    pub(super) fn listen(&self, back: Option<Handler>, forward: Option<Handler>) -> Canvas<Hitbox> {
+    /// `follows` where the page forward comes with the fingers.
+    pub(super) fn listen(
+        &self,
+        back: Option<Handler>,
+        forward: Option<Handler>,
+        follows: bool,
+    ) -> Canvas<Hitbox> {
         {
             let mut motion = self.0.borrow_mut();
             (motion.back, motion.forward) = (back.is_some(), forward.is_some());
+            motion.follows = follows;
         }
         let state = self.clone();
         let measured = self.clone();
@@ -429,6 +455,27 @@ mod tests {
         assert_eq!(let_go(&mut motion, at + EVENT * 30), Some(Go::Forward));
         let at = swipe(&mut motion, (-5., 0.), 10, at + EVENT * 500);
         assert_eq!(let_go(&mut motion, at + EVENT * 30), None);
+    }
+
+    #[test]
+    fn a_page_that_follows_comes_in_with_the_fingers() {
+        for (events, went) in [(30, None), (70, Some(Go::Forward))] {
+            let (mut motion, at) = motion(true, true);
+            motion.follows = true;
+            let at = swipe(&mut motion, (-10., 0.), events, at);
+            assert!((motion.offset() + events as f32 / 100.).abs() < 0.001);
+            assert_eq!(let_go(&mut motion, at + EVENT * 30), went);
+            assert_eq!(motion.went, went.is_some());
+        }
+        // A flick goes however short, and with animations off at once.
+        let (mut motion, at) = motion(true, true);
+        motion.follows = true;
+        let at = swipe(&mut motion, (-15., 0.), 5, at);
+        assert_eq!(let_go(&mut motion, at), Some(Go::Forward));
+        motion.animate = false;
+        let at = swipe(&mut motion, (-15., 0.), 5, at + EVENT * 500);
+        assert_eq!(motion.lifted(at), (true, Some(Go::Forward)));
+        assert_eq!(motion.offset(), 0.);
     }
 
     #[test]

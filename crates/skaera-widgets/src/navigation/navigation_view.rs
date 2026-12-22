@@ -383,10 +383,13 @@ impl Moves {
 /// The page shown under a swipe, `offset` of its width to the right, and what
 /// it uncovers there, drifting home as it goes. That's cut off at the page's
 /// edge, so a clear page never shows it through; both keep their own colours.
+/// Swiped left with a page to come in `over` it, that one follows the fingers
+/// and the page shown is the one that drifts.
 pub(super) fn swiped(
     id: &str,
     page: AnyElement,
     under: Option<AnyElement>,
+    over: Option<AnyElement>,
     offset: f32,
     style: &Style,
 ) -> Div {
@@ -400,6 +403,40 @@ pub(super) fn swiped(
             .flex()
             .flex_col()
     };
+    let edge = |at: f32| {
+        div()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left(relative(at))
+            .w(px(1.))
+            .bg(style.edge)
+    };
+    let stack = div().relative().size_full().overflow_hidden();
+    if let Some(over) = over.filter(|_| offset < 0.) {
+        let covered = -offset;
+        // What's left of the page shown, holding it at its full width.
+        let left = (1. - covered).max(0.001);
+        return stack
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left_0()
+                    .w(relative(left))
+                    .overflow_hidden()
+                    .child(
+                        layer("page")
+                            .w(relative(1. / left))
+                            .left(relative(-PARALLAX * covered / left))
+                            .opacity(1. - DIM * covered)
+                            .child(page),
+                    ),
+            )
+            .child(layer("over").w_full().left(relative(1. - covered)).child(over))
+            .when(covered < 1., |stack| stack.child(edge(1. - covered)));
+    }
     let under = under.filter(|_| offset > 0.).map(|under| {
         // As wide as what's uncovered, holding the page at its full width.
         div()
@@ -417,23 +454,10 @@ pub(super) fn swiped(
                     .child(under),
             )
     });
-    div()
-        .relative()
-        .size_full()
-        .overflow_hidden()
+    stack
         .children(under)
         .child(layer("page").w_full().left(relative(offset)).child(page))
-        .when(offset > 0., |stack| {
-            stack.child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .left(relative(offset))
-                    .w(px(1.))
-                    .bg(style.edge),
-            )
-        })
+        .when(offset > 0., |stack| stack.child(edge(offset)))
 }
 
 /// The page shown, and while one is coming in, the page it replaces,
@@ -507,6 +531,8 @@ pub struct NavigationView {
     pop_on_escape: bool,
     swipe: Option<SwipeState>,
     under: Option<NavigationPage>,
+    forward_follows: bool,
+    over: Option<NavigationPage>,
     buttons: (bool, bool),
     touch: bool,
     ring: Option<Ring>,
@@ -530,6 +556,8 @@ impl NavigationView {
             pop_on_escape: true,
             swipe: None,
             under: None,
+            forward_follows: false,
+            over: None,
             buttons: (true, true),
             touch: false,
             ring: None,
@@ -593,6 +621,21 @@ impl NavigationView {
     /// there's nothing under the page as it goes.
     pub fn under(mut self, page: NavigationPage) -> Self {
         self.under = Some(page);
+        self
+    }
+
+    /// Whether a swipe forward brings its page in with the fingers, for an app
+    /// that can draw that page (`over`) before going to it. Otherwise the page
+    /// shown is pulled a little, and forward is gone to on letting go.
+    pub fn forward_follows(mut self, follows: bool) -> Self {
+        self.forward_follows = follows;
+        self
+    }
+
+    /// The page forward leads to, coming in over the one on top: needed only
+    /// while a swipe brings it ([`SwipeState::covered`]).
+    pub fn over(mut self, page: NavigationPage) -> Self {
+        self.over = Some(page);
         self
     }
 
@@ -695,6 +738,8 @@ impl RenderOnce for NavigationView {
             pop_on_escape,
             swipe,
             under,
+            forward_follows,
+            over,
             buttons,
             touch,
             ring,
@@ -739,13 +784,21 @@ impl RenderOnce for NavigationView {
             .min_w_0()
             .min_h_0();
         let offset = swipe.as_ref().map_or(0., SwipeState::offset);
-        let listen = swipe.map(|swipe| swipe.listen(pop.clone(), on_forward.clone()));
+        let listen =
+            swipe.map(|swipe| swipe.listen(pop.clone(), on_forward.clone(), forward_follows));
         let pages = if offset == 0. {
             stack(&id, shown, leaving, transition, backing)
         } else {
-            let pop = pop.clone().filter(|_| depth > 1);
-            let under = under.map(|under| under.build(&id, pop, buttons, &look, cx));
-            swiped(&id, shown, under, offset, &look.style)
+            let under = under.map(|under| {
+                let pop = pop.clone().filter(|_| depth > 1);
+                under.build(&id, pop, buttons, &look, cx)
+            });
+            // It shows the Back it will have, which does nothing on the way.
+            let over = forward_follows.then(|| match over {
+                Some(over) => over.build(&id, Some(Rc::new(|_, _| {})), buttons, &look, cx),
+                None => div().into_any_element(),
+            });
+            swiped(&id, shown, under, over, offset, &look.style)
         };
         navigation_keys(root, pop, on_forward, pop_on_escape)
             .children(listen)

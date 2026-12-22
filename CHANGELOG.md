@@ -57,7 +57,9 @@
   (`TextOverflow::Fade`), letters and all, whatever is behind it.
 - **Swipes between pages:** `NavigationView::swipe` and a collapsed
   `NavigationSplitView::swipe` go back and forward with a swipe, the page
-  following the fingers (`navigation::SwipeState`).
+  following the fingers (`navigation::SwipeState`). With
+  `NavigationView::forward_follows`, the page forward leads to comes in with
+  them too (`over`).
 - **`Pager`:** pages without end turned by a touchpad swipe, only those in
   sight made. `MonthView::scrolling` goes through months without end
   the same way, and `WeekView::scrolling` through days beside hours that

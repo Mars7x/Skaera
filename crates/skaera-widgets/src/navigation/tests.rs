@@ -421,6 +421,69 @@ impl Render for Pages {
     }
 }
 
+/// Pages a swipe goes forward through, each drawn before it's gone to.
+struct Following {
+    at: usize,
+    swipe: SwipeState,
+}
+
+impl Render for Following {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = cx.entity().downgrade();
+        let page = |at: usize| NavigationPage::new(["one", "two"][at], ["One", "Two"][at]);
+        div().size_full().child(
+            NavigationView::new("nav")
+                .page(page(self.at))
+                .swipe(&self.swipe)
+                .forward_follows(true)
+                .when(self.at == 0, |nav| {
+                    nav.on_forward(move |_, cx| {
+                        view.update(cx, |pages, cx| {
+                            pages.at = 1;
+                            cx.notify();
+                        })
+                        .ok();
+                    })
+                })
+                .when(self.swipe.covered() > 0., |nav| nav.over(page(1))),
+        )
+    }
+}
+
+/// The page forward comes in with the fingers over the one shown, which
+/// drifts; past half way it's gone to, and is where it was drawn.
+#[skaera::test]
+fn a_swipe_forward_brings_its_page_with_the_fingers(cx: &mut TestAppContext) {
+    let (view, window) = open(cx, 600., |_, _| Following {
+        at: 0,
+        swipe: SwipeState::default(),
+    });
+    let moved = |window: &mut VisualTestContext, by: f32, touch_phase| {
+        window.simulate_event(skaera::ScrollWheelEvent {
+            position: skaera::point(px(300.), px(300.)),
+            delta: skaera::ScrollDelta::Pixels(skaera::point(px(by), px(0.))),
+            touch_phase,
+            ..Default::default()
+        });
+        window.run_until_parked();
+    };
+    crate::motion::freeze_clock(Some(std::time::Instant::now()));
+    for (swiped, at) in [(-150., 0), (-450., 1)] {
+        moved(window, swiped, skaera::TouchPhase::Moved);
+        let over = window.debug_bounds("nav-over").unwrap();
+        assert_eq!((over.left(), over.size.width), (px(600. + swiped), px(600.)));
+        let page = window.debug_bounds("nav-page").unwrap();
+        assert!(page.left() < px(0.) && page.left() > px(swiped), "{page:?}");
+        assert!((f32::from(page.size.width) - 600.).abs() < 1., "{page:?}");
+        crate::motion::advance(std::time::Duration::from_millis(300));
+        moved(window, 0., skaera::TouchPhase::Ended);
+        assert!(window.debug_bounds("nav-over").is_none());
+        assert_eq!(window.debug_bounds("nav-page").unwrap().left(), px(0.));
+        view.read_with(window, |pages, _| assert_eq!(pages.at, at));
+    }
+    crate::motion::freeze_clock(None);
+}
+
 #[skaera::test]
 fn a_pushed_page_has_back_and_its_title_centred(cx: &mut TestAppContext) {
     let (view, window) = open(cx, 600., |_, _| Pages {
