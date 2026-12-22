@@ -4,6 +4,6 @@
     "description": "Draws GNOME Shell's accent in Skaera's colours: each of the ten swatches in Settings' Appearance page is one of Skaera's named accents.",
     "shell-version": ["51"],
     "session-modes": ["user", "unlock-dialog"],
-    "url": "https://github.com/Mars7x/skaera",
+    "url": "https://github.com/Mars7x/Skaera",
     "version": 1
 }

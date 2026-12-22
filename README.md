@@ -3,7 +3,7 @@
 <p align="center">A UI toolkit for Linux Wayland apps, written in Rust.</p>
 
 <p align="center">
-  <a href="https://github.com/Mars7x/skaera/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Mars7x/skaera/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
+  <a href="https://github.com/Mars7x/Skaera/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Mars7x/Skaera/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
   <img src="https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-blue?style=flat-square" alt="License: MIT or Apache-2.0">
   <img src="https://img.shields.io/badge/written%20in-pure%20Rust-orange?style=flat-square" alt="Written in pure Rust">
 </p>
@@ -91,7 +91,7 @@ Depend on the `skaera` crate. It includes everything, with the widgets at
 
 ```toml
 [dependencies]
-skaera = { git = "https://github.com/Mars7x/skaera", tag = "v0.1.0" }
+skaera = { git = "https://github.com/Mars7x/Skaera", tag = "v0.1.0" }
 ```
 
 or, as Skiff, Aera and Luma do, a checkout beside your app:
@@ -264,7 +264,7 @@ keyboard crate's build script). The tests also need a system font. No test
 needs a GPU or a running desktop.
 
 ```sh
-git clone https://github.com/Mars7x/skaera
+git clone https://github.com/Mars7x/Skaera
 cd skaera
 cargo test --workspace
 ```
