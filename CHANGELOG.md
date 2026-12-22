@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 2026.12.22
+
+Releases are now numbered by the day they're made: year, month, day. The
+repository is now `Mars7x/Skaera`, with a capital S.
 
 ### Drawing
 

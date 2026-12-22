@@ -1,6 +1,6 @@
 [package]
 name = "skaera-render"
-version = "0.1.0"
+version = "2026.12.22"
 edition = "2024"
 rust-version.workspace = true
 description = "Skaera's renderer: draws a skaera-core Scene with Vulkan through Blade, into frames handed to the compositor as dma-bufs, in SDR or HDR"
