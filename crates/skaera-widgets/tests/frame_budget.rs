@@ -410,7 +410,7 @@ impl Render for Sweeping {
                 .top(px(-self.offset))
                 .w(px(200.))
                 .h(px(8.))
-                .child(sweep_fill("sweep".into(), skaera::hsla(0.6, 0.5, 0.5, 1.)).size_full()),
+                .child(sweep_fill("sweep".into(), 8., skaera::hsla(0.6, 0.5, 0.5, 1.)).size_full()),
         )
     }
 }
