@@ -328,6 +328,8 @@ pub enum TextOverflow {
     /// Truncate the text when it doesn't fit, and represent this truncation by displaying the
     /// provided string.
     Truncate(SharedString),
+    /// Fade the text out toward the edge it runs past, showing as much of it as there's room for.
+    Fade,
 }
 
 /// How to align text within the element

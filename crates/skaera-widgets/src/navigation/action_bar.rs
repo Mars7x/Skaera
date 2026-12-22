@@ -66,7 +66,8 @@ impl ActionBar {
             .p(px(PADDING))
             // Concentric with the buttons in it.
             .rounded(px(crate::style::radius::BUTTON + PADDING))
-            .bg(style.surface)
+            // A shade of the page's: the buttons in it are drawn for the page.
+            .bg(style.inset)
             .border_1()
             .border_color(style.border)
             .shadow(vec![shadow(style)])

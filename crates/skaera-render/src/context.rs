@@ -50,8 +50,8 @@ impl BladeContext {
         );
         Ok(Self {
             atlas: Arc::new(super::BladeAtlas::new(&gpu)),
+            pipelines: std::rc::Rc::new(super::renderer::PipelineCache::start(&gpu)),
             gpu,
-            pipelines: Default::default(),
             lost: Default::default(),
         })
     }

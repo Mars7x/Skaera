@@ -462,7 +462,9 @@ fn paint_bar<S: Scrolled>(
     let (opacity, fading) = bar.fade.sample();
     let (widened, widening) = bar.width.sample();
     let (range, growing) = bar.shown_range(scrolled.range(), animate);
-    if fading || widening || growing || gliding {
+    if fading && !(widening || growing || gliding) {
+        motion::next_frame_alone(window);
+    } else if fading || widening || growing || gliding {
         motion::next_frame(window);
     } else if let Some(until) = bar.active_until.filter(|_| active)
         && bar.wake.is_none()

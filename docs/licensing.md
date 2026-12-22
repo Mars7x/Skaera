@@ -15,4 +15,4 @@ its upstream licence, and changes to it are offered under that licence.
 | `crates/skaera/` | None: new | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) |
 | `crates/skaera-decode/` | None: new (the decoders moved out of `skaera-core`'s `images/`) | Apache-2.0 (`LICENSE-APACHE`), as `skaera-core` |
 | `crates/skaera-widgets/` | None: moved in from Skiff and Aera; `src/text_input.rs` started from gpui 0.2.2's `examples/input.rs` | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`), but `src/text_input.rs` Apache-2.0 as gpui's; its Inter fonts are OFL (`assets/fonts/LICENSE-OFL.txt`), and eight of its icons Lucide's, ISC (`assets/icons/LICENSE-Lucide.txt`) |
-| `examples/` | `window_shadow.rs` is gpui 0.2.2's; the rest are new | Apache-2.0 (`LICENSE-APACHE`) |
+| `examples/` | `window_shadow.rs` is gpui 0.2.2's; the rest are new | Apache-2.0 (`LICENSE-APACHE`), but the icons in `calendar/icons/` Lucide's, ISC (`calendar/icons/LICENSE-Lucide.txt`) |

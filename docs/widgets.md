@@ -61,15 +61,16 @@ need between frames (hover, press, fades, springs) they keep themselves.
 | --- | --- |
 | `button`, `switch`, `toggle_group` | `Button`, `Switch`, `ToggleGroup` and `Toggle` |
 | `header_bar`, `window` | `HeaderBar`; the window's frame, its buttons and the area that moves it |
-| `navigation` | `ToolbarView`, `NavigationSplitView`, `OverlaySplitView`, `NavigationView`, the view switchers, `Sidebar`, `Clamp`, `PathBar`, `ActionBar`, and the breakpoints |
+| `navigation` | `ToolbarView`, `NavigationSplitView`, `OverlaySplitView`, `NavigationView`, the view switchers, `Sidebar`, `Pager`, `Clamp`, `PathBar`, `ActionBar`, and the breakpoints |
 | `menu` | `Menu` and `MenuItem`, `PopoverMenu`, `MenuButton`, `SplitButton`, `Popover`, `ContextMenuArea`, and placement |
 | `input` | `Entry`, `PasswordEntry`, `SearchEntry`, `SearchBar`, `CheckButton`, `CheckRow`, `RadioRow`, `LinkButton`, `SpinButton`, `SpinRow`, `Scale`, `ExpanderRow` |
-| `text_input` | `TextInput`, the one-line text field the entries hold |
+| `text_input` | `TextInput`, the text field the entries hold, of one line or several |
 | `preferences` | `PreferencesGroup`, `PreferencesPage`, `PreferencesDialog`, and the rows: `ActionRow`, `SwitchRow`, `ComboRow`, `EntryRow`, `PasswordEntryRow`, `ButtonRow`, `ColourRow`, `Footnote` |
 | `dialog`, `scrim`, `about` | `Dialog`, `AlertDialog`, `ShortcutsDialog`, `Scrim`, `AboutDialog` |
 | `feedback`, `toast` | `StatusPage`, `Banner`, `Tooltip`, `Avatar`, `Badge`, `Tag`, `StatusIndicator`, `ProgressRow`; `Toast`, `ToastOverlay` |
 | `progress`, `level_bar` | `Spinner`, `ProgressBar`, `LevelBar` |
 | `collections` | `ScrolledWindow`, `ScrollBar`, `ListView`, `GridView`, `ColumnView`, `LazyRows`, selection, drag and drop |
+| `calendar` | `Calendar`, `MonthView`, `WeekView`, and the events they show: `CalendarEvent`, `CalendarColour`, `CalendarClock` |
 | `shortcut_label`, `surface_view` | `ShortcutLabel`; `SurfaceView` |
 
 The foundations every widget stands on:
@@ -141,8 +142,9 @@ content.
   it (`show_content(true)`) pushes the content over it, with Back in its
   header (`on_show_sidebar`). An `OverlaySplitView` starts on the content
   and pushes the sidebar (`show_sidebar`, `on_close_sidebar`).
-- On a wide window an `OverlaySplitView`'s sidebar can be hidden, and
-  fades in when shown. `sidebar_position` puts it at the end.
+- On a wide window an `OverlaySplitView`'s sidebar is a flap: hidden or
+  shown, it slides, and the content takes up or gives the room. Put the
+  button for it (`sidebar-show`) at the start of the content's header. `sidebar_position` puts it at the end.
 
 ### NavigationView and NavigationPage
 
@@ -185,6 +187,34 @@ Sections of rows under headings (`Sidebar`, `SidebarSection`,
 - `footer_section` keeps sections at the foot while everything fits, with
   `footer` above them.
 - The sidebar is only its rows. The app scrolls it.
+
+### Pager
+
+`Pager` shows one page of a run with no first or last (weeks, months,
+pictures), turned by swiping sideways. Every swipe between
+pages goes through it, so they all feel the same: it's taken once it's
+plainly sideways, keeps to the fingers, turns one page at most and settles
+the same way. A scroll up or down is left to what's inside.
+
+The app keeps the current page and is told how many to go on by
+(`on_turn`). Make only the pages in sight (`PagerState::in_sight`): one at
+rest, two on the way. Move with `PagerState::slide` when a button or key
+goes to another page, so it slides as a swipe would, and `rest` where
+there's nothing to slide from. For rows without end, as `MonthView`'s
+weeks, make the state with `PagerState::rows` and take the swipes with
+`PagerState::listen`: they fling on and stop on a whole row, or
+on a better one near by (`PagerState::land`).
+
+A finger on a touchscreen swipes as a touchpad does. A swipe is never the
+only way: give previous and next buttons too.
+
+One swipe goes on by one page, however long, and resists more the nearer it
+gets. A hard flick goes further, by up to five, and on a
+touchpad fingers that stay down keep taking pages with them. `PagerState::slide_through`
+slides past several small pages at once, as a timetable does to a day chosen
+from its strip. Anything shown elsewhere can go along with the pages by
+drawing from `PagerState::offset`, as `Calendar::going` does in a strip of
+days over a timetable.
 
 ### Clamp, PathBar and ActionBar
 
@@ -270,6 +300,11 @@ window's edge. Use it for context menus.
 A card opened from a widget, holding what the app puts in it (Skiff's
 account card). It's solid and rounder than a menu. It's placed by its
 height as last drawn: a guess on the first frame, put right on the next.
+
+It opens above or below its anchor, or with `beside` to one side of it, for
+a card about something in the page. While a menu opened from the card is
+open, `held(true)` lets presses on the menu through without closing the card.
+`initial_focus` opens it on a field or a month rather than on the card itself.
 
 ### Placement
 
@@ -386,6 +421,12 @@ paste, undo and redo, input methods, a password mode, and a caret that
 blinks as the desktop sets it. It draws only its line; an entry frames it.
 `TextInput::clear` empties it as an edit Ctrl+Z can undo.
 
+`TextInput::lines(3..=8)` makes it several lines, as notes need: it wraps,
+is three rows tall to begin with, grows with its text to eight and scrolls
+after that. `Entry` and `EntryRow` take one as it is. Enter then starts a new
+line, and Ctrl+Enter is what submits. Up and Down keep their column, Home and
+End go by row, and with Ctrl to the ends of the text.
+
 ### Search
 
 A `SearchBar` slides down under the header (56 points) holding a
@@ -411,6 +452,10 @@ GTK's `search-delay` does. Emptying the field reports at once.
 - **`CheckRow`** and **`RadioRow`**: rows whose whole width toggles.
   `prefix`, `detail` (a line under the title) and `suffix` add to them;
   `inset` draws one as a pill outside a group's card.
+- **`CheckButton::flat`**: a row whose check is a circle in a colour you
+  give: filled with a tick while it's on, a ring while it's not. For what a
+  sidebar shows or hides that has a colour of its own, such as calendars. Its
+  label ends as far short as you say, for a button over the row's end.
 - **`CheckButton::over_picture`**: a circle with a white ring and a soft
   shadow, readable on light and dark photos, for selection mode on a
   file's picture (`size`: 22 on a tile, 18 on a list row).
@@ -443,7 +488,8 @@ An `Adjustment` (value, limits, step, page, decimal places) drives
 - **`ColourRow`** (in `preferences`): a colour setting as a row of round
   swatches. The last swatch is "A colour of your own", which opens hue,
   saturation and lightness sliders under the row (`custom_open`,
-  `on_custom`).
+  `on_custom`). `stacked` puts the swatches under the title, for a narrow
+  card.
 - **`SurfaceView`** (`surface_view`): a live frame from another process,
   such as a wallpaper engine or a video decoder, shared on the GPU and
   drawn without copying. `Fit::Fit` shows all of it, with bars where the
@@ -468,7 +514,8 @@ covers in a page that scrolls as a whole, and drag and drop.
   children, or a `ListView` or `GridView` that scrolls itself (`list`).
 - Scrolling is the core's: a wheel notch glides in over a few frames, a
   touchpad moves at once, and lifting the fingers mid-swipe flings the
-  content on (kinetic scrolling). A press stops a fling.
+  content on (kinetic scrolling). A finger on a touchscreen does the same.
+  A press or a touch stops a fling, and a touch that did taps nothing.
 - `ScrollHandle::glide_by` and `glide_to` scroll smoothly from code;
   `collections::reveal` brings a stretch into view.
 - Content with nothing the keyboard can move to (a page of text, a
@@ -550,6 +597,69 @@ and `ExternalPaths`:
   folder opens it, as in GNOME Files. `spring_fill` draws the countdown;
   the app times it.
 
+## Calendars
+
+Dates and what happens on them, in `skaera::widgets::calendar`. The
+`calendar` example is a whole calendar window of sample events: its
+sidebar, month, week and agenda, and adding, changing and deleting.
+
+- **`Calendar`**: a month of days to pick one from, and no other month's,
+  with a dot under each that has something on it (`has_events`). `heading(false)` leaves out the
+  month's name and arrows, where the page already has them.
+  `year_arrows` steps the year too and `week_numbers` numbers the weeks,
+  for one in a sidebar beside a `WeekView`, whose days
+  `showing` puts a band behind.
+  `one_week` leaves a strip of one week's days. In a `Pager` of them give
+  `weekday_letters` once, above it, and leave them out of each week
+  (`weekdays(false)`): only the numbers slide. `going` draws the fill and
+  the band part of the way to other days, along with a swipe elsewhere.
+- **`MonthView`**: whole weeks filling the page. Events across days are
+  bars; a timed one is its title in its calendar's colour, and its time where a day is wide
+  enough that the title doesn't pay for it. A full day says how many more
+  it has. At a phone's width events are their titles alone: let a tap open
+  the day (`open_days`). `scrolling` makes it one of a run of months with
+  no end, gone through by a swipe or the wheel: each is a block with its
+  name over its first day, and a flick stops at the start of one.
+- **`WeekView`**: a column of hours for each day, an event as long as it
+  lasts, events across whole days as bars over the columns, and a line
+  across today in red at the time now. An event that starts during another
+  is set in over it, clear of its title; ones starting together share the
+  width.
+  `days` shows fewer than seven. On a phone show two, under a
+  `Calendar` of `one_week` to choose them from. With `scrolling` the days
+  go on without end under a swipe, by the day where few are shown and
+  otherwise by the week, while the hours stay where they are.
+  `WeekView::scroll_to` starts the day at a sensible hour.
+
+In all three red is today and nothing else, and a fill is the day chosen:
+today chosen is a red fill. The accent is only the keyboard's ring.
+
+`on_activate` says what was opened and where it's drawn (`CalendarOpened`),
+so a `Popover` about it can open beside it. A week's `on_create` says which
+empty half hour was clicked (`CalendarSlot`); draw the event being added
+there with `adding`, in the colour of the calendar it's going in. Only the pointer can click an empty time; for the
+keyboard, start one from Enter on a day (`on_activate`).
+
+Times are written by twenty-four hours, or by twelve with
+`clock(CalendarClock::Twelve)`; `CalendarClock::words` writes the app's own
+beside them the same way.
+
+The app keeps the events (`CalendarEvent`, in the time zone being shown,
+repeats worked out) and a `CalendarCursor`: the day, and the event on it,
+that the keyboard is on.
+
+A title too long for its event fades out (`text_fade`) rather than ending in
+"…", which in a narrow day costs a letter or two.
+
+Each calendar has a `CalendarColour`: one of Skaera's accents (`Accent`),
+which follows light and dark, or any other (`Custom`), drawn as it is, or
+only as much lighter or darker as it takes to be seen against the page.
+Give calendars the app makes an accent. A `ColourRow` with the accents
+(`style::ACCENT_NAMES`) as swatches chooses one, and `CalendarColour::of`
+reads the choice. Screen readers hear the calendar's name with each event;
+say it in words too where an event is opened or listed, as colours can be
+hard to tell apart.
+
 ## Dialogs
 
 What asks, and what shows over the window, in `skaera::widgets::dialog`.
@@ -564,7 +674,9 @@ the shortcuts dialog, and narrows to a phone's width.
   `header_end`). The action stays faded until `action_enabled`, with a
   spinner while `action_busy`. The header moves the window.
   `content_width` and `content_height` set its size (420 points wide by
-  default), never more than the window has room for.
+  default), never more than the window has room for. Without a
+  `content_height` it's as tall as its content, which scrolls under the
+  header when that's taller than the window.
 - **Bottom sheets**: at a phone's width (`Layout::Phone`) a dialog becomes
   a sheet across the window, rising from its foot with a handle on top.
   `sheet(bool)` overrides this.
@@ -608,7 +720,8 @@ With reduced motion a dialog comes and goes at once.
 - **Eases** use one curve, `ease_out`, over shared durations (`QUICK`,
   `MOVE`, `PAGE`, `ENTER`, `EXIT` and others).
 - **Springs** answer a press: `bounce` for a switch's knob (`SwitchSpring`),
-  `snap` for a dialog, sheet or popover opening.
+  `snap` for a dialog, sheet or popover opening. `Glide` slides something
+  large, such as a sidebar, and doesn't go past its place.
 - `Fade`, `ColourFade` and `Track` carry a value, a colour or a presence
   from one state to another. `Presence` and `Phase` time something coming
   and going.
@@ -744,7 +857,7 @@ is something the keyboard focus can rest on.
 
 | Widget | GNOME counterpart | Screen readers hear | Keys |
 | --- | --- | --- | --- |
-| `TextInput` | `GtkText` | A text field (a password field when `secret`) named by its `label`, or its placeholder. Its text, caret and selection, so a screen reader can follow the caret and read by character and word. Screen readers can set its text and move its caret. | GTK's entry keys: moving and selecting by character and word, Home and End, deleting by word, the clipboard, undo and redo. Enter and Escape are reported as events. |
+| `TextInput` | `GtkText` | A text field (a password field when `secret`) named by its `label`, or its placeholder. Its text, caret and selection, so a screen reader can follow the caret and read by character and word. Screen readers can set its text and move its caret. | GTK's entry keys: moving and selecting by character and word, Home and End, deleting by word, the clipboard, undo and redo. Enter and Escape are reported as events. With `lines`, Up and Down go by row, Enter starts a line and Ctrl+Enter is reported. |
 | `Entry` | `GtkEntry` | A text field named by its `label` (or placeholder), its error as its description, invalid while it has one. | A Tab stop unless disabled, with `TextInput`'s keys. A press anywhere on the pill focuses it. |
 | `PasswordEntry` | `GtkPasswordEntry` | A password field (dots, even while shown), "Caps Lock is on" as its description while it warns. The eye is a toggle button, "Show password". | As `Entry`. The eye isn't a Tab stop, as GTK's isn't. |
 | `SearchEntry`, `SearchBar` | `GtkSearchEntry`, `GtkSearchBar` | A search field named by its placeholder, its status ("2 games") as its description, and a "Clear search" button while it holds text. | The field is a Tab stop. Ctrl+F, typing and Escape work as in [Search](#search). After emptying, Ctrl+Z brings the text back. |
@@ -778,6 +891,7 @@ is something the keyboard focus can rest on.
 | `OverlaySplitView` | `AdwOverlaySplitView` | As `NavigationSplitView`. | Collapsed, going back hides the sidebar. |
 | `ViewSwitcher`, `ViewSwitcherBar`, `InlineViewSwitcher` | `AdwViewSwitcher` and its bar and inline forms | A tab list of tabs, each saying whether it's shown, its place, and its count as its description. | Each tab is a Tab stop. With `on_activate`, Left and Right move to the next tab and show it (skipping disabled ones); past either end they go on to what's beside the tabs. Home and End go to the first and last. Enter and Space show the focused tab. |
 | `Sidebar` | `AdwSidebar` | A navigation landmark; a list per section, its heading a level 2 heading; each row a list item saying whether it's selected and its place. | Each row is a Tab stop that Enter and Space choose. Up and Down move between the rows of a section, Home and End to its first and last; past either end the arrow goes on. |
+| `Pager` | `AdwCarousel` | Only the current page is heard. | None of its own: the page's buttons and keys. |
 | `PathBar`, `PathSegment` | GNOME Files' path bar | A navigation landmark ("Location") of buttons, one per folder; the folder shown says it's current. | Each folder is a Tab stop. Ctrl+L (`path_bar::bind_keys`) asks for the location field. |
 | `ActionBar` | `GtkActionBar` | A toolbar named by its `label`, holding its buttons. | Its buttons are Tab stops. |
 | `Clamp` | `AdwClamp` | Only its content. | None. |
@@ -787,11 +901,11 @@ is something the keyboard focus can rest on.
 | Widget | GNOME counterpart | Screen readers hear | Keys |
 | --- | --- | --- | --- |
 | `PopoverMenu`, `Menu`, `MenuItem` | `GtkPopoverMenu`, `GMenu` | A menu of menu items: check and radio items as such, each with its place, its shortcut ("Ctrl+N"), its detail or subtitle as its description, and whether it opens a submenu. A submenu's Back row is named "Back". | Up and Down move, going round from end to end and skipping disabled items. Home and End, and typing an item's first letters, jump. Enter and Space choose. Right opens a submenu and Left goes back. Escape and Tab close it. |
-| `Popover` | `GtkPopover` | A dialog named by its `label`, holding what the app puts in it. | It takes the focus as it opens. Tab goes round its controls. Escape closes it and gives the focus back. |
+| `Popover` | `GtkPopover` | A dialog named by its `label`, holding what the app puts in it. | It takes the focus as it opens. Tab goes round its controls and the arrows move between them. Escape closes it and gives the focus back. |
 | `ContextMenuArea` | GTK's secondary-click and long-press gestures | Nothing of its own. | The Menu key or Shift+F10 asks for its menu, which opens with its first item focused. |
 | `Tooltip` | `GtkTooltip` | A tooltip named by its words and shortcut ("Search, Ctrl+F"); its widget is described by it while it shows. | It shows when its widget takes the keyboard focus. Escape hides it, then goes on to do what Escape does there. |
 | `ShortcutLabel` | `GtkShortcutLabel` | With an id, a label named by its keys ("Ctrl+Shift+N"). | None. |
-| `Dialog` | `AdwDialog` | A modal dialog named by its `label` or `title`, with its `description`. | It takes the focus as it opens (`initial_focus` where the app says). Tab goes round its controls, never to the page behind. Escape, a press on the dimmed layer, Cancel and Close call `on_close`; in a field, Escape first lets go of a selection or empties a search. Enter calls `on_enter` (or the action, if that isn't set). |
+| `Dialog` | `AdwDialog` | A modal dialog named by its `label` or `title`, with its `description`. | It takes the focus as it opens (`initial_focus` where the app says). Tab goes round its controls and the arrows move between them, never to the page behind. Escape, a press on the dimmed layer, Cancel and Close call `on_close`; in a field, Escape first lets go of a selection or empties a search. Enter calls `on_enter` (or the action, if that isn't set). |
 | `AlertDialog` | `AdwAlertDialog` | An alert dialog named by its heading, its body as its description. Its tick box is a check box; its answers are buttons; two files compared are groups named by what each is. | As `Dialog`. Enter gives the `default_response`, but with a destructive answer the dialog opens on the safe one. Space ticks the box. |
 | `ShortcutsDialog` | `AdwShortcutsDialog` | A modal dialog with a search field; each section a list with a level 2 heading; each row named by what it does, its keys as its description. | It opens on its search field; typing filters every section. Escape empties the search, then closes. |
 | `PreferencesDialog`, `PageTab` | `AdwPreferencesDialog` | A modal dialog holding a tab list of its pages, each saying whether it's shown, and a Close button. | As `Dialog`. Each page in the list is a Tab stop. With `on_page`, Enter and Space show it, and the arrows (Up and Down the side list, Left and Right along the tabs), Home and End move to another page; past either end the arrow goes on. |
@@ -822,6 +936,9 @@ is something the keyboard focus can rest on.
 | `ColumnView`, `ColumnViewHeader` | `GtkColumnView` | A table with a header row of column headers (the sorted one saying which way). | The rows as `ListView`'s. Each sortable title is a Tab stop that Enter and Space sort by. |
 | `DragIcon`, `DropZone`, `drop_highlight` | GTK's drag icon and drop highlight | Nothing: dragging is the pointer's. | None: the keyboard moves things with cut and paste. |
 | `SurfaceView` | `GtkGraphicsOffload` holding a `GtkPicture` | A picture named by its label. | None. |
+| `Calendar` | `GtkCalendar` | A grid named by its month, a row for each week, each day a cell saying its whole date, and whether it's today or has events. | A Tab stop with `focus`. The arrows move by day and week, Home and End to the week's ends, Page Up and Page Down by month (with Shift, by year). Enter and Space pick the day. |
+| `MonthView` | None | A grid as `Calendar`'s, each day saying how many events it has, each event a button saying its title, times, calendar, place and whether it's tentative. | A Tab stop with `focus`. As `Calendar`, but Enter goes into a day's events: Up and Down go through them, Enter opens one and Escape comes back out. |
+| `WeekView` | None | A group named by its dates, with a list for each day and one for all-day events; each event as `MonthView`'s, saying how many others it overlaps. | A Tab stop with `focus`. Up and Down go through a day from its heading, Left and Right to the event nearest the same time in the day beside it, Home and End to a day's first and last, Page Up and Page Down by week. Enter opens an event or a day. |
 
 A list, grid or table without `on_select` lets the arrows and Space go on,
 since nothing hears its selection.

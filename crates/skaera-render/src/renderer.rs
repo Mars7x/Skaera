@@ -258,9 +258,45 @@ pub(super) struct PipelineCache {
         std::collections::HashMap<(gpu::TextureFormat, gpu::AlphaMode, u32), Rc<BladePipelines>>,
     >,
     gpu: std::cell::OnceCell<Arc<gpu::Context>>,
+    /// The usual window's, being made since the context was.
+    early: std::cell::Cell<Option<std::thread::JoinHandle<BladePipelines>>>,
 }
 
 impl PipelineCache {
+    /// Starts making the pipelines of the usual window (SDR, with rounded
+    /// corners to see through) on a thread of their own: they're done by
+    /// the time its first frame has been laid out.
+    pub(super) fn start(gpu: &Arc<gpu::Context>) -> Self {
+        let context = gpu.clone();
+        let early = std::thread::Builder::new()
+            .name("skaera shaders".into())
+            .spawn(move || {
+                let samples = RenderingParameters::from_env(&context).path_sample_count;
+                BladePipelines::new(&context, Self::USUAL, samples)
+            });
+        let cache = Self::default();
+        cache.gpu.get_or_init(|| gpu.clone());
+        cache.early.set(early.ok());
+        cache
+    }
+
+    const USUAL: gpu::SurfaceInfo = gpu::SurfaceInfo {
+        format: FrameFormat::Bgra8.texture_format(),
+        alpha: gpu::AlphaMode::PreMultiplied,
+    };
+
+    /// Waits for the pipelines [`start`](Self::start) began, if they
+    /// haven't been taken yet. None left if making them panicked: they're
+    /// then made (and the panic met) where they're needed.
+    fn take_early(&self, gpu: &gpu::Context) {
+        let Some(Ok(pipelines)) = self.early.take().map(|early| early.join()) else {
+            return;
+        };
+        let samples = RenderingParameters::from_env(gpu).path_sample_count;
+        let key = (Self::USUAL.format, Self::USUAL.alpha, samples);
+        self.pipelines.borrow_mut().insert(key, Rc::new(pipelines));
+    }
+
     fn get(
         &self,
         gpu: &Arc<gpu::Context>,
@@ -268,6 +304,7 @@ impl PipelineCache {
         path_sample_count: u32,
     ) -> Rc<BladePipelines> {
         self.gpu.get_or_init(|| gpu.clone());
+        self.take_early(gpu);
         self.pipelines
             .borrow_mut()
             .entry((surface_info.format, surface_info.alpha, path_sample_count))
@@ -280,12 +317,13 @@ impl Drop for PipelineCache {
     fn drop(&mut self) {
         // Every renderer holds the cache, so the pipelines are the cache's
         // alone by now.
-        let Some(gpu) = self.gpu.get() else {
+        let Some(gpu) = self.gpu.get().cloned() else {
             return;
         };
+        self.take_early(&gpu);
         for (_, pipelines) in self.pipelines.get_mut().drain() {
             if let Ok(mut pipelines) = Rc::try_unwrap(pipelines) {
-                pipelines.destroy(gpu);
+                pipelines.destroy(&gpu);
             }
         }
     }
@@ -693,7 +731,7 @@ impl BladeRenderer {
             name: "main",
             buffer_count: 2,
         });
-        let rendering_parameters = RenderingParameters::from_env(context);
+        let rendering_parameters = RenderingParameters::from_env(&context.gpu);
         let instance_belt = BufferBelt::new(BufferBeltDescriptor {
             memory: gpu::Memory::Shared,
             // A frame's instances fit in one chunk or two, rather than
@@ -1958,7 +1996,7 @@ struct RenderingParameters {
 }
 
 impl RenderingParameters {
-    fn from_env(context: &BladeContext) -> Self {
+    fn from_env(gpu: &gpu::Context) -> Self {
         use std::env;
 
         let path_sample_count = env::var("SKAERA_PATH_SAMPLE_COUNT")
@@ -1967,7 +2005,7 @@ impl RenderingParameters {
             .or_else(|| {
                 [4, 2, 1]
                     .into_iter()
-                    .find(|&n| (context.gpu.capabilities().sample_count_mask & n) != 0)
+                    .find(|&n| (gpu.capabilities().sample_count_mask & n) != 0)
             })
             .unwrap_or(1);
         let gamma = env::var("SKAERA_FONTS_GAMMA")

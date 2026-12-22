@@ -19,16 +19,79 @@
   frames it missed. Frames that ask for 10 ms or less show for 100 ms, as
   in browsers.
 
+- **Startup:** windows show sooner (about 70 ms rather than 95 for the
+  calendar example). The shaders are made ready on a thread of their own
+  while the window is laid out, and an app calling `Desktop::request`
+  before making its `Application` has the interface's font loaded and
+  matched along with the system's (`expect_interface_font` for a font of
+  its own).
+
 ### Keyboard and pointer
 
 - **Keys after the focus goes away:** when the focused element is no
   longer drawn, keys go to the nearest element still drawn, so window
   shortcuts (Ctrl+Q, Ctrl+W) keep working without a click.
+- **Arrows in a dialog:** the arrow keys stay inside an open `Dialog` or
+  `Popover`, as Tab does, rather than moving to the page behind it
+  (`Window::focus_toward_within`).
+- **Focus scrolled into view:** with animations off, what Tab moves to is
+  scrolled to at once, not at the next thing drawn.
 - **Pointer:** only links show the hand pointer. Sliders, checks, rows and
   column headers keep the arrow, as buttons do.
 
 ### Widgets
 
+- **Several lines of text:** `TextInput::lines(3..=8)` wraps, grows with what's
+  typed and then scrolls. `Entry` and `EntryRow` hold one as they do a single
+  line. Enter starts a line; Ctrl+Enter submits.
+- **Tall dialogs scroll:** a `Dialog` with more in it than the window has room
+  for scrolls under its header, rather than running off the window.
+- **Popovers and dialogs aren't black:** in the dark scheme menus, popovers
+  and dialogs are a dark grey a step off the black page, with cards and
+  buttons a step lighter on them (`Style::raised`). Draw what you put in one
+  with `dialog::content_palette`; drawn for the page, its buttons are too
+  dark to see there.
+- **Tooltips** no longer stay up over a button that was clicked or tapped.
+- **`text_fade`:** text too long for its line fades out at the edge
+  (`TextOverflow::Fade`), letters and all, whatever is behind it.
+- **`Pager`:** pages without end turned by a touchpad swipe, only those in
+  sight made. `MonthView::scrolling` goes through months without end
+  the same way, and `WeekView::scrolling` through days beside hours that
+  stay put. A swipe goes one page, resisting as it nears it, and a
+  hard flick up to five; held on a touchpad it keeps going.
+- **Calendars:** `Calendar` picks a date, `MonthView` fills a page with a
+  month's events and `WeekView` shows up to seven days as columns of hours.
+  Both say where what they open is drawn, so a card can open beside it, and
+  a click on an empty time in a week starts an event there, which
+  `WeekView::adding` draws in its calendar's colour while it's written.
+  Times read by 24 hours or by 12 (`CalendarClock`). A calendar's colour is
+  one of the accents or any other; `style::ACCENT_NAMES` names the accents.
+  In all of them red is today and a fill the day chosen.
+- **`CheckButton::flat`:** a row with a plain tick at its end, for what a
+  sidebar shows or hides.
+- **Popovers:** `Popover::beside` opens a card to the side of what it's
+  about, `Popover::held` keeps it open while a menu opened from it is, and
+  `Popover::initial_focus` opens it on a field. Escape in a field in one
+  closes it, as in a dialog.
+  The focus ring is drawn over popovers, not under them.
+- **`OverlaySplitView`:** its sidebar slides away and back on a wide window,
+  rather than going at once and fading in, on a spring that sets off gently
+  (`motion::Glide`).
+- **Speed:** a frame of a page deep in nested boxes lays out in a fraction
+  of the time, the boxes no longer measured over and over. Examples run
+  with `cargo run` are optimized.
+- **`kept`** records what an element painted, and while the window moves
+  (a page swiped, a list scrolled, a sidebar sliding) paints that again in
+  its new place rather than making the element afresh. It's drawn itself
+  once the motion stops or anything is pressed. The week, the month and
+  most of the calendar example use it. It's sized by its style, or as tall
+  as its child with `fits`.
+- **Focus ring:** round a text field, a number field, and a banner's or a
+  progress row's buttons it follows their corners, not a pill.
+- **`ColourRow::stacked`** puts the swatches under the title, for a narrow
+  card.
+- **Text on two lines:** `line_clamp` with `text_ellipsis` fills every line
+  it's allowed; it was cut to fit one.
 - **Motion:** `motion::appear` and `motion::arrive` (a page fading and
   rising in, and content fading in once it loads) moved in from Skiff, and
   `motion::reveal` eases something in under the pointer, such as a tile's
@@ -114,7 +177,9 @@ Skaera also no longer depends on:
   draw their own drag image.
 - **Clipboard:** copying and pasting no longer stall or crash when the
   compositor is busy.
-- **Touch:** touchscreens work as a pointer.
+- **Touch:** touchscreens work as a pointer. A drag scrolls what it began
+  on and flings on as the finger lifts, a touch stops what's still moving
+  without tapping it, and what a finger rests on lights.
 - **Monitors:** changes and unplugging are followed while the app runs.
 - **Launching:** windows can be raised with an activation token, and the
   launcher's busy cursor ends when the app is ready.

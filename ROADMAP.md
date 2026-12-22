@@ -8,10 +8,10 @@ later releases. Each is its own piece of work; none is started.
 - **Multi-line text view** (GtkTextView): `TextInput` is one line only.
 - **Tabs**: a tab bar, tab view and tab overview (AdwTabBar, AdwTabView,
   AdwTabOverview).
-- **Carousel** with its indicator dots (AdwCarousel).
+- **Indicator dots** for `Pager` (AdwCarouselIndicatorDots).
 - **Bottom sheet** (AdwBottomSheet).
 - **Window title** with a subtitle (AdwWindowTitle).
-- **Calendar and date picker.**
+- **Moving events by keyboard and drag** in `MonthView` and `WeekView`.
 - **Dropdown** on its own (GtkDropDown), and a model and menu built into
   `ComboRow` rather than one the app opens.
 - **Resizable and reorderable columns** in `ColumnView`.
@@ -23,7 +23,10 @@ later releases. Each is its own piece of work; none is started.
 
 ## Input
 
-- Touch, touchpad gestures (pinch, rotate, swipe) and tablet/pen input.
+- Dragging with a finger what a mouse drags: `Scale`s, scroll bars, text
+  selections and the window by its header (a finger's drag scrolls).
+- Pinching and rotating, touchpad gestures of three fingers or more, and
+  tablet/pen input.
 - Dropping text, URIs and other types from other apps (only file paths
   now).
 - Pointer lock and confinement; changing a window's minimum and maximum

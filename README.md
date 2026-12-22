@@ -31,7 +31,7 @@ ready-made widgets, draw everything yourself, or mix the two.
   light or dark style, accent colour and reduced-motion setting.
 - **A complete widget set.** Header bars, sidebars, split and navigation
   views, buttons, text fields, switches, sliders, menus and popovers,
-  lists and grids, dialogs, preferences, toasts and more, all adapting from
+  lists and grids, calendars, dialogs, preferences, toasts and more, all adapting from
   desktop to phone-sized windows.
 - **Good-looking by default.** Frosted-glass blur, soft shadows, rounded
   corners that clip cleanly, and smooth spring animations. Boxes, text and
@@ -214,13 +214,14 @@ each one.
 
 | Group | Widgets |
 | --- | --- |
-| Window and navigation | `HeaderBar`, `ToolbarView`, `NavigationSplitView`, `OverlaySplitView`, `NavigationView`, `Sidebar`, `ViewSwitcher`, `ViewSwitcherBar`, `InlineViewSwitcher`, `PathBar`, `ActionBar`, `Clamp` |
+| Window and navigation | `HeaderBar`, `ToolbarView`, `NavigationSplitView`, `OverlaySplitView`, `NavigationView`, `Sidebar`, `ViewSwitcher`, `ViewSwitcherBar`, `InlineViewSwitcher`, `PathBar`, `ActionBar`, `Pager`, `Clamp` |
 | Buttons and choices | `Button`, `Switch`, `ToggleGroup`, `CheckButton`, `LinkButton`, `MenuButton`, `SplitButton` |
 | Text and numbers | `TextInput`, `Entry`, `PasswordEntry`, `SearchEntry`, `SearchBar`, `SpinButton`, `Scale` |
 | Settings | `PreferencesDialog`, `PreferencesPage`, `PreferencesGroup`, `ActionRow`, `SwitchRow`, `ComboRow`, `EntryRow`, `PasswordEntryRow`, `ButtonRow`, `CheckRow`, `RadioRow`, `SpinRow`, `ExpanderRow`, `ColourRow` |
 | Menus and popovers | `PopoverMenu` (with `Menu` and `MenuItem`), `Popover`, `ContextMenuArea`, `ShortcutLabel`, `Tooltip` |
 | Dialogs | `Dialog`, `AlertDialog`, `ShortcutsDialog`, `AboutDialog` |
 | Lists and grids | `ScrolledWindow`, `ListView`, `GridView`, `ColumnView`, `LazyRows`, drag and drop (`DragIcon`, `DropZone`) |
+| Calendars | `Calendar` (a date picker), `MonthView`, `WeekView` |
 | Feedback | `Toast`, `Banner`, `StatusPage`, `Spinner`, `ProgressBar`, `ProgressRow`, `LevelBar`, `StatusIndicator`, `Avatar`, `Badge`, `Tag` |
 | Pictures | `img()` for files and assets, `SurfaceView` for another program's live frames |
 
@@ -247,6 +248,7 @@ cargo run -p skaera-examples --example hello
 | `preferences` | Settings rows, a page and a preferences dialog |
 | `about` | An About dialog |
 | `collections` | 800 files as a grid, a list and a table, a page of covers, and drag and drop |
+| `calendar` | A whole calendar of sample events: month, week and agenda, adding and changing events, narrowing to a phone's width |
 | `feedback` | A banner, tooltips, avatars, badges and tags, progress rows and a status page |
 | `text_input` | Two bare text fields, plain and password |
 | `backdrop_blur` | Frosted glass over busy art |

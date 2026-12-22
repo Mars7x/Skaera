@@ -5,7 +5,8 @@
 //! There are two kinds of motion:
 //!
 //! - **Springs**, for what answers a press physically: a switch's knob
-//!   ([`SwitchSpring`] along [`bounce`]), a menu opening ([`spring`]), a
+//!   ([`SwitchSpring`] along [`bounce`]), a sidebar sliding ([`Glide`]), a
+//!   menu opening ([`spring`]), a
 //!   button's fill (`press`).
 //! - **Eases**, for everything else: one curve, [`ease_out`] (cubic), and
 //!   three durations:
@@ -72,6 +73,13 @@ pub use skaera::clock::{advance, elapsed, freeze_clock, hold_slow_frames, now};
 pub fn next_frame(window: &Window) {
     FRAMES.with(|frames| frames.set(frames.get() + 1));
     window.request_animation_frame();
+}
+
+/// As [`next_frame`], for what leaves the rest of the window as it is: what
+/// [`skaera::kept`] holds is painted as recorded meanwhile.
+pub(crate) fn next_frame_alone(window: &Window) {
+    FRAMES.with(|frames| frames.set(frames.get() + 1));
+    window.request_moving_frame();
 }
 
 /// Asks for another frame for something that moves for as long as it's
@@ -215,6 +223,62 @@ impl SwitchSpring {
             self.settle();
         }
         (self.position.clamp(-0.15, 1.15), active)
+    }
+}
+
+/// How quickly a [`Glide`] gets there, per second: settled in about
+/// [`MOVE`].
+const GLIDE: f32 = 28.;
+
+/// Something large sliding to its place, as a sidebar does, on a spring that
+/// doesn't go past it. It gathers speed before it slows: a wide thing that
+/// sets off at full speed, as [`ease_out`] does, looks to have skipped its
+/// first frames. Sent back part way, it turns round rather than jumping.
+#[derive(Clone, Copy, Debug)]
+pub struct Glide {
+    position: f32,
+    velocity: f32,
+    target: f32,
+    updated: Instant,
+}
+
+impl Glide {
+    /// At rest at `at`.
+    pub fn new(at: f32) -> Self {
+        Self {
+            position: at,
+            velocity: 0.,
+            target: at,
+            updated: now(),
+        }
+    }
+
+    /// Heads for `to` from wherever it is: gliding there when `animate`, at
+    /// once otherwise.
+    pub fn head_for(&mut self, to: f32, animate: bool) {
+        if self.target != to {
+            self.sample(now());
+            self.target = to;
+        }
+        if !animate {
+            (self.position, self.velocity) = (to, 0.);
+        }
+    }
+
+    /// Where it is at `now`, and whether it's still moving.
+    pub fn sample(&mut self, now: Instant) -> (f32, bool) {
+        let t = now.saturating_duration_since(self.updated).as_secs_f32();
+        self.updated = now;
+        let offset = self.position - self.target;
+        let pull = self.velocity + GLIDE * offset;
+        let left = (-GLIDE * t).exp();
+        self.position = self.target + (offset + pull * t) * left;
+        self.velocity = (self.velocity - GLIDE * pull * t) * left;
+        let moving = (self.position - self.target).abs() > 0.001 || self.velocity.abs() > 0.02;
+        if !moving {
+            (self.position, self.velocity) = (self.target, 0.);
+        }
+        (self.position, moving)
     }
 }
 
@@ -999,6 +1063,40 @@ mod tests {
             spring.sample(middle_at + Duration::from_secs(1)),
             (1., false)
         );
+        freeze_clock(None);
+    }
+
+    #[test]
+    fn a_glide_gathers_speed_lands_and_turns_round_part_way() {
+        let start = Instant::now();
+        freeze_clock(Some(start));
+        let mut glide = Glide::new(0.);
+        glide.head_for(1., true);
+        let frame = Duration::from_millis(10);
+        let mut at = start;
+        let mut places = vec![0.];
+        for _ in 0..60 {
+            at += frame;
+            places.push(glide.sample(at).0);
+        }
+        let steps: Vec<f32> = places.windows(2).map(|pair| pair[1] - pair[0]).collect();
+        // Off gently, then quicker; never back, and never past the end.
+        assert!(steps[0] < 0.05 && steps[2] > steps[0], "{steps:?}");
+        assert!(steps.iter().all(|step| *step >= 0.));
+        assert!(places[24] > 0.98, "there in about {MOVE} s: {places:?}");
+        assert_eq!(glide.sample(at), (1., false));
+        // Turned round part way, it carries on before it comes back.
+        freeze_clock(Some(at));
+        glide.head_for(0., true);
+        at += frame * 6;
+        let (part, _) = glide.sample(at);
+        freeze_clock(Some(at));
+        glide.head_for(1., true);
+        assert!((glide.sample(at).0 - part).abs() < 0.001);
+        assert!(glide.sample(at + Duration::from_millis(2)).0 < part);
+        // With motion off, it's there at once.
+        glide.head_for(0., false);
+        assert_eq!(glide.sample(at), (0., false));
         freeze_clock(None);
     }
 

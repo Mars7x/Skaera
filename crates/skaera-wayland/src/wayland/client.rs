@@ -803,7 +803,7 @@ impl WaylandClient {
         // run on threads of their own while the GPU starts (about 26).
         let fonts = std::thread::Builder::new()
             .name("skaera fonts".into())
-            .spawn(skaera_core::platform::CosmicTextSystem::new)
+            .spawn(|| skaera_core::platform::CosmicTextSystem::new().ready_for_windows())
             .expect("starting the font loading thread");
         let settings = std::thread::Builder::new()
             .name("skaera portal".into())
@@ -1349,7 +1349,7 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for WaylandClientStat
                     }
                     if let Some(touch) = state.wl_touch.take() {
                         touch.release();
-                        state.touch.cancel();
+                        touch_lost(&mut state);
                     }
                     if let Some(data_device) = state.data_device.take() {
                         data_device.release();
@@ -1830,7 +1830,7 @@ impl Dispatch<wl_seat::WlSeat, ()> for WaylandClientStatePtr {
                 }
             } else if let Some(touch) = state.wl_touch.take() {
                 touch.release();
-                state.touch.cancel();
+                touch_lost(&mut state);
             }
             if capabilities.contains(wl_seat::Capability::Pointer) {
                 let pointer = seat.get_pointer(qh, ());
@@ -2197,6 +2197,41 @@ fn linux_button_to_mouse_button(button: u32) -> Option<MouseButton> {
     })
 }
 
+/// What a timer set as a finger went down reads it as, if it's still there.
+fn touch_after(
+    state: &WaylandClientState,
+    wait: Duration,
+    read: fn(&mut Touch, Instant) -> Option<Gesture>,
+) {
+    state
+        .loop_handle
+        .insert_source(Timer::from_duration(wait), move |_, _, this| {
+            let client = this.get_client();
+            let mut state = client.borrow_mut();
+            let gesture = read(&mut state.touch, Instant::now());
+            let window = state.touch_window.clone();
+            let modifiers = state.modifiers;
+            drop(state);
+            if let (Some(gesture), Some(window)) = (gesture, window) {
+                touch_gesture(&window, gesture, modifiers);
+            }
+            TimeoutAction::Drop
+        })
+        .ok();
+}
+
+/// The touchscreen went away: lets go of what a finger was doing, once
+/// `state` is free.
+fn touch_lost(state: &mut WaylandClientState) {
+    let gesture = state.touch.cancel();
+    if let (Some(gesture), Some(window)) = (gesture, state.touch_window.take()) {
+        let modifiers = state.modifiers;
+        state
+            .loop_handle
+            .insert_idle(move |_| touch_gesture(&window, gesture, modifiers));
+    }
+}
+
 /// A touch gesture, given to `window` as the pointer input it means.
 fn touch_gesture(window: &WaylandWindowStatePtr, gesture: Gesture, modifiers: Modifiers) {
     let at = |position| {
@@ -2223,30 +2258,50 @@ fn touch_gesture(window: &WaylandWindowStatePtr, gesture: Gesture, modifiers: Mo
             }),
         ]
     };
+    let scroll = |position, delta, touch_phase| {
+        PlatformInput::ScrollWheel(ScrollWheelEvent {
+            position,
+            delta: ScrollDelta::Pixels(delta),
+            modifiers,
+            touch_phase,
+        })
+    };
+    // A finger leaves nothing hovered: the pointer Skaera follows is taken off
+    // the window.
+    let leave = || {
+        let away = point(px(-10000.), px(-10000.));
+        window.handle_input(at(away));
+        window.handle_input(PlatformInput::MouseExited(MouseExitEvent {
+            position: away,
+            pressed_button: None,
+            modifiers,
+        }));
+    };
     match gesture {
         Gesture::Click { position, count } => {
             window.handle_input(at(position));
             for input in press(position, MouseButton::Left, count) {
                 window.handle_input(input);
             }
-            // A finger leaves nothing hovered: the pointer Skaera follows is
-            // taken off the window.
-            let away = point(px(-10000.), px(-10000.));
-            window.handle_input(at(away));
+            leave();
+        }
+        Gesture::Scroll { position, delta } => {
+            window.handle_input(scroll(position, delta, TouchPhase::Moved));
+            // What goes by under the finger doesn't light.
             window.handle_input(PlatformInput::MouseExited(MouseExitEvent {
-                position: away,
+                position,
                 pressed_button: None,
                 modifiers,
             }));
         }
-        Gesture::Scroll { position, delta } => {
-            window.handle_input(PlatformInput::ScrollWheel(ScrollWheelEvent {
-                position,
-                delta: ScrollDelta::Pixels(delta),
-                modifiers,
-                touch_phase: TouchPhase::Moved,
-            }));
+        Gesture::Lift { position } => {
+            window.handle_input(scroll(position, Point::default(), TouchPhase::Ended));
+            leave();
         }
+        Gesture::Rest { position } => {
+            window.handle_input(at(position));
+        }
+        Gesture::Leave => leave(),
         Gesture::ContextMenu { position } => {
             window.handle_input(at(position));
             for input in press(position, MouseButton::Right, 1) {
@@ -2285,32 +2340,30 @@ impl Dispatch<wl_touch::WlTouch, ()> for WaylandClientStatePtr {
                 state.serial_tracker.update(SerialKind::MousePress, serial);
                 state.touch_pressed = true;
                 state.touch_window = get_window(&mut state, &surface.id());
+                touch_after(&state, touch::REST, Touch::rest);
                 // Still down and still after a while: the context menu.
-                state
-                    .loop_handle
-                    .insert_source(Timer::from_duration(touch::LONG_PRESS), |_, _, this| {
-                        let client = this.get_client();
-                        let mut state = client.borrow_mut();
-                        let gesture = state.touch.long_press(Instant::now());
-                        let window = state.touch_window.clone();
-                        let modifiers = state.modifiers;
-                        drop(state);
-                        if let (Some(gesture), Some(window)) = (gesture, window) {
-                            touch_gesture(&window, gesture, modifiers);
-                        }
-                        TimeoutAction::Drop
-                    })
-                    .ok();
-                None
+                touch_after(&state, touch::LONG_PRESS, Touch::long_press);
+                let window = state.touch_window.clone();
+                let modifiers = state.modifiers;
+                drop(state);
+                // Said first, so what's still moving stops under it; what
+                // stopped takes the touch for itself, and it's no tap.
+                let began = PlatformInput::ScrollWheel(ScrollWheelEvent {
+                    position,
+                    delta: ScrollDelta::Pixels(Point::default()),
+                    modifiers,
+                    touch_phase: TouchPhase::Started,
+                });
+                if window.is_some_and(|window| window.handle_input(began)) {
+                    client.borrow_mut().touch.caught();
+                }
+                return;
             }
             wl_touch::Event::Motion { id, x, y, .. } => {
                 state.touch.motion(id, point(px(x as f32), px(y as f32)))
             }
             wl_touch::Event::Up { id, .. } => state.touch.up(id, now),
-            wl_touch::Event::Cancel => {
-                state.touch.cancel();
-                None
-            }
+            wl_touch::Event::Cancel => state.touch.cancel(),
             _ => None,
         };
         let window = state.touch_window.clone();

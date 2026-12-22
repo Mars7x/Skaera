@@ -554,6 +554,32 @@ struct TextKey {
     line_clamp: Option<usize>,
 }
 
+/// Where `line`, drawn at `origin` in `bounds`, fades out: the end of its
+/// last row, if that runs past the edge.
+fn fade_zone(
+    line: &WrappedLine,
+    origin: Point<Pixels>,
+    line_height: Pixels,
+    bounds: Bounds<Pixels>,
+) -> Option<Bounds<Pixels>> {
+    let layout = &line.layout.unwrapped_layout;
+    let wraps = &line.layout.wrap_boundaries;
+    let row_start = wraps.last().map_or(px(0.), |wrap| {
+        layout.runs[wrap.run_ix].glyphs[wrap.glyph_ix].position.x
+    });
+    if layout.width - row_start <= bounds.size.width + px(0.5) {
+        return None;
+    }
+    let width = (line_height * 1.25).min(bounds.size.width / 2.);
+    Some(Bounds {
+        origin: crate::point(
+            bounds.right() - width,
+            origin.y + line_height * wraps.len() as f32,
+        ),
+        size: crate::size(width, line_height),
+    })
+}
+
 impl TextLayout {
     fn layout(
         &self,
@@ -664,18 +690,21 @@ impl TextLayout {
             None
         };
 
+        let fades = text_style.text_overflow == Some(TextOverflow::Fade);
         let (truncate_width, truncation_suffix) =
             if let Some(text_overflow) = text_style.text_overflow.clone() {
                 let width = known_dimensions.width.or(match available_space.width {
-                    crate::AvailableSpace::Definite(x) => match text_style.line_clamp {
-                        Some(max_lines) => Some(x * max_lines),
-                        None => Some(x),
-                    },
+                    crate::AvailableSpace::Definite(x) => Some(x),
                     _ => None,
                 });
+                // Text clamped to some lines has all of them to fill,
+                // however its width was come by.
+                let width = width.map(|x| x * text_style.line_clamp.unwrap_or(1));
 
                 match text_overflow {
                     TextOverflow::Truncate(s) => (width, s),
+                    // Whole, and faded where it's painted.
+                    TextOverflow::Fade => (width, "".into()),
                 }
             } else {
                 (None, "".into())
@@ -700,7 +729,7 @@ impl TextLayout {
         // rest of the text drawn in the default weight.
         let shaped_from = runs.clone();
         let mut runs = runs.clone();
-        let text = if let Some(truncate_width) = truncate_width {
+        let text = if let Some(truncate_width) = truncate_width.filter(|_| !fades) {
             let mut cut = runs.to_vec();
             let text = line_wrapper(window).truncate_line(
                 text.clone(),
@@ -744,6 +773,10 @@ impl TextLayout {
             let line_size = line.size(line_height);
             size.height += line_size.height;
             size.width = size.width.max(line_size.width).ceil();
+        }
+        if let Some(room) = truncate_width.filter(|_| fades) {
+            let room = room / text_style.line_clamp.unwrap_or(1) as f32;
+            size.width = size.width.min(room);
         }
 
         self.0.replace(Some(TextLayoutInner {
@@ -825,15 +858,20 @@ impl TextLayout {
                 cx,
             )
             .log_err();
-            line.paint(
-                line_origin,
-                line_height,
-                text_style.text_align,
-                Some(bounds),
-                window,
-                cx,
-            )
-            .log_err();
+            let zone = (text_style.text_overflow == Some(TextOverflow::Fade))
+                .then(|| fade_zone(line, line_origin, line_height, bounds))
+                .flatten();
+            window.with_text_fade(zone, |window| {
+                line.paint(
+                    line_origin,
+                    line_height,
+                    text_style.text_align,
+                    Some(bounds),
+                    window,
+                    cx,
+                )
+                .log_err();
+            });
             line_origin.y += line.size(line_height).height;
         }
     }
@@ -1327,5 +1365,105 @@ mod tests {
         });
         cx.run_until_parked();
         assert_eq!(painted(&layout), red());
+    }
+
+    /// A title two lines may hold, in a column of a fixed width.
+    struct Clamped(Rc<RefCell<Option<TextLayout>>>);
+
+    impl Render for Clamped {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let text = StyledText::new("Boiler service");
+            self.0.replace(Some(text.layout().clone()));
+            skaera::div()
+                .w(px(80.))
+                .text_size(px(16.))
+                .line_clamp(2)
+                .text_ellipsis()
+                .child(text)
+        }
+    }
+
+    #[skaera::test]
+    fn text_clamped_to_two_lines_fills_both(cx: &mut TestAppContext) {
+        let layout = Rc::new(RefCell::new(None));
+        let (_, cx) = cx.add_window_view({
+            let layout = layout.clone();
+            |_, _| Clamped(layout)
+        });
+        cx.run_until_parked();
+        let layout = layout.borrow().clone().unwrap();
+        let inner = layout.0.borrow();
+        let inner = inner.as_ref().unwrap();
+        // Too long for one line, and whole over two.
+        assert_eq!(inner.size.unwrap().height, inner.line_height * 2.);
+        assert_eq!(inner.len, "Boiler service".len());
+    }
+
+    /// A name in a place so wide.
+    struct Named {
+        width: f32,
+        lines: usize,
+        layout: Rc<RefCell<Option<TextLayout>>>,
+    }
+
+    impl Render for Named {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let text = StyledText::new("Quantum mechanics lecture");
+            self.layout.replace(Some(text.layout().clone()));
+            let place = skaera::div().w(px(self.width));
+            match self.lines {
+                1 => place.text_fade(),
+                lines => place
+                    .line_clamp(lines)
+                    .text_overflow(skaera::TextOverflow::Fade),
+            }
+            .child(text)
+        }
+    }
+
+    #[skaera::test]
+    fn a_name_fades_only_where_it_runs_past_its_place(cx: &mut TestAppContext) {
+        let layout = Rc::new(RefCell::new(None));
+        let (view, cx) = cx.add_window_view({
+            let layout = layout.clone();
+            |_, _| Named {
+                width: 90.,
+                lines: 1,
+                layout,
+            }
+        });
+        // Its bounds, and where it fades from and to.
+        let faded = |layout: &Rc<RefCell<Option<TextLayout>>>| {
+            let layout = layout.borrow().clone().unwrap();
+            let inner = layout.0.borrow();
+            let inner = inner.as_ref().unwrap();
+            let bounds = inner.bounds.unwrap();
+            let line = &inner.lines[0];
+            assert_eq!(line.text, "Quantum mechanics lecture", "never cut");
+            let zone = super::fade_zone(line, bounds.origin, inner.line_height, bounds);
+            (bounds, zone, inner.line_height)
+        };
+        cx.run_until_parked();
+        let (bounds, zone, _) = faded(&layout);
+        let zone = zone.expect("too long to fit");
+        assert_eq!(bounds.size.width, px(90.), "no wider than its place");
+        assert_eq!(zone.right(), bounds.right());
+        assert!(zone.left() > bounds.left());
+
+        // Two lines: the second alone fades.
+        view.update(cx, |view, cx| {
+            view.lines = 2;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let (bounds, zone, line_height) = faded(&layout);
+        assert_eq!(zone.expect("still too long").top(), bounds.top() + line_height);
+
+        view.update(cx, |view, cx| {
+            (view.width, view.lines) = (900., 1);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert_eq!(faded(&layout).1, None, "it fits");
     }
 }

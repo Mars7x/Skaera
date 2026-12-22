@@ -807,6 +807,88 @@ mod tests {
         assert_eq!(frame(&|view| view.width = 600.).1, one_line);
     }
 
+    /// Something measured, counting how often it's asked.
+    struct Asked(std::rc::Rc<std::cell::Cell<u32>>);
+
+    impl IntoElement for Asked {
+        type Element = Self;
+
+        fn into_element(self) -> Self {
+            self
+        }
+    }
+
+    impl crate::Element for Asked {
+        type RequestLayoutState = ();
+        type PrepaintState = ();
+
+        fn id(&self) -> Option<crate::ElementId> {
+            None
+        }
+
+        fn request_layout(
+            &mut self,
+            _: Option<&crate::GlobalElementId>,
+            window: &mut Window,
+            _: &mut crate::App,
+        ) -> (crate::LayoutId, ()) {
+            let asked = self.0.clone();
+            let layout = window.request_measured_layout(Default::default(), move |_, _, _, _| {
+                asked.set(asked.get() + 1);
+                crate::size(px(40.), px(20.))
+            });
+            (layout, ())
+        }
+
+        fn prepaint(
+            &mut self,
+            _: Option<&crate::GlobalElementId>,
+            _: crate::Bounds<crate::Pixels>,
+            _: &mut (),
+            _: &mut Window,
+            _: &mut crate::App,
+        ) {
+        }
+
+        fn paint(
+            &mut self,
+            _: Option<&crate::GlobalElementId>,
+            _: crate::Bounds<crate::Pixels>,
+            _: &mut (),
+            _: &mut (),
+            _: &mut Window,
+            _: &mut crate::App,
+        ) {
+        }
+    }
+
+    struct Deep(std::rc::Rc<std::cell::Cell<u32>>);
+
+    impl Render for Deep {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            // As pages are: a bar over a body, beside a sidebar, and so on.
+            let inside = div().child(Asked(self.0.clone())).into_any_element();
+            let bar = || div().flex_none().size(px(4.));
+            let nested = (0..6).fold(inside, |inside, _| {
+                let body = div().flex_1().child(inside);
+                let page = div().size_full().flex().flex_col().child(bar()).child(body);
+                let page = div().flex_1().child(page);
+                div().size_full().flex().child(bar()).child(page).into_any_element()
+            });
+            div().size_full().child(nested)
+        }
+    }
+
+    /// Boxes in boxes are measured a few times each, not twice as often for
+    /// each one they're in: a frame's cost, in a window of any depth.
+    #[skaera::test]
+    fn whats_deep_in_nested_boxes_isnt_measured_over_and_over(cx: &mut TestAppContext) {
+        let asked = std::rc::Rc::new(std::cell::Cell::new(0));
+        let (_, cx) = cx.add_window_view(|_, _| Deep(asked.clone()));
+        cx.run_until_parked();
+        assert!((1..=100).contains(&asked.get()), "asked {} times", asked.get());
+    }
+
     #[skaera::test]
     fn a_changed_text_keeps_every_layout_node(cx: &mut TestAppContext) {
         let (view, cx) = cx.add_window_view(|_, _| Changing {
@@ -1034,7 +1116,7 @@ mod tests {
     fn nothing_is_reused_across_a_change_of_scale() {
         use super::TaffyLayoutEngine;
         let mut engine = TaffyLayoutEngine::new();
-        let mut frame = |engine: &mut TaffyLayoutEngine, scale: f32| {
+        let frame = |engine: &mut TaffyLayoutEngine, scale: f32| {
             engine.clear();
             let style = crate::Style::default();
             let leaf = engine.request_layout(style.clone(), px(16.), scale, &[]);

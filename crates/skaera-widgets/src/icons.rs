@@ -104,17 +104,21 @@ impl AssetSource for Assets {
 /// registers it.
 pub const FONT_FAMILY: &str = "Inter Variable";
 
+/// Inter's variable font: one file for every weight, each drawn at its own
+/// weight rather than the nearest of a few static cuts (or a thin one
+/// thickened). Its family is [`FONT_FAMILY`].
+static FONT: &[u8] = include_bytes!("../assets/fonts/InterVariable.ttf");
+
+/// Has Inter loaded along with the system's fonts, for an app that hasn't
+/// made its `Application` yet: [`register_fonts`] then has nothing to do.
+pub(crate) fn expect_fonts() {
+    skaera::expect_interface_font(FONT, FONT_FAMILY);
+}
+
 /// Registers Inter, the interface's typeface, and returns the family to use:
 /// [`FONT_FAMILY`], or the system's interface font if registering fails.
 pub fn register_fonts(cx: &skaera::App) -> SharedString {
-    // Inter's variable font: one file for every weight, each drawn at its
-    // own weight rather than the nearest of a few static cuts (or a thin
-    // one thickened). Its family is "Inter Variable".
-    let faces: [&'static [u8]; 1] = [include_bytes!("../assets/fonts/InterVariable.ttf")];
-    match cx
-        .text_system()
-        .add_fonts(faces.into_iter().map(Cow::Borrowed).collect())
-    {
+    match cx.text_system().add_fonts(vec![Cow::Borrowed(FONT)]) {
         Ok(()) => FONT_FAMILY.into(),
         Err(err) => {
             eprintln!("couldn't register Inter: {err}");

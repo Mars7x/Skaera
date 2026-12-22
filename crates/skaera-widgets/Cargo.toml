@@ -30,6 +30,8 @@ ashpd = { version = "0.11", default-features = false, features = ["async-std"] }
 futures-lite = "2"
 async-io = "2"
 unicode-segmentation = "1.10"
+# The calendar widgets' dates: civil dates and times only, no time zones.
+jiff = { version = "1", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 skaera-core = { path = "../skaera-core", features = ["test-support"] }

@@ -85,7 +85,8 @@ pub struct Colours {
 
 impl Colours {
     /// The dark scheme's colours: OLED black, a true-black page and header
-    /// with charcoal sidebars and surfaces a step above it.
+    /// with charcoal sidebars. What floats over it (menus, popovers,
+    /// dialogs) is a dark grey, never black ([`Style::raised`]).
     pub const DARK: Colours = Colours {
         main: 0x000000,
         sidebar: 0x0c0c0c,
@@ -481,6 +482,42 @@ impl Style {
         cx.set_global(style);
     }
 
+    /// The palette on a solid floating surface (a menu, popover or dialog):
+    /// its page is [`Style::surface`], and in the dark scheme its cards,
+    /// fills and lines go up with it, each as clear a step as on the black
+    /// page. A palette coloured by an app, and high contrast's, keep theirs.
+    pub fn raised(&self) -> Style {
+        let raised = Style {
+            main: self.surface,
+            ..self.clone()
+        };
+        let hsla = |colour: u32| -> Hsla { rgb(colour).into() };
+        let own = self.main == hsla(Colours::DARK.main) && !self.light;
+        if !own || self.high_contrast {
+            return raised;
+        }
+        Style {
+            sidebar: hsla(0x1b1b1b),
+            pane: hsla(0x171717),
+            inset: hsla(0x1b1b1b),
+            fill: hsla(0x232323),
+            selected: hsla(0x2c2c2c),
+            rule: hsla(0x222222),
+            border: hsla(0x2b2b2b),
+            divider: hsla(0x242424),
+            settings_divider: hsla(0x242424),
+            control_edge: hsla(0x4c4c4c),
+            window_button_hover: hsla(0x2f2f2f),
+            window_button_pressed: hsla(0x393939),
+            switch_off: hsla(0x424242),
+            row_button: hsla(0x2c2c2c),
+            row_button_hover: hsla(0x363636),
+            button_neutral: hsla(0x232323),
+            button_neutral_hover: hsla(0x2c2c2c),
+            ..raised
+        }
+    }
+
     /// The palette on frosted glass (Skaera's `glass`): fills are faint
     /// washes, so the glass shows through them, each inside a light rim.
     pub fn on_glass(&self) -> Style {
@@ -720,6 +757,20 @@ pub const ACCENTS: [AccentFamily; 10] = [
     family(0x5c9f84, 0x3e9065), // Jade
     family(0x84c7ba, 0x179084), // Turquoise
     family(0x737b85, 0x616a76), // Graphite
+];
+
+/// What each of [`ACCENTS`] is called, for a choice of them.
+pub const ACCENT_NAMES: [&str; ACCENTS.len()] = [
+    "Cerulean",
+    "Cornflower",
+    "Lavender",
+    "Rose",
+    "Coral",
+    "Amber",
+    "Lime",
+    "Jade",
+    "Turquoise",
+    "Graphite",
 ];
 
 const fn family(dark: u32, light: u32) -> AccentFamily {
@@ -1056,6 +1107,23 @@ mod tests {
         assert_eq!(light.edge, skaera::black().opacity(0.12));
         assert!(is_light(WindowAppearance::VibrantLight));
         assert!(!is_light(WindowAppearance::VibrantDark));
+    }
+
+    #[test]
+    fn what_floats_is_a_grey_and_whats_on_it_a_step_lighter() {
+        let dark = Style::new("Inter".into(), WindowAppearance::Dark, DEFAULT_ACCENT);
+        let raised = dark.raised();
+        assert_eq!(raised.main, dark.surface);
+        let steps = [dark.main, raised.main, raised.inset, raised.fill, raised.selected];
+        for pair in steps.windows(2) {
+            assert!(pair[1].l > pair[0].l + 0.03, "{pair:?}");
+        }
+        // Again, as a popover in a dialog, it goes no higher.
+        assert_eq!(raised.raised(), raised);
+        let light = Style::new("Inter".into(), WindowAppearance::Light, DEFAULT_ACCENT);
+        assert_eq!(light.raised().fill, light.fill);
+        let high = dark.with_high_contrast(true);
+        assert_eq!(high.raised().fill, high.fill);
     }
 
     #[test]

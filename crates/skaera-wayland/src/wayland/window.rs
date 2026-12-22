@@ -1365,11 +1365,16 @@ impl WaylandWindowStatePtr {
         }
     }
 
-    pub fn handle_input(&self, input: PlatformInput) {
-        if let Some(ref mut fun) = self.callbacks.borrow_mut().input
-            && !fun(input.clone()).propagate
-        {
-            return;
+    /// Gives `input` to the window: whether something in it prevented what
+    /// would come of it by default.
+    pub fn handle_input(&self, input: PlatformInput) -> bool {
+        let mut prevented = false;
+        if let Some(ref mut fun) = self.callbacks.borrow_mut().input {
+            let result = fun(input.clone());
+            prevented = result.default_prevented;
+            if !result.propagate {
+                return prevented;
+            }
         }
         if let PlatformInput::KeyDown(event) = input
             && event.keystroke.modifiers.is_subset_of(&Modifiers::shift())
@@ -1382,6 +1387,7 @@ impl WaylandWindowStatePtr {
                 self.state.borrow_mut().input_handler = Some(input_handler);
             }
         }
+        prevented
     }
 
     pub fn set_focused(&self, focus: bool) {

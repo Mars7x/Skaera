@@ -117,6 +117,11 @@ and list it in `docs/widgets.md`.
   shortcuts, About), as GNOME's apps have it.
 - The two panes' header bars share the window buttons: GNOME's start
   buttons in the sidebar's, its end buttons in the content's.
+- One that can be put away is an `OverlaySplitView`: a flap that slides, the
+  content taking up its room. Its button (`sidebar-show`) is at the start of
+  the content's header.
+- What a sidebar shows or hides that has a colour of its own, such as a
+  calendar, is a `CheckButton::flat`.
 
 ### Header bars and ToolbarView
 
@@ -229,6 +234,9 @@ else. A highlight or a focus ring follows its control's own corners.
   (`switch.rs`).
 - **`CheckButton`** is a 20-point rounded square, or a circle as a radio.
   Checked, it's the accent with a white tick or dot.
+- **`CheckButton::flat`** is for things known by a colour: a circle in that
+  colour, filled with a tick while it's on and a ring while it's not. The
+  check is the colour's mark, so don't put a dot or a shape beside it.
 
 ### Lists and rows
 
@@ -275,6 +283,29 @@ else. A highlight or a focus ring follows its control's own corners.
   which can reach past the window's edge. A native popup is always solid,
   and appears and goes at once, as GNOME's do.
 - `Popover` is a card for content of the app's own (Skiff's account card).
+  About something in the page, such as an event, it opens to one side of it
+  (`beside`), so what it's about stays in sight. It stays open while a menu
+  opened from it is (`held`).
+- A card to read and the form that edits the same thing open in the same
+  place. At `Layout::Phone` the form is a `Dialog`, and so a sheet, with the
+  same lines.
+
+### Forms that grow
+
+A form for something quick to add starts with only what it always needs. An
+event's has its title, its time and its calendar.
+
+- What's optional is a row of small outlined buttons under that, named for
+  what they add ("Location", "Repeat", "Alert"). Pressing one puts its line
+  in the form, with the keyboard on it, and takes the button away. Don't hide
+  them behind "More options", nor list empty fields.
+- Editing uses the same form, opened with the lines that have something to
+  say.
+- Start from a good guess (the day being looked at, from the next full hour)
+  and put the keyboard on the title.
+- Show what's being made in the page as it's written, where it will be.
+- Left half written, it isn't lost: a `Toast` says it wasn't added, with
+  "Continue" to go back to it.
 
 ### Dialogs and sheets
 
@@ -323,6 +354,8 @@ else. A highlight or a focus ring follows its control's own corners.
   with a `SearchEntry`. Ctrl+F opens it and, from inside the field, closes
   it. Typing over a view opens it. Escape empties the field, then closes
   the bar (`input/search.rs`).
+- Notes are a `TextInput::lines`, which grows with its text and then scrolls.
+  Enter starts a line there, and Ctrl+Enter submits.
 - Edit in place where one line of text is all there is. Save on Enter or
   on leaving, and send nothing if it's unchanged.
 
@@ -385,6 +418,10 @@ Two kinds of motion (`crates/skaera-widgets/src/motion.rs`):
   button's or tab's fill, a dialog opening.
 - **Eases** are everything else, on one curve: `ease_out`, a cubic ease out.
 
+A sidebar slides on `motion::Glide`, a spring that gathers speed and doesn't
+go past its place: something that wide setting off at full speed looks to
+have dropped frames.
+
 | Token | Value | For |
 | --- | --- | --- |
 | `HOVER_IN` | 100 ms | Hover lighting a button or row |
@@ -434,12 +471,12 @@ with these; never with a colour of your own.
 
 | Role | Token | Dark | Light |
 | --- | --- | --- | --- |
-| The page | `main` | #101010 | #fafafa |
-| The sidebar, cards on the page | `sidebar` | #171717 | #efefef |
-| Floating surfaces: menus, dialogs | `surface` | #191919 | #f6f6f6 |
-| Inset cards and groups | `inset` | #1c1c1c | #f0f0f0 |
-| Filled boxes: buttons at rest, badges | `fill` | #242424 | #e6e6e6 |
-| A chosen control or item | `selected` | #2b2b2b | #e2e2e2 |
+| The page | `main` | #000000 | #fafafa |
+| The sidebar, cards on the page | `sidebar` | #0c0c0c | #efefef |
+| Floating surfaces: menus, dialogs | `surface` | #131313 | #f6f6f6 |
+| Inset cards and groups | `inset` | #0f0f0f | #f0f0f0 |
+| Filled boxes: buttons at rest, badges | `fill` | #1a1a1a | #e6e6e6 |
+| A chosen control or item | `selected` | #222222 | #e2e2e2 |
 | Text | `text` | #f0f0f0 | #1f1f1f |
 | Secondary text, icons at rest | `muted` | #9a9a9a | #6b6b6b |
 | Errors | `error` | #f28b82 | #c62828 |
@@ -483,8 +520,10 @@ Hover, selection and the current place stay neutral grey.
 - An app may take colour from its content. Skiff works out each game's page
   colour and accent from its art, held to contrast as they're chosen (text
   7:1 on the page, quiet text and the accent 4.5:1), and runs that accent
-  through the page's Play, chosen tab and progress. Content colour is the
-  only other saturated colour on screen.
+  through the page's Play, chosen tab and progress. A calendar's colour is
+  the same: it's on its events and its check, and nothing else. Content
+  colour is the only other saturated colour on screen, but for today's red
+  (see [Calendars and dates](#calendars-and-dates)).
 
 ### Frosted surfaces
 
@@ -493,7 +532,9 @@ game's art. No "Liquid Glass" look: no glassy controls, no frosting over
 plain pages.
 
 - **One surface rule**: menus, popovers and dialogs are solid, a step above
-  the page. They're frosted only when drawn in a palette from
+  the page. The dark page is black, but nothing floating over it is: what
+  floats is a grey, and what's on it a step lighter (`Style::raised`; an app
+  draws what it puts in one with `dialog::content_palette`). They're frosted only when drawn in a palette from
   `Style::over_blur()`, which a view that already blurs its background
   passes on (`Style::blurred`). There's no per-menu or per-dialog switch.
 - A native popup is always solid.
@@ -518,6 +559,38 @@ shows an HDR picture. The interface stays at SDR reference white and looks
 exactly as in SDR; only HDR pictures go brighter. Apps need do nothing:
 `img()` handles it (`docs/hdr.md`). Don't brighten interface colours for
 HDR.
+
+## Calendars and dates
+
+`Calendar`, `MonthView` and `WeekView` (`crates/skaera-widgets/src/calendar/`)
+draw all of this. Follow it in what an app puts round them.
+
+- **Red is today**, and only today: its date, and the line at the time now.
+  **A fill is the day chosen.** Today chosen is a red fill. The accent is
+  only the keyboard's ring, so the three are never mistaken for each other.
+- A month shows its own days. Those of the months beside it are left blank,
+  not greyed.
+- An event is in its calendar's colour: a tint with its title in the same
+  colour. A tentative one, or an invitation not answered yet, has a dashed
+  outline and no tint. One being added is outlined in full.
+- Colour never tells which calendar on its own. Say its name wherever an
+  event is opened or listed. The colours to choose from are the accents, by
+  name, and any other.
+- A title too long for its event fades out (`text_fade`). In so narrow a
+  place "…" costs a letter or two.
+- Events that overlap are set in over each other, each clear of the title
+  below, rather than squeezed into slivers.
+- **One way to do each thing.** A click on an empty time adds an event there;
+  one button in the header (`list-add`, Ctrl+N) adds one on the day chosen.
+  Both open the same form.
+- Days, weeks and months go on without end under a swipe or the wheel
+  (`scrolling`), one at a time unless flicked hard. The hours stay where they
+  are. Today and previous and next buttons do the same.
+- At a phone's width, show two days of hours under a strip of the week to
+  choose them from, and a month whose days open.
+- Open a day at a sensible hour (`WeekView::scroll_to`), not at midnight.
+- Follow the desktop for the first day of the week, and offer it and 24 or 12
+  hours (`CalendarClock`) in Settings. Write every time the same way.
 
 ## Typography and spacing
 
@@ -568,8 +641,10 @@ between tightly stacked items.
 Every scroll area uses the overlay `ScrollBar`: 4 points thin while
 scrolling, 8 under the pointer over a faint track, taking no room
 (`collections/scrollbar.rs`). Scrolling is the core's own: a wheel notch
-glides, a touchpad moves at once and flings on. Don't write scrolling code
-in an app.
+glides, a touchpad moves at once and flings on. Swiping between pages, and
+lists of dates without end, are `Pager`'s and `PagerState`'s
+(`navigation/pager.rs`). Don't write scrolling or swiping code in an app,
+and always have buttons that do what a swipe does.
 
 ## Icons
 
@@ -662,5 +737,8 @@ in an app.
       colour alone.
 - [ ] About uses `AboutDialog` with release notes, system details and
       credits; shortcuts use `ShortcutsDialog`, matched to the menus.
+- [ ] A quick form shows only what's always needed and grows line by line;
+      nothing typed is lost by closing it.
+- [ ] Today is red, the day chosen is filled, and neither is the accent.
 - [ ] Changes to the interface start as mockups, and the chosen option is
       recorded in the app's design page.

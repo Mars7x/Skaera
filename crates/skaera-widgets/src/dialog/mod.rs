@@ -40,6 +40,7 @@ pub use alert::{AlertDialog, Choice, ComparedFile, Response, ResponseAppearance}
 pub use shortcuts::{ShortcutsDialog, ShortcutsItem, ShortcutsSection};
 
 use crate::button::{Button, ButtonSize};
+use crate::collections::{ScrollBar, ScrolledWindow};
 use crate::focus::Ring;
 use crate::icons::icon;
 use crate::motion::{self, Phase};
@@ -50,8 +51,8 @@ use crate::window::{self, Look, close_button};
 use skaera::prelude::*;
 use skaera::{
     AnyElement, App, Bounds, BoxShadow, ContentMask, Corners, Display, Div, Element, ElementId,
-    FocusHandle, FontWeight, GlobalElementId, LayoutId, Pixels, Position, SharedString,
-    StyleRefinement, Window, canvas, div, point, px, relative,
+    FocusDirection, FocusHandle, FontWeight, GlobalElementId, Keystroke, LayoutId, Pixels,
+    Position, ScrollHandle, SharedString, StyleRefinement, Window, canvas, div, point, px, relative,
 };
 use std::rc::Rc;
 
@@ -73,7 +74,7 @@ const DIALOG_GLASS_TINT: f32 = 0.78;
 
 type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 
-/// A dialog's card: the page's own dark colour ([`Style::main`]), its
+/// A dialog's card: a step above the page ([`Style::surface`]), its
 /// outline, the rounded corners, and room inside, its children in a column.
 /// Cards and rows inside sit lighter on it. Give it its [`shadow`] where it
 /// floats; for a sheet, see [`Dialog::sheet`].
@@ -83,7 +84,7 @@ pub fn panel(style: &Style) -> Div {
         .flex_col()
         .gap(px(space::L))
         .p(px(PADDING))
-        .bg(style.main)
+        .bg(style.surface)
         .rounded(px(radius::SURFACE))
         .border_1()
         .border_color(style.edge)
@@ -359,15 +360,15 @@ impl IntoElement for Centred {
     }
 }
 
-/// The palette for what goes in a dialog drawn in `style`: the glass
-/// palette ([`Style::on_glass`] over [`Style::over_art`]) where the dialog
-/// is frosted, over a view that blurs ([`Style::blurred`]); `style` as it is
-/// everywhere else.
+/// The palette for what goes in a dialog or popover opened over a page drawn
+/// in `style`: the raised one ([`Style::raised`]), or the glass palette
+/// ([`Style::on_glass`] over [`Style::over_art`]) where it's frosted, over a
+/// view that blurs ([`Style::blurred`]).
 pub fn content_palette(style: &Style) -> Style {
     if style.blurred {
         style.over_art().on_glass()
     } else {
-        style.clone()
+        style.raised()
     }
 }
 
@@ -377,11 +378,14 @@ pub fn is_sheet(window: &Window) -> bool {
     breakpoints::Layout::of(breakpoints::available_width(window)) == breakpoints::Layout::Phone
 }
 
-/// What a dialog keeps between frames: the focus it takes, and whether it
-/// has taken it yet.
+/// What a dialog keeps between frames: the focus it takes, whether it has
+/// taken it yet, and how far down it is.
 struct Kept {
     focus: FocusHandle,
     focused: bool,
+    /// Where content too tall for the window has scrolled to.
+    scroll: ScrollHandle,
+    bar: ScrollBar,
 }
 
 /// The action in a form dialog's header: its label, how it looks, and
@@ -425,7 +429,8 @@ struct Action {
 /// does, calls [`Dialog::on_enter`], or the action.
 ///
 /// Tab and Shift+Tab move between the controls inside it, going round from
-/// the last to the first, never to the page behind.
+/// the last to the first, and the arrows to the nearest one that way,
+/// never to the page behind.
 ///
 /// Screen readers hear a modal dialog called by its [`Dialog::label`]
 /// (its title), with its [`Dialog::description`].
@@ -821,6 +826,17 @@ pub(crate) fn cycle_focus(own: &FocusHandle, back: bool, window: &mut Window, cx
     window.focus(own);
 }
 
+/// Moves the keyboard focus to the nearest control the way an arrow points
+/// inside the dialog whose focus is `own`, and nowhere if there's none, so
+/// the arrow never reaches the page behind. Whether it was an arrow alone.
+pub(crate) fn step_focus(own: &FocusHandle, key: &Keystroke, window: &mut Window) -> bool {
+    let direction = FocusDirection::from_key(&key.key).filter(|_| !key.modifiers.modified());
+    if let Some(direction) = direction {
+        window.focus_toward_within(direction, own);
+    }
+    direction.is_some()
+}
+
 impl ParentElement for Dialog {
     fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
         self.children.extend(elements);
@@ -849,10 +865,13 @@ impl RenderOnce for Dialog {
         let kept = window.use_keyed_state(self.id.clone(), cx, |_, cx| Kept {
             focus: cx.focus_handle(),
             focused: false,
+            scroll: ScrollHandle::new(),
+            bar: ScrollBar::default(),
         });
-        let (focus, focused) = {
+        let (focus, focused, scroll, bar) = {
             let kept = kept.read(cx);
-            (kept.focus.clone(), kept.focused)
+            let (scroll, bar) = (kept.scroll.clone(), kept.bar.clone());
+            (kept.focus.clone(), kept.focused, scroll, bar)
         };
         // It takes the focus once, as it opens, so Escape and Enter come to
         // it; after this frame, so a field the app focused as it opened is
@@ -949,8 +968,7 @@ impl RenderOnce for Dialog {
                 // at half tint showed through as a light line along its top.
                 card.glass(style.main).bg(style.main.opacity(DIALOG_GLASS_TINT))
             } else {
-                // The page's own dark colour, so the cards and rows in it
-                // sit lighter, as on the page.
+                // The raised palette's page: a step above the one behind.
                 card.bg(style.main).border_1().border_color(style.edge)
             }
         };
@@ -994,12 +1012,40 @@ impl RenderOnce for Dialog {
                         enter(window, cx);
                     }
                 }
+                _ if step_focus(&own, &event.keystroke, window) => cx.stop_propagation(),
                 _ => {}
             }
         });
         let card = match header {
             // The content under the header, with room round it, filling
             // what's left of the card's height and holding it in.
+            // As tall as it likes, it scrolls there once the window hasn't the
+            // room; an app that says how tall it is lays that out itself.
+            Some(header) if !self.flush && wanted_height.is_none() => {
+                let content = div()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .gap(px(space::L))
+                    .px(px(PADDING))
+                    .pb(px(PADDING))
+                    .children(self.children);
+                card.child(header).child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        // Its corners stay the card's.
+                        .rounded_b(px(if sheet { window_radius } else { radius::SURFACE }))
+                        .overflow_hidden()
+                        .child(
+                            ScrolledWindow::new(format!("{}-content", self.id), &scroll, &bar)
+                                .child(content)
+                                .build(&style),
+                        ),
+                )
+            }
             Some(header) => card.child(header).child(
                 div()
                     .flex_1()

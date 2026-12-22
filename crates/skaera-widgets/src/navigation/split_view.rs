@@ -26,7 +26,8 @@
 
 use super::navigation_view::{Handler, Look, Moves, NavigationPage, navigation_keys, stack};
 use crate::focus::Ring;
-use crate::motion::{self, Fade};
+use crate::island::island;
+use crate::motion::{self, Glide};
 use crate::style::Style;
 use skaera::prelude::*;
 use skaera::{App, Div, ElementId, Hsla, SharedString, Stateful, Window, div, px};
@@ -89,8 +90,8 @@ impl Split {
     }
 
     /// Side by side: the sidebar (at `end` or the start) full height on its
-    /// colour, with a clear edge on its content side, faded to `shown`, and the
-    /// content beside it. The window buttons go to the header at each edge.
+    /// colour, with a clear edge on its content side, slid out by `shown` from
+    /// its edge of the window, and the content beside it. The window buttons go to the header at each edge.
     fn wide(&mut self, look: &Look, sidebar_shown: f32, end: bool, cx: &App) -> Stateful<Div> {
         let id = self.id.clone();
         let style = &look.style;
@@ -99,7 +100,7 @@ impl Split {
         let sidebar = sidebar.map(|page| {
             let selector = format!("{id}-sidebar");
             let buttons = if end { (false, true) } else { (true, false) };
-            div()
+            let pane = div()
                 .id(ElementId::Name(selector.clone().into()))
                 .debug_selector(move || selector)
                 .flex_none()
@@ -108,7 +109,6 @@ impl Split {
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .opacity(sidebar_shown)
                 .bg(self.sidebar_background.unwrap_or(style.sidebar))
                 .map(|pane| {
                     // Clear unless the app asks for a line: the two colours
@@ -120,7 +120,22 @@ impl Split {
                         pane.border_r_1().border_color(divider)
                     }
                 })
-                .child(page.build(&id, None, buttons, look, cx))
+                .child(island(page.build(&id, None, buttons, look, cx)).size_full());
+            if sidebar_shown >= 1. {
+                return pane.into_any_element();
+            }
+            // Part way, its content edge leads and the rest is off the
+            // window, at its full width, so nothing in it lays out anew.
+            div()
+                .flex_none()
+                .w(px(self.width * sidebar_shown))
+                .h_full()
+                .min_h_0()
+                .overflow_hidden()
+                .flex()
+                .when(!end, |clip| clip.justify_end())
+                .child(pane)
+                .into_any_element()
         });
         let buttons = match (has_sidebar, end) {
             (false, _) => (true, true),
@@ -138,7 +153,7 @@ impl Split {
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .child(page.build(&id, None, buttons, look, cx))
+                .child(island(page.build(&id, None, buttons, look, cx)).size_full())
         });
         let selector = id.clone();
         let root = div()
@@ -405,31 +420,27 @@ impl RenderOnce for OverlaySplitView {
                 cx,
             );
         }
-        // On a desktop, a sidebar shown or hidden fades.
+        // On a desktop, a sidebar shown or hidden slides, as a flap, and the
+        // content takes or gives up the room as it goes.
         let animate = motion::animate(cx);
-        let fade = window.use_keyed_state(
-            ElementId::Name(format!("{}-sidebar-fade", self.split.id).into()),
+        let slide = window.use_keyed_state(
+            ElementId::Name(format!("{}-sidebar-slide", self.split.id).into()),
             cx,
             {
                 let shown = self.show_sidebar;
-                move |_, _| Fade::new(motion::QUICK, if shown { 1. } else { 0. })
+                move |_, _| Glide::new(if shown { 1. } else { 0. })
             },
         );
         let target = if self.show_sidebar { 1. } else { 0. };
-        let (shown, moving) = fade.update(cx, |fade, _| {
-            fade.head_for(target, animate);
-            fade.sample()
+        let (shown, moving) = slide.update(cx, |slide, _| {
+            slide.head_for(target, animate);
+            slide.sample(motion::now())
         });
         if moving {
+            // What's in the sidebar only moves.
+            window.set_moving();
             motion::next_frame(window);
         }
-        // Hidden, it gives up its room at once; shown, it takes it at once
-        // and fades in.
-        let shown = if self.show_sidebar {
-            shown.max(0.001)
-        } else {
-            0.
-        };
         self.split
             .wide(&look, shown, self.position == SidebarPosition::End, cx)
     }

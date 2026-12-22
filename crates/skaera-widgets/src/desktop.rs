@@ -98,7 +98,11 @@ impl Desktop {
     /// had with [`PendingDesktop::wait`]: an app that asks before the rest
     /// of its startup (making its `Application`, starting the GPU) waits
     /// for the portal alongside it rather than after.
+    ///
+    /// Asked for that early, it has the interface's font made ready with
+    /// the system's too, which the first frame would otherwise wait for.
     pub fn request() -> PendingDesktop {
+        crate::icons::expect_fonts();
         let (send, receive) = std::sync::mpsc::channel();
         let started = std::thread::Builder::new()
             .name("desktop settings".into())

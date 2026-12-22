@@ -44,7 +44,7 @@ contexts' `notifications`, `events` and `condition` helpers (with
 - App ID and title sent with `get_toplevel`; the initial commit waits for
   `map_window`.
 - Drawing while the compositor withholds frame callbacks; an input region limited
-  to the window plus a resize band; touchscreens as pointer input.
+  to the window plus a resize band; touchscreens as pointer input, with flinging.
 - wayland-rs's Rust backend instead of `libwayland-client`: windows draw into
   three images handed over as dma-bufs (tiled DRM modifiers where both sides
   take one, a sync file instead of a CPU wait) or copied into `wl_shm`. Portal
@@ -91,7 +91,17 @@ text that can wrap shrinks to the room a row or a column with only a
 maximum width leaves it, where it was measured unwrapped and pushed its
 parent wider (`LineWrapper::min_content_width`). Taffy is our copy in
 `vendor/taffy`, with a fix to its layout cache: a full-width child of a
-block under a flex column kept its least width (`vendor/taffy/PATCHES.md`).
+block under a flex column kept its least width; and with room in that cache
+for every way a box is measured, which cut the layout in a deep page to a
+quarter (`vendor/taffy/PATCHES.md`).
+
+`kept` (`element/kept.rs`) goes further for what only moves: it paints an
+element from a recording of its last paint, at its new place, while the
+window says it's moving (`Window::set_moving`, which scrolling, `Pager` and
+the split view's slide call). GPUI's `AnyView::cached` reuses a view only
+where it was. A recording can't be pressed or hovered, so a press, a key, or
+60 ms without motion draws the real thing first, and there are none while a
+screen reader listens.
 
 **Input**: mouse-wheel notches in scroll containers glide in over a few frames
 instead of jumping (a tenth at once, the rest easing out, the total distance
@@ -224,6 +234,13 @@ time. `examples/scroll_bench.rs` times frames while scrolling a library of
 600 covers and a list of 50,000 files, and `skaera-widgets`'
 `tests/frame_budget.rs` keeps allocations a frame within budgets and checks
 that a still window asks for no frames.
+
+The usual window's pipelines are
+compiled on a thread from the moment the GPU is open (`PipelineCache::start`),
+to be ready when the first frame has been laid out. The thread loading the
+system's fonts also shapes a word in each of the interface font's weights
+(`CosmicTextSystem::ready_for_windows`), as the first line in a weight looks
+into every font file there is; `expect_interface_font` tells it the app's own.
 
 **Text shadows** (CSS `text-shadow`): `.text_shadow(color, offset, blur)` on
 any `Styled` element (and `text_shadow_none`) draws a soft shadow under its

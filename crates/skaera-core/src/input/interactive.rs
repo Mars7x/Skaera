@@ -87,7 +87,9 @@ impl Deref for ModifiersChangedEvent {
 /// Based on the winit enum of the same name.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TouchPhase {
-    /// The touch started.
+    /// A finger went down on a touchscreen, and hasn't moved: what's still
+    /// moving under it stops. A listener that stops something calls
+    /// [`Window::prevent_default`], so that the touch isn't a tap too.
     Started,
     /// The touch event is moving.
     #[default]

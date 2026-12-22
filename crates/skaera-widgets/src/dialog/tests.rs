@@ -24,6 +24,8 @@ enum Showing {
     Suggested,
     /// A form dialog with Cancel and an action in its header.
     Form { enabled: bool },
+    /// A form taller than the window.
+    Tall,
     /// The keyboard shortcuts.
     Shortcuts,
 }
@@ -99,6 +101,12 @@ impl Render for Asking {
                         .h(px(40.))
                         .child("harbour-dawn.jpg"),
                 )
+                .into_any_element(),
+            Showing::Tall => Dialog::new("tall")
+                .title("Tall")
+                .child(stop("First"))
+                .child(div().h(px(1200.)).flex_none())
+                .child(stop("Last").debug_selector(|| "last".into()))
                 .into_any_element(),
             Showing::Shortcuts => ShortcutsDialog::new("shortcuts")
                 .sections(shortcut_sections())
@@ -288,6 +296,64 @@ fn tab_goes_round_the_alert_and_never_behind_it(cx: &mut TestAppContext) {
     assert_eq!(heard.borrow().closes, 1);
 }
 
+/// A dialog of three controls over a page with one at each edge, and one
+/// right behind the gap between the dialog's own.
+struct OverPage;
+
+fn stop(label: &'static str) -> skaera::Stateful<Div> {
+    let stop = div().id(label).tab_index(0);
+    stop.role(Role::Button).aria_label(label).w(px(80.)).h(px(36.))
+}
+
+impl Render for OverPage {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let behind = |label, left, top| stop(label).absolute().left(px(left)).top(px(top));
+        let row = div().flex().justify_between();
+        div()
+            .size_full()
+            .child(behind("Behind left", 0., 330.))
+            .child(behind("Behind right", 820., 330.))
+            .child(behind("Behind top", 410., 0.))
+            .child(behind("Behind bottom", 410., 660.))
+            .child(behind("Behind middle", 410., 330.))
+            .child(
+                Dialog::new("over")
+                    .label("Over")
+                    .child(row.w(px(320.)).child(stop("One")).child(stop("Two")))
+                    .child(stop("Three")),
+            )
+    }
+}
+
+#[skaera::test]
+fn the_arrows_move_inside_a_dialog_and_never_behind_it(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT));
+        cx.set_animations_enabled(false);
+    });
+    let (_, window) = cx.add_window_view(|_, _| OverPage);
+    window.simulate_resize(size(px(DESKTOP), px(700.)));
+    window.run_until_parked();
+    assert_eq!(focused(window), Some((Role::Dialog, "Over".into())));
+    for (key, label) in [
+        // From the dialog itself, into it.
+        ("right", "One"),
+        // Past the one behind, which is nearer.
+        ("right", "Two"),
+        // With nothing further that way in it, the focus stays.
+        ("right", "Two"),
+        ("up", "Two"),
+        ("left", "One"),
+        ("left", "One"),
+        ("down", "Three"),
+        ("down", "Three"),
+        ("up", "One"),
+    ] {
+        window.simulate_keystrokes(key);
+        assert_eq!(focused(window), Some((Role::Button, label.into())), "{key}");
+    }
+}
+
 #[skaera::test]
 fn the_two_files_sit_side_by_side_and_stack_on_a_phone(cx: &mut TestAppContext) {
     let (_, window) = open(cx, Showing::Destructive, DESKTOP);
@@ -357,6 +423,26 @@ fn a_form_has_cancel_and_its_action_in_its_header(cx: &mut TestAppContext) {
     assert!(dialog.is_modal());
     find(&nodes, Role::Button, "Cancel");
     find(&nodes, Role::Button, "Rename");
+}
+
+#[skaera::test]
+fn a_form_taller_than_the_window_scrolls_to_whats_focused(cx: &mut TestAppContext) {
+    for width in [DESKTOP, PHONE] {
+        let (_, window) = open(cx, Showing::Tall, width);
+        let card = window.debug_bounds("tall").unwrap();
+        assert!(card.top() >= px(0.) && card.bottom() <= px(700.), "{card:?}");
+        assert!(window.debug_bounds("last").unwrap().top() > card.bottom());
+        let area = window.debug_bounds("tall-content").unwrap();
+        assert!(area.bottom() <= card.bottom(), "{area:?}");
+        window.simulate_keystrokes("tab tab");
+        window.run_until_parked();
+        assert_eq!(focused(window), Some((Role::Button, "Last".into())));
+        // Scrolled as that was drawn, so it's there in the next.
+        window.update(|window, _| window.refresh());
+        window.run_until_parked();
+        let last = window.debug_bounds("last").unwrap();
+        assert!(last.bottom() <= card.bottom(), "{last:?}");
+    }
 }
 
 #[skaera::test]

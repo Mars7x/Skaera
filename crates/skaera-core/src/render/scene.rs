@@ -163,6 +163,101 @@ impl Scene {
         }
     }
 
+    /// Paints all of `scene`, `by` further on, as much of it as `clip` shows.
+    /// What's over what in it is known already, so it's placed over what's
+    /// here as one thing, `depth` orders of its own deep ([`Scene::depth`]).
+    pub(crate) fn paint_moved(
+        &mut self,
+        scene: &Scene,
+        by: Point<ScaledPixels>,
+        clip: &ContentMask<ScaledPixels>,
+        depth: u32,
+    ) {
+        let Some(extent) = scene.primitive_bounds.extent() else {
+            return;
+        };
+        let visible = extent.moved(by).intersect(&clip.bounds);
+        if visible.is_empty() {
+            return;
+        }
+        let layer = self.layer_stack.last().copied();
+        let base = match layer {
+            Some(_) => 0,
+            None => self.primitive_bounds.insert_deep(visible, depth.max(1)) - 1,
+        };
+        // Where the clip's rounded corners are out of reach, it's a
+        // rectangle.
+        let radii = &clip.corner_radii;
+        let radius = [radii.top_left, radii.top_right, radii.bottom_right, radii.bottom_left]
+            .into_iter()
+            .fold(0., |most: f32, radius| most.max(radius.0));
+        let (corners, across) = (&clip.corner_bounds, radius > 0.);
+        let clear = |shown: &Bounds<ScaledPixels>| {
+            !across
+                || shown.top().0 >= corners.top().0 + radius
+                    && shown.bottom().0 <= corners.bottom().0 - radius
+                || shown.left().0 >= corners.left().0 + radius
+                    && shown.right().0 <= corners.right().0 - radius
+        };
+        macro_rules! paint {
+            ($list:ident, $kind:ident, $index:expr) => {{
+                let recorded = &scene.$list[$index as usize];
+                let mask = recorded.content_mask.bounds;
+                let shown = recorded.bounds.intersect(&mask).moved(by);
+                let shown = shown.intersect(&clip.bounds);
+                if shown.is_empty() {
+                    continue;
+                }
+                let mut primitive = recorded.clone();
+                primitive.shift(by);
+                primitive.content_mask.shift(by);
+                if clear(&shown) {
+                    let mask = &mut primitive.content_mask;
+                    mask.bounds = mask.bounds.intersect(&clip.bounds);
+                } else {
+                    primitive.content_mask = primitive.content_mask.intersect(clip);
+                }
+                primitive.order = layer.unwrap_or(base + recorded.order);
+                self.$list.push(primitive);
+                self.paint_operations.push(PaintOperation::Primitive(
+                    PrimitiveKind::$kind,
+                    (self.$list.len() - 1) as u32,
+                ));
+            }};
+        }
+        for operation in &scene.paint_operations {
+            let PaintOperation::Primitive(kind, index) = operation else {
+                // Its orders say what a layer did.
+                continue;
+            };
+            match kind {
+                PrimitiveKind::Shadow => paint!(shadows, Shadow, *index),
+                PrimitiveKind::Quad => paint!(quads, Quad, *index),
+                PrimitiveKind::Path => {
+                    paint!(paths, Path, *index);
+                    let id = PathId(self.paths.len() - 1);
+                    if let Some(path) = self.paths.last_mut() {
+                        path.id = id;
+                    }
+                }
+                PrimitiveKind::Underline => paint!(underlines, Underline, *index),
+                PrimitiveKind::MonochromeSprite => {
+                    paint!(monochrome_sprites, MonochromeSprite, *index)
+                }
+                PrimitiveKind::PolychromeSprite => {
+                    paint!(polychrome_sprites, PolychromeSprite, *index)
+                }
+                PrimitiveKind::Surface => paint!(surfaces, Surface, *index),
+                PrimitiveKind::Backdrop => paint!(backdrops, Backdrop, *index),
+            }
+        }
+    }
+
+    /// How many orders deep it is.
+    pub(crate) fn depth(&self) -> u32 {
+        self.primitive_bounds.depth()
+    }
+
     /// Whether an HDR picture is drawn, in its HDR frame or its
     /// tone-mapped one: a window on an HDR display is drawn in HDR only
     /// while one is.
@@ -328,6 +423,52 @@ fn sort_tracking<T, K: Ord>(items: &mut [T], mut key: impl FnMut(&T) -> K) -> Op
     }
     Some(new_of_old)
 }
+
+/// Moving a primitive without redoing it.
+trait Shift {
+    fn shift(&mut self, by: Point<ScaledPixels>);
+}
+
+impl Bounds<ScaledPixels> {
+    fn moved(mut self, by: Point<ScaledPixels>) -> Self {
+        self.origin = self.origin + by;
+        self
+    }
+}
+
+impl Shift for ContentMask<ScaledPixels> {
+    fn shift(&mut self, by: Point<ScaledPixels>) {
+        self.bounds = self.bounds.moved(by);
+        self.corner_bounds = self.corner_bounds.moved(by);
+    }
+}
+
+impl Shift for Shadow {
+    fn shift(&mut self, by: Point<ScaledPixels>) {
+        self.bounds = self.bounds.moved(by);
+        self.element_bounds = self.element_bounds.moved(by);
+    }
+}
+
+impl Shift for Path<ScaledPixels> {
+    fn shift(&mut self, by: Point<ScaledPixels>) {
+        self.bounds = self.bounds.moved(by);
+        for vertex in &mut self.vertices {
+            vertex.xy_position = vertex.xy_position + by;
+        }
+    }
+}
+
+macro_rules! shift_bounds {
+    ($($kind:ty),*) => {
+        $(impl Shift for $kind {
+            fn shift(&mut self, by: Point<ScaledPixels>) {
+                self.bounds = self.bounds.moved(by);
+            }
+        })*
+    };
+}
+shift_bounds!(Quad, Underline, MonochromeSprite, PolychromeSprite, PaintSurface, Backdrop);
 
 /// Scaling about a point, in device pixels: a point `p` is drawn at
 /// `p * factor + offset`. What a layer grows or shrinks by while it

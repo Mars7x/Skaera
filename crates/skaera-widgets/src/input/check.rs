@@ -284,6 +284,78 @@ fn radio_arrows(element: Stateful<Div>, place: Option<(usize, usize)>) -> Statef
     })
 }
 
+/// A [`CheckButton::flat`]'s row: its circle, then its label.
+fn flat_row(
+    id: SharedString,
+    state: CheckState,
+    label: Option<SharedString>,
+    (colour, trail): (skaera::Hsla, f32),
+    disabled: bool,
+    style: &Style,
+) -> Stateful<Div> {
+    let selector = id.clone();
+    let clear = style.fill.opacity(0.);
+    let mark = match state {
+        CheckState::Unchecked => None,
+        CheckState::Mixed => Some("list-remove"),
+        CheckState::Checked => Some("object-select"),
+    };
+    // Filled over the ring, fading in as a check's box does.
+    let filled = mark.map(|mark| {
+        div()
+            .absolute()
+            .inset_0()
+            .rounded_full()
+            .bg(colour)
+            .flex()
+            .items_center()
+            .justify_center()
+            // The page's own colour reads on any seen against the page.
+            .child(icon(mark, 14.).text_color(skaera::rgb(crate::style::Colours::of(style.light).main)))
+            .with_animation(
+                SharedString::from(format!("{id}-ticked")),
+                skaera::Animation::new(std::time::Duration::from_secs_f32(crate::motion::QUICK))
+                    .with_easing(crate::motion::ease_out),
+                |filled, t| filled.opacity(t),
+            )
+    });
+    let ring = div().absolute().inset_0().rounded_full().border_2().border_color(colour);
+    let circle = crate::pixels::snapped(
+        div()
+            .relative()
+            .flex_none()
+            .size(px(SIZE))
+            .child(ring)
+            .children(filled),
+    );
+    div()
+        .id(id.clone())
+        .debug_selector(move || selector.to_string())
+        .relative()
+        .w_full()
+        .h(px(crate::style::size::control_height(false)))
+        .pl(px(crate::style::space::M))
+        .pr(px(trail))
+        .flex()
+        .items_center()
+        .gap(px(crate::style::space::M))
+        .text_size(text::BODY.px())
+        .text_color(style.text)
+        .when(disabled, |row| row.opacity(0.5))
+        .child(crate::press::press_fill(
+            format!("{id}-fill"),
+            crate::press::Fill {
+                rest: clear,
+                hover: if disabled { clear } else { style.fill },
+                pressed: if disabled { clear } else { style.selected },
+                radius: crate::style::radius::ROW,
+                spring: false,
+            },
+        ))
+        .child(circle)
+        .child(div().relative().flex_1().min_w_0().text_fade().children(label))
+}
+
 /// A check box or radio button, with its label after it (a press on the
 /// label toggles it too).
 #[derive(IntoElement)]
@@ -298,6 +370,7 @@ pub struct CheckButton {
     spoken_for: bool,
     over_picture: bool,
     size: f32,
+    flat: Option<(skaera::Hsla, f32)>,
     ring: Option<Ring>,
     on_toggle: Option<ToggleHandler>,
 }
@@ -316,6 +389,7 @@ impl CheckButton {
             spoken_for: false,
             over_picture: false,
             size: SIZE,
+            flat: None,
             ring: None,
             on_toggle: None,
         }
@@ -326,6 +400,16 @@ impl CheckButton {
     /// file's tile).
     pub fn over_picture(mut self, over: bool) -> Self {
         self.over_picture = over;
+        self
+    }
+
+    /// Drawn as a row as wide as it's given, its check a circle at the start
+    /// in `colour`: filled with a tick while it's on, a ring while it's not.
+    /// For what a sidebar shows or hides that has a colour of its own, such
+    /// as calendars. Its label ends `trail` points short of the row's end,
+    /// for something of the row's own to be laid over that.
+    pub fn flat(mut self, colour: skaera::Hsla, trail: f32) -> Self {
+        self.flat = Some((colour, trail));
         self
     }
 
@@ -405,12 +489,13 @@ impl CheckButton {
             spoken_for,
             over_picture,
             size,
+            flat,
             ring,
             on_toggle,
         } = self;
         let selector = id.clone();
         let has_label = label.is_some();
-        let mut check = div()
+        let boxed = |id: SharedString, selector: SharedString| div()
             .id(id.clone())
             .debug_selector(move || selector.to_string())
             .relative()
@@ -448,6 +533,10 @@ impl CheckButton {
                             .child(detail)
                     }))
             }));
+        let mut check = match flat {
+            Some(flat) => flat_row(id.clone(), state, label.clone(), flat, disabled, style),
+            None => boxed(id.clone(), selector),
+        };
         if spoken_for {
             return check;
         }
@@ -481,7 +570,9 @@ impl CheckButton {
         }
         // The ring round a labelled check is as round as a row's, not the
         // box's: round the label too, the box's corners read as square.
-        let ring_radius = if over_picture {
+        let ring_radius = if flat.is_some() {
+            crate::style::radius::ROW
+        } else if over_picture {
             ROUND
         } else if has_label {
             INSET_ROW_RADIUS

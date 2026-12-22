@@ -2,8 +2,8 @@
 //! and moving about it: [`ToolbarView`], the split views
 //! ([`NavigationSplitView`], [`OverlaySplitView`]), [`NavigationView`], the
 //! view switchers ([`ViewSwitcher`], [`ViewSwitcherBar`],
-//! [`InlineViewSwitcher`]), [`Sidebar`], [`Clamp`], [`PathBar`] and
-//! [`ActionBar`], with [`breakpoints`] for the widths a window changes its
+//! [`InlineViewSwitcher`]), [`Pager`], [`Sidebar`], [`Clamp`], [`PathBar`]
+//! and [`ActionBar`], with [`breakpoints`] for the widths a window changes its
 //! layout at.
 //!
 //! Each works at a phone's width: the sidebar is never a floating card or
@@ -14,6 +14,7 @@ pub mod action_bar;
 pub mod breakpoints;
 pub mod clamp;
 pub mod navigation_view;
+pub mod pager;
 pub mod path_bar;
 pub mod sidebar;
 pub mod split_view;
@@ -30,6 +31,7 @@ pub use navigation_view::{
     NavigationPage, NavigationView, PageTransition, back_button, is_back_key, is_forward_key,
     page_title,
 };
+pub use pager::{Pager, PagerState};
 pub use path_bar::{PathBar, PathSegment};
 pub use sidebar::{Sidebar, SidebarItem, SidebarSection};
 pub use split_view::{NavigationSplitView, OverlaySplitView, SidebarPosition};

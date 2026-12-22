@@ -923,6 +923,17 @@ fn a_touchpad_swipe_flings_on_after_the_fingers_lift(cx: &mut TestAppContext) {
         "it carried on: {:?}",
         offset(window)
     );
+
+    // A finger put down on it stops it, and isn't a tap as well.
+    window.simulate_event(swipe(skaera::TouchPhase::Started, 0.));
+    assert!(window.update(|window, _| window.default_prevented()));
+    let stopped = offset(window);
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    redraw(window);
+    assert_eq!(offset(window), stopped);
+    // On what's still it stops nothing.
+    window.simulate_event(swipe(skaera::TouchPhase::Started, 0.));
+    assert!(!window.update(|window, _| window.default_prevented()));
 }
 
 #[skaera::test]

@@ -1061,3 +1061,29 @@ fn a_shadow_falls_on_the_foot_only_under_a_bottom_bar(cx: &mut TestAppContext) {
     let (_, window) = open(cx, 600., |_, _| NoFootBar { bar: true });
     assert!(window.debug_bounds("foot-bottom-shadow").is_some());
 }
+
+/// Put away, an overlay split view's sidebar slides: the content takes the
+/// room as it goes, and all of it once it's gone.
+#[skaera::test]
+fn an_overlay_split_views_sidebar_slides_away(cx: &mut TestAppContext) {
+    let (view, window) = open(cx, 900., |_, _| Browser::new(900., true));
+    window.update(|_, cx| cx.set_animations_enabled(true));
+    let content = |window: &mut VisualTestContext| {
+        window.debug_bounds("split-content").unwrap().size.width
+    };
+    let beside = content(window);
+    view.update(window, |browser, cx| {
+        browser.show_sidebar = false;
+        cx.notify();
+    });
+    window.run_until_parked();
+    crate::motion::advance(std::time::Duration::from_millis(60));
+    view.update(window, |_, cx| cx.notify());
+    window.run_until_parked();
+    let part = content(window);
+    assert!(part > beside && part < px(900.), "{part:?}");
+    crate::motion::advance(std::time::Duration::from_millis(1000));
+    view.update(window, |_, cx| cx.notify());
+    window.run_until_parked();
+    assert_eq!(content(window), px(900.));
+}

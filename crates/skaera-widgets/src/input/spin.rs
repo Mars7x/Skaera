@@ -365,7 +365,7 @@ impl SpinButton {
                 cx.stop_propagation();
             });
         match ring {
-            Some(ring) => spin.child(ring.marker(id.into(), 999., Some(focus))),
+            Some(ring) => spin.child(ring.marker(id.into(), crate::style::radius::BUTTON, Some(focus))),
             None => spin,
         }
     }

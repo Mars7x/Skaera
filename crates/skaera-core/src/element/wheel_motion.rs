@@ -210,12 +210,14 @@ impl WheelMotion {
     }
 
     /// A press in the container: a fling stops where it is, as a finger
-    /// on a moving page stops it.
-    pub(crate) fn press(&mut self) {
-        if self.fling.is_some() {
+    /// on a moving page stops it. Whether there was one.
+    pub(crate) fn press(&mut self) -> bool {
+        let flinging = self.fling.is_some();
+        if flinging {
             self.reset();
         }
         self.samples.clear();
+        flinging
     }
 
     /// The offset to show on the frame painted at `now`, given the offset

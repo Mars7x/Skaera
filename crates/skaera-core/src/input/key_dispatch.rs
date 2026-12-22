@@ -304,6 +304,12 @@ impl DispatchTree {
         }
     }
 
+    /// Whether what has the `focus` is among the nodes from `index` on.
+    pub fn focused_since(&self, index: usize, focus: Option<FocusId>) -> bool {
+        let nodes = self.nodes.get(index..).unwrap_or_default();
+        focus.is_some() && nodes.iter().any(|node| node.focus_id == focus)
+    }
+
     pub fn truncate(&mut self, index: usize) {
         for node in &self.nodes[index..] {
             if let Some(focus_id) = node.focus_id {

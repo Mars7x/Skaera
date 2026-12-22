@@ -3,10 +3,11 @@
 
 use super::*;
 use crate::a11y_tests::{find, focused};
+use crate::TextInput;
 use crate::style::Style;
 use skaera::prelude::*;
 use skaera::{
-    Context, HasPopup, Modifiers, MouseButton, Render, Role, TestAppContext, Toggled,
+    Context, Entity, FocusHandle, Focusable, HasPopup, Modifiers, MouseButton, Render, Role, TestAppContext, Toggled,
     VisualTestContext, Window, div, point, px, size,
 };
 use std::cell::RefCell;
@@ -246,6 +247,20 @@ fn a_press_outside_only_closes_the_menu(cx: &mut TestAppContext) {
     click(window, "main");
     click(window, "main");
     assert!(window.debug_bounds("main-menu").is_none());
+    // A finger tapping outside: its going down leaves the menu to the tap,
+    // which then goes nowhere else.
+    click(window, "main");
+    let other = window.debug_bounds("other").unwrap().center();
+    window.simulate_event(skaera::ScrollWheelEvent {
+        position: other,
+        touch_phase: skaera::TouchPhase::Started,
+        ..Default::default()
+    });
+    window.run_until_parked();
+    assert!(window.debug_bounds("main-menu").is_some(), "still open");
+    click(window, "other");
+    assert!(window.debug_bounds("main-menu").is_none());
+    view.read_with(window, |header, _| assert_eq!(header.pressed, 1));
 }
 
 #[skaera::test]
@@ -678,6 +693,87 @@ fn a_popover_card_opens_below_its_button_and_keeps_the_keyboard(cx: &mut TestApp
     view.read_with(window, |account, _| assert!(account.open));
     click_at(window, point(px(100.), px(400.)));
     view.read_with(window, |account, _| assert!(!account.open));
+}
+
+/// A card with a field to type in, opened from a plain button.
+struct Naming {
+    open: bool,
+    button: FocusHandle,
+    name: Entity<TextInput>,
+}
+
+impl Render for Naming {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let this = cx.entity().downgrade();
+        div()
+            .size_full()
+            .child(
+                div()
+                    .id("name-it")
+                    .track_focus(&self.button)
+                    .role(Role::Button)
+                    .aria_label("Name it")
+                    .size(px(36.)),
+            )
+            .child(
+                Popover::new("naming")
+                    .label("Name")
+                    .open(self.open)
+                    .initial_focus(&self.name.focus_handle(cx))
+                    .on_close(move |_, cx| {
+                        let _ = this.update(cx, |naming, cx| {
+                            naming.open = false;
+                            cx.notify();
+                        });
+                    })
+                    .child(self.name.clone()),
+            )
+    }
+}
+
+#[skaera::test]
+fn a_popover_opens_on_its_field_and_one_escape_closes_it(cx: &mut TestAppContext) {
+    let (view, window) = open(cx, 800., 600., |window, cx| {
+        let button = cx.focus_handle();
+        window.focus(&button);
+        Naming {
+            open: false,
+            button,
+            name: cx.new(|cx| TextInput::new("", "Name", cx)),
+        }
+    });
+    window.run_until_parked();
+    view.update(window, |naming, cx| {
+        naming.open = true;
+        cx.notify();
+    });
+    window.run_until_parked();
+    let field = view.read_with(window, |naming, cx| naming.name.focus_handle(cx));
+    window.update(|window, _| assert!(field.is_focused(window)));
+    window.simulate_keystrokes("escape");
+    view.read_with(window, |naming, _| assert!(!naming.open));
+    // The button has the focus back.
+    let button = view.read_with(window, |naming, _| naming.button.clone());
+    window.update(|window, _| assert!(button.is_focused(window)));
+}
+
+#[skaera::test]
+fn the_arrows_move_inside_a_popover_and_never_behind_it(cx: &mut TestAppContext) {
+    let (_, window) = open(cx, 800., 600., |_, _| Account { open: false });
+    click(window, "account");
+    assert_eq!(focused(window), Some((Role::Dialog, "Account".into())));
+    for (key, label) in [
+        ("down", "Online"),
+        // Its button is just above, behind it.
+        ("up", "Online"),
+        ("down", "Sign Out of All"),
+        ("down", "Sign Out of All"),
+        ("right", "Sign Out of All"),
+        ("up", "Online"),
+    ] {
+        window.simulate_keystrokes(key);
+        assert_eq!(focused(window), Some((Role::Button, label.into())), "{key}");
+    }
 }
 
 /// A menu opening asks for frames through motion, and none once it's

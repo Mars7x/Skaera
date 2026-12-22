@@ -2725,6 +2725,7 @@ version = "0.1.0"
 dependencies = [
  "env_logger",
  "image",
+ "jiff",
  "skaera",
 ]
 
@@ -2797,6 +2798,7 @@ dependencies = [
  "ashpd",
  "async-io",
  "futures-lite",
+ "jiff",
  "skaera-core",
  "skaera-widgets",
  "unicode-segmentation",
