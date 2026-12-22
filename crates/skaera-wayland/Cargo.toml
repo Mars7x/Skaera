@@ -1,6 +1,6 @@
 [package]
 name = "skaera-wayland"
-version = "0.1.0"
+version = "2026.12.22"
 edition = "2024"
 rust-version.workspace = true
 description = "Skaera's platform: Wayland windows, input, clipboard and colour management, the desktop portal, and a headless fallback, behind skaera-core's platform traits"

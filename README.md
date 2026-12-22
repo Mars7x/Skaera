@@ -91,10 +91,13 @@ Depend on the `skaera` crate. It includes everything, with the widgets at
 
 ```toml
 [dependencies]
-skaera = { git = "https://github.com/Mars7x/Skaera", tag = "v0.1.0" }
+skaera = { git = "https://github.com/Mars7x/Skaera", tag = "v2026.12.22" }
 ```
 
-or, as Skiff, Aera and Luma do, a checkout beside your app:
+A release's version is the day it was made: year, month, day. A newer one may
+change the API; [CHANGELOG.md](CHANGELOG.md) says what's different.
+
+Or, as Skiff, Aera and Luma do, use a checkout beside your app:
 
 ```toml
 [dependencies]
