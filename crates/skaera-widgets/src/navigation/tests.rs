@@ -321,6 +321,39 @@ fn escape_and_alt_left_go_back_to_a_collapsed_sidebar(cx: &mut TestAppContext) {
     view.read_with(window, |browser, _| assert!(!browser.show_content));
 }
 
+/// A page that goes back, with a menu on it.
+struct WithMenu {
+    back: std::rc::Rc<std::cell::Cell<usize>>,
+}
+
+impl Render for WithMenu {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let back = self.back.clone();
+        let pop: navigation_view::Handler =
+            std::rc::Rc::new(move |_: &mut Window, _: &mut skaera::App| back.set(back.get() + 1));
+        let menu = crate::Menu::new().item(crate::MenuItem::new("one", "One"));
+        navigation_view::navigation_keys(div().id("page").size_full(), Some(pop), None, true)
+            .child(crate::MenuButton::new("more").label("More").menu(menu))
+    }
+}
+
+#[skaera::test]
+fn an_open_menu_keeps_back_from_the_page(cx: &mut TestAppContext) {
+    let back = std::rc::Rc::new(std::cell::Cell::new(0));
+    let kept = back.clone();
+    let (_, window) = open(cx, 600., move |_, _| WithMenu { back: kept });
+    focus_on(window, Role::Button, "More");
+    window.simulate_keystrokes("enter");
+    window.run_until_parked();
+    window.simulate_keystrokes("alt-left");
+    assert_eq!(back.get(), 0);
+    window.simulate_keystrokes("escape");
+    window.run_until_parked();
+    assert_eq!(back.get(), 0);
+    window.simulate_keystrokes("alt-left");
+    assert_eq!(back.get(), 1);
+}
+
 #[skaera::test]
 fn an_overlay_split_views_sidebar_hides_and_collapses_to_a_page(cx: &mut TestAppContext) {
     let (view, window) = open(cx, 900., |_, _| Browser::new(900., true));

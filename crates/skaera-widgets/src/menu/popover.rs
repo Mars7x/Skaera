@@ -169,12 +169,15 @@ impl RenderOnce for Popover {
         // solid everywhere else.
         let frosted = style.blurred;
         let style = if frosted { style.on_glass() } else { style.raised() };
-        let state = window.use_keyed_state(self.id.clone(), cx, |_, cx| PopoverState {
-            focus: cx.focus_handle(),
-            open: false,
-            restore: None,
-            track: Track::new(motion::SNAP, motion::EXIT, 0.),
-            height: Rc::default(),
+        let state = window.use_keyed_state(self.id.clone(), cx, |_, cx| {
+            super::bind_escape(cx);
+            PopoverState {
+                focus: cx.focus_handle(),
+                open: false,
+                restore: None,
+                track: Track::new(motion::SNAP, motion::EXIT, 0.),
+                height: Rc::default(),
+            }
         });
         let animate = motion::animate(cx);
         let focused = window.focused(cx);
@@ -215,6 +218,10 @@ impl RenderOnce for Popover {
                     window.focus(&restore);
                 }
             });
+        }
+        // A dialog opened from it gives the focus back to what opened this.
+        if open {
+            window.return_focus_after(&state.read(cx).focus.clone());
         }
         let (t, moving) = state.read(cx).track.sample();
         if moving {
@@ -261,7 +268,8 @@ impl RenderOnce for Popover {
             .when_some(self.label.clone(), |card, label| card.aria_label(label))
             .track_focus(&focus)
             // A field in it lets Escape on, once it has nothing to cancel.
-            .key_context(crate::dialog::DIALOG_CONTEXT)
+            .key_context(format!("{} {}", crate::dialog::DIALOG_CONTEXT, super::MENU_CONTEXT).as_str())
+            .on_action(move |_: &super::CloseMenu, window, cx| keys_close(window, cx))
             .occlude()
             .relative()
             .w(placed.bounds.size.width)
@@ -288,10 +296,6 @@ impl RenderOnce for Popover {
             })
             .on_key_down(
                 move |event, window, cx| match event.keystroke.key.as_str() {
-                    "escape" => {
-                        cx.stop_propagation();
-                        keys_close(window, cx);
-                    }
                     "tab"
                         if !event.keystroke.modifiers.control && !event.keystroke.modifiers.alt =>
                     {

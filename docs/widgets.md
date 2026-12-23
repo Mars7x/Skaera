@@ -76,13 +76,17 @@ Unless an entry says otherwise, a control can be reached from the keyboard, and
 Enter and Space press it. Each entry lists only the keys it adds.
 
 - Tab and Shift+Tab move between sections of the window, such as the sidebar and
-  the page. The app connects them: handle Tab on the window's root with
-  `Window::focus_next_section` and `focus_prev_section`.
+  the page, with nothing to connect.
 - `ToolbarView` marks its bars and content as sections. Mark others with
   `.focus_section()`.
 - The arrow keys move to the nearest control that way, with nothing to connect.
   A widget with arrow keys of its own uses them first, and past its last item
-  the focus moves on.
+  the focus moves on. Where only text is left that way, the page scrolls.
+- Page Up, Page Down, Home and End move through the page and take the focus
+  along.
+- A dialog, popover or menu gives the focus back to what opened it. Don't focus
+  anything yourself as one closes, unless it should go somewhere else. For
+  something of your own, call `Window::return_focus_after` as you draw it.
 
 Each entry also says what a screen reader hears. A widget's `label` is its name.
 
@@ -940,6 +944,8 @@ holds that day and the event chosen on it.
   same way elsewhere in the app.
 - `on_activate` gives a `CalendarOpened`, which says what was opened and where
   it is drawn, so that a `Popover` can open beside it.
+- `CalendarOpened::clicked` tells the pointer from a key or a screen reader, for
+  an app that does something else on a click.
 
 ### Calendar
 
@@ -1107,7 +1113,8 @@ Screen readers: a meter, with each part in words, such as "Used 62%, Celeste
 A coloured dot before words, such as "Online". `presence` or `colour` sets the
 dot. `status_dot` is the dot alone.
 
-Screen readers: its words.
+Screen readers: its words. `announced` has them said as they change, for how an
+account syncs, say.
 
 ### Avatar
 

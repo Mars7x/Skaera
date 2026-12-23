@@ -31,7 +31,7 @@ use crate::{
 use smallvec::SmallVec;
 use std::{
     any::{Any, TypeId},
-    cell::RefCell,
+    cell::{Cell, RefCell},
     cmp::Ordering,
     fmt::Debug,
     marker::PhantomData,
@@ -1756,6 +1756,8 @@ pub struct Interactivity {
     /// The mouse-wheel glide of this scroll container
     /// (`super::wheel_motion`).
     pub(crate) wheel_motion: Option<Rc<RefCell<super::wheel_motion::WheelMotion>>>,
+    /// How far it scrolls, each way, once laid out.
+    pub(crate) scroll_max: Cell<Size<Pixels>>,
     pub(crate) group: Option<SharedString>,
     /// The base style of the element, before any modifications are applied
     /// by focus, active, etc.
@@ -2145,6 +2147,7 @@ impl Interactivity {
             let scroll_max = (padded_content_size - bounds.size)
                 .map(round_to_two_decimals)
                 .max(&Default::default());
+            self.scroll_max.set(scroll_max);
             // Move this frame's share of a mouse-wheel glide
             // (`super::wheel_motion`), and keep frames coming while it lasts.
             let mut scroll_offset = scroll_offset.borrow_mut();
@@ -2289,7 +2292,7 @@ impl Interactivity {
                         area: window
                             .scroll_areas
                             .last()
-                            .map(|area| (Rc::as_ptr(&area.offset) as usize, area.bounds)),
+                            .map(|area| (area.id(), area.bounds)),
                         section: window.focus_sections.last().copied(),
                     };
                     window
@@ -2395,12 +2398,11 @@ impl Interactivity {
                                         // scrolled into view by the keyboard.
                                         match &self.scroll_offset {
                                             Some(offset) => {
-                                                window.scroll_areas.push(
-                                                    crate::window::ScrollArea {
-                                                        bounds,
-                                                        offset: offset.clone(),
-                                                        motion: self.wheel_motion.clone(),
-                                                    },
+                                                window.enter_scroll_area(
+                                                    bounds,
+                                                    offset,
+                                                    self.wheel_motion.as_ref(),
+                                                    self.scroll_max.get(),
                                                 );
                                                 f(&style, window, cx);
                                                 window.scroll_areas.pop();
@@ -2602,6 +2604,8 @@ impl Interactivity {
 
                 if is_focused {
                     // Press enter, space to trigger click, when the element is focused.
+                    let pressed_focus =
+                        self.tracked_focus_handle.as_ref().map(|focus| focus.id);
                     window.on_key_event({
                         let click_listeners = click_listeners.clone();
                         let hitbox = hitbox.clone();
@@ -2618,6 +2622,10 @@ impl Interactivity {
 
                                 if let Some(button) = keyboard_button
                                     && !stroke.modifiers.modified()
+                                    // Pressed here, not on what brought the
+                                    // focus here.
+                                    && pressed_focus
+                                        .is_some_and(|id| window.key_pressed_on(&stroke.key, id))
                                 {
                                     let click_event = ClickEvent::Keyboard(KeyboardClickEvent {
                                         button,
@@ -3803,20 +3811,7 @@ fn reveal(bounds: Bounds<Pixels>, window: &mut Window, cx: &App) {
     if delta == Point::default() {
         return;
     }
-    let (offset, motion) = (area.offset.clone(), area.motion.clone());
-    match motion {
-        Some(motion) if cx.animations_enabled() => {
-            let now = motion.borrow_mut().input(delta, crate::clock::now());
-            let mut offset = offset.borrow_mut();
-            offset.x += now.x;
-            offset.y += now.y;
-        }
-        _ => {
-            let mut offset = offset.borrow_mut();
-            offset.x += delta.x;
-            offset.y += delta.y;
-        }
-    }
+    crate::window::keyboard::glide(&area.scroll, delta, cx);
     // Asked for as this one's drawn, when a refresh does nothing.
     window.request_animation_frame();
 }

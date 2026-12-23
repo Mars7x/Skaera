@@ -219,6 +219,12 @@ keys start at the nearest parent still drawn.
   Shift+Tab move between sections.
 - An arrow key that nothing else uses moves the focus to the nearest element
   that way. Up and Down stay in the same scrolling area.
+- Tab, Page Up, Page Down, Home and End work the same way, when nothing else uses
+  them. `window/keyboard.rs` has all of this.
+- `Window::return_focus_after` gives the focus back to what had it when a dialog
+  or menu closes. When a focused control goes, the focus moves to what took its
+  place.
+- Enter and Space press a control as they come up, if they went down on it.
 - `Window::keep_arrows_within` keeps the arrows inside an open dialog.
 - `Window::focus_visible` is true while the keyboard is in use. The focus ring
   shows only then.

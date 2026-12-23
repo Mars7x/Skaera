@@ -314,6 +314,9 @@ impl CalendarCursor {
 pub struct CalendarOpened {
     pub at: CalendarCursor,
     pub bounds: Bounds<Pixels>,
+    /// Whether by the pointer or a finger, rather than a key or a screen
+    /// reader.
+    pub clicked: bool,
 }
 
 /// An empty time clicked in a [`WeekView`], to the half hour, and where that
@@ -694,21 +697,30 @@ fn pressed(
         return element;
     }
     let bounds = drawn.cloned().unwrap_or_default();
-    element
-        .child(remember(&bounds))
-        .on_click(move |event, window, cx| {
-            cx.stop_propagation();
+    let element = element.child(remember(&bounds));
+    let press = Rc::new(
+        move |open: bool, clicked: bool, window: &mut Window, cx: &mut App| {
             if let Some(on_cursor) = &on_cursor {
                 on_cursor(&to, window, cx);
             }
-            if (open || event.click_count() == 2)
-                && let Some(on_activate) = &on_activate
-            {
+            if let Some(on_activate) = on_activate.as_ref().filter(|_| open) {
                 let opened = CalendarOpened {
                     at: to.clone(),
                     bounds: bounds.get(),
+                    clicked,
                 };
                 on_activate(&opened, window, cx);
             }
+        },
+    );
+    element
+        // A screen reader has no second click to open it with.
+        .on_a11y_action(skaera::AccessibleAction::Click, {
+            let press = press.clone();
+            move |_, window, cx| press(true, false, window, cx)
+        })
+        .on_click(move |event, window, cx| {
+            cx.stop_propagation();
+            press(open || event.click_count() == 2, true, window, cx);
         })
 }

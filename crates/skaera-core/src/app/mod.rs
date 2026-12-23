@@ -885,9 +885,9 @@ impl App {
         }
         for window_handle in self.windows() {
             window_handle
-                .update(self, |_, window, _| {
+                .update(self, |_, window, cx| {
                     if window.focus.is_some_and(|focus| released.contains(&focus)) {
-                        window.blur();
+                        window.focus_around_dropped(cx);
                     }
                 })
                 .unwrap();

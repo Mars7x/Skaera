@@ -747,7 +747,14 @@ fn keyboard<E: InteractiveElement + 'static>(element: E, config: &Rc<Config>, st
             shape,
             config.mode,
             config.has_selection,
-        );
+        )
+        // A space in the middle of a name being typed is a letter of it.
+        .filter(|_| {
+            keystroke.key != "space"
+                || keystroke.modifiers.modified()
+                || config.names.is_none()
+                || !state.borrow().typing.typing(motion::now())
+        });
         match action {
             // With no one to tell, the key goes on (the arrows to the
             // focus's next stop, Escape back).
@@ -791,7 +798,7 @@ fn keyboard<E: InteractiveElement + 'static>(element: E, config: &Rc<Config>, st
                 cx.stop_propagation();
                 let found = {
                     let mut state = state.borrow_mut();
-                    state.typing.push(text, Instant::now());
+                    state.typing.push(text, motion::now());
                     state
                         .typing
                         .find(config.cursor, config.count, |at| names(at))

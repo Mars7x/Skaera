@@ -300,6 +300,9 @@ fn an_entry_puts_its_label_above_and_names_its_field(cx: &mut TestAppContext) {
     let input = find(&nodes, Role::TextInput, "Install folder");
     assert_eq!(input.description(), Some("A name can't contain \"/\""));
     assert!(input.invalid().is_some());
+    // It's said as it comes, too.
+    let error = find(&nodes, Role::Alert, "A name can't contain \"/\"");
+    assert_eq!(error.live(), Some(skaera::Live::Assertive));
 }
 
 #[skaera::test]

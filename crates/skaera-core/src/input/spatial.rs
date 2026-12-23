@@ -13,7 +13,7 @@
 //! area first, then anything over that area's column (a header bar over a
 //! page), never a pane beside it (a sidebar). Left and right go anywhere.
 
-use crate::{Bounds, Pixels, point, px};
+use crate::{Bounds, Pixels, point, px, size};
 
 /// Which way focus moves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -78,9 +78,9 @@ pub fn toward<T: Copy>(
     line: Option<Pixels>,
     stops: &[(T, StopPlace)],
 ) -> Option<T> {
-    let best = |keep: &dyn Fn(&StopPlace) -> bool| {
+    let best = |start: Bounds<Pixels>, keep: &dyn Fn(&StopPlace) -> bool| {
         choose(
-            from.bounds,
+            start,
             direction,
             line,
             stops
@@ -94,13 +94,27 @@ pub fn toward<T: Copy>(
         let area = |place: &StopPlace| place.area.map(|(id, _)| id);
         // The pane's column: its scroll area's, else its own.
         let column = from.area.map_or(from.bounds, |(_, bounds)| bounds);
-        best(&|place| area(place) == area(&from)).or_else(|| {
-            best(&|place| {
+        // Leaving the pane from something scrolled out of its view, it's from
+        // the view's edge that way: a header isn't below what's hidden above.
+        let edge = match (from.area, direction) {
+            (Some((_, view)), _) if from.bounds.intersects(&view) => from.bounds,
+            (Some((_, view)), FocusDirection::Down) => Bounds::new(
+                point(from.bounds.left(), view.bottom()),
+                size(from.bounds.size.width, px(0.)),
+            ),
+            (Some((_, view)), _) => Bounds::new(
+                point(from.bounds.left(), view.top()),
+                size(from.bounds.size.width, px(0.)),
+            ),
+            (None, _) => from.bounds,
+        };
+        best(from.bounds, &|place| area(place) == area(&from)).or_else(|| {
+            best(edge, &|place| {
                 place.bounds.left() < column.right() && place.bounds.right() > column.left()
             })
         })
     } else {
-        best(&|_| true)
+        best(from.bounds, &|_| true)
     }?;
     Some(stops[chosen].0)
 }

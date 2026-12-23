@@ -5,7 +5,8 @@ use crate::sum_tree::Bias;
 use crate::sum_tree::SumTree;
 
 use super::spatial::{self, FocusDirection, StopPlace};
-use crate::{FocusHandle, FocusId, Pixels};
+use crate::window::keyboard::Scrolling;
+use crate::{Bounds, FocusHandle, FocusId, Pixels, px};
 
 /// Represents a collection of focus handles using the tab-index APIs.
 #[derive(Debug)]
@@ -25,6 +26,34 @@ pub enum TabStopOperation {
     /// A focus section begins painting: Tab goes through sections in the
     /// order they're painted.
     Section(u64),
+    /// A scroll area begins painting.
+    Pane(ScrollPane),
+}
+
+/// A scroll area as it was painted, for the keys that scroll it.
+#[derive(Clone, Debug)]
+pub struct ScrollPane {
+    pub id: usize,
+    /// The area it's in.
+    pub parent: Option<usize>,
+    pub bounds: Bounds<Pixels>,
+    /// What its ancestors clipped it to.
+    pub clip: Bounds<Pixels>,
+    pub scroll: Scrolling,
+    /// How far down it scrolls.
+    pub most: Pixels,
+}
+
+impl ScrollPane {
+    /// How much is above what's shown.
+    pub fn room_up(&self) -> Pixels {
+        (-self.scroll.offset.borrow().y).clamp(px(0.), self.most)
+    }
+
+    /// How much is below what's shown.
+    pub fn room_down(&self) -> Pixels {
+        self.most - self.room_up()
+    }
 }
 
 impl TabStopOperation {
@@ -111,6 +140,37 @@ impl TabStopMap {
     pub fn begin_section(&mut self, section: u64) {
         self.insertion_history
             .push(TabStopOperation::Section(section));
+    }
+
+    /// Notes a scroll area beginning to paint.
+    pub fn insert_pane(&mut self, pane: ScrollPane) {
+        self.insertion_history.push(TabStopOperation::Pane(pane));
+    }
+
+    /// The scroll areas painted.
+    pub fn panes(&self) -> impl Iterator<Item = &ScrollPane> {
+        self.insertion_history
+            .iter()
+            .filter_map(|operation| match operation {
+                TabStopOperation::Pane(pane) => Some(pane),
+                _ => None,
+            })
+    }
+
+    pub fn pane(&self, id: usize) -> Option<&ScrollPane> {
+        self.panes().find(|pane| pane.id == id)
+    }
+
+    /// Whether `place` is in the scroll area `id`, or in one inside it.
+    pub fn in_pane(&self, place: &StopPlace, id: usize) -> bool {
+        let mut around = place.area.map(|(id, _)| id);
+        while let Some(at) = around {
+            if at == id {
+                return true;
+            }
+            around = self.pane(at).and_then(|pane| pane.parent);
+        }
+        false
     }
 
     pub fn end_group(&mut self) {
@@ -209,6 +269,7 @@ impl TabStopMap {
                 TabStopOperation::Group(tab_index) => self.begin_group(*tab_index),
                 TabStopOperation::GroupEnd => self.end_group(),
                 TabStopOperation::Section(section) => self.begin_section(*section),
+                TabStopOperation::Pane(pane) => self.insert_pane(pane.clone()),
             }
         }
     }
@@ -224,7 +285,7 @@ impl TabStopMap {
 
     /// The tab stops that can take the focus from the arrows: painted
     /// somewhere reachable ([`StopPlace::reachable`]).
-    fn reachable(&self) -> impl Iterator<Item = (&FocusHandle, StopPlace)> {
+    pub fn reachable(&self) -> impl Iterator<Item = (&FocusHandle, StopPlace)> {
         self.insertion_history
             .iter()
             .filter_map(|operation| match operation {
@@ -262,16 +323,79 @@ impl TabStopMap {
         chosen.cloned()
     }
 
+    /// Whether `focus` was painted this frame.
+    pub fn has(&self, focus: &FocusId) -> bool {
+        self.by_id.contains_key(focus)
+    }
+
+    /// Whether `focus` is no stop itself but has some inside it: a page, or
+    /// the window.
+    pub fn holds_stops(&self, focus: &FocusId, inside: impl Fn(&FocusHandle) -> bool) -> bool {
+        self.by_id.get(focus).is_some_and(|node| !node.tab_stop)
+            && self.reachable().any(|(stop, _)| inside(stop))
+    }
+
+    /// The stop nearest `place` to `keep`: in the same section, if any is.
+    pub fn nearest(
+        &self,
+        place: StopPlace,
+        keep: impl Fn(&FocusHandle) -> bool,
+    ) -> Option<FocusHandle> {
+        let gap = |a: Bounds<Pixels>, b: Bounds<Pixels>| {
+            let across = (a.left() - b.right()).max(b.left() - a.right()).max(px(0.));
+            let along = (a.top() - b.bottom()).max(b.top() - a.bottom()).max(px(0.));
+            f32::from(across) + f32::from(along)
+        };
+        let between = |stop: &StopPlace| {
+            let to = stop.bounds.center() - place.bounds.center();
+            (
+                stop.section != place.section,
+                gap(stop.bounds, place.bounds),
+                f32::from(to.x).abs() + f32::from(to.y).abs(),
+            )
+        };
+        self.reachable()
+            .filter(|(handle, _)| keep(handle))
+            .map(|(handle, stop)| (handle, between(&stop)))
+            .min_by(|(_, a), (_, b)| {
+                (a.0.cmp(&b.0))
+                    .then(a.1.total_cmp(&b.1))
+                    .then(a.2.total_cmp(&b.2))
+            })
+            .map(|(handle, _)| handle.clone())
+    }
+
+    /// The first stop to `keep`, reading down the page, or the `last`.
+    pub fn end_of(
+        &self,
+        last: bool,
+        keep: impl Fn(&FocusHandle, &StopPlace) -> bool,
+    ) -> Option<FocusHandle> {
+        let mut stops: Vec<_> = self
+            .reachable()
+            .filter(|(handle, place)| keep(handle, place))
+            .collect();
+        stops.sort_by(|(_, a), (_, b)| {
+            let at = |place: &StopPlace| (place.bounds.top(), place.bounds.left());
+            let ((a, across_a), (b, across_b)) = (at(a), at(b));
+            a.0.total_cmp(&b.0).then(across_a.0.total_cmp(&across_b.0))
+        });
+        let end = if last { stops.last() } else { stops.first() };
+        end.map(|(handle, _)| (*handle).clone())
+    }
+
     /// The stop Tab (or, `back`, Shift+Tab) moves to from `focused`: where
     /// the next focus section is entered, the sections in the order they're
     /// painted (a stop in none where it is), round from the last to the
     /// first. A section is
     /// entered at `remembered(section)` if that's still a stop in it, else
     /// at its first stop on screen. A stop in no section is a section of
-    /// its own. None when there's no other.
+    /// its own. None when there's no other. With `focused` gone, on from the
+    /// section it was in, `left`.
     pub fn next_section(
         &self,
         focused: Option<&FocusId>,
+        left: Option<u64>,
         back: bool,
         remembered: impl Fn(u64) -> Option<FocusId>,
     ) -> Option<FocusHandle> {
@@ -305,7 +429,12 @@ impl TabStopMap {
             units.push((unit, begins, handle));
         }
         units.sort_by_key(|(_, begins, _)| *begins);
-        let here = focused.map(|id| self.section(id).map_or(Unit::Lone(*id), Unit::Section));
+        let here = focused.map(|id| {
+            let left = left.filter(|_| !self.has(id));
+            self.section(id)
+                .or(left)
+                .map_or(Unit::Lone(*id), Unit::Section)
+        });
         let count = units.len();
         let next = match here.and_then(|here| units.iter().position(|(unit, ..)| *unit == here)) {
             Some(_) if count < 2 => return None,
@@ -537,7 +666,7 @@ mod tests {
         let (handles, map) = sections();
         let id = |index: usize| Some(handles[index].id);
         let step = |from: usize, back: bool, remembered: Option<FocusId>| {
-            let next = map.next_section(id(from).as_ref(), back, |_| remembered)?;
+            let next = map.next_section(id(from).as_ref(), None, back, |_| remembered)?;
             handles.iter().position(|handle| handle.id == next.id)
         };
         // From any sidebar row to the header's top left button (though

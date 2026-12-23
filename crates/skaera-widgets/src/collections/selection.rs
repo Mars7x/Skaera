@@ -156,7 +156,8 @@ impl Shape {
 pub enum KeyAction {
     /// A change to the selection (or the cursor alone).
     Select(SelectionChange),
-    /// Enter on the item at the cursor: open it.
+    /// Enter on the item at the cursor, or Space where nothing is selected:
+    /// open it.
     Activate(usize),
 }
 
@@ -200,6 +201,12 @@ pub fn key_action(
             return cursor
                 .filter(|at| *at < shape.count)
                 .map(|at| KeyAction::Select(SelectionChange::Only(at)));
+        }
+        // With nothing to select, it presses the item, as it does a button.
+        "space" if !modifiers.modified() => {
+            return cursor
+                .filter(|at| *at < shape.count)
+                .map(KeyAction::Activate);
         }
         _ => {}
     }
@@ -245,6 +252,12 @@ impl TypeAhead {
     pub fn clear(&mut self) {
         self.typed.clear();
         self.at = None;
+    }
+
+    /// Whether letters typed at `now` go on from what's been typed.
+    pub fn typing(&self, now: Instant) -> bool {
+        self.at
+            .is_some_and(|at| now.saturating_duration_since(at) <= TYPE_AHEAD_KEEP)
     }
 
     /// What's been typed so far.
@@ -503,6 +516,24 @@ mod tests {
         let mut chosen: Vec<_> = selection.selected().copied().collect();
         chosen.sort();
         chosen
+    }
+
+    #[test]
+    fn space_presses_an_item_where_nothing_is_selected() {
+        let space = Keystroke::parse("space").unwrap();
+        let does = |mode| key_action(&space, Some(1), Shape::list(3, 2), mode, false);
+        assert_eq!(does(SelectionMode::None), Some(KeyAction::Activate(1)));
+        let only = KeyAction::Select(SelectionChange::Only(1));
+        assert_eq!(does(SelectionMode::Single), Some(only));
+    }
+
+    #[test]
+    fn a_name_being_typed_is_let_go_of() {
+        let (now, mut typed) = (Instant::now(), TypeAhead::default());
+        assert!(!typed.typing(now));
+        typed.push("dusk", now);
+        assert!(typed.typing(now));
+        assert!(!typed.typing(now + TYPE_AHEAD_KEEP * 2));
     }
 
     #[test]

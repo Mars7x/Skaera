@@ -206,10 +206,15 @@ fn key_to(
         None => CalendarCursor::day(date),
     };
     let by = |by: i32| add_days(cursor.date, by);
-    // A day that isn't shown (as the week turns) has only itself.
+    // Of a day that isn't shown (as the week turns), what starts then.
     let stops_on = |day: i32| match (0..count).contains(&day) {
         true => days.stops(day as usize),
-        false => vec![None],
+        false => {
+            let date = add_days(first, day);
+            let starts = |event: &CalendarEvent| event.start().is_some_and(|at| at.date() == date);
+            let there = (0..events.len()).filter(|&at| starts(&events[at]));
+            std::iter::once(None).chain(there.map(Some)).collect()
+        }
     };
     let stops = stops_on(day);
     let at = stops
@@ -222,6 +227,8 @@ fn key_to(
         "down" if at < last => Some(on(cursor.date, stops[at + 1])),
         "home" => Some(on(cursor.date, stops[1.min(last)])),
         "end" => Some(on(cursor.date, stops[last])),
+        // Back to the day, as in a month.
+        "escape" if at > 0 => Some(CalendarCursor::day(cursor.date)),
         "pageup" => Some(CalendarCursor::day(by(-count))),
         "pagedown" => Some(CalendarCursor::day(by(count))),
         "left" | "right" => {
@@ -469,6 +476,7 @@ impl WeekView {
                         let opened = CalendarOpened {
                             at: self.cursor.clone(),
                             bounds: self.drawn.get(),
+                            clicked: false,
                         };
                         on_activate(&opened, window, cx);
                     }
