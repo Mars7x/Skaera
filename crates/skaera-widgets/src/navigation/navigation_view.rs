@@ -70,8 +70,8 @@ const STRIPS: usize = 9;
 
 /// What says one page is over another as it slides: a soft shadow on the one
 /// under, up to the edge at `1 - covered` of the width, and on a page too
-/// dark to show one, a hairline. There's no shadow as the page sets off, nor
-/// as it arrives.
+/// dark to show one, a hairline down the page's own edge. There's neither as
+/// the page sets off, nor as it arrives. Drawn over both pages.
 pub(crate) fn page_edge(covered: f32, style: &Style) -> Snapped {
     let near = 1. - (1. - 2. * covered).abs();
     let strength = if style.light { 0.16 } else { 0.5 } * (3. * near).min(1.);
@@ -107,17 +107,18 @@ pub(crate) fn page_edge(covered: f32, style: &Style) -> Snapped {
             .w(px(0.))
             .children(strips)
             .when(dark, |edge| {
+                // On the page's own first point, lightening whatever colour
+                // it has there: a clear page shows a window's art. Beside
+                // it, a picture on the page under showed through the line.
                 edge.child(
                     div()
+                        .debug_selector(|| "page-edge-line".into())
                         .absolute()
                         .top_0()
                         .bottom_0()
-                        .left(px(-1.))
+                        .left_0()
                         .w(px(1.))
-                        // Solid once the page is on its way: see-through, a
-                        // picture under it showed as a bright outline.
-                        .bg(style.main.opacity((3. * near).min(1.)))
-                        .child(div().size_full().bg(style.edge)),
+                        .bg(style.edge.opacity((3. * near).min(1.))),
                 )
             }),
     )
@@ -559,16 +560,16 @@ pub(super) fn stack(
                 k,
                 style,
             )))
-            .child(page_edge(k, style))
-            .child(snapped(moving(layer(1. - k, "coming")).child(page))),
+            .child(snapped(moving(layer(1. - k, "coming")).child(page)))
+            .child(page_edge(k, style)),
         Some(old) if side < 0. => stack
             .child(snapped(dimmed(
                 moving(layer(0., "coming")).child(page),
                 1. - k,
                 style,
             )))
-            .child(page_edge(1. - k, style))
-            .child(snapped(moving(layer(k, "leaving")).child(old))),
+            .child(snapped(moving(layer(k, "leaving")).child(old)))
+            .child(page_edge(1. - k, style)),
         Some(old) => stack
             .child(moving(layer(0., "leaving")).child(old))
             .child(moving(layer(0., "coming")).opacity(k).child(page)),

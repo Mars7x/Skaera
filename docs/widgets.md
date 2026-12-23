@@ -362,7 +362,8 @@ ToggleGroup::new("open-with")
     .build(&style)
 ```
 
-`round` gives it round ends.
+`round` gives it round ends. The chosen fill slides to the next one, as it does
+in tabs.
 
 Keys: Left and Right choose the next one, Home and End the first and last.
 
@@ -921,6 +922,7 @@ apps arrive as `ExternalPaths`. These draw what a drag looks like:
 | --- | --- |
 | `DragIcon` | The items under the pointer, how many there are, and what a drop will do |
 | `drop_highlight` | An accent ring round what a drop would go into |
+| `drop_glow` | The same ring, fading in while something it takes is over it |
 | `DropTarget` | The timing of that ring, and a bounce when the drop lands |
 | `DropZone` | A dashed edge round a whole view |
 | `spring_fill` | The countdown before a folder opens under a resting drag |

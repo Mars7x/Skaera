@@ -81,6 +81,21 @@ was made: year, month, day.
   foot of a page, growing out of its corner.
 - Selected text is easier to read.
 
+### Presses and highlights
+
+- One set of rules for every press and highlight, in the guidelines. A control
+  with a shape at rest bounces, a row darkens, a picture presses in, and a switch
+  moves only its knob.
+- The chosen fill in a toggle group and in tabs slides to the next one, thinning
+  as it goes, and each label brightens as the fill passes.
+- Every highlight fades in and out, in menus, switches, ticks, split buttons and
+  drop targets too. Text fades with the fill behind it.
+- A press shows however quick the tap, and Enter and Space show it too.
+- A press on a tick's label or row presses its box, and a `ComboRow` lights all
+  along.
+- For an app's own parts: `preferences::row_fill`, `drop_glow`,
+  `motion::reveal_still` and `App::is_dragging`.
+
 ### Icons and text
 
 - The shared icon set grows from 27 to 99 icons, all redrawn at one weight.
@@ -90,6 +105,14 @@ was made: year, month, day.
 
 ### Look and drawing
 
+- Selected text has a square highlight, no wider or taller than its letters. It was
+  rounded, and as tall as the field's line.
+- A text field's caret blinks in an app that holds motion back in slow frames
+  (`hold_slow_frames`), where it stayed still.
+- `SidebarItem::swiped` has the sidebar's highlight fade from one row to another with
+  the fingers during a swipe.
+- A dark page sliding over another has a fine line down its own edge, over a window's
+  art too, which fades in and out with the slide.
 - The accent keeps the hue chosen on the desktop, softened a little and made light
   or dark enough to show. It was the nearest of ten colours, so yellow came out
   green.

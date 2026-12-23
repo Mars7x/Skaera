@@ -24,6 +24,7 @@ use crate::button::{Button, ButtonSize};
 use crate::focus::Ring;
 use crate::icons::icon;
 use crate::motion;
+use crate::press::{Fill, press_fill};
 use crate::progress::ProgressBar;
 use crate::style::{Style, text};
 use skaera::prelude::*;
@@ -264,12 +265,25 @@ impl ProgressRow {
                     None => button,
                 }
             });
+        let fill_id = format!("{id}-row-fill");
         let row = div()
             .id(id)
             .debug_selector(move || selector.to_string())
             .aria_label(title)
             .when_some(detail, |row, detail| row.aria_description(detail))
             .relative()
+            .children(on_activate.is_some().then(|| {
+                press_fill(
+                    fill_id,
+                    Fill {
+                        rest: style.fill.opacity(0.),
+                        hover: style.fill,
+                        pressed: style.pressed(),
+                        radius: 0.,
+                        spring: false,
+                    },
+                )
+            }))
             .w_full()
             .py(px(12.))
             .pl(px(14.))
@@ -280,9 +294,10 @@ impl ProgressRow {
             .text_color(style.text)
             .text_size(text::BODY.px())
             .line_height(text::BODY.line_px())
-            .children(prefix.map(|prefix| div().flex_none().child(prefix)))
+            .children(prefix.map(|prefix| div().relative().flex_none().child(prefix)))
             .child(
                 div()
+                    .relative()
                     .flex_1()
                     .min_w_0()
                     .flex()
@@ -294,7 +309,7 @@ impl ProgressRow {
             .children(
                 suffixes
                     .into_iter()
-                    .map(|suffix| div().flex_none().child(suffix)),
+                    .map(|suffix| div().relative().flex_none().child(suffix)),
             )
             .children(actions);
         match on_activate {

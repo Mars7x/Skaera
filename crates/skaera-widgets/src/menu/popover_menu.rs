@@ -736,6 +736,7 @@ fn draw_row(
                 format!("{}-{}", config.id, item.id)
             };
             let selector = key.clone();
+            let fill_id = format!("{key}-fill");
             let shortcut_selector = format!("{key}-shortcut");
             let mut el = div()
                 .id(SharedString::from(key))
@@ -750,7 +751,20 @@ fn draw_row(
                 .gap(px(ROW_GAP))
                 // Concentric with the menu's corners.
                 .rounded(px(crate::style::radius::ROW))
-                .when(place.lit, |row| row.bg(style.fill));
+                .child(crate::press::drawn_press_fill(
+                    fill_id,
+                    crate::press::Fill {
+                        rest: style.fill.opacity(0.),
+                        hover: style.fill,
+                        pressed: if item.disabled { style.fill } else { style.pressed() },
+                        radius: crate::style::radius::ROW,
+                        spring: false,
+                    },
+                    crate::press::Drawn {
+                        lit: Some(place.lit),
+                        ..Default::default()
+                    },
+                ));
             el = if back {
                 el.role(skaera::Role::MenuItem)
                     .aria_label("Back")
@@ -863,14 +877,12 @@ fn draw_row(
             if !back && item.disabled {
                 return el.into_any_element();
             }
-            let pressed = style.window_button_hover;
             let hover_state = state.clone();
             let leave_state = state.clone();
             let click_state = state.clone();
             let menu = config.menu.clone();
             let finish = finish.clone();
-            el.active(move |row| row.bg(pressed))
-                .on_mouse_move(move |event, window, cx| {
+            el.on_mouse_move(move |event, window, cx| {
                     hover_state.update(cx, |state, cx| {
                         if state.pointer_at(event.position)
                             && (state.highlight != Some(at) || state.keyboard)

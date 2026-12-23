@@ -93,6 +93,9 @@ impl LinkButton {
         } else {
             accent_text(style)
         };
+        let clear = skaera::transparent_black();
+        let line = if disabled { clear } else { ink };
+        let fill_id = format!("{id}-fill");
         let link = div()
             .id(id.clone())
             .debug_selector(move || selector.to_string())
@@ -108,7 +111,9 @@ impl LinkButton {
             .line_height(text::BODY.line_px())
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(ink)
-            .child(label.clone())
+            // Under the pointer, a line comes in under it.
+            .child(crate::press::hover_fill(fill_id.clone(), clear, 0.))
+            .child(crate::press::ink(fill_id, clear, line, div().child(label.clone())).underline())
             .when(external, |link| {
                 link.child(icon("external-link", 14.).text_color(ink))
             })
@@ -124,7 +129,6 @@ impl LinkButton {
             // Only links show the hand: every other control (buttons, rows,
             // switches, checks, sliders) keeps the arrow.
             .cursor_pointer()
-            .hover(|link| link.underline())
             .on_click(move |event, window, cx| match &on_click {
                 Some(handler) => handler(event, window, cx),
                 None => cx.open_url(&uri),

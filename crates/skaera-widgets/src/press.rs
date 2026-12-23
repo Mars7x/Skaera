@@ -1,23 +1,28 @@
-//! How a button answers the pointer: its fill lightens under the pointer
-//! over [`motion::HOVER_IN`] and back over [`motion::HOVER_OUT`], while a
-//! press fades in and out over [`motion::QUICK`]. A button that stands out
-//! (an accent button, a pill or a tab) springs as well. A button paints its
+//! How everything pressable answers the pointer and the keyboard, by one
+//! set of rules (docs/hig.md, "Presses and highlights"): its fill lightens
+//! under the pointer over [`motion::HOVER_IN`] and back over
+//! [`motion::HOVER_OUT`], while a press fades in and out over
+//! [`motion::QUICK`]. What has a shape at rest springs as well; what only
+//! shows one under the pointer, and rows, change colour alone. Every press
+//! shows for [`MIN_PRESS`] at least, a quick tap or a key too. A button paints its
 //! fill with [`press_fill`] rather than as a background, so the fill can
 //! move while the label stays put (Skaera can't scale an element and its
 //! text).
 //!
 //! The press follows Jellyfiche's press spring (`jellyfiche-core`'s `item_press`): the
 //! fill presses in, critically damped, and holds while the button is down;
-//! every click holds at least 70 ms, so a quick one shows too. Let go, it
+//! let go, it
 //! springs back past its size a little and settles, where Jellyfiche's file tiles
 //! settle without one: a button is a solid shape, with no picture to wobble.
 
 use crate::motion::{self, ColourFade};
 use skaera::{
     BorderStyle, Bounds, Hsla, IntoElement, MouseButton, MouseDownEvent, MouseExitEvent,
-    MouseMoveEvent, MouseUpEvent, Styled, canvas, point, px, quad, size, transparent_black,
+    AnyElement, App, Element, ElementId, GlobalElementId, Hitbox, KeyDownEvent, LayoutId,
+    MouseMoveEvent, MouseUpEvent, Pixels, Styled, TextStyleRefinement, UnderlineStyle, Window,
+    canvas, point, px, quad, size, transparent_black,
 };
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -39,9 +44,34 @@ pub struct Fill {
     pub pressed: Hsla,
     /// The corner radius; a pill's is half its height.
     pub radius: f32,
-    /// Whether a press springs the fill: the accent buttons, pills and
-    /// tabs. Others just change colour.
+    /// Whether a press springs the fill: what has a shape at rest does.
+    /// Icon buttons, rows and items just change colour.
     pub spring: bool,
+}
+
+impl Fill {
+    /// How long it takes to fade to `target` from where `fade` was heading,
+    /// having rested at `rested`. A press and its release fade, as does a
+    /// choice made or unmade; hover eases on quickly and off a little
+    /// slower. A fill that's only a hover (pressed as it's hovered) has no
+    /// press of its own.
+    pub(crate) fn seconds(&self, target: Hsla, fade: &ColourFade, rested: Hsla) -> f32 {
+        let pressing = self.pressed != self.hover
+            && (target == self.pressed || fade.target() == self.pressed);
+        if pressing || rested != self.rest {
+            motion::QUICK
+        } else if target == self.hover {
+            motion::HOVER_IN
+        } else {
+            motion::HOVER_OUT
+        }
+    }
+}
+
+/// Whether a press that went down at `down` still shows, however soon it's
+/// let go ([`MIN_PRESS`]).
+pub(crate) fn shows_since(down: Instant) -> bool {
+    motion::elapsed(down).as_secs_f32() < MIN_PRESS
 }
 
 /// The fill's colour on its way to another, and its resting colour last
@@ -52,8 +82,61 @@ struct FillFade {
     rest: Hsla,
 }
 
-/// A button's state between frames: its press, if any, and its fill's fade.
-type ButtonState = (Rc<Cell<Option<Press>>>, Rc<Cell<Option<FillFade>>>);
+/// A button's state between frames.
+#[derive(Clone, Default)]
+struct ButtonState {
+    press: Rc<Cell<Option<Press>>>,
+    fade: Rc<Cell<Option<FillFade>>>,
+    /// Whether it was lit or pressed when last drawn, for its [`ink`].
+    lit: Rc<Cell<bool>>,
+    /// Its ink's fade, and the ink's resting colour last frame.
+    ink: Rc<Cell<Option<(ColourFade, Hsla)>>>,
+}
+
+/// The state of the button called `id`, inside the element being drawn.
+fn button_state(id: &str, window: &mut Window) -> ButtonState {
+    window.with_global_id(
+        skaera::SharedString::from(id.to_owned()).into(),
+        |global, window| {
+            window.with_element_state(global, |state: Option<ButtonState>, _| {
+                let state = state.unwrap_or_default();
+                (state.clone(), state)
+            })
+        },
+    )
+}
+
+/// Where a press counts for a fill smaller than what's pressed: a tick box's
+/// row or label ([`within`]).
+pub(crate) type Within = Rc<RefCell<Option<Hitbox>>>;
+
+/// Notes into `place` where its (relative) parent is, for a [`Drawn::within`].
+pub(crate) fn within(place: Within) -> impl IntoElement {
+    canvas(
+        move |bounds, window, _| {
+            *place.borrow_mut() = Some(window.insert_hitbox(bounds, skaera::HitboxBehavior::Normal));
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .inset_0()
+}
+
+/// How a fill is drawn and lit, where it's not simply as its button is.
+#[derive(Clone, Default)]
+pub(crate) struct Drawn {
+    /// A hairline round it.
+    pub rim: Option<Hsla>,
+    /// Lit when this says so, not by the pointer: a menu's rows.
+    pub lit: Option<bool>,
+    /// Lit and pressed from anywhere in here.
+    pub within: Option<Within>,
+    /// A disc this far across in the middle of its button: a window's.
+    pub across: Option<f32>,
+    /// Told how far a press has shrunk it, for what's drawn elsewhere to
+    /// shrink with it.
+    pub scale: Option<Rc<Cell<f32>>>,
+}
 
 /// One press: when it went down, and when (and from where) it let go.
 #[derive(Clone, Copy)]
@@ -84,6 +167,12 @@ impl Press {
         let at = (self.down + Duration::from_secs_f32(MIN_PRESS)).max(now);
         let (scale, velocity) = self.compression(at);
         self.release = Some((at, scale, velocity));
+    }
+
+    /// Whether it still shows as pressed at `now`: until it's let go, and
+    /// for [`MIN_PRESS`] at least.
+    fn holds(&self, now: Instant) -> bool {
+        self.release.is_none_or(|(at, ..)| now < at)
     }
 
     /// The fill's scale at `now`, and whether the press is still moving or
@@ -156,23 +245,64 @@ pub fn rimmed_press_fill(
     fill: Fill,
     rim: Option<Hsla>,
 ) -> impl IntoElement {
+    drawn_press_fill(
+        id,
+        fill,
+        Drawn {
+            rim,
+            ..Drawn::default()
+        },
+    )
+}
+
+/// [`press_fill`], `drawn` as it says.
+pub(crate) fn drawn_press_fill(
+    id: impl Into<String>,
+    fill: Fill,
+    drawn: Drawn,
+) -> impl IntoElement {
+    let Drawn {
+        rim,
+        lit,
+        within,
+        across,
+        scale: told,
+    } = drawn;
     let id: String = id.into();
     canvas(
         |bounds, window, _| window.insert_hitbox(bounds, skaera::HitboxBehavior::Normal),
         move |bounds, hitbox, window, cx| {
             let animate = motion::animate(cx);
-            let (state, fade) = window.with_global_id(
-                skaera::SharedString::from(id.clone()).into(),
-                |global, window| {
-                    window.with_element_state(global, |state: Option<ButtonState>, _| {
-                        let state = state.unwrap_or_default();
-                        (state.clone(), state)
-                    })
-                },
-            );
+            let button = button_state(&id, window);
+            let (state, fade) = (button.press, button.fade);
+            let hitbox = within
+                .and_then(|within| within.borrow().clone())
+                .unwrap_or(hitbox);
             let pointer = hitbox.is_hovered(window);
             // The keyboard on it lights it as the pointer does.
-            let hovered = pointer || crate::focus::keyboard_on(bounds, window);
+            let keyboard = crate::focus::keyboard_on(hitbox.bounds, window);
+            let hovered = lit.unwrap_or(pointer || keyboard);
+            // And its keys press it, as briefly as a tap.
+            if keyboard && fill.pressed != fill.rest {
+                let down = state.clone();
+                window.on_key_event(move |event: &KeyDownEvent, phase, window, _| {
+                    let key = &event.keystroke;
+                    if phase.capture()
+                        && !event.is_held
+                        && !key.modifiers.modified()
+                        && matches!(key.key.as_str(), "enter" | "space")
+                    {
+                        let now = motion::now();
+                        let mut press = Press {
+                            down: now,
+                            release: None,
+                        };
+                        press.release(now);
+                        down.set(Some(press));
+                        window.refresh();
+                    }
+                });
+            }
             let watched = hitbox.clone();
             window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, _| {
                 if phase.bubble() && watched.is_hovered(window) != pointer {
@@ -213,12 +343,16 @@ pub fn rimmed_press_fill(
                 }
             });
 
-            let held = state.get().is_some_and(|press| press.release.is_none());
+            let now = motion::now();
+            let held = state.get().is_some_and(|press| match animate {
+                true => press.holds(now),
+                false => press.release.is_none(),
+            });
             // With the desktop's animations off, nothing springs or fades.
             let (scale, springing) = if fill.spring && animate {
                 match state
                     .get()
-                    .and_then(|press| press.sample(motion::now()))
+                    .and_then(|press| press.sample(now))
                 {
                     Some(sample) => sample,
                     None => {
@@ -227,12 +361,16 @@ pub fn rimmed_press_fill(
                     }
                 }
             } else {
-                // No spring: the press is over as soon as it's let go.
+                // No spring: the press is over once it no longer holds.
                 if !held {
                     state.set(None);
                 }
-                (1., false)
+                let letting_go = state.get().is_some_and(|press| press.release.is_some());
+                (1., letting_go)
             };
+            if let Some(told) = &told {
+                told.set(scale);
+            }
             let target = if held {
                 fill.pressed
             } else if hovered {
@@ -244,27 +382,18 @@ pub fn rimmed_press_fill(
                 colour: ColourFade::new(target),
                 rest: fill.rest,
             });
-            // A press and its release fade, as does a choice made or
-            // unmade; hover eases on
-            // quickly and off a little slower. A fill that's only a hover
-            // (pressed as it's hovered) has no press of its own.
-            let pressing = fill.pressed != fill.hover
-                && (target == fill.pressed || fill_fade.colour.target() == fill.pressed);
-            let choosing = fill_fade.rest != fill.rest;
-            let seconds = if !animate {
-                0.
-            } else if pressing || choosing {
-                motion::QUICK
-            } else if target == fill.hover {
-                motion::HOVER_IN
-            } else {
-                motion::HOVER_OUT
+            let seconds = match animate {
+                true => fill.seconds(target, &fill_fade.colour, fill_fade.rest),
+                false => 0.,
             };
             fill_fade.colour.retarget_over(target, seconds);
             fill_fade.rest = fill.rest;
             fade.set(Some(fill_fade));
             let (colour, fading) = fill_fade.colour.sample();
-            if springing || fading {
+            // Its ink, drawn before it's known, follows in the next frame.
+            let lit_changed = button.lit.replace(hovered || held) != (hovered || held)
+                && button.ink.get().is_some();
+            if springing || fading || lit_changed {
                 motion::next_frame(window);
             }
             // The rim shows as much as the fill does: all of a button's,
@@ -283,11 +412,21 @@ pub fn rimmed_press_fill(
             }
             // Scaled about its centre, on whole device pixels at rest.
             let centre = bounds.center();
-            let (width, height) = (
-                f32::from(bounds.size.width) * scale,
-                f32::from(bounds.size.height) * scale,
-            );
+            let (width, height) = match across {
+                Some(across) => (across * scale, across * scale),
+                None => (
+                    f32::from(bounds.size.width) * scale,
+                    f32::from(bounds.size.height) * scale,
+                ),
+            };
             let origin = point(centre.x - px(width / 2.), centre.y - px(height / 2.));
+            // A disc is on whole device pixels at rest, so its edge is crisp.
+            let origin = if across.is_some() && scale == 1. {
+                let device = window.scale_factor();
+                origin.map(|v| px((f32::from(v) * device).round() / device))
+            } else {
+                origin
+            };
             // No rounder than its shape: [`ROUND`] makes a pill.
             let radius = (fill.radius * scale).min(width.min(height) / 2.);
             window.paint_quad(quad(
@@ -304,9 +443,167 @@ pub fn rimmed_press_fill(
     .inset_0()
 }
 
+/// `child` in the ink of the button called `id`, whose [`press_fill`] is
+/// beside it: `rest`, or `hover` while it's lit, fading with the fill
+/// rather than changing at once. Text and icons in it take the colour,
+/// unless they've one of their own.
+pub(crate) fn ink(
+    id: impl Into<String>,
+    rest: Hsla,
+    hover: Hsla,
+    child: impl IntoElement,
+) -> Ink {
+    Ink {
+        id: id.into(),
+        rest,
+        hover,
+        underline: false,
+        covered: None,
+        child: child.into_any_element(),
+    }
+}
+
+/// See [`ink`].
+pub(crate) struct Ink {
+    id: String,
+    rest: Hsla,
+    hover: Hsla,
+    underline: bool,
+    /// How far something sliding over it lights it, 0 to 1.
+    covered: Option<Box<dyn Fn() -> f32>>,
+    child: AnyElement,
+}
+
+impl Ink {
+    /// Fades a line under the text instead, whose colour stays its own.
+    pub fn underline(mut self) -> Self {
+        self.underline = true;
+        self
+    }
+
+    /// Lit too as far as `covered` says, 0 to 1.
+    pub fn covered(mut self, covered: impl Fn() -> f32 + 'static) -> Self {
+        self.covered = Some(Box::new(covered));
+        self
+    }
+
+    fn style(&self, colour: Hsla) -> Option<TextStyleRefinement> {
+        Some(if self.underline {
+            TextStyleRefinement {
+                underline: (colour.a > 0.).then_some(UnderlineStyle {
+                    thickness: px(1.),
+                    color: Some(colour),
+                    wavy: false,
+                }),
+                ..TextStyleRefinement::default()
+            }
+        } else {
+            TextStyleRefinement {
+                color: Some(colour),
+                ..TextStyleRefinement::default()
+            }
+        })
+    }
+}
+
+impl IntoElement for Ink {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl Element for Ink {
+    /// Its colour this frame.
+    type RequestLayoutState = Hsla;
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Hsla) {
+        let state = button_state(&self.id, window);
+        let lit = state.lit.get();
+        let target = if lit { self.hover } else { self.rest };
+        let (mut fade, rest) = state
+            .ink
+            .get()
+            .unwrap_or((ColourFade::new(target), self.rest));
+        let seconds = if !motion::animate(cx) {
+            0.
+        } else if rest != self.rest {
+            motion::QUICK
+        } else if lit {
+            motion::HOVER_IN
+        } else {
+            motion::HOVER_OUT
+        };
+        fade.retarget_over(target, seconds);
+        let (colour, fading) = fade.sample();
+        state.ink.set(Some((fade, self.rest)));
+        if fading {
+            motion::next_frame(window);
+        }
+        let colour = match &self.covered {
+            Some(covered) => motion::mix(colour, self.hover, covered()),
+            None => colour,
+        };
+        let style = self.style(colour);
+        let child = &mut self.child;
+        let layout = window.with_text_style(style, |window| child.request_layout(window, cx));
+        (layout, colour)
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Bounds<Pixels>,
+        colour: &mut Hsla,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let style = self.style(*colour);
+        let child = &mut self.child;
+        window.with_text_style(style, |window| child.prepaint(window, cx));
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Bounds<Pixels>,
+        colour: &mut Hsla,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let style = self.style(*colour);
+        let child = &mut self.child;
+        window.with_text_style(style, |window| child.paint(window, cx));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_quick_press_shows_for_a_moment() {
+        let start = Instant::now();
+        let mut press = Press {
+            down: start,
+            release: None,
+        };
+        press.release(start + Duration::from_millis(2));
+        assert!(press.holds(start + Duration::from_millis(60)));
+        assert!(!press.holds(start + Duration::from_millis(75)));
+    }
 
     #[test]
     fn a_click_presses_in_springs_past_and_settles() {

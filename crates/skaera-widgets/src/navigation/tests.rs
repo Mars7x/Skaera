@@ -150,6 +150,29 @@ fn a_sidebar_row_chosen_by_click_is_selected(cx: &mut TestAppContext) {
     assert!(recent.top() >= home.bottom());
 }
 
+/// Part way through a swipe a row's fill is the swipe's, over all of it.
+#[skaera::test]
+fn a_swipe_fills_a_sidebar_row_as_far_as_it_is(cx: &mut TestAppContext) {
+    struct Swiped(Option<f32>);
+    impl Render for Swiped {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let style = cx.global::<Style>().clone();
+            let row = SidebarItem::new("home", "Home").swiped(self.0);
+            let sidebar = Sidebar::new("places").section(SidebarSection::new().item(row));
+            div().w(px(224.)).h(px(600.)).child(rows(&style, sidebar))
+        }
+    }
+    let (view, window) = open(cx, 800., |_, _| Swiped(Some(0.4)));
+    let row = window.debug_bounds("row-home").unwrap();
+    assert_eq!(window.debug_bounds("home-swiped"), Some(row));
+    view.update(window, |view, cx| {
+        view.0 = None;
+        cx.notify();
+    });
+    window.run_until_parked();
+    assert!(window.debug_bounds("home-swiped").is_none());
+}
+
 #[skaera::test]
 fn a_sidebars_footer_section_keeps_to_its_foot(cx: &mut TestAppContext) {
     let (_, window) = open(cx, 800., |_, _| Places { chosen: 0 });
@@ -505,12 +528,16 @@ fn a_swipe_forward_brings_its_page_with_the_fingers(cx: &mut TestAppContext) {
         moved(window, swiped, skaera::TouchPhase::Moved);
         let over = window.debug_bounds("nav-over").unwrap();
         assert_eq!((over.left(), over.size.width), (px(600. + swiped), px(600.)));
+        // The line is on its own edge, not on the page it covers.
+        let line = window.debug_bounds("page-edge-line").unwrap();
+        assert_eq!((line.left(), line.size.width), (over.left(), px(1.)));
         let page = window.debug_bounds("nav-page").unwrap();
         assert_eq!(page.left(), px(0.));
         assert!((f32::from(page.size.width) - 600.).abs() < 1., "{page:?}");
         crate::motion::advance(std::time::Duration::from_millis(300));
         moved(window, 0., skaera::TouchPhase::Ended);
         assert!(window.debug_bounds("nav-over").is_none());
+        assert!(window.debug_bounds("page-edge-line").is_none());
         assert_eq!(window.debug_bounds("nav-page").unwrap().left(), px(0.));
         view.read_with(window, |pages, _| assert_eq!(pages.at, at));
     }

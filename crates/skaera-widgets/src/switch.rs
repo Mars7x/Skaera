@@ -12,7 +12,7 @@
 //! The switch keeps its spring in Skaera's element state, under its id: an
 //! app only says whether it's on.
 
-use crate::motion::{self, SwitchSpring};
+use crate::motion::{self, SwitchSpring, Track};
 use crate::style::Style;
 use skaera::prelude::*;
 use skaera::{
@@ -50,7 +50,8 @@ pub fn hover_probe(hover: SwitchHover) -> impl IntoElement {
         |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
         move |_, hitbox, window, _| {
             let hovered = hitbox.is_hovered(window);
-            hover.set(hovered);
+            // The keyboard on the row lights the switch as the pointer does.
+            hover.set(hovered || crate::focus::keyboard_on(hitbox.bounds, window));
             redraw_on_hover_change(hitbox, hovered, window);
         },
     )
@@ -134,27 +135,37 @@ impl Switch {
                 |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
                 move |bounds, hitbox, window, cx| {
                     let animate = motion::animate(cx);
-                    let (travel, active) = window.with_global_id(spring_id, |global, window| {
+                    let pointer = hitbox.is_hovered(window);
+                    redraw_on_hover_change(hitbox, pointer, window);
+                    let hovered = pointer
+                        || crate::focus::keyboard_on(bounds, window)
+                        || hover.as_ref().is_some_and(|hover| hover.get());
+                    let ((travel, active), (tint, tinting)) = window.with_global_id(spring_id, |global, window| {
                         window.with_element_state(
                             global,
-                            |state: Option<(SwitchSpring, bool)>, _| {
-                                let (mut spring, was) = state.unwrap_or((SwitchSpring::new(on), on));
+                            |state: Option<(SwitchSpring, bool, Track)>, _| {
+                                let (mut spring, was, mut tint) = state.unwrap_or((
+                                    SwitchSpring::new(on),
+                                    on,
+                                    Track::new(motion::HOVER_IN, motion::HOVER_OUT, 0.),
+                                ));
+                                tint.set(hovered, animate);
                                 if was != on {
                                     spring.retarget(on, animate);
                                 }
                                 if !animate {
                                     spring.settle();
                                 }
-                                (spring.sample(motion::now()), (spring, on))
+                                (
+                                    (spring.sample(motion::now()), tint.sample()),
+                                    (spring, on, tint),
+                                )
                             },
                         )
                     });
-                    if active {
+                    if active || tinting {
                         motion::next_frame(window);
                     }
-                    let hovered = hitbox.is_hovered(window);
-                    redraw_on_hover_change(hitbox, hovered, window);
-                    let hovered = hovered || hover.as_ref().is_some_and(|hover| hover.get());
                     // The knob bounces a touch past its end; the colours don't.
                     let travel = travel.clamp(-0.1, 1.1);
                     let progress = travel.clamp(0., 1.);
@@ -180,7 +191,10 @@ impl Switch {
                     if hovered {
                         #[cfg(any(test, feature = "test-support"))]
                         TINTED.with(|tinted| tinted.set(tinted.get() + 1));
-                        window.paint_quad(fill(bounds, 14., text.opacity(HOVER_TINT)));
+                    }
+                    if tint > 0. {
+                        let tint = HOVER_TINT * motion::ease_out(tint);
+                        window.paint_quad(fill(bounds, 14., text.opacity(tint)));
                     }
                     let knob = Bounds::new(
                         bounds.origin + point(px(4. + 20. * travel), px(4.)),

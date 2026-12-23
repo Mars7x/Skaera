@@ -786,9 +786,12 @@ fn an_opening_menu_asks_for_frames_only_while_it_moves(cx: &mut TestAppContext) 
     let before = crate::motion::frames_requested();
     click(window, "main");
     assert!(crate::motion::frames_requested() > before, "opening");
-    crate::motion::advance(std::time::Duration::from_millis(600));
-    window.update(|window, _| window.refresh());
-    window.run_until_parked();
+    // Its button's release is seen in one frame and fades in those after.
+    for _ in 0..2 {
+        crate::motion::advance(std::time::Duration::from_millis(600));
+        window.update(|window, _| window.refresh());
+        window.run_until_parked();
+    }
     let settled = crate::motion::frames_requested();
     window.update(|window, _| window.refresh());
     window.run_until_parked();

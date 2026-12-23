@@ -23,10 +23,10 @@
 
 use crate::feedback::Badge;
 use crate::icons::icon;
-use crate::press::{Fill, rimmed_press_fill};
+use crate::slide::Slide;
 use crate::style::{Style, radius, size, text};
 use skaera::prelude::*;
-use skaera::{App, Div, FontWeight, SharedString, Stateful, Window, div, px, transparent_black};
+use skaera::{App, Div, FontWeight, SharedString, Stateful, Window, div, px};
 use std::rc::Rc;
 
 type ActivateHandler = Rc<dyn Fn(&usize, &mut Window, &mut App) + 'static>;
@@ -135,6 +135,16 @@ impl Switcher {
             Look::Bar => size::header_height(touch) - 2. * BAR_INSET,
             Look::Header => size::control_height(touch),
         };
+        // Inline, concentric with the track round it, inside its 3 points.
+        let corners = match look {
+            Look::Inline => radius::BUTTON - 3.,
+            // And along the foot, with the window's corners.
+            Look::Bar => radius::SURFACE - BAR_INSET,
+            Look::Header => radius::BUTTON,
+        };
+        // The shown tab's fill slides from one to the next.
+        let slide = Slide::new(count, active);
+        let filled = slide.fill(format!("{id}-slide"), style.selected, corners, style.rim);
         let tabs = items.into_iter().enumerate().map(|(index, item)| {
             let ViewSwitcherItem {
                 name,
@@ -144,18 +154,11 @@ impl Switcher {
                 disabled,
             } = item;
             let chosen = index == active;
-            let ink = if chosen { style.text } else { style.muted };
             // Along the foot: the icon over a smaller label, so many tabs
             // share a narrow window's width.
             let stacked = look == Look::Bar && symbol.is_some();
-            // Inline, concentric with the track round it, inside its 3
-            // points.
-            let corners = match look {
-                Look::Inline => radius::BUTTON - 3.,
-                // And along the foot, with the window's corners.
-                Look::Bar => radius::SURFACE - BAR_INSET,
-                Look::Header => radius::BUTTON,
-            };
+            let inked =
+                |child: Div| slide.ink(index, name.to_string(), style.muted, style.text, child);
             let mut tab = div()
                 .id(name.clone())
                 .role(skaera::Role::Tab)
@@ -187,7 +190,6 @@ impl Switcher {
                     text::BODY.px()
                 })
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(ink)
                 .map(|tab| match look {
                     // Along the foot, the tabs share the bar's width: each
                     // from its label's own, then the room left shared out,
@@ -195,24 +197,17 @@ impl Switcher {
                     Look::Bar => tab.flex_auto().min_w_0(),
                     _ => tab.flex_none(),
                 })
-                .child(rimmed_press_fill(
+                .child(slide.place(index))
+                // Tabs spring on a press, as a toggle group's do.
+                .child(slide.item(
+                    index,
                     name.to_string(),
-                    Fill {
-                        rest: if chosen {
-                            style.selected
-                        } else {
-                            transparent_black()
-                        },
-                        hover: if chosen { style.selected } else { style.fill },
-                        pressed: style.window_button_hover,
-                        radius: corners,
-                        // Tabs spring on a press, as a toggle group's do.
-                        spring: true,
-                    },
-                    style.rim.filter(|_| chosen),
+                    style.fill,
+                    style.pressed(),
+                    corners,
                 ))
-                .children(symbol.map(|name| {
-                    let symbol = icon(name, 16.).relative().text_color(ink);
+                .children(symbol.map(|symbol| {
+                    let symbol = inked(icon(symbol, 16.).relative());
                     // Over a label there's no room after it for a count: it
                     // goes beside the icon.
                     let count = badge.filter(|_| stacked).map(|n| {
@@ -221,7 +216,7 @@ impl Switcher {
                     });
                     div().relative().flex_none().child(symbol).children(count)
                 }))
-                .child(
+                .child(inked(
                     div()
                         .relative()
                         .min_w_0()
@@ -234,7 +229,7 @@ impl Switcher {
                         })
                         .truncate()
                         .child(label),
-                )
+                ))
                 .children(
                     badge
                         .filter(|_| !stacked)
@@ -278,9 +273,11 @@ impl Switcher {
             .debug_selector(move || selector.to_string())
             .role(skaera::Role::TabList)
             .when_some(label, |list, label| list.aria_label(label))
+            .relative()
             .flex()
             .items_center()
-            .min_w_0();
+            .min_w_0()
+            .child(filled);
         match look {
             Look::Header => list.gap(px(4.)).children(tabs.collect::<Vec<_>>()),
             Look::Bar => list

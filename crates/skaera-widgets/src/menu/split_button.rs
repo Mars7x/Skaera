@@ -181,7 +181,7 @@ impl SplitButton {
             (
                 style.accent,
                 style.accent_hover,
-                style.accent_hover,
+                style.accent_pressed(),
                 style.on_accent,
                 style.on_accent.opacity(0.28),
             )
@@ -212,6 +212,30 @@ impl SplitButton {
                 },
             )
         };
+        // Each half's fill is the whole button's shape, cut off where the
+        // halves meet, so only its outer corners are round.
+        let fill_of = |id: &SharedString, open: bool| {
+            let round = crate::style::radius::BUTTON;
+            let first = id.ends_with("-main");
+            div().absolute().inset_0().overflow_hidden().child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(px(if first { 0. } else { -round }))
+                    .right(px(if first { -round } else { 0. }))
+                    .child(crate::press::press_fill(
+                        format!("{id}-fill"),
+                        crate::press::Fill {
+                            rest: if open { pressed } else { hover.opacity(0.) },
+                            hover: if open { pressed } else { hover },
+                            pressed,
+                            radius: round,
+                            spring: false,
+                        },
+                    )),
+            )
+        };
         let half = |id: SharedString| {
             let selector = id.clone();
             div()
@@ -222,14 +246,12 @@ impl SplitButton {
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .when(!self.disabled, |half| {
-                    half.tab_index(0)
-                        .hover(move |half| half.bg(hover))
-                        .active(move |half| half.bg(pressed))
-                })
+                .relative()
+                .when(!self.disabled, |half| half.tab_index(0))
         };
         let main_id = SharedString::from(format!("{}-main", self.id));
         let mut main = half(main_id.clone())
+            .children((!self.disabled).then(|| fill_of(&main_id, false)))
             .rounded_l(px(crate::style::radius::BUTTON))
             .pl(px(18.))
             .pr(px(14.))
@@ -237,12 +259,12 @@ impl SplitButton {
             .children(
                 self.icon
                     .clone()
-                    .map(|name| icon(name, 16.).text_color(ink)),
+                    .map(|name| icon(name, 16.).relative().text_color(ink)),
             )
             .children(
                 self.label
                     .clone()
-                    .map(|label| div().whitespace_nowrap().child(label)),
+                    .map(|label| div().relative().whitespace_nowrap().child(label)),
             );
         if let Some(click) = self.on_click.clone().filter(|_| !self.disabled) {
             main = main.on_click(move |event, window, cx| click(event, window, cx));
@@ -254,6 +276,7 @@ impl SplitButton {
                 .map(|label| format!("{label} options").into())
         });
         let mut arrow = half(arrow_id.clone())
+            .children((!self.disabled).then(|| fill_of(&arrow_id, open)))
             .rounded_r(px(crate::style::radius::BUTTON))
             .pl(px(10.))
             .pr(px(12.))
@@ -262,8 +285,7 @@ impl SplitButton {
             .when_some(menu_label.clone(), |arrow, label| arrow.aria_label(label))
             .aria_has_popup(skaera::HasPopup::Menu)
             .aria_expanded(open)
-            .when(open, |arrow| arrow.bg(pressed))
-            .child(icon("pan-down", 14.).text_color(ink));
+            .child(icon("pan-down", 14.).relative().text_color(ink));
         if !self.disabled {
             arrow = super::menu_button::opens_on_press(arrow, focus, open, set.clone());
         }

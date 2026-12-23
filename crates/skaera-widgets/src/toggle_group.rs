@@ -14,13 +14,14 @@
 //! the focused toggle.
 
 use crate::button::rim;
-use crate::press::{Fill, ROUND, rimmed_press_fill};
+use crate::press::ROUND;
+use crate::slide::Slide;
 
 /// A toggle's corners: concentric with its track's, inside its 3 points.
 const INNER: f32 = radius::BUTTON - 3.;
 use crate::style::{Style, radius, text};
 use skaera::prelude::*;
-use skaera::{App, Div, SharedString, Stateful, Window, div, px, transparent_black};
+use skaera::{App, Div, SharedString, Stateful, Window, div, px};
 use std::rc::Rc;
 
 type ActivateHandler = Rc<dyn Fn(&usize, &mut Window, &mut App) + 'static>;
@@ -138,6 +139,10 @@ impl ToggleGroup {
             }
         };
         let count = toggles.len();
+        // The active one's fill slides from one to the next.
+        let slide = Slide::new(count, active);
+        // On glass it has a rim, drawn with it.
+        let filled = slide.fill(format!("{id}-slide"), style.selected, inner, style.rim);
         let toggles = toggles.into_iter().enumerate().map(|(index, toggle)| {
             let Toggle { name, label } = toggle;
             let chosen = index == active;
@@ -166,29 +171,21 @@ impl ToggleGroup {
                 .justify_center()
                 .map(|toggle| rounded(toggle, inner))
                 .text_size(text::SECONDARY.px())
-                .text_color(if chosen { style.text } else { style.muted })
-                .when(!chosen, |toggle| {
-                    let text = style.text;
-                    toggle.hover(move |toggle| toggle.text_color(text))
-                })
-                // On glass the active one has a rim, drawn with its fill so
-                // a press shrinks both together.
-                .child(rimmed_press_fill(
+                .child(slide.place(index))
+                .child(slide.item(
+                    index,
                     name.to_string(),
-                    Fill {
-                        rest: if chosen {
-                            style.selected
-                        } else {
-                            transparent_black()
-                        },
-                        hover: if chosen { style.selected } else { style.fill },
-                        pressed: style.window_button_hover,
-                        radius: inner,
-                        spring: true,
-                    },
-                    style.rim.filter(|_| chosen),
+                    style.fill,
+                    style.pressed(),
+                    inner,
                 ))
-                .child(div().relative().truncate().child(label))
+                .child(slide.ink(
+                    index,
+                    name.to_string(),
+                    style.muted,
+                    style.text,
+                    div().relative().truncate().child(label),
+                ))
                 .when_some(on_activate.clone(), |toggle, activate| {
                     let keys = activate.clone();
                     toggle
@@ -219,6 +216,7 @@ impl ToggleGroup {
             .id(id)
             .role(skaera::Role::RadioGroup)
             .when_some(label, |group, label| group.aria_label(label))
+            .relative()
             .p(px(3.))
             .flex()
             .gap(px(2.))
@@ -227,6 +225,7 @@ impl ToggleGroup {
             // washes, so the blur behind shows through the track.
             .bg(style.inset)
             .map(|track| rim(track, style))
+            .child(filled)
             .children(toggles.collect::<Vec<_>>())
     }
 }
@@ -282,6 +281,49 @@ mod tests {
                         toggle.debug_selector(move || format!("segment-{index}"))
                     }),
             )
+        }
+    }
+
+    /// Choosing another slides the fill there over a few frames, then
+    /// nothing moves; with the desktop's animations off it's simply there.
+    #[skaera::test]
+    fn the_fill_slides_to_the_chosen_toggle_and_rests(cx: &mut TestAppContext) {
+        use crate::motion;
+        use std::time::Duration;
+        for animated in [true, false] {
+            cx.update(|cx| {
+                cx.set_animations_enabled(animated);
+                cx.set_global(Style::for_scheme(
+                    "Inter".into(),
+                    false,
+                    crate::style::DEFAULT_ACCENT,
+                ))
+            });
+            motion::freeze_clock(Some(motion::now()));
+            let (view, window) = cx.add_window_view(|_, _| Choice { chosen: 0 });
+            let draw = |window: &mut skaera::VisualTestContext| {
+                motion::advance(Duration::from_millis(16));
+                let before = motion::frames_requested();
+                window.update(|window, _| window.refresh());
+                window.run_until_parked();
+                motion::frames_requested() > before
+            };
+            for _ in 0..3 {
+                draw(window);
+            }
+            assert!(!draw(window), "at rest");
+            view.update(window, |choice, cx| {
+                choice.chosen = 2;
+                cx.notify();
+            });
+            window.run_until_parked();
+            let frames = (0..90).take_while(|_| draw(window)).count();
+            match animated {
+                true => assert!((10..60).contains(&frames), "{frames}"),
+                false => assert!(frames <= 1, "{frames}"),
+            }
+            assert!(!draw(window), "there, still");
+            motion::freeze_clock(None);
         }
     }
 

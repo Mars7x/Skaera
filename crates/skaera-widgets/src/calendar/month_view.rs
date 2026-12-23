@@ -811,7 +811,17 @@ impl MonthPage {
                         .w(px(self.width - 4.))
                         .top(px(2.))
                         .bottom(px(2.))
-                        .rounded(px(radius::CONTROL)),
+                        .rounded(px(radius::CONTROL))
+                        .child(press_fill(
+                            format!("day-fill-{day}-press"),
+                            Fill {
+                                rest: self.style.fill.opacity(0.),
+                                hover: self.style.fill.opacity(0.),
+                                pressed: self.style.fill,
+                                radius: radius::CONTROL,
+                                spring: false,
+                            },
+                        )),
                     CalendarCursor::day(date),
                     self.view.open_days,
                     chosen_day.then_some(&self.view.drawn),
@@ -911,6 +921,7 @@ impl MonthPage {
                     })
                     .child(
                         day_number(
+                            format!("number-{date}"),
                             number,
                             view.today == Some(date),
                             view.cursor.date == date,

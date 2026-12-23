@@ -48,6 +48,7 @@ pub struct SidebarItem {
     end: Option<AnyElement>,
     under: Option<AnyElement>,
     selected: bool,
+    swiped: Option<f32>,
     disabled: bool,
     dimmed: bool,
     on_activate: Option<Handler>,
@@ -67,6 +68,7 @@ impl SidebarItem {
             end: None,
             under: None,
             selected: false,
+            swiped: None,
             disabled: false,
             dimmed: false,
             on_activate: None,
@@ -126,6 +128,15 @@ impl SidebarItem {
     /// Whether it's the row you're on.
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
+        self
+    }
+
+    /// How far a swipe has brought its place in, or left of it on the way
+    /// out, 0 to 1: its fill is that strong, at once, so the rows either
+    /// side of a swipe fade across with the fingers. `None`, its own state,
+    /// is as [`SidebarItem::selected`] has it.
+    pub fn swiped(mut self, part: Option<f32>) -> Self {
+        self.swiped = part.map(|part| part.clamp(0., 1.));
         self
     }
 
@@ -399,6 +410,7 @@ fn row(
         end,
         under,
         selected,
+        swiped,
         disabled,
         dimmed,
         on_activate,
@@ -407,6 +419,9 @@ fn row(
     let count_id = id.to_string();
     let ink = if dimmed { style.muted } else { style.text };
     let fill_id = format!("sidebar-row-{id:?}");
+    // A dimmed row's words and icon brighten with its fill.
+    let bright = if disabled { ink } else { style.text };
+    let inked = |child: Div| crate::press::ink(fill_id.clone(), ink, bright, child);
     let mut row = div()
         .id(id)
         .role(skaera::Role::ListItem)
@@ -429,36 +444,45 @@ fn row(
         .text_size(text::BODY.px())
         .font_weight(FontWeight::MEDIUM)
         .text_color(ink)
-        .when(dimmed && !disabled, |row| {
-            let text = style.text;
-            row.hover(move |row| row.text_color(text))
-        })
         // Filled when it's the row you're on, lit under the pointer: a
-        // choice made or unmade fades, with no spring and no slide.
-        .child(press_fill(
-            fill_id,
-            Fill {
-                rest: if selected {
-                    style.selected
-                } else {
-                    style.fill.opacity(0.)
+        // choice made or unmade fades, with no spring and no slide. Part way
+        // through a swipe it's as far as the swipe is, with no fade to lag
+        // behind it.
+        .children(swiped.map(|part| {
+            let selector = format!("{count_id}-swiped");
+            div()
+                .debug_selector(move || selector)
+                .absolute()
+                .inset_0()
+                .rounded(px(crate::style::radius::ROW))
+                .bg(style.selected.opacity(part))
+        }))
+        .children(swiped.is_none().then(|| {
+            press_fill(
+                fill_id.clone(),
+                Fill {
+                    rest: if selected {
+                        style.selected
+                    } else {
+                        style.fill.opacity(0.)
+                    },
+                    hover: if disabled {
+                        style.fill.opacity(0.)
+                    } else if selected {
+                        style.selected
+                    } else {
+                        style.fill
+                    },
+                    pressed: if disabled {
+                        style.fill.opacity(0.)
+                    } else {
+                        style.window_button_hover
+                    },
+                    radius: crate::style::radius::ROW,
+                    spring: false,
                 },
-                hover: if disabled {
-                    style.fill.opacity(0.)
-                } else if selected {
-                    style.selected
-                } else {
-                    style.fill
-                },
-                pressed: if disabled {
-                    style.fill.opacity(0.)
-                } else {
-                    style.window_button_hover
-                },
-                radius: crate::style::radius::ROW,
-                spring: false,
-            },
-        ))
+            )
+        }))
         .children(under.map(|under| div().absolute().inset_0().child(under)))
         .children(symbol.map(|name| {
             // A dimmed row's icon takes its text's colour, brightening with
@@ -468,13 +492,13 @@ fn row(
                 .relative()
                 .mx(px((ICON - edge) / 2.))
                 .debug_selector(|| format!("{count_id}-icon"));
-            if dimmed {
+            inked(if dimmed {
                 icon
             } else {
                 icon.text_color(style.muted)
-            }
+            })
         }))
-        .child(div().relative().flex_1().min_w_0().truncate().child(title))
+        .child(inked(div().relative().flex_1().min_w_0().truncate().child(title)))
         .children(suffix.map(|suffix| {
             div()
                 .relative()

@@ -24,7 +24,8 @@ use crate::motion;
 use crate::style::{Style, text};
 use skaera::prelude::*;
 use skaera::{
-    AnyElement, App, BoxShadow, Div, FontWeight, Pixels, SharedString, Window, div, point, px,
+    AnyElement, App, BoxShadow, Div, FontWeight, Pixels, SharedString, Window, canvas, div, point,
+    px,
 };
 use std::time::{Duration, Instant};
 
@@ -65,6 +66,54 @@ pub fn drop_highlight_at(strength: f32, radius: f32, style: &Style) -> Div {
         .bg(style.accent.opacity(0.18 * strength))
         .border(px(1.5))
         .border_color(style.accent.opacity(strength))
+}
+
+/// [`drop_highlight`] while a `T` is dragged over its (relative) parent,
+/// fading in and out, for a target that takes it with `on_drop`.
+pub fn drop_glow<T: 'static>(
+    id: impl Into<SharedString>,
+    radius: f32,
+    style: &Style,
+) -> impl IntoElement {
+    let (id, accent) = (id.into(), style.accent);
+    canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, skaera::HitboxBehavior::Normal),
+        move |bounds, hitbox, window, cx| {
+            let over = cx.is_dragging::<T>() && hitbox.is_hovered(window);
+            let animate = motion::animate(cx);
+            let (t, moving) = window.with_global_id(id.into(), |id, window| {
+                window.with_element_state(id, |track: Option<motion::Track>, _| {
+                    let mut track = track.unwrap_or_else(|| {
+                        motion::Track::new(motion::HOVER_IN, motion::HOVER_OUT, 0.)
+                    });
+                    track.set(over, animate);
+                    (track.sample(), track)
+                })
+            });
+            if moving {
+                motion::next_frame(window);
+            }
+            window.on_mouse_event(move |_: &skaera::MouseMoveEvent, phase, window, cx| {
+                let now = cx.is_dragging::<T>() && hitbox.is_hovered(window);
+                if phase.bubble() && now != over {
+                    window.refresh();
+                }
+            });
+            if t > 0. {
+                let strength = motion::ease_out(t);
+                window.paint_quad(skaera::quad(
+                    bounds,
+                    px(radius),
+                    accent.opacity(0.18 * strength),
+                    px(1.5),
+                    accent.opacity(strength),
+                    skaera::BorderStyle::default(),
+                ));
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
 }
 
 /// The pill naming how many items go with a drag: "3", past 999 "999+".

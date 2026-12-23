@@ -1213,15 +1213,17 @@ impl AboutDialog {
             stack = stack
                 // What hides the page under it, and its shadow there.
                 .when(moving && !style.blurred, |stack| {
-                    stack.child(page_edge(depth, style)).child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .bottom_0()
-                            .right_0()
-                            .left(relative(1. - depth))
-                            .bg(style.main),
-                    )
+                    stack
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .bottom_0()
+                                .right_0()
+                                .left(relative(1. - depth))
+                                .bg(style.main),
+                        )
+                        .child(page_edge(depth, style))
                 })
                 .child(crate::pixels::snapped(
                     layer(1. - depth, over)

@@ -255,6 +255,7 @@ fn section(
             .unwrap_or(0);
         let row_id = SharedString::from(format!("{id}-{index}-{place}"));
         let selector = row_id.clone();
+        let fill_id = format!("{row_id}-fill");
         let mut keys = div().flex_none().flex().items_center().gap(px(space::XS));
         for (n, accelerator) in item.accelerators.iter().enumerate() {
             if n > 0 {
@@ -285,7 +286,8 @@ fn section(
             .text_size(text::BODY.px())
             .line_height(text::BODY.line_px())
             // The row under the pointer fills in place.
-            .hover(|row| row.bg(style.fill))
+            .relative()
+            .child(crate::press::hover_fill(fill_id, style.fill, radius::SURFACE))
             .child(
                 div()
                     .min_w_0()

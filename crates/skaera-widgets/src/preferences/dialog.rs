@@ -15,6 +15,7 @@ use crate::focus::Ring;
 use crate::icons::icon;
 use crate::motion::Phase;
 use crate::press::{Fill, press_fill};
+use crate::slide::Slide;
 use crate::style::{Style, radius, size, space, text};
 use crate::window::{DIALOG_CLOSE_INSET, Look, close_button};
 use skaera::prelude::*;
@@ -286,6 +287,7 @@ impl PreferencesDialog {
     fn entries(
         &self,
         tab: bool,
+        slide: &Slide,
         style: &Style,
         mut wrap: impl FnMut(usize, Stateful<Div>) -> Stateful<Div>,
     ) -> Vec<Stateful<Div>> {
@@ -306,23 +308,29 @@ impl PreferencesDialog {
                 let chosen = index == self.shown;
                 let selector = page.id.clone();
                 // The shown page filled, fading as it's chosen; others lit
-                // under the pointer. It fills where it is, never sliding.
+                // under the pointer. It fills where it is; only the tabs'
+                // slides, as every tab's does.
                 let fill = Fill {
                     rest: if chosen {
                         style.selected
                     } else {
                         style.selected.opacity(0.)
                     },
-                    hover: if chosen {
-                        style.selected
-                    } else {
-                        style.selected.opacity(0.55)
-                    },
-                    pressed: style.selected,
+                    hover: if chosen { style.selected } else { style.fill },
+                    pressed: style.pressed(),
                     radius: corners,
                     spring: false,
                 };
-                let ink = if chosen || !tab { style.text } else { style.muted };
+                let fill_id = format!("{}-fill", page.id);
+                let inked = |child: Div| {
+                    if tab {
+                        slide
+                            .ink(index, fill_id.clone(), style.muted, style.text, child)
+                            .into_any_element()
+                    } else {
+                        child.text_color(style.text).into_any_element()
+                    }
+                };
                 let mut entry = div()
                     .id(page.id.clone())
                     .debug_selector(move || selector.to_string())
@@ -335,8 +343,19 @@ impl PreferencesDialog {
                     .flex()
                     .items_center()
                     .rounded(px(corners))
-                    .child(press_fill(format!("{}-fill", page.id), fill))
-                    .child(icon(page.icon.clone(), if tab { 16. } else { 18. }).text_color(ink));
+                    .map(|entry| match tab {
+                        true => entry.child(slide.place(index)).child(slide.item(
+                            index,
+                            fill_id.clone(),
+                            style.fill,
+                            style.pressed(),
+                            corners,
+                        )),
+                        false => entry.child(press_fill(fill_id.clone(), fill)),
+                    })
+                    .child(inked(
+                        icon(page.icon.clone(), if tab { 16. } else { 18. }).relative(),
+                    ));
                 entry = if tab {
                     entry
                         .flex_1()
@@ -347,8 +366,7 @@ impl PreferencesDialog {
                         .gap(px(3.))
                         .text_size(text::CAPTION.px())
                         .line_height(text::CAPTION.line_px())
-                        .text_color(ink)
-                        .child(
+                        .child(inked(
                             div()
                                 .relative()
                                 .max_w_full()
@@ -356,7 +374,7 @@ impl PreferencesDialog {
                                 .text_ellipsis()
                                 .whitespace_nowrap()
                                 .child(page.title.clone()),
-                        )
+                        ))
                 } else {
                     entry
                         .h(px(size::control_height(touch)))
@@ -442,7 +460,8 @@ impl PreferencesDialog {
             .get(self.shown)
             .map(|page| page.title.clone())
             .unwrap_or_default();
-        let mut entries = self.entries(self.sheet, style, wrap);
+        let slide = Slide::new(self.pages.len(), self.shown);
+        let mut entries = self.entries(self.sheet, &slide, style, wrap);
         // The page's header as every header: its title centred, the same
         // room each side (the close button's), and the standard shadow
         // over the page once it's scrolled under it (`ToolbarView`).
@@ -485,6 +504,13 @@ impl PreferencesDialog {
                     .flex()
                     .items_center()
                     .gap(px(2.))
+                    .relative()
+                    .child(slide.fill(
+                        format!("{id}-slide"),
+                        style.selected,
+                        radius::SURFACE - BAR_INSET,
+                        style.rim,
+                    ))
                     .children(std::mem::take(&mut entries)),
             );
         }

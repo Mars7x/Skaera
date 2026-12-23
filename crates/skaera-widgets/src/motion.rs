@@ -656,6 +656,9 @@ pub struct Layer {
     inert: bool,
 }
 
+/// How much smaller a pressed picture is drawn ([`Layer::sink`]).
+pub const SINK: f32 = 0.035;
+
 /// [`Layer`] around `child`, at rest until told otherwise.
 pub fn layer(child: impl IntoElement) -> Layer {
     Layer {
@@ -685,6 +688,13 @@ impl Layer {
     /// layout and pointer area stay at full size.
     pub fn grow(mut self, eased: f32) -> Self {
         self.scale = GROW_FROM + (1. - GROW_FROM) * eased;
+        self
+    }
+
+    /// A picture pressed in, `eased` of the way to [`SINK`]: drawn a little
+    /// smaller about its centre, never past it.
+    pub fn sink(mut self, eased: f32) -> Self {
+        self.scale = 1. - SINK * eased;
         self
     }
 
@@ -978,7 +988,19 @@ pub fn reveal(id: impl Into<ElementId>, shown: bool, child: impl IntoElement) ->
     Reveal {
         id: id.into(),
         shown,
+        rises: true,
+        reachable: false,
         child: child.into_any_element(),
+    }
+}
+
+/// [`reveal`] without the rise, for a highlight that comes and goes in
+/// place: a tick, a ring round what's chosen, a drop's line. One shown as
+/// it's first drawn simply is.
+pub fn reveal_still(id: impl Into<ElementId>, shown: bool, child: impl IntoElement) -> Reveal {
+    Reveal {
+        rises: false,
+        ..reveal(id, shown, child)
     }
 }
 
@@ -986,7 +1008,19 @@ pub fn reveal(id: impl Into<ElementId>, shown: bool, child: impl IntoElement) ->
 pub struct Reveal {
     id: ElementId,
     shown: bool,
+    rises: bool,
+    /// Whether the keyboard and pointer reach it while it's gone.
+    reachable: bool,
     child: AnyElement,
+}
+
+impl Reveal {
+    /// Still there for the pointer and the keyboard while it's out of
+    /// sight: a button that shows as either comes to it.
+    pub fn reachable(mut self) -> Self {
+        self.reachable = true;
+        self
+    }
 }
 
 impl IntoElement for Reveal {
@@ -1024,9 +1058,10 @@ impl Element for Reveal {
         cx: &mut App,
     ) -> Option<f32> {
         let (shown, animate) = (self.shown, animate(cx));
+        let first = if shown && !self.rises { 1. } else { 0. };
         let (t, moving) =
             window.with_element_state(id.expect("it has an id"), |state: Option<Track>, _| {
-                let mut track = state.unwrap_or_else(|| Track::new(HOVER_IN, HOVER_OUT, 0.));
+                let mut track = state.unwrap_or_else(|| Track::new(HOVER_IN, HOVER_OUT, first));
                 track.set(shown, animate);
                 (track.sample(), track)
             });
@@ -1034,10 +1069,11 @@ impl Element for Reveal {
             next_frame(window);
         }
         let eased = ease_out(t);
-        if eased <= 0. {
+        if eased <= 0. && !self.reachable {
             return Some(0.);
         }
-        let offset = Point::new(px(0.), px(RISE * (1. - eased)));
+        let rise = if self.rises { RISE } else { 0. };
+        let offset = Point::new(px(0.), px(rise * (1. - eased)));
         let faded = (eased < 1.).then_some(eased);
         let child = &mut self.child;
         window.with_element_offset(offset, |window| {
@@ -1055,7 +1091,7 @@ impl Element for Reveal {
         window: &mut Window,
         cx: &mut App,
     ) {
-        if *faded == Some(0.) {
+        if *faded == Some(0.) && !self.reachable {
             return;
         }
         let child = &mut self.child;
