@@ -1227,6 +1227,19 @@ pub struct Backdrop {
     /// The element's opacity: the blurred copy fades into the unblurred
     /// backdrop as it falls.
     pub opacity: f32,
+    /// How much the blurred copy varies from pixel to pixel, in 8-bit levels,
+    /// so its soft gradients don't show their steps ([`Backdrop::dither_under`]).
+    pub dither: f32,
+}
+
+impl Backdrop {
+    /// The noise that comes to one 8-bit level once a tint `alpha` opaque is
+    /// painted over it. The tint shrinks the noise as it does the blur, and
+    /// rounds to 8 bits again: a single level beneath it left most of each
+    /// step with none, and the steps showed as bands.
+    pub fn dither_under(alpha: f32) -> f32 {
+        (1. - alpha.clamp(0., 1.)).recip().min(8.)
+    }
 }
 
 impl From<Backdrop> for Primitive {
@@ -1461,7 +1474,19 @@ mod tests {
             content_mask: mask(),
             corner_radii: Corners::default(),
             opacity: 1.,
+            dither: 1.,
         }
+    }
+
+    #[test]
+    fn a_tint_leaves_one_level_of_noise() {
+        assert_eq!(Backdrop::dither_under(0.), 1.);
+        for alpha in [0.5, 0.58, 0.78] {
+            let left = Backdrop::dither_under(alpha) * (1. - alpha);
+            assert!((left - 1.).abs() < 0.001, "{left} at {alpha}");
+        }
+        // Nothing shows through a solid one.
+        assert!(Backdrop::dither_under(1.).is_finite());
     }
 
     fn kinds(scene: &Scene) -> Vec<(&'static str, usize)> {

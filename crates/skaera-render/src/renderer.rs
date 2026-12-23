@@ -1332,7 +1332,7 @@ impl BladeRenderer {
                     atlas_origin: [to.x as f32, to.y as f32],
                     region_size: [to.w as f32, to.h as f32],
                     opacity: backdrop.opacity,
-                    pad: 0,
+                    dither: backdrop.dither,
                 }
             })
             .collect();

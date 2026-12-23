@@ -410,7 +410,7 @@ pub(crate) enum PendingActivation {
 #[derive(Clone)]
 pub struct WaylandClientStatePtr(Weak<RefCell<WaylandClientState>>);
 
-/// Accepts the offer or declines it where the pointer is. Aera's own drag
+/// Accepts the offer or declines it where the pointer is. Jellyfiche's own drag
 /// settles on a move, keeping the plain cursor (the app decides whether it
 /// moves or copies); a drag from another application stays a copy. Only the
 /// app's own drag is ever declined: the compositor then counts a drop there
@@ -490,7 +490,7 @@ impl WaylandClientStatePtr {
         source.offer("application/vnd.portal.filetransfer".into());
         source.offer("text/plain;charset=utf-8".into());
         source.offer("text/plain".into());
-        // Move as well as copy, so a drop on Aera itself can settle on a
+        // Move as well as copy, so a drop on Jellyfiche itself can settle on a
         // move: GNOME shows its copy cursor, with a plus, for a copy.
         source.set_actions(DndAction::Copy | DndAction::Move);
         let icon_offset = image.as_ref().map_or((0, 0), |image| {
@@ -1096,7 +1096,7 @@ impl LinuxClient for WaylandClient {
             parent,
             // A popup a finger opened takes no grab. Mutter 51 crashes
             // granting one for a touch (an assertion in its grab code), and
-            // Aera closes its menus on presses in its own window anyway.
+            // Jellyfiche closes its menus on presses in its own window anyway.
             (!state.touch_pressed).then_some(popup_serial),
         )?;
         state.windows.insert(surface_id, window.0.clone());

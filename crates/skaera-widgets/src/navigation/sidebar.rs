@@ -46,6 +46,7 @@ pub struct SidebarItem {
     suffix: Option<SharedString>,
     count: Option<usize>,
     end: Option<AnyElement>,
+    under: Option<AnyElement>,
     selected: bool,
     disabled: bool,
     dimmed: bool,
@@ -64,6 +65,7 @@ impl SidebarItem {
             suffix: None,
             count: None,
             end: None,
+            under: None,
             selected: false,
             disabled: false,
             dimmed: false,
@@ -109,6 +111,15 @@ impl SidebarItem {
     /// Something of the app's at its end, after any suffix and count.
     pub fn end(mut self, end: impl IntoElement) -> Self {
         self.end = Some(end.into_any_element());
+        self
+    }
+
+    /// Something of the app's under its icon and title, over its fill, to
+    /// fill the row: what says a drag over it would be taken
+    /// ([`crate::collections::spring_fill`]). As a child added to the built
+    /// row it would be drawn over them.
+    pub fn under(mut self, under: impl IntoElement) -> Self {
+        self.under = Some(under.into_any_element());
         self
     }
 
@@ -386,6 +397,7 @@ fn row(
         suffix,
         count: waiting,
         end,
+        under,
         selected,
         disabled,
         dimmed,
@@ -447,6 +459,7 @@ fn row(
                 spring: false,
             },
         ))
+        .children(under.map(|under| div().absolute().inset_0().child(under)))
         .children(symbol.map(|name| {
             // A dimmed row's icon takes its text's colour, brightening with
             // it under the pointer.

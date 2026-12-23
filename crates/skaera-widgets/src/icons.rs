@@ -221,7 +221,7 @@ mod tests {
     }
 
     /// One weight for the whole set, so a toolbar, a sidebar and a menu read
-    /// alike. Moved here from Aera with its icons.
+    /// alike. Moved here from Jellyfiche with its icons.
     #[test]
     fn every_icon_has_one_stroke_weight() {
         let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/icons");

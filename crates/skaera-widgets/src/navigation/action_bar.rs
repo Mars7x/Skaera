@@ -1,4 +1,4 @@
-//! A bar of actions on what's chosen: Aera's Copy, Cut and Trash for the files
+//! A bar of actions on what's chosen: Jellyfiche's Copy, Cut and Trash for the files
 //! picked in selection mode. In Skaera's look it floats: a frosted pill with a
 //! soft shadow, the content showing through it, near the window's foot; solid
 //! with blur turned off (`style::allow_blur`). Its buttons are built in

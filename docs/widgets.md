@@ -250,6 +250,8 @@ Sidebar::new("places")
 
 - A row can have a note (`suffix`), a count (`count`) or something else at its
   end (`end`). `logo` draws a service's logo larger than an icon.
+- `under` goes behind the icon and title: the fill that says a drag would be
+  taken, for example.
 - `dimmed` is for a place that isn't open, such as a drive that isn't mounted.
 - `footer_section` keeps a section at the foot, and `footer` puts something
   above it.
@@ -651,6 +653,8 @@ Menu::new()
 - `shortcut` only shows the keys. The app's key bindings make them work.
 - `submenu` opens another menu in the same place, with a Back row at its top.
 - `on_activate` runs once the menu has closed.
+- A `PopoverMenu` is frosted, and its separators take on the colour beneath. It
+  is solid with `style::allow_blur(false)`, in high contrast and as a popup.
 - Draw a `PopoverMenu` in every frame, open or not, so that it can fade out.
   `anchor` opens it from a widget, `at` from a point.
 - `open_popup` opens it as a window of its own, which can reach past the app's
@@ -783,11 +787,11 @@ Credits.
 ```rust
 AboutDialog::new("about")
     .icon("app.svg")
-    .name("Aera")
+    .name("Jellyfiche")
     .version(env!("CARGO_PKG_VERSION"))
     .tagline("A file browser for Linux")
     .release_notes(about::recent_changes(include_str!("../CHANGELOG.md"), 8, 1))
-    .system_details(about::system_details("Aera 1.0", window, cx))
+    .system_details(about::system_details("Jellyfiche 1.0", window, cx))
     .credits(credits)
     .on_close(close)
 ```

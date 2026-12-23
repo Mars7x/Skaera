@@ -1,6 +1,6 @@
 //! A benchmark: what a frame costs while scrolling, in a library of 600
 //! game covers that scrolls as a page (as Skiff's) and a folder of 50,000
-//! files in a list (as Aera's).
+//! files in a list (as Jellyfiche's).
 //!
 //! Each view scrolls a mouse-wheel notch (40 points) a frame from the top,
 //! to the bottom or for 600 frames, whichever comes first, then the window

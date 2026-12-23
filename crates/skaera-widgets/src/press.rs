@@ -6,10 +6,10 @@
 //! move while the label stays put (Skaera can't scale an element and its
 //! text).
 //!
-//! The press follows Aera's press spring (`aera-core`'s `item_press`): the
+//! The press follows Jellyfiche's press spring (`jellyfiche-core`'s `item_press`): the
 //! fill presses in, critically damped, and holds while the button is down;
 //! every click holds at least 70 ms, so a quick one shows too. Let go, it
-//! springs back past its size a little and settles, where Aera's file tiles
+//! springs back past its size a little and settles, where Jellyfiche's file tiles
 //! settle without one: a button is a solid shape, with no picture to wobble.
 
 use crate::motion::{self, ColourFade};
@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 
 /// How far a press shrinks the fill.
 const DEPTH: f32 = 0.06;
-/// How fast it presses in: critically damped, as Aera's.
+/// How fast it presses in: critically damped, as Jellyfiche's.
 const PRESS_RATE: f32 = 65.;
 /// Every click presses in for at least this long before springing back.
 const MIN_PRESS: f32 = 0.07;

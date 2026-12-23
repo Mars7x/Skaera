@@ -255,15 +255,15 @@ fn a_page_slides_in_over_the_first_and_away_again(cx: &mut TestAppContext) {
     motion::advance(std::time::Duration::from_millis(60));
     window.update(|window, _| window.refresh());
     window.run_until_parked();
-    // Partway: the page comes in from the right, the first drifting left.
+    // Partway: the page comes in from the right, the first staying where it is.
     let coming = window.debug_bounds("about-page-Credits").unwrap();
     assert!(coming.left() > home.left());
-    assert!(window.debug_bounds("about-main").unwrap().left() < home.left());
+    assert_eq!(window.debug_bounds("about-main").unwrap().left(), home.left());
     // Its close button comes with it; the first page keeps its own.
     let close = window.debug_bounds("about-close").unwrap();
     let apart = (close.left() - at_rest.left()) - (coming.left() - home.left());
     assert!(apart.abs() < skaera::px(1.), "{apart:?} apart");
-    assert!(window.debug_bounds("about-close-under").unwrap().left() < at_rest.left());
+    assert_eq!(window.debug_bounds("about-close-under"), Some(at_rest));
     motion::advance(std::time::Duration::from_millis(700));
     window.update(|window, _| window.refresh());
     window.run_until_parked();
@@ -354,7 +354,7 @@ fn fingers_take_a_page_away_and_bring_it_back(cx: &mut TestAppContext) {
     let moved = window.debug_bounds("about-page-Credits").unwrap().left() - page.left();
     assert!(moved > skaera::px(150.), "moved {moved:?}");
     assert_eq!(window.debug_bounds("about-back").unwrap().left() - back.left(), moved);
-    assert!(window.debug_bounds("about-main").unwrap().left() < home.left());
+    assert_eq!(window.debug_bounds("about-main").unwrap().left(), home.left());
     assert_eq!(heard.borrow().pages.len(), 1);
     swipe(window, 150., 5, true);
     assert_eq!(heard.borrow().pages.last(), Some(&None));

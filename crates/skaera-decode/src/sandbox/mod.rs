@@ -150,7 +150,7 @@ fn mode() -> &'static Mode {
         if dispatched() {
             return Mode::Workers(Pool::new(limits()));
         }
-        // Tests (and Skiff's and Aera's UI tests) don't call `dispatch`;
+        // Tests (and Skiff's and Jellyfiche's UI tests) don't call `dispatch`;
         // in a debug build an app that doesn't is told so by
         // `skaera::Application::new`.
         if cfg!(any(test, debug_assertions)) {

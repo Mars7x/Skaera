@@ -1,5 +1,5 @@
 //! What a frame costs: allocations and time for each of a few views like
-//! Skiff's and Aera's, redrawn as they are and scrolled, on the test
+//! Skiff's and Jellyfiche's, redrawn as they are and scrolled, on the test
 //! platform (no GPU, and text measured without shaping). The allocation
 //! counts are exact and the same on every run, so each view has a budget a
 //! change that makes frames allocate more trips; the times are printed
@@ -208,7 +208,7 @@ impl Render for Library {
     }
 }
 
-/// A folder of 50,000 files in a list, as Aera's.
+/// A folder of 50,000 files in a list, as Jellyfiche's.
 struct Files {
     names: Rc<Vec<SharedString>>,
     scroll: UniformListScrollHandle,

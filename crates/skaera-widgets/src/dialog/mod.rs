@@ -11,7 +11,7 @@
 //! answers stacked. Escape or a press on the scrim closes it
 //! ([`Dialog::on_close`]).
 //!
-//! One surface rule, as for menus and popovers: solid, and frosted only over
+//! One surface rule, as for popovers: solid, and frosted only over
 //! a view that already blurs what's behind it, which the palette says
 //! ([`Style::blurred`], set by [`Style::over_blur`]). There's no per-dialog
 //! switch; [`content_palette`] is the palette for what an app puts in one.
@@ -63,7 +63,7 @@ pub const DIALOG_CONTEXT: &str = "DialogCard";
 
 /// An alert's width, and a dialog's unless it's given one, in points.
 pub const WIDTH: f32 = 420.;
-/// The room inside a dialog's edge, in points: Aera's, on the spacing
+/// The room inside a dialog's edge, in points: Jellyfiche's, on the spacing
 /// scale ([`space::XL`]).
 pub const PADDING: f32 = space::XL;
 /// How far a dialog keeps from the window's edges.
@@ -244,7 +244,7 @@ pub fn sheet_backing(
                 });
             }
             if frosted {
-                window.paint_backdrop_blur(visible, corners, px(48.));
+                window.paint_backdrop_blur(visible, corners, px(48.), DIALOG_GLASS_TINT);
             }
             let mut backing = skaera::fill(
                 visible,

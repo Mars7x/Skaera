@@ -1433,7 +1433,7 @@ where
 
 
 // With the Wayland protocol spoken in Rust there are no libwayland
-// pointers to give; nothing in Aera asks for them.
+// pointers to give; nothing in Jellyfiche asks for them.
 impl raw_window_handle::HasWindowHandle for WaylandWindow {
     fn window_handle(
         &self,

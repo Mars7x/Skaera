@@ -1708,7 +1708,7 @@ struct BackdropInstance {
     atlas_origin: vec2<f32>,
     region_size: vec2<f32>,
     opacity: f32,
-    pad: u32,
+    dither: f32,
 }
 var<storage, read> b_backdrops: array<BackdropInstance>;
 
@@ -1768,10 +1768,14 @@ fn fs_backdrop(input: BackdropVarying) -> @location(0) vec4<f32> {
     let blurred = textureSampleLevel(t_blur, s_blur, position / backdrop_params.texture_size, 0.0);
 
     // The blur is worked in half floats; writing it to the 8-bit frame
-    // rounds a soft gradient into bands, which half a level of noise a pixel
-    // dithers away. HDR's target is half floats too, and needs none.
-    let noise = pixel_noise(input.position.xy);
-    let dither = select((noise - 0.5) / 255.0, 0.0, globals.hdr_output != 0u);
+    // rounds a soft gradient into bands, which a level of noise from pixel to
+    // pixel dithers away: a level once the tint over it has shrunk it (the
+    // backdrop's `dither` allows for that). It goes no further than black and
+    // white, which stay clean. HDR's target is half floats too, and needs none.
+    let noise = pixel_noise(input.position.xy) - 0.5;
+    let room = 2.0 * min(blurred.rgb, max(vec3<f32>(1.0) - blurred.rgb, vec3<f32>(0.0)));
+    let amount = min(vec3<f32>(backdrop.dither / 255.0), room);
+    let dither = select(noise * amount, vec3<f32>(0.0), globals.hdr_output != 0u);
     let dithered = vec4<f32>(blurred.rgb + dither, blurred.a);
 
     return mix(original, dithered, coverage);

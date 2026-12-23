@@ -11,7 +11,7 @@
 //! [`CAP`] pixels wait per axis: a fast burst of notches moves the excess at
 //! once rather than queueing a long flight.
 //!
-//! Ported from Aera's `scrolling.rs`.
+//! Ported from Jellyfiche's `scrolling.rs`.
 //!
 //! **Kinetic scrolling.** A touchpad's fingers lifting mid-swipe (the
 //! platform's scroll event with [`crate::TouchPhase::Ended`]) carry the

@@ -400,7 +400,7 @@ fn a_collapsed_split_view_slides_the_content_in(cx: &mut TestAppContext) {
     let page = window.debug_bounds("split-coming").unwrap();
     let leaving = window.debug_bounds("split-leaving").unwrap();
     assert!(page.left() > px(0.) && page.left() < px(380.), "{page:?}");
-    assert!(leaving.left() < px(0.), "{leaving:?}");
+    assert_eq!(leaving.left(), px(0.));
     crate::motion::advance(std::time::Duration::from_secs_f32(crate::motion::PAGE));
     window.update(|window, _| window.refresh());
     window.run_until_parked();
@@ -484,7 +484,7 @@ impl Render for Following {
 }
 
 /// The page forward comes in with the fingers over the one shown, which
-/// drifts; past half way it's gone to, and is where it was drawn.
+/// stays; past half way it's gone to, and is where it was drawn.
 #[skaera::test]
 fn a_swipe_forward_brings_its_page_with_the_fingers(cx: &mut TestAppContext) {
     let (view, window) = open(cx, 600., |_, _| Following {
@@ -506,7 +506,7 @@ fn a_swipe_forward_brings_its_page_with_the_fingers(cx: &mut TestAppContext) {
         let over = window.debug_bounds("nav-over").unwrap();
         assert_eq!((over.left(), over.size.width), (px(600. + swiped), px(600.)));
         let page = window.debug_bounds("nav-page").unwrap();
-        assert!(page.left() < px(0.) && page.left() > px(swiped), "{page:?}");
+        assert_eq!(page.left(), px(0.));
         assert!((f32::from(page.size.width) - 600.).abs() < 1., "{page:?}");
         crate::motion::advance(std::time::Duration::from_millis(300));
         moved(window, 0., skaera::TouchPhase::Ended);
