@@ -76,6 +76,7 @@ repository is now `Mars7x/Skaera`, with a capital S.
 - **Scroll bars** keep clear of the window's rounded corners, and stay 4
   points from the edge when they widen.
 - **The main menu's icon** (`open-menu`) is three thicker, square bars.
+- **Icons in buttons** are 16 points, as they are everywhere else, not 18.
 - **Pictures:** `fade_after` says how long one has to take to load for
   `fade_in` to fade it in. With none, every picture that wasn't there at
   first fades in, for a page full of them.

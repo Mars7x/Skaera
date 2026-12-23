@@ -662,7 +662,8 @@ and always have buttons that do what a swipe does.
 - Bars that stand alone (a list's rows, a plus) are filled shapes with
   square ends, their edges on whole and half points. The menu's bars are 2
   points thick.
-- Icons at rest are `muted`.
+- Draw it at 16 points, in a button as in a row, so every icon's lines are
+  as thick and as sharp. Only a large round button's is 18. Icons at rest are `muted`.
 - A logo keeps its own shape and is drawn at 20 points, not 16
   (`SidebarItem::logo`).
 - An icon-only control always has a label for screen readers and a

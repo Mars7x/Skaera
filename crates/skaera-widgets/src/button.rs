@@ -96,12 +96,10 @@ impl ButtonSize {
         }
     }
 
-    /// How large its icon is drawn.
+    /// How large its icon is drawn: as they are everywhere, so their lines
+    /// are as thick.
     pub fn icon_size(self) -> f32 {
-        match self {
-            ButtonSize::Icon => 18.,
-            _ => 16.,
-        }
+        16.
     }
 
     /// Whether a press springs the fill: the large and medium buttons. The
