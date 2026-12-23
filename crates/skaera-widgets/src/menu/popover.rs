@@ -1,4 +1,4 @@
-//! A card opened from a widget: Skiff's account card, a settings popover. It
+//! A card opened from a widget: Cubby's account card, a settings popover. It
 //! drops just below what it opens from, with no arrow, on a solid surface a
 //! step above the page (frosted only over a view that already blurs,
 //! [`Style::blurred`]), and holds whatever the app puts in it, in a column.

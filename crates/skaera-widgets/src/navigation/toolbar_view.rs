@@ -5,7 +5,7 @@
 //! Content scrolled under the top bar gives it a soft shadow, and content
 //! running on below the bottom bar casts one up over it, each easing in and
 //! out with the scroll ([`ToolbarView::scroll`]). Where the view already
-//! lies on blur, such as Skiff's game page over its art, the top bar can be
+//! lies on blur, such as Cubby's game page over its art, the top bar can be
 //! frosted instead ([`ToolbarView::frosted`]): the content runs on under it
 //! and shows through, blurred.
 //!

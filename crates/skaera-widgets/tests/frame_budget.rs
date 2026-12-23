@@ -1,5 +1,5 @@
 //! What a frame costs: allocations and time for each of a few views like
-//! Skiff's and Jellyfiche's, redrawn as they are and scrolled, on the test
+//! Cubby's and Jellyfiche's, redrawn as they are and scrolled, on the test
 //! platform (no GPU, and text measured without shaping). The allocation
 //! counts are exact and the same on every run, so each view has a budget a
 //! change that makes frames allocate more trips; the times are printed
@@ -149,7 +149,7 @@ fn assert_idle<V: 'static>(
     let _ = view;
 }
 
-/// A library of game covers in a page that scrolls as a whole, as Skiff's:
+/// A library of game covers in a page that scrolls as a whole, as Cubby's:
 /// each cover lifts under the pointer.
 struct Library {
     lazy: LazyRows,

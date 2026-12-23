@@ -331,7 +331,7 @@ impl Button {
     /// How far the work it stands for has got, `0.` to `1.`, or `None`
     /// while that isn't known: the fill grows under its label from its
     /// start, gliding to each new figure over [`crate::progress::GLIDE`]
-    /// (or sweeps across, not known), as Skiff's game page shows a
+    /// (or sweeps across, not known), as Cubby's game page shows a
     /// download on its Install. The label is the app's ("Downloading
     /// 42%"), and a press still does what [`Button::on_click`] says
     /// (opening Downloads).
@@ -355,7 +355,7 @@ impl Button {
     }
 
     /// The colour the progress fill is drawn in, over the button's own
-    /// fill: the accent at 55% on a neutral or flat button (Skiff's
+    /// fill: the accent at 55% on a neutral or flat button (Cubby's
     /// chosen look, option CS), a lighter veil on the accent, a deeper red
     /// on a destructive one.
     fn progress_colour(&self, style: &Style) -> Hsla {
@@ -686,7 +686,7 @@ mod tests {
     }
 
     #[test]
-    fn sizes_are_skiffs_pills() {
+    fn sizes_are_cubbys_pills() {
         assert_eq!(ButtonSize::Large.metrics(false), (40., 28.));
         assert_eq!(ButtonSize::Medium.metrics(false), (32., 14.));
         assert_eq!(ButtonSize::Small.metrics(false), (34., 20.));

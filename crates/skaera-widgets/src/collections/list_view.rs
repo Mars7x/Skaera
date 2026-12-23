@@ -111,7 +111,7 @@ macro_rules! collection_methods {
             self
         }
 
-        /// Whether a single click opens an item (Skiff's library), rather than
+        /// Whether a single click opens an item (Cubby's library), rather than
         /// a double.
         pub fn single_click_activate(mut self, single: bool) -> Self {
             self.config.single_click = single;

@@ -146,7 +146,7 @@ was made: year, month, day.
 
 ## 0.1.0 (2026-12-16)
 
-The first release: a UI toolkit for Linux with Wayland, and the widgets Skiff
+The first release: a UI toolkit for Linux with Wayland, and the widgets Cubby
 and Jellyfiche share. It began as a fork of GPUI 0.2.2, and the changes below are
 from that version.
 

@@ -1,6 +1,6 @@
 # Design guidelines
 
-How to design an app built on Skaera, so that it fits beside Jellyfiche, Skiff, Henday
+How to design an app built on Skaera, so that it fits beside Jellyfiche, Cubby, Henday
 and Luma. The [widgets page](widgets.md) describes each widget named here.
 
 - [Principles](#principles)
@@ -41,7 +41,7 @@ with the keyboard and screen readers included. An app does not draw its own
 buttons, rows, badges, cards or header shadows.
 
 Only the app's content may be drawn by hand, such as a game's art, a picture of
-a file or a QR code. Jellyfiche and Skiff check this with
+a file or a QR code. Jellyfiche and Cubby check this with
 `scripts/check-nothing-custom.sh`. Copy the script into a new app, list what
 that app may draw itself, and run it with the tests.
 
@@ -148,7 +148,7 @@ edges, and a floating window has 18 points round it for its shadow.
 | `radius::PILL` | round | Avatars, dots and radio buttons |
 
 Buttons are rounded rectangles. The one exception is a view's main action, which
-may be a capsule (`Button::pill`), such as Skiff's Play. Use at most one in a
+may be a capsule (`Button::pill`), such as Cubby's Play. Use at most one in a
 view.
 
 ## Buttons and choices
@@ -403,7 +403,7 @@ least 4.5:1.
 - Popovers and dialogs are solid, and a step lighter than the page in the dark
   style. They hold fields and longer text.
 - Popovers and dialogs are frosted only over a view that already blurs its
-  background, such as Skiff's game page. The palette decides this
+  background, such as Cubby's game page. The palette decides this
   (`Style::over_blur`), so none has a setting of its own.
 - Lines on frosted glass are see-through, so they take on the colour beneath.
   `Style::on_glass` has them.

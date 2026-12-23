@@ -1,4 +1,4 @@
-//! Ready-made pieces for apps built on skaera-core, shared by Skiff, Jellyfiche
+//! Ready-made pieces for apps built on skaera-core, shared by Cubby, Jellyfiche
 //! and Luma so they look and move alike. Apps reach this crate as
 //! `skaera::widgets`; call [`init`] before the first window.
 //!

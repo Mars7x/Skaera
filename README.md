@@ -17,7 +17,7 @@ Skaera is written in Rust and runs on Linux with Wayland. These apps are built
 with it:
 
 - [Jellyfiche](https://github.com/Mars7x/Jellyfiche), a file manager
-- [Skiff](https://github.com/Mars7x/Skiff), a game launcher
+- [Cubby](https://github.com/Mars7x/Cubby), a game launcher
 - Henday, a calendar
 - Luma, a wallpaper player
 

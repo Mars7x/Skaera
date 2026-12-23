@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 /// How many items can be selected at once.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SelectionMode {
-    /// None: items are only activated (Skiff's library, where a cover
+    /// None: items are only activated (Cubby's library, where a cover
     /// opens its game). The keyboard still moves through them.
     None,
     /// One at a time.

@@ -284,7 +284,7 @@ pub struct Style {
     /// for the desktop's High Contrast setting.
     pub high_contrast: bool,
     /// Whether the view this palette is for already blurs what's behind
-    /// it ([`Style::over_blur`]): Skiff's game page over its art.
+    /// it ([`Style::over_blur`]): Cubby's game page over its art.
     /// Popovers and dialogs opened over it are frosted glass; everywhere else
     /// they are solid. This is the one place that rule is decided. (Menus
     /// are frosted everywhere.)
