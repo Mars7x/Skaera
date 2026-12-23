@@ -42,7 +42,7 @@ fn a_release_in_parts_is_read_part_by_part_with_wrapped_lines_joined() {
         \n\
         ### Packaging\n\
         \n\
-        - **Flatpak:** Skiff ships as `io.github.Mars7x.Skiff`, with\n  \
+        - **Flatpak:** Cubby ships as `io.github.Mars7x.Cubby`, with\n  \
           few permissions ([decision 0022](docs/0022.md)).\n\
         - **Only the Flatpak:** nothing else.\n  \
           - A nested point, left out,\n    \
@@ -58,7 +58,7 @@ fn a_release_in_parts_is_read_part_by_part_with_wrapped_lines_joined() {
             Release {
                 version: "Packaging".into(),
                 items: vec![
-                    "Flatpak: Skiff ships as io.github.Mars7x.Skiff, with few permissions (decision 0022).".into(),
+                    "Flatpak: Cubby ships as io.github.Mars7x.Cubby, with few permissions (decision 0022).".into(),
                     "Only the Flatpak: nothing else.".into(),
                 ],
             },

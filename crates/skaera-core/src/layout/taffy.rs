@@ -1023,7 +1023,7 @@ mod tests {
         assert_eq!(cx.debug_bounds("field").unwrap().size.width, px(240.));
     }
 
-    /// A split view's sidebar, as Skiff's: a pane of a set width holding a
+    /// A split view's sidebar, as Cubby's: a pane of a set width holding a
     /// page, its header over a block holding a scrolled full-size column of
     /// rows, a footer row kept at the foot by the room above it; beside the
     /// pane, the content, and after it a box while `extra`.

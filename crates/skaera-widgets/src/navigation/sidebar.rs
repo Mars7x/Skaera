@@ -6,7 +6,7 @@
 //! between rows. A row lights under the pointer and darkens as it's
 //! pressed. A disabled row is drawn faded and can't be chosen. Sections can
 //! sit at the sidebar's foot ([`Sidebar::footer_section`]), as Settings
-//! does in Skiff's, with anything the app puts just above them
+//! does in Cubby's, with anything the app puts just above them
 //! ([`Sidebar::footer`]).
 //!
 //! Screen readers hear a navigation landmark (named by its `label`) holding

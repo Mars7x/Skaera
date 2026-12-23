@@ -5,7 +5,7 @@
 //!
 //! Windowing comes two ways. A view that scrolls itself is a core
 //! `uniform_list`, every row the same height, built only for the rows in
-//! view. A view in a page that scrolls as a whole (Skiff's library under
+//! view. A view in a page that scrolls as a whole (Cubby's library under
 //! its header) builds its rows through [`LazyRows`], given the page's
 //! scroll. Either way the pictures of items not built aren't asked for, so
 //! the image loader never decodes them, and those scrolled away are
@@ -86,7 +86,7 @@ impl GridLayout {
 
     /// As many items `width` × `height` as fit across `room` with at least
     /// `min_gap` between them, the room to spare shared between the gaps,
-    /// so the grid meets its padding on both sides (Skiff's library).
+    /// so the grid meets its padding on both sides (Cubby's library).
     pub fn spread_gaps(room: f32, width: f32, height: f32, min_gap: f32, row_gap: f32) -> Self {
         let columns = ((room + min_gap) / (width + min_gap)).floor().max(1.) as usize;
         let column_gap = if columns > 1 {

@@ -19,7 +19,7 @@
 //! in: 400 times a name, 60 to 85 ms a frame, so a friends list stuttered
 //! every few rows as it scrolled.
 //!
-//! From Skiff's `lazy.rs`.
+//! From Cubby's `lazy.rs`.
 
 use skaera::{
     AnyElement, App, AvailableSpace, Bounds, Element, ElementId, GlobalElementId, IntoElement,

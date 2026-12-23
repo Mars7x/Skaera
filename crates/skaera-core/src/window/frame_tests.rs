@@ -269,7 +269,7 @@ fn a_prepaint_undone_leaves_no_a11y_nodes(cx: &mut TestAppContext) {
 skaera::actions!(frame_tests, [CloseWindow]);
 
 /// A window whose own shortcut sits on its outermost element, with a button
-/// inside that goes away when pressed, as Skiff's Play turns into Stop.
+/// inside that goes away when pressed, as Cubby's Play turns into Stop.
 struct Shortcuts {
     root: FocusHandle,
     button: FocusHandle,

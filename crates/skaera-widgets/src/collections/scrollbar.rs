@@ -9,10 +9,10 @@
 //! shows when everything fits. With animations off, it comes, widens and goes
 //! at once.
 //!
-//! Merged from Skiff's `scrollbar.rs` and Jellyfiche's `scrollbar.rs` and
+//! Merged from Cubby's `scrollbar.rs` and Jellyfiche's `scrollbar.rs` and
 //! `SmoothScroll::scrollbar`. What it scrolls is anything [`Scrolled`]:
 //! a Skaera scroll area (a [`ScrollHandle`]), or something scrolled
-//! elsewhere that reports where it is (Skiff's store page, scrolled in
+//! elsewhere that reports where it is (Cubby's store page, scrolled in
 //! Chromium), whose thumb glides to each report.
 //!
 //! The scrollbar is drawn, not spoken: screen readers scroll the area
@@ -150,7 +150,7 @@ pub trait Scrolled: Clone + 'static {
     /// Scrolls it there at once.
     fn set_offset(&self, offset: f32);
     /// Whether its offset comes in reports, late and sometimes in steps
-    /// (Skiff's store page, scrolled in Chromium): the thumb glides to
+    /// (Cubby's store page, scrolled in Chromium): the thumb glides to
     /// each.
     fn reported(&self) -> bool {
         false

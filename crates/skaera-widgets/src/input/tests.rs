@@ -403,7 +403,7 @@ fn entry_rows_name_their_fields_and_the_password_row_has_an_eye(cx: &mut TestApp
 
 // SearchEntry and SearchBar.
 
-/// A library that starts a search as typing starts, as Skiff's does.
+/// A library that starts a search as typing starts, as Cubby's does.
 struct Library {
     focus: skaera::FocusHandle,
     search: Entity<TextInput>,

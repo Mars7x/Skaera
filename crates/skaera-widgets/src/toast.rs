@@ -1014,7 +1014,7 @@ mod tests {
     fn a_long_toast_wraps_inside_a_phones_width(cx: &mut TestAppContext) {
         let (toasts, _, window) = open(cx);
         window.simulate_resize(skaera::size(px(360.), px(700.)));
-        let long = "To add and play Flatpak games, let Skiff start other Flatpaks: turn on \
+        let long = "To add and play Flatpak games, let Cubby start other Flatpaks: turn on \
                     org.freedesktop.Flatpak under Session Bus in Flatseal, or run one command";
         window.update(|_, cx| toasts.update(cx, |toasts, cx| toasts.push(Toast::new(long), cx)));
         window.run_until_parked();

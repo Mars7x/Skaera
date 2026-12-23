@@ -1,9 +1,9 @@
-//! A picture lifting under the pointer, as Skiff's library covers do
+//! A picture lifting under the pointer, as Cubby's library covers do
 //! (`GridView` items carry no buttons or marks: a cover answers the pointer
 //! only by rising a little). It moves in paint only, so the layout holds;
 //! with animations off it lifts at once.
 //!
-//! From Skiff's `motion::lift`.
+//! From Cubby's `motion::lift`.
 
 use crate::motion::{Fade, HOVER_IN, HOVER_OUT, animate, next_frame};
 use skaera::{
