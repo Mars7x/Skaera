@@ -495,7 +495,7 @@ impl crate::traits::CommandDevice for Context {
         self.submit_impl(encoder, false).0
     }
 
-    fn wait_for(&self, sp: &SyncPoint, timeout_ms: u32) -> bool {
+    fn wait_for(&self, sp: &SyncPoint, timeout_ms: u32) -> Result<bool, crate::DeviceError> {
         //Note: technically we could get away without locking the queue,
         // but also this isn't time-sensitive, so it's fine.
         let timeline_semaphore = self.queue.lock().unwrap().timeline_semaphore;
@@ -505,11 +505,21 @@ impl crate::traits::CommandDevice for Context {
             .semaphores(&semaphores)
             .values(&semaphore_values);
         let timeout_ns = map_timeout(timeout_ms);
-        unsafe {
+        match unsafe {
             self.device
                 .timeline_semaphore
                 .wait_semaphores(&wait_info, timeout_ns)
-                .is_ok()
+        } {
+            Ok(()) => Ok(true),
+            Err(vk::Result::TIMEOUT) => Ok(false),
+            Err(
+                vk::Result::ERROR_OUT_OF_DEVICE_MEMORY | vk::Result::ERROR_OUT_OF_HOST_MEMORY,
+            ) => Err(crate::DeviceError::OutOfMemory),
+            Err(vk::Result::ERROR_DEVICE_LOST) => Err(crate::DeviceError::DeviceLost),
+            Err(other) => {
+                log::error!("Unexpected error waiting for the GPU: {other:?}");
+                Err(crate::DeviceError::DeviceLost)
+            }
         }
     }
 }

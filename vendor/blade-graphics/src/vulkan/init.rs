@@ -222,7 +222,9 @@ unsafe fn inspect_adapter(
         true
     };
 
-    let ray_tracing = if !supported_extensions.contains(&vk::KHR_ACCELERATION_STRUCTURE_NAME)
+    let ray_tracing = if !desc.ray_tracing {
+        None
+    } else if !supported_extensions.contains(&vk::KHR_ACCELERATION_STRUCTURE_NAME)
         || !supported_extensions.contains(&vk::KHR_RAY_QUERY_NAME)
     {
         log::info!("No ray tracing extensions are supported");
@@ -814,9 +816,7 @@ impl super::Context {
 
 impl Drop for super::Context {
     fn drop(&mut self) {
-        if std::thread::panicking() {
-            return;
-        }
+        // On a panic too: devices left behind can upset the driver.
         unsafe {
             if let Ok(queue) = self.queue.lock() {
                 let _ = self.device.core.queue_wait_idle(queue.raw);
@@ -827,6 +827,19 @@ impl Drop for super::Context {
                     self.device
                         .core
                         .destroy_semaphore(queue.sync_semaphore, None);
+                }
+            }
+            // What wasn't destroyed, as after a panic.
+            if let Ok(mut manager) = self.memory.lock() {
+                let leaked = std::mem::take(&mut manager.slab);
+                if !leaked.is_empty() {
+                    log::error!("{} GPU memory blocks weren't freed", leaked.len());
+                }
+                for (_, block) in leaked {
+                    manager.allocator.dealloc(
+                        gpu_alloc_ash::AshMemoryDevice::wrap(&self.device.core),
+                        block,
+                    );
                 }
             }
             self.device.core.destroy_device(None);

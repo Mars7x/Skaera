@@ -1,33 +1,3 @@
-/* Functions useful for debugging:
-
-// A heat map color for debugging (blue -> cyan -> green -> yellow -> red).
-fn heat_map_color(value: f32, minValue: f32, maxValue: f32, position: vec2<f32>) -> vec4<f32> {
-    // Normalize value to 0-1 range
-    let t = clamp((value - minValue) / (maxValue - minValue), 0.0, 1.0);
-
-    // Heat map color calculation
-    let r = t * t;
-    let g = 4.0 * t * (1.0 - t);
-    let b = (1.0 - t) * (1.0 - t);
-    let heat_color = vec3<f32>(r, g, b);
-
-    // Create a checkerboard pattern (black and white)
-    let sum = floor(position.x / 3) + floor(position.y / 3);
-    let is_odd = fract(sum * 0.5); // 0.0 for even, 0.5 for odd
-    let checker_value = is_odd * 2.0; // 0.0 for even, 1.0 for odd
-    let checker_color = vec3<f32>(checker_value);
-
-    // Determine if value is in range (1.0 if in range, 0.0 if out of range)
-    let in_range = step(minValue, value) * step(value, maxValue);
-
-    // Mix checkerboard and heat map based on whether value is in range
-    let final_color = mix(checker_color, heat_color, in_range);
-
-    return vec4<f32>(final_color, 1.0);
-}
-
-*/
-
 fn color_brightness(color: vec3<f32>) -> f32 {
     // REC. 601 luminance coefficients for perceived brightness
     return dot(color, vec3<f32>(0.30, 0.59, 0.11));
@@ -209,13 +179,6 @@ fn srgb_to_linear(srgb: vec3<f32>) -> vec3<f32> {
     let cutoff = srgb < vec3<f32>(0.04045);
     let higher = pow((srgb + vec3<f32>(0.055)) / vec3<f32>(1.055), vec3<f32>(2.4));
     let lower = srgb / vec3<f32>(12.92);
-    return select(higher, lower, cutoff);
-}
-
-fn srgb_to_linear_component(a: f32) -> f32 {
-    let cutoff = a < 0.04045;
-    let higher = pow((a + 0.055) / 1.055, 2.4);
-    let lower = a / 12.92;
     return select(higher, lower, cutoff);
 }
 
@@ -1458,16 +1421,7 @@ struct SurfaceParams {
 }
 
 var<uniform> surface_locals: SurfaceParams;
-var t_y: texture_2d<f32>;
-var t_cb_cr: texture_2d<f32>;
 var s_surface: sampler;
-
-const ycbcr_to_RGB = mat4x4<f32>(
-    vec4<f32>( 1.0000f,  1.0000f,  1.0000f, 0.0),
-    vec4<f32>( 0.0000f, -0.3441f,  1.7720f, 0.0),
-    vec4<f32>( 1.4020f, -0.7141f,  0.0000f, 0.0),
-    vec4<f32>(-0.7010f,  0.5291f, -0.8860f, 1.0),
-);
 
 struct SurfaceVarying {
     @builtin(position) position: vec4<f32>,
@@ -1484,21 +1438,6 @@ fn vs_surface(@builtin(vertex_index) vertex_id: u32) -> SurfaceVarying {
     out.texture_position = unit_vertex;
     out.clip_distances = distance_from_clip_rect(unit_vertex, surface_locals.bounds, surface_locals.content_mask.bounds);
     return out;
-}
-
-@fragment
-fn fs_surface(input: SurfaceVarying) -> @location(0) vec4<f32> {
-    // Alpha clip after using the derivatives.
-    if (any(input.clip_distances < vec4<f32>(0.0))) {
-        return vec4<f32>(0.0);
-    }
-
-    let y_cb_cr = vec4<f32>(
-        textureSampleLevel(t_y, s_surface, input.texture_position, 0.0).r,
-        textureSampleLevel(t_cb_cr, s_surface, input.texture_position, 0.0).rg,
-        1.0);
-
-    return ycbcr_to_RGB * y_cb_cr;
 }
 
 // An imported BGRA frame (another process's dma-buf), premultiplied

@@ -162,15 +162,6 @@ struct ShaderPolySpritesData {
     b_poly_sprites: gpu::BufferPiece,
 }
 
-#[derive(blade_macros::ShaderData)]
-struct ShaderSurfacesData {
-    globals: GlobalParams,
-    surface_locals: SurfaceParams,
-    t_y: gpu::TextureView,
-    t_cb_cr: gpu::TextureView,
-    s_surface: gpu::Sampler,
-}
-
 /// An imported frame's texture to draw (`fs_surface_rgba`).
 #[derive(blade_macros::ShaderData)]
 struct ShaderRgbaSurfaceData {
@@ -337,7 +328,6 @@ struct BladePipelines {
     underlines: gpu::RenderPipeline,
     mono_sprites: gpu::RenderPipeline,
     poly_sprites: gpu::RenderPipeline,
-    surfaces: gpu::RenderPipeline,
     rgba_surfaces: gpu::RenderPipeline,
     mapped_surfaces: gpu::RenderPipeline,
     blur_down: gpu::RenderPipeline,
@@ -528,20 +518,6 @@ impl BladePipelines {
                 color_targets,
                 multisample_state: gpu::MultisampleState::default(),
             }),
-            surfaces: gpu.create_render_pipeline(gpu::RenderPipelineDesc {
-                name: "surfaces",
-                data_layouts: &[&ShaderSurfacesData::layout()],
-                vertex: shader.at("vs_surface"),
-                vertex_fetches: &[],
-                primitive: gpu::PrimitiveState {
-                    topology: gpu::PrimitiveTopology::TriangleStrip,
-                    ..Default::default()
-                },
-                depth_stencil: None,
-                fragment: Some(shader.at("fs_surface")),
-                color_targets,
-                multisample_state: gpu::MultisampleState::default(),
-            }),
             rgba_surfaces: gpu.create_render_pipeline(gpu::RenderPipelineDesc {
                 name: "rgba_surfaces",
                 data_layouts: &[&ShaderRgbaSurfaceData::layout()],
@@ -622,7 +598,6 @@ impl BladePipelines {
         gpu.destroy_render_pipeline(&mut self.underlines);
         gpu.destroy_render_pipeline(&mut self.mono_sprites);
         gpu.destroy_render_pipeline(&mut self.poly_sprites);
-        gpu.destroy_render_pipeline(&mut self.surfaces);
         gpu.destroy_render_pipeline(&mut self.rgba_surfaces);
         gpu.destroy_render_pipeline(&mut self.mapped_surfaces);
         gpu.destroy_render_pipeline(&mut self.blur_down);
@@ -1881,7 +1856,7 @@ impl Retired {
     /// Destroys what the GPU is done with.
     fn collect(&mut self, gpu: &gpu::Context) {
         self.waiting.retain(|(sync_point, textures)| {
-            let done = gpu.wait_for(sync_point, 0);
+            let done = gpu.wait_for(sync_point, 0) == Ok(true);
             if done {
                 for &(texture, view) in textures {
                     gpu.destroy_texture_view(view);

@@ -44,7 +44,8 @@ pub trait CommandDevice {
     fn create_command_encoder(&self, desc: super::CommandEncoderDesc) -> Self::CommandEncoder;
     fn destroy_command_encoder(&self, encoder: &mut Self::CommandEncoder);
     fn submit(&self, encoder: &mut Self::CommandEncoder) -> Self::SyncPoint;
-    fn wait_for(&self, sp: &Self::SyncPoint, timeout_ms: u32) -> bool;
+    /// Whether the GPU reached `sp` within `timeout_ms`.
+    fn wait_for(&self, sp: &Self::SyncPoint, timeout_ms: u32) -> Result<bool, super::DeviceError>;
 }
 
 pub trait CommandEncoder {

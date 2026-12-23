@@ -75,6 +75,9 @@ use std::{fmt, num::NonZeroU32};
 pub struct ContextDesc {
     /// Ability to present contents to a window.
     pub presentation: bool,
+    /// Enable ray tracing (acceleration structures and ray queries) where
+    /// the device has it.
+    pub ray_tracing: bool,
     /// Enable validation of the GAPI, shaders,
     /// and insert crash markers into command buffers.
     pub validation: bool,
@@ -93,6 +96,13 @@ pub enum NotSupportedError {
     Platform(PlatformError),
     NoSupportedDeviceFound,
     PlatformNotSupported,
+}
+
+/// Why waiting for the GPU failed, other than running out of time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeviceError {
+    DeviceLost,
+    OutOfMemory,
 }
 
 impl From<PlatformError> for NotSupportedError {
@@ -141,6 +151,8 @@ pub enum Memory {
     Device,
     /// Shared CPU-GPU memory. Not so fast for GPU.
     Shared,
+    /// CPU-cached memory, for the GPU to write and the CPU to read.
+    Download,
     /// Upload memory. Can only be transferred on GPU.
     Upload,
     /// External memory
@@ -165,6 +177,7 @@ impl Memory {
     pub fn is_host_visible(&self) -> bool {
         match *self {
             Self::Shared
+            | Self::Download
             | Self::Upload
             | Self::External(ExternalMemorySource::HostAllocation(_)) => true,
             Self::Device | Self::External(_) => false,

@@ -362,7 +362,7 @@ impl Frames {
                     size: u64::from(size.width)
                         * u64::from(size.height)
                         * u64::from(self.format.bytes_per_pixel()),
-                    memory: gpu::Memory::Shared,
+                    memory: gpu::Memory::Download,
                 })
             });
             self.frames.push(Frame {

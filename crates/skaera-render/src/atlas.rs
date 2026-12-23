@@ -42,7 +42,9 @@ impl BladeAtlasState {
     fn destroy_retired(&mut self) {
         let gpu = &self.gpu;
         self.retired.retain_mut(|(texture, sync_point)| {
-            let done = sync_point.as_ref().is_some_and(|sp| gpu.wait_for(sp, 0));
+            let done = sync_point
+                .as_ref()
+                .is_some_and(|sp| gpu.wait_for(sp, 0) == Ok(true));
             if done {
                 texture.destroy(gpu);
             }
@@ -526,12 +528,12 @@ mod tests {
         let sync_point = gpu.submit(&mut encoder);
         atlas.after_frame(&sync_point);
         assert_eq!(atlas.0.lock().retired.len(), 1);
-        assert!(gpu.wait_for(&sync_point, 10_000));
+        assert_eq!(gpu.wait_for(&sync_point, 10_000), Ok(true));
         encoder.start();
         atlas.before_frame(&mut encoder);
         assert!(atlas.0.lock().retired.is_empty());
         let sync_point = gpu.submit(&mut encoder);
-        assert!(gpu.wait_for(&sync_point, 10_000));
+        assert_eq!(gpu.wait_for(&sync_point, 10_000), Ok(true));
 
         // Its slot takes the next texture.
         let d = insert(&atlas, &glyph(4));
