@@ -1,7 +1,7 @@
 //! Menus and popovers: [`MenuButton`], [`PopoverMenu`] (in the window, or as a
 //! native popup for a context menu), [`SplitButton`], [`Popover`] (a card
 //! opened from a widget) and [`ContextMenuArea`] (what opens a context menu: a
-//! right click, the Menu key or Shift+F10, a long press).
+//! right click, the Menu key or Ctrl+M, a long press).
 //!
 //! A menu is built from a [`Menu`] model: [`MenuItem`]s with icons, shortcuts
 //! (drawn as key caps), checks and radios, sections between separators under

@@ -1,11 +1,12 @@
 //! Feedback and identity, the widgets for saying how things stand and who
 //! someone is: [`StatusPage`] (a page with nothing to show, or that couldn't
 //! load), [`Banner`] (a floating pill with news and a button), [`Tooltip`]
-//! (what an icon button does, on hover or keyboard focus), [`Avatar`] (a
-//! picture or initials, with a status dot), [`Badge`] and [`Tag`] ( counts,
-//! sales, file types), [`StatusIndicator`] (a coloured dot before words:
-//! someone's presence on a status button) and [`ProgressRow`] (work under way
-//! in a boxed list).
+//! (what an icon button does, on hover or keyboard focus), [`HoverStatus`]
+//! (what's under the pointer, at the page's foot), [`Avatar`] (a picture or
+//! initials, with a status dot), [`Badge`] and [`Tag`] (counts, sales, file
+//! types), [`StatusIndicator`] (a coloured dot before words: someone's
+//! presence on a status button) and [`ProgressRow`] (work under way in a
+//! boxed list).
 //!
 //! Each works at a phone's width: a status page's words wrap in a
 //! narrower column, a banner's button drops under its words, and a
@@ -18,6 +19,7 @@
 pub mod avatar;
 pub mod badge;
 pub mod banner;
+pub mod hover_status;
 pub mod progress_row;
 pub mod status_indicator;
 pub mod status_page;
@@ -29,6 +31,7 @@ mod tests;
 pub use avatar::{Avatar, Presence};
 pub use badge::{Badge, Tag, TagTone};
 pub use banner::{Banner, BannerKind};
+pub use hover_status::HoverStatus;
 pub use progress_row::{ProgressRow, ProgressState};
 pub use status_indicator::{StatusIndicator, status_dot};
 pub use status_page::StatusPage;

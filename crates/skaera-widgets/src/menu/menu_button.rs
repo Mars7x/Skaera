@@ -45,7 +45,7 @@ struct MenuButtonState {
 }
 
 /// A button opening a menu or popover:
-/// `MenuButton::new(id).icon("open-menu").label("Main menu").menu(menu)`.
+/// `MenuButton::new(id).icon("open-menu").label("Menu").menu(menu)`.
 ///
 /// Its element id and debug selector are `id`; its menu's are `{id}-menu`
 /// and its popover's are the popover's own. It keeps its state under `id`,
@@ -104,21 +104,22 @@ impl MenuButton {
         self
     }
 
-    /// An icon alone on a round button, its label for screen readers only.
+    /// An icon alone on a round button: its label is its tooltip, and what
+    /// screen readers say.
     pub fn icon(mut self, name: impl Into<SharedString>) -> Self {
         self.icon = Some(name.into());
         self
     }
 
     /// Something of the app's in the round button in place of an icon: a
-    /// portrait. Give it a `label` too, for screen readers.
+    /// portrait. Give it a `label` too, as an icon's.
     pub fn child(mut self, child: impl IntoElement) -> Self {
         self.custom = Some(child.into_any_element());
         self
     }
 
-    /// What it says, with a chevron after it; on an icon button, what
-    /// screen readers say for it.
+    /// What it says, with a chevron after it; on an icon button, its
+    /// tooltip and what screen readers say for it.
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = Some(label.into());
         self

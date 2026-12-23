@@ -208,7 +208,6 @@ impl Calendar {
                 .size(ButtonSize::Icon)
                 .icon(icon)
                 .label(label)
-                .tooltip(label)
                 .when_some(self.on_cursor.clone(), |button, on_cursor| {
                     button.on_click(move |_, window, cx| on_cursor(&to, window, cx))
                 })

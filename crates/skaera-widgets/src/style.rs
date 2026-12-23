@@ -278,6 +278,8 @@ pub struct Style {
     pub menu_over_dialog: Hsla,
     /// Selected text in fields.
     pub text_selection: Hsla,
+    /// The selected text itself: a tone of the accent that reads on the wash.
+    pub selected_text: Hsla,
     /// Whether this is the high-contrast palette ([`Style::with_high_contrast`]),
     /// for the desktop's High Contrast setting.
     pub high_contrast: bool,
@@ -426,6 +428,7 @@ impl Style {
             success: hsla(c.success),
             menu_over_dialog: hsla(c.menu_over_dialog),
             text_selection: selection(chosen, light),
+            selected_text: selected_text(rgb(chosen).into(), light),
             high_contrast: false,
             blurred: false,
         }
@@ -465,6 +468,7 @@ impl Style {
             selected: toward_text(0.25),
             switch_off: toward_text(0.45),
             knob_off: hsla(c.text),
+            selected_text: hsla(c.text),
             high_contrast: true,
             ..self.clone()
         }
@@ -673,6 +677,7 @@ impl Style {
             success: mix(self.success, to.success),
             menu_over_dialog: mix(self.menu_over_dialog, to.menu_over_dialog),
             text_selection: mix(self.text_selection, to.text_selection),
+            selected_text: mix(self.selected_text, to.selected_text),
             high_contrast: if t < 0.5 {
                 self.high_contrast
             } else {
@@ -692,6 +697,10 @@ impl Style {
             on_accent: on_accent(chosen),
             knob_on: rgb(blend(0xffffff, chosen, 0.14)).into(),
             text_selection: selection(chosen, self.light),
+            selected_text: match self.high_contrast {
+                true => self.text,
+                false => selected_text(rgb(chosen).into(), self.light),
+            },
             ..self.clone()
         }
     }
@@ -707,6 +716,11 @@ impl Style {
     pub fn selection_of(&self, accent: Hsla) -> Hsla {
         accent.opacity(selection_wash(self.light))
     }
+
+    /// The selected text over that wash, as [`Style::selected_text`] is.
+    pub fn selected_text_of(&self, accent: Hsla) -> Hsla {
+        selected_text(accent, self.light)
+    }
 }
 
 /// Selected text: a wash of the accent, and the caret's colour; light enough
@@ -717,7 +731,23 @@ fn selection(accent: u32, light: bool) -> Hsla {
 
 /// How much of the accent selected text is washed with.
 fn selection_wash(light: bool) -> f32 {
-    if light { 0.3 } else { 0.4 }
+    if light { 0.22 } else { 0.32 }
+}
+
+/// Selected text: the accent most of the way to white on dark, and to black
+/// on light. The words change colour with what's behind them, so the wash can
+/// be quiet and still be seen.
+fn selected_text(accent: Hsla, light: bool) -> Hsla {
+    let (to, share) = if light { (0., 0.55) } else { (1., 0.72) };
+    let accent = skaera::Rgba::from(accent);
+    let mix = |from: f32| from + (to - from) * share;
+    skaera::Rgba {
+        r: mix(accent.r),
+        g: mix(accent.g),
+        b: mix(accent.b),
+        a: 1.,
+    }
+    .into()
 }
 
 /// One of the accent colours: the colour in the dark palette and in the
@@ -1198,6 +1228,23 @@ mod tests {
                 assert!(shown >= least, "{accent:06x} on {page:06x}: Lc {shown}");
                 let label = apca(0xffffff, accent).abs().max(apca(0x000000, accent).abs());
                 assert!(label >= 59., "{accent:06x} takes a label at Lc {label}");
+            }
+        }
+        // Selected text reads on its wash, over the page and over a field.
+        for family in &ACCENTS {
+            for (light, accent, colours) in [
+                (false, family.dark, Colours::DARK),
+                (true, family.light, Colours::LIGHT),
+            ] {
+                let text = skaera::Rgba::from(selected_text(rgb(accent).into(), light));
+                let text = [text.r, text.g, text.b]
+                    .into_iter()
+                    .fold(0, |out, part| out << 8 | (part * 255.).round() as u32);
+                for behind in [colours.main, colours.fill] {
+                    let wash = blend(behind, accent, selection_wash(light));
+                    let shown = apca(text, wash).abs();
+                    assert!(shown >= 60., "{accent:06x}, light {light}: Lc {shown}");
+                }
             }
         }
         // Dark text on the light accents on black, white on the rest.

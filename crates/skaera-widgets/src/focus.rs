@@ -235,7 +235,11 @@ impl Ring {
                         point(snap(b.left()), snap(b.top())),
                         point(snap(b.right()), snap(b.bottom())),
                     );
-                    w.with_content_mask(Some(ContentMask::new(shape.clip)), |w| {
+                    // Never on the shadow round a floating window.
+                    let inset = w.client_inset().unwrap_or_default();
+                    let window = Bounds::new(point(px(0.), px(0.)), w.viewport_size());
+                    let clip = shape.clip.intersect(&window.dilate(-inset));
+                    w.with_content_mask(Some(ContentMask::new(clip)), |w| {
                         w.paint_quad(quad(
                             bounds,
                             shape.radius,

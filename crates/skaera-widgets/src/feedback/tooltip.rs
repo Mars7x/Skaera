@@ -1,10 +1,11 @@
 //! What an icon button does, said in a word or two beside it: [`Tooltip`].
 //!
 //! It shows after the pointer rests on its widget for [`DELAY`] (at once
-//! when another tooltip went within [`BROWSE`], as the pointer runs along a
-//! toolbar), and at once when the widget takes the keyboard focus. A press
+//! when the pointer runs straight on from another's, within [`BROWSE`], along
+//! a toolbar; coming back to the same one it waits again), and at once when the widget takes the keyboard focus. A press
 //! on the widget, or Escape, hides it until the pointer and the focus have
-//! both left. It's on the menu surface, just below its widget, [`GAP`]
+//! both left, and it stays away while what the widget opened is open
+//! ([`Tooltip::held`]). It's on the menu surface, just below its widget, [`GAP`]
 //! away (placed as a popover is, [`crate::menu::placement`]), and never
 //! over the pointer. It fades in and out, at once with animations off.
 //!
@@ -21,7 +22,7 @@ use crate::shortcut_label;
 use crate::style::{Style, text};
 use skaera::prelude::*;
 use skaera::{
-    AnyElement, App, Bounds, Context, DispatchPhase, Div, Element, ElementId, Entity, FocusHandle,
+    AnyElement, App, Bounds, Context, DispatchPhase, Div, Element, ElementId, Entity, EntityId, FocusHandle,
     FontWeight, GlobalElementId, Hitbox, HitboxBehavior, LayoutId, MouseDownEvent, MouseExitEvent,
     MouseMoveEvent, ScrollWheelEvent,
     Pixels, SharedString, Size, Stateful, Task, Window, canvas, div, px, size,
@@ -32,9 +33,9 @@ use std::time::{Duration, Instant};
 
 /// How long the pointer rests on a widget before its tooltip shows.
 pub const DELAY: Duration = Duration::from_millis(500);
-/// After a tooltip goes, how long another shows at once rather than after
-/// [`DELAY`]: the pointer running along a row of buttons.
-pub const BROWSE: Duration = Duration::from_millis(500);
+/// After a tooltip goes, how long another widget's shows at once rather than
+/// after [`DELAY`]: enough to cross the gap to the next button in a row.
+pub const BROWSE: Duration = Duration::from_millis(150);
 /// The gap between a tooltip and its widget.
 pub const GAP: f32 = 6.;
 /// The widest a tooltip grows before its words wrap.
@@ -48,9 +49,9 @@ const POINTER: f32 = 24.;
 pub const ID: &str = "tooltip";
 
 thread_local! {
-    /// When a tooltip last went as the pointer left its widget, by the
-    /// executor's clock: for [`BROWSE`].
-    static LAST_HIDDEN: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// The tooltip that last went as the pointer left its widget, and when,
+    /// by the executor's clock: for [`BROWSE`].
+    static LAST_HIDDEN: Cell<Option<(EntityId, Instant)>> = const { Cell::new(None) };
     /// How many tooltips show now: the pointer coming onto a widget may be
     /// heard before it's heard leaving the last.
     static SHOWING: Cell<usize> = const { Cell::new(0) };
@@ -64,6 +65,7 @@ pub struct Tooltip {
     shortcut: Option<SharedString>,
     focus: Option<FocusHandle>,
     palette: Option<Style>,
+    held: bool,
 }
 
 impl Tooltip {
@@ -73,6 +75,7 @@ impl Tooltip {
             shortcut: None,
             focus: None,
             palette: None,
+            held: false,
         }
     }
 
@@ -93,6 +96,14 @@ impl Tooltip {
     /// Drawn in `style` rather than the window's [`Style`].
     pub fn palette(mut self, style: &Style) -> Self {
         self.palette = Some(style.clone());
+        self
+    }
+
+    /// Kept away while `held`: the menu or popover its widget opens is open,
+    /// and would lie over it. A [`crate::Button`] does this itself, going by
+    /// its `popup`.
+    pub fn held(mut self, held: bool) -> Self {
+        self.held = held;
         self
     }
 
@@ -157,6 +168,8 @@ struct TipState {
     focused: bool,
     /// Hidden by a press or Escape, until the pointer and focus both leave.
     suppressed: bool,
+    /// Kept away while what its widget opened is open ([`Tooltip::held`]).
+    held: bool,
     /// Hidden by a press elsewhere or a scroll: it shows again only once
     /// the pointer moves (and rests), not because it's still over it.
     awaiting_move: bool,
@@ -177,6 +190,7 @@ impl TipState {
             hovered: false,
             focused: false,
             suppressed: false,
+            held: false,
             awaiting_move: false,
             shown: false,
             track: Track::new(motion::ENTER, motion::EXIT, 0.),
@@ -202,7 +216,7 @@ impl TipState {
         });
         if !shown {
             let now = cx.background_executor().now();
-            LAST_HIDDEN.with(|last| last.set(Some(now)));
+            LAST_HIDDEN.with(|last| last.set(Some((cx.entity_id(), now))));
         }
         cx.notify();
     }
@@ -222,7 +236,9 @@ impl TipState {
             let browsing = SHOWING.with(Cell::get) > 0
                 || LAST_HIDDEN
                     .with(Cell::get)
-                    .is_some_and(|at| now.saturating_duration_since(at) < BROWSE);
+                    .is_some_and(|(tip, at)| {
+                        tip != cx.entity_id() && now.saturating_duration_since(at) < BROWSE
+                    });
             if browsing {
                 self.show(true, cx);
                 return;
@@ -256,7 +272,7 @@ impl TipState {
     /// With the pointer and the focus both gone, it goes, and the next
     /// hover or focus may show it again.
     fn settle(&mut self, cx: &mut Context<Self>) {
-        if !self.hovered && !self.focused {
+        if !self.hovered && !self.focused && !self.held {
             self.suppressed = false;
             self.timer = None;
             self.show(false, cx);
@@ -268,6 +284,20 @@ impl TipState {
         self.suppressed = true;
         self.timer = None;
         self.show(false, cx);
+    }
+
+    /// What the widget opens opened, or closed: then it's as after a press,
+    /// back once the pointer and focus have left.
+    fn hold(&mut self, held: bool, cx: &mut Context<Self>) {
+        if self.held == held {
+            return;
+        }
+        self.held = held;
+        if held {
+            self.press(cx);
+        } else {
+            self.settle(cx);
+        }
     }
 
     /// Escape: it goes, until the pointer and focus leave.
@@ -406,22 +436,27 @@ impl Element for Host {
                     .is_some_and(|stop| bounds.contains(&stop.bounds.center())));
         let hovered = hitbox.is_hovered(window);
         let moved = state.read(cx).anchor != Some(bounds);
-        let (was_focused, was_hovered) = {
+        let held = self.tip.held;
+        let (was_focused, was_hovered, was_held) = {
             let state = state.read(cx);
-            (state.focused, state.hovered)
+            (state.focused, state.hovered, state.held)
         };
         // Hover checked both ways each frame, not only when the pointer
         // moves: something opening over the widget, or the page scrolling
         // under a still pointer, without a move over it, left a tooltip up
         // (or never brought one).
-        if moved || focused != was_focused || hovered != was_hovered {
+        if moved || focused != was_focused || hovered != was_hovered || held != was_held {
             let state = state.clone();
             // Changed after this frame, not in the middle of drawing it.
             cx.defer(move |cx| {
                 state.update(cx, |state, cx| {
                     state.anchor = Some(bounds);
+                    if held {
+                        state.hold(true, cx);
+                    }
                     state.focus(focused, cx);
                     state.seen(hovered, cx);
+                    state.hold(held, cx);
                 })
             });
         }
@@ -519,32 +554,16 @@ fn popup(
         kept.set(Some(placed));
     }
     let redraw = state.clone();
-    let card = div()
+    let card = card(style)
         .id(ID)
         .debug_selector(|| ID.into())
         .role(skaera::Role::Tooltip)
         .aria_label(tip.spoken())
         .aria_hidden(!shown)
-        .relative()
         .max_w(px(
             MAX_WIDTH.min(f32::from(area.size.width) - 2. * placement::MARGIN)
         ))
-        .min_h(px(HEIGHT))
-        .px(px(12.))
-        .py(px(5.))
-        .flex()
-        .items_center()
         .gap(px(10.))
-        .rounded(px(HEIGHT / 2.))
-        .bg(style.surface)
-        .border_1()
-        .border_color(style.edge)
-        .shadow(crate::menu::shadows(style))
-        .font_family(style.font.clone())
-        .text_color(style.text)
-        .text_size(text::SECONDARY.px())
-        .line_height(text::SECONDARY.line_px())
-        .font_weight(FontWeight::MEDIUM)
         .child(div().min_w_0().child(tip.text.clone()))
         .children(tip.shortcut.as_ref().map(|keys| {
             div()
@@ -579,4 +598,25 @@ fn popup(
         .with_priority(2)
         .into_any_element(),
     )
+}
+
+/// The pill a tooltip's words are on, as a [`super::HoverStatus`]'s are.
+pub(super) fn card(style: &Style) -> Div {
+    div()
+        .relative()
+        .min_h(px(HEIGHT))
+        .px(px(12.))
+        .py(px(5.))
+        .flex()
+        .items_center()
+        .rounded(px(HEIGHT / 2.))
+        .bg(style.surface)
+        .border_1()
+        .border_color(style.edge)
+        .shadow(crate::menu::shadows(style))
+        .font_family(style.font.clone())
+        .text_color(style.text)
+        .text_size(text::SECONDARY.px())
+        .line_height(text::SECONDARY.line_px())
+        .font_weight(FontWeight::MEDIUM)
 }

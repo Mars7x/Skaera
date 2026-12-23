@@ -1,8 +1,10 @@
 //! An app's About dialog: its icon, name, version and what it is, over a
 //! group of rows opening a page each: what's new, the system it runs on (to
-//! copy into a bug report), and what it's built on. The pages slide in over
-//! the first, which drifts back and dims under them, and slide away again
-//! on Back. At phone width it's a sheet.
+//! copy into a bug report), and what it's built on. A page slides in whole
+//! over the first, its title with it, which drifts back and dims under it,
+//! and slides away again on Back. Two fingers (or one on a touchscreen) going
+//! right take it back with them, and going left bring back the page just
+//! left ([`crate::navigation::swipe`]). At phone width it's a sheet.
 //!
 //! ```ignore
 //! AboutDialog::new("about")
@@ -35,14 +37,16 @@
 //! (the first page), `about-icon`, `about-version`, `about-rows`, the rows
 //! `about-new`, `about-details` and `about-credits`, a page's
 //! `about-page-{title}`, `about-back`, `about-system-details`,
-//! `about-copy`, `about-credits-content`, `about-header-shadow` and
+//! `about-copy`, `about-report`, `about-credits-content`, `about-header-shadow` and
 //! `about-close`.
 
 use crate::button::{Button, ButtonSize};
 use crate::dialog::{Dialog, title};
 use crate::focus::Ring;
 use crate::icons::icon;
-use crate::motion::{self, Fade, Phase};
+use crate::motion::{self, Glide, Phase};
+use crate::navigation::SwipeState;
+use crate::navigation::navigation_view::{DIM, drift, page_edge};
 use crate::preferences::{ActionRow, INSET_ROW_RADIUS, PreferencesGroup, sheet_height};
 use crate::style::{Style, radius, size, space, text};
 use crate::window::{DIALOG_CLOSE_INSET, Look, close_button};
@@ -56,19 +60,11 @@ use std::rc::Rc;
 
 /// The dialog's corners: rounder than other dialogs', as its rows are.
 pub const RADIUS: f32 = crate::style::radius::SURFACE;
-
-/// How far the first page drifts back under a page sliding in, as a part
-/// of its width, and how much it dims.
-pub const PAGE_PARALLAX: f32 = 0.3;
-pub const PAGE_FADE: f32 = 0.5;
-/// How long a page takes to slide in or away, in a dialog. A sheet's take
-/// [`motion::PAGE`], as pages do at phone width.
-pub const SLIDE: f32 = 0.2;
 /// How tall the dialog is, where the window has room.
 pub const HEIGHT: f32 = 400.;
 /// The icon's size, and at phone width.
-pub const ICON: f32 = 72.;
-pub const ICON_SHEET: f32 = 60.;
+pub const ICON: f32 = 96.;
+pub const ICON_SHEET: f32 = 80.;
 
 /// One release's notes, as What's new lists them: its version (or the
 /// title of a part of the changes) and what changed.
@@ -144,7 +140,9 @@ pub struct AboutState {
     leaving: Option<AboutPage>,
     /// The page Back left, for the mouse's forward button to return to.
     forward: Option<AboutPage>,
-    slide: Fade,
+    slide: Glide,
+    /// The fingers moving between the pages.
+    swipe: SwipeState,
     /// The first page's scrolling.
     pub home_scroll: ScrollHandle,
     /// The shown page's scrolling, back at the top each time one opens.
@@ -171,7 +169,8 @@ impl AboutState {
             page: None,
             leaving: None,
             forward: None,
-            slide: Fade::new(SLIDE, 0.),
+            slide: Glide::page(0.),
+            swipe: SwipeState::default(),
             home_scroll: home,
             page_scroll: page,
         }
@@ -208,6 +207,14 @@ impl AboutState {
         if page.is_some() {
             self.page_scroll.set_offset(point(px(0.), px(0.)));
         }
+    }
+
+    /// Shows `page`, which a swipe has brought to its place already: where it
+    /// was scrolled to, too.
+    fn arrive(&mut self, page: Option<AboutPage>) {
+        let scrolled = self.page_scroll.offset();
+        self.show(page, false);
+        self.page_scroll.set_offset(scrolled);
     }
 }
 
@@ -415,6 +422,7 @@ pub struct AboutDialog {
     details: Vec<(SharedString, SharedString)>,
     credits: Vec<CreditGroup>,
     legal: Option<SharedString>,
+    report: Option<SharedString>,
     sheet: bool,
     touch: bool,
     keyboard: bool,
@@ -427,6 +435,8 @@ pub struct AboutDialog {
     on_page: Option<PageHandler>,
     on_copy: Option<CopyHandler>,
     on_close: Option<Handler>,
+    /// Each page has a close button at its corner, going with it.
+    closes: bool,
     ring: Option<Ring>,
 }
 
@@ -450,6 +460,7 @@ impl AboutDialog {
             details: Vec::new(),
             credits: Vec::new(),
             legal: None,
+            report: None,
             sheet: false,
             touch: false,
             keyboard: true,
@@ -462,6 +473,7 @@ impl AboutDialog {
             on_page: None,
             on_copy: None,
             on_close: None,
+            closes: false,
             ring: None,
         }
     }
@@ -492,19 +504,20 @@ impl AboutDialog {
         self
     }
 
-    /// The dialog's title, at its head: "About {name}" unless given.
+    /// What screen readers call the dialog: "About {name}" unless given.
+    /// It isn't drawn, as the name is there under the icon.
     pub fn title(mut self, title: impl Into<SharedString>) -> Self {
         self.title = Some(title.into());
         self
     }
 
-    /// The app's version, in a pill under its name.
+    /// The app's version, in small print under its tagline.
     pub fn version(mut self, version: impl Into<SharedString>) -> Self {
         self.version = version.into();
         self
     }
 
-    /// What the app is, in a line under its version.
+    /// What the app is, in a line under its name.
     pub fn tagline(mut self, tagline: impl Into<SharedString>) -> Self {
         self.tagline = Some(tagline.into());
         self
@@ -537,6 +550,13 @@ impl AboutDialog {
     /// What the app is built on, by what each part does.
     pub fn credits(mut self, credits: impl IntoIterator<Item = CreditGroup>) -> Self {
         self.credits.extend(credits);
+        self
+    }
+
+    /// Where problems are reported (a web address): a button beside Copy on
+    /// System details opens it.
+    pub fn report_problems_at(mut self, address: impl Into<SharedString>) -> Self {
+        self.report = Some(address.into());
         self
     }
 
@@ -646,9 +666,11 @@ impl AboutDialog {
         .collect()
     }
 
-    /// The first page: icon, name, version and tagline, over the rows.
+    /// The first page: icon, name, tagline and version, over the rows.
+    /// In the middle of the `room` there is.
     fn main(
         &mut self,
+        room: f32,
         style: &Style,
         go: &impl Fn(Option<AboutPage>) -> Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>,
         wrap: &mut impl FnMut(&str, Stateful<Div>, f32, &App) -> Stateful<Div>,
@@ -676,26 +698,19 @@ impl AboutDialog {
             .collect();
         div()
             .debug_selector(selector("main"))
-            .min_h_full()
+            .min_h(px(room))
             .py(px(space::S))
             .flex()
             .flex_col()
             .items_center()
             .justify_center()
-            // The icon on a round backdrop, with room round it.
             .children(self.icon.take().map(|icon| {
-                let edge = if self.sheet { ICON_SHEET } else { ICON };
                 div()
                     .debug_selector(selector("icon"))
                     .flex_none()
-                    .size(px(edge))
+                    .size(px(if self.sheet { ICON_SHEET } else { ICON }))
                     .mb(px(space::S))
-                    .rounded_full()
-                    .bg(style.fill)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(div().size(px(edge - 20.)).child(icon))
+                    .child(icon)
             }))
             .child(
                 div()
@@ -704,44 +719,78 @@ impl AboutDialog {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(spoken(format!("{id}-name"), self.name.clone())),
             )
+            .children(self.tagline.clone().map(|tagline| {
+                div()
+                    .text_size(text::BODY.px())
+                    .line_height(text::BODY.line_px())
+                    .text_color(style.muted)
+                    .font_weight(FontWeight::NORMAL)
+                    .text_center()
+                    .child(spoken(format!("{id}-tagline"), tagline))
+            }))
             .when(!self.version.is_empty(), |main| {
                 main.child(
                     div()
                         .debug_selector(selector("version"))
                         .mt(px(space::XS))
-                        .px(px(space::M))
-                        .py(px(2.))
-                        .rounded(px(radius::PILL))
-                        .bg(style.fill)
-                        .text_size(text::SECONDARY.px())
+                        .text_size(text::CAPTION.px())
+                        .line_height(text::CAPTION.line_px())
+                        .text_color(style.muted)
+                        .font_weight(FontWeight::NORMAL)
                         .child(spoken(
                             format!("{id}-version-label"),
                             format!("Version {}", self.version),
                         )),
                 )
             })
-            .children(self.tagline.clone().map(|tagline| {
-                div()
-                    .mt(px(space::S))
-                    .text_size(text::SECONDARY.px())
-                    .text_color(style.muted)
-                    .font_weight(FontWeight::NORMAL)
-                    .text_center()
-                    .child(spoken(format!("{id}-tagline"), tagline))
-            }))
             .when(!rows.is_empty(), |main| {
                 main.child(
                     div()
                         .debug_selector(selector("rows"))
                         .w_full()
-                        .mt(px(space::L))
+                        .mt(px(space::XL))
                         .child(PreferencesGroup::new().inset(true).rows(rows).build(style)),
                 )
             })
     }
 
-    /// A page past the first: what it shows. Back and its title are in the
-    /// dialog's head.
+    /// A page's head: Back and its title, moving with it.
+    fn head(
+        &self,
+        page: AboutPage,
+        style: &Style,
+        back: Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>,
+        wrap: &mut impl FnMut(&str, Stateful<Div>, f32, &App) -> Stateful<Div>,
+        cx: &App,
+    ) -> Div {
+        let id = format!("{}-back", self.id);
+        let selector = id.clone();
+        let button = Button::new(id.clone())
+            .flat()
+            .size(ButtonSize::Icon)
+            .icon("go-previous")
+            .label("Back")
+            .shortcut("alt-left")
+            .touch(self.touch)
+            .on_click(move |event, window, cx| back(event, window, cx))
+            .build(style)
+            .debug_selector(move || selector);
+        let tall = size::control_height(self.touch) + 2. * DIALOG_CLOSE_INSET;
+        div()
+            .flex_none()
+            .h(px(tall))
+            // Back's glyph lines up with the text below.
+            .pl(px(space::L - 8.))
+            .pr(px(tall))
+            .flex()
+            .items_center()
+            .gap(px(space::XS))
+            .child(wrap(&id, button, radius::BUTTON, cx))
+            .child(title(page.title()))
+    }
+
+    /// A page past the first: what it shows, under its head
+    /// ([`AboutDialog::head`]).
     fn page(
         &self,
         page: AboutPage,
@@ -751,7 +800,7 @@ impl AboutDialog {
     ) -> Div {
         let id = &self.id;
         let body = match page {
-            AboutPage::ReleaseNotes => div().flex().flex_col().gap(px(space::L)).children(
+            AboutPage::ReleaseNotes => card(style).gap(px(space::L)).children(
                 self.releases.iter().enumerate().map(|(r, release)| {
                     div()
                         .flex()
@@ -818,6 +867,24 @@ impl AboutDialog {
             })
             .build(style)
             .debug_selector(move || copy_selector);
+        let report = self.report.clone().map(|address| {
+            let report_id = format!("{id}-report");
+            let selector = report_id.clone();
+            let report = Button::new(report_id.clone())
+                .size(ButtonSize::Small)
+                .label("Report a problem")
+                .touch(self.touch)
+                .on_click(move |event, _, cx| {
+                    if !keyboard && event.is_keyboard() {
+                        return;
+                    }
+                    cx.stop_propagation();
+                    cx.open_url(&address);
+                })
+                .build(style)
+                .debug_selector(move || selector);
+            wrap(&report_id, report, radius::BUTTON, cx)
+        });
         let selector = format!("{id}-system-details");
         div()
             .flex()
@@ -859,11 +926,13 @@ impl AboutDialog {
                 div()
                     .flex()
                     .justify_end()
+                    .gap(px(space::S))
+                    .children(report)
                     .child(wrap(&copy_id, copy, radius::BUTTON, cx)),
             )
     }
 
-    /// Who made it on a card, then what it's built on, then its licence.
+    /// Who made it and what it's built on, on a card, then its licence.
     fn credits_page(&self, style: &Style) -> Div {
         let id = &self.id;
         let credit = |key: String, heading: SharedString, names: Vec<SharedString>| {
@@ -891,34 +960,15 @@ impl AboutDialog {
             .debug_selector(move || selector)
             .flex()
             .flex_col()
-            .gap(px(space::XL))
-            .children(self.developer.clone().map(|developer| {
-                div()
-                    .rounded(px(radius::SURFACE))
-                    .bg(style.inset)
-                    .p(px(space::L))
-                    .child(credit(
-                        "developer".into(),
-                        "Created by".into(),
-                        vec![developer],
-                    ))
-            }))
-            .when(!self.credits.is_empty(), |page| {
-                page.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(space::L))
-                        .child(
-                            div()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_size(text::BODY.px())
-                                .child(spoken(format!("{id}-projects"), "Open-source projects")),
-                        )
-                        .children(self.credits.iter().enumerate().map(|(g, group)| {
-                            credit(g.to_string(), group.heading.clone(), group.names.clone())
-                        })),
-                )
+            .gap(px(space::M))
+            .when(self.developer.is_some() || !self.credits.is_empty(), |page| {
+                let developer = self.developer.clone();
+                let developer = developer
+                    .map(|developer| credit("developer".into(), "Created by".into(), vec![developer]));
+                let groups = self.credits.iter().enumerate();
+                page.child(card(style).gap(px(space::L)).children(developer).children(groups.map(
+                    |(g, group)| credit(g.to_string(), group.heading.clone(), group.names.clone()),
+                )))
             })
             .children(self.legal.clone().map(|legal| {
                 div()
@@ -930,8 +980,8 @@ impl AboutDialog {
             }))
     }
 
-    /// What goes inside the dialog's card: its title at the head, with room
-    /// on the right for a close button, and the pages under it. Each row and
+    /// What goes inside the dialog's card: its pages, with room at the top
+    /// right for a close button of the app's. Each row and
     /// button is passed through `wrap` (for an app's focus ring) with its id
     /// and the corner radius a ring round it takes.
     pub fn build_body_with(
@@ -952,26 +1002,34 @@ impl AboutDialog {
             ),
         };
         let sheet = self.sheet;
-        let (depth, moving, shown, leaving, home_scroll, page_scroll) =
+        let (slid, sliding, shown, leaving, forward, home_scroll, page_scroll, swipe) =
             state.update(cx, |state, _| {
-                state.slide.seconds = if sheet { motion::PAGE } else { SLIDE };
                 let rest = if state.page.is_some() { 1. } else { 0. };
                 if !animate {
                     state.slide.head_for(rest, false);
                 }
-                let (depth, moving) = state.slide.sample();
+                let (slid, sliding) = state.slide.sample(motion::now());
+                let tag = state.page.map_or("home", AboutPage::suffix);
+                state.swipe.follow(&tag.into());
                 (
-                    depth,
-                    moving,
+                    slid,
+                    sliding,
                     state.page,
                     state.leaving,
+                    state.forward,
                     state.home_scroll.clone(),
                     state.page_scroll.clone(),
+                    state.swipe.clone(),
                 )
             });
-        if moving {
+        if sliding {
             motion::next_frame(window);
         }
+        // How far in the page is: where it's slid to, less what the fingers
+        // have uncovered, or with what they've brought of the one left.
+        let swiped = swipe.offset();
+        let depth = (slid - swiped).clamp(0., 1.);
+        let moving = sliding || swiped != 0.;
 
         // The body keeps the keyboard focus while a row or Back that had it
         // goes from view with its page, so the dialog's keys (Escape, Tab,
@@ -1007,6 +1065,23 @@ impl AboutDialog {
             )
         };
 
+        // A swipe's page is in its place already.
+        let arrive = |page: Option<AboutPage>| -> Handler {
+            let (state, on_page) = (state.clone(), on_page.clone());
+            Rc::new(move |window: &mut Window, cx: &mut App| {
+                state.update(cx, |state, _| state.arrive(page));
+                window.refresh();
+                if let Some(on_page) = &on_page {
+                    on_page(&page, window, cx);
+                }
+            })
+        };
+        let fingers = swipe.listen(
+            shown.is_some().then(|| arrive(None)),
+            forward.filter(|_| shown.is_none()).map(|page| arrive(Some(page))),
+            true,
+        );
+
         let scroll_area = self.scroll_area.clone();
         let scrolling = |page: Option<AboutPage>,
                          area: Stateful<Div>,
@@ -1019,14 +1094,7 @@ impl AboutDialog {
                 .track_scroll(handle)
                 .into_any_element(),
         };
-        // Each page on a layer of its own, `x` of the width along, in the
-        // dialog's colour so the one under doesn't show through.
-        // Frosted, the pages are clear, so the glass shows through them.
-        let backing = if style.blurred {
-            skaera::transparent_black()
-        } else {
-            style.main
-        };
+        // Each page on a layer of its own, `x` of the width along.
         let layer = |x: f32, opacity: f32| {
             div()
                 .absolute()
@@ -1035,48 +1103,65 @@ impl AboutDialog {
                 .left(relative(x))
                 .w_full()
                 .opacity(opacity)
-                .bg(backing)
+                .flex()
+                .flex_col()
         };
-        // Over the page going under, so it takes no presses.
-        let shield = || div().absolute().inset_0().occlude();
-        let mut stack = div()
-            .relative()
-            .flex_1()
-            .min_h_0()
-            .mx(px(space::L))
-            .overflow_hidden();
-        if shown.is_none() || moving {
-            let main = self.main(style, &go, &mut wrap, cx);
-            let area = div()
-                .id(SharedString::from(format!("{id}-home-scroll")))
-                .size_full()
-                .pb(px(space::L))
-                // The slide and the scroll together put the page between
-                // pixels: it's snapped once, as a whole.
-                .child(crate::pixels::snapped(main));
-            stack = stack.child(
-                layer(-PAGE_PARALLAX * depth, 1. - PAGE_FADE * depth)
-                    .child(scrolling(None, area, &home_scroll, window, cx))
-                    .when(shown.is_some(), |layer| layer.child(shield())),
-            );
-        }
-        if let Some(page) = shown.or(leaving.filter(|_| moving)) {
-            let content = self.page(page, style, &mut wrap, cx);
-            let area = div()
-                .id(SharedString::from(format!("{id}-page-scroll")))
-                .size_full()
-                .pb(px(space::L))
-                .child(crate::pixels::snapped(content));
-            stack = stack.child(
-                layer(1. - depth, 1.)
-                    .child(scrolling(Some(page), area, &page_scroll, window, cx))
-                    .when(shown.is_none(), |layer| layer.child(shield())),
-            );
-        }
-        let scrolled = if shown.is_some() {
-            page_scroll
-        } else {
-            home_scroll
+        // Over the page going under, so it takes no presses; the fingers
+        // moving it are still heard.
+        let shield = || div().absolute().inset_0().block_mouse_except_scroll();
+        // The shadow content casts scrolled under the head.
+        let shadow = |handle: &ScrollHandle| {
+            let selector = format!("{id}-header-shadow");
+            div()
+                .debug_selector(move || selector)
+                .absolute()
+                .top_0()
+                // Clear of the dialog's round corners.
+                .left(px(RADIUS))
+                .right(px(RADIUS))
+                .h(px(14.))
+                .child(
+                    skaera::scroll_shadow(
+                        SharedString::from(format!("{id}-header-shadow")),
+                        handle.clone(),
+                        skaera::ShadowEdge::Top,
+                        crate::window::shadow_colour(style),
+                    )
+                    .size_full(),
+                )
+        };
+        // Each page's own close button: the one under waits in its place.
+        let closes = self.closes.then(|| self.on_close.clone());
+        let touch = self.touch;
+        let close = |shown: bool| {
+            let on_close = closes.clone()?;
+            let close_id = format!("{id}-close{}", if shown { "" } else { "-under" });
+            let selector = close_id.clone();
+            let look = Look {
+                touch,
+                lit: true,
+                still: false,
+            };
+            // Never focused (`window::round_button`): no ring.
+            let button = close_button(SharedString::from(close_id), look, style)
+                .debug_selector(move || selector)
+                .on_click(move |_, window, cx| {
+                    if let Some(close) = &on_close {
+                        close(window, cx)
+                    }
+                });
+            Some(
+                div()
+                    .absolute()
+                    .top(px(DIALOG_CLOSE_INSET))
+                    .right(px(DIALOG_CLOSE_INSET))
+                    .child(button),
+            )
+        };
+        // On glass nothing hides the page under: one goes as the other comes.
+        let (under, over) = match style.blurred {
+            true => ((1. - 2. * depth).max(0.), (2. * depth - 1.).max(0.)),
+            false => (1. - DIM * depth, 1.),
         };
         let height = self.height.unwrap_or_else(|| {
             let viewport = window.viewport_size();
@@ -1088,47 +1173,72 @@ impl AboutDialog {
                 HEIGHT.min(tall - 24.)
             }
         });
-        // The head: the dialog's title on the first page; on another, Back and
-        // that page's title.
-        let heading: AnyElement = match shown {
-            None => title(
-                self.title
-                    .clone()
-                    .unwrap_or_else(|| format!("About {}", self.name).into()),
-            )
-            .into_any_element(),
-            Some(page) => {
-                let back_id = format!("{id}-back");
-                let back_selector = back_id.clone();
-                let back_click = go(None);
-                let back = Button::new(back_id.clone())
-                    .flat()
-                    .size(ButtonSize::Icon)
-                    .icon("go-previous")
-                    .label("Back")
-                    .touch(self.touch)
-                    .on_click(move |event, window, cx| back_click(event, window, cx))
-                    .build(style)
-                    .debug_selector(move || back_selector);
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(space::XS))
-                    // Back sits where the title starts, its glyph lined up
-                    // with the text below.
-                    .ml(px(-8.))
-                    .child(wrap(&back_id, back, radius::BUTTON, cx))
-                    .child(title(page.title()))
-                    .into_any_element()
-            }
-        };
+        // Cut to the dialog's own corners, so a page's edge is straight, as
+        // everywhere.
+        let mut stack = div().absolute().inset_0().overflow_hidden().rounded(px(RADIUS));
+        if shown.is_none() || moving {
+            let main = self.main(height - 2. * space::L, style, &go, &mut wrap, cx);
+            let area = div()
+                .id(SharedString::from(format!("{id}-home-scroll")))
+                .size_full()
+                .px(px(space::L))
+                .py(px(space::L))
+                // The slide and the scroll together put the page between
+                // pixels: it's snapped once, as a whole.
+                .child(crate::pixels::snapped(main));
+            stack = stack.child(
+                layer(-drift(depth), under)
+                    .child(scrolling(None, area, &home_scroll, window, cx))
+                    .child(shadow(&home_scroll))
+                    .children(close(shown.is_none()))
+                    .when(shown.is_some(), |layer| layer.child(shield())),
+            );
+        }
+        let page = shown
+            .or(leaving.filter(|_| sliding))
+            .or(forward.filter(|_| swiped < 0.));
+        if let Some(page) = page {
+            let head = self.head(page, style, go(None), &mut wrap, cx);
+            let content = self.page(page, style, &mut wrap, cx);
+            let area = div()
+                .id(SharedString::from(format!("{id}-page-scroll")))
+                .size_full()
+                .px(px(space::L))
+                .pb(px(space::L))
+                .child(crate::pixels::snapped(content));
+            stack = stack
+                // What hides the page under it, and its shadow there.
+                .when(moving && !style.blurred, |stack| {
+                    stack.child(page_edge(depth, style)).child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .right_0()
+                            .left(relative(1. - depth))
+                            .bg(style.main),
+                    )
+                })
+                .child(
+                    layer(1. - depth, over)
+                        .child(head)
+                        .child(
+                            div()
+                                .relative()
+                                .flex_1()
+                                .min_h_0()
+                                .child(scrolling(Some(page), area, &page_scroll, window, cx))
+                                .child(shadow(&page_scroll)),
+                        )
+                        .children(close(shown.is_some()))
+                        .when(shown.is_none(), |layer| layer.child(shield())),
+                );
+        }
         // The mouse's back and forward buttons move between the pages.
         let (back_page, forward_page) = (go(None), state.read(cx).forward().map(|page| go(Some(page))));
         let back_key = go(None);
-        let shadow_selector = format!("{id}-header-shadow");
         div()
-            .flex()
-            .flex_col()
+            .relative()
             .h(px(height))
             .text_color(style.text)
             .track_focus(&body_focus)
@@ -1167,44 +1277,8 @@ impl AboutDialog {
                     }
                 },
             )
-            .child(
-                div()
-                    .flex_none()
-                    .h(px(size::control_height(self.touch) + 2. * DIALOG_CLOSE_INSET))
-                    .px(px(space::L))
-                    .pr(px(size::control_height(self.touch) + 2. * DIALOG_CLOSE_INSET))
-                    .flex()
-                    .items_center()
-                    .child(heading),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .relative()
-                    .flex()
-                    .flex_col()
-                    .child(stack)
-                    // The shadow content casts scrolled under the head.
-                    .child(
-                        div()
-                            .debug_selector(move || shadow_selector)
-                            .absolute()
-                            .top_0()
-                            .left_0()
-                            .right_0()
-                            .h(px(14.))
-                            .child(
-                                skaera::scroll_shadow(
-                                    SharedString::from(format!("{id}-header-shadow")),
-                                    scrolled,
-                                    skaera::ShadowEdge::Top,
-                                    crate::window::shadow_colour(style),
-                                )
-                                .size_full(),
-                            ),
-                    ),
-            )
+            .child(fingers)
+            .child(stack)
     }
 
     /// [`AboutDialog::build_body_with`], its rows and buttons as they are.
@@ -1229,25 +1303,7 @@ impl RenderOnce for AboutDialog {
             .unwrap_or_else(|| format!("About {}", self.name).into());
         let ring = self.ring.take();
         let on_close = self.on_close.clone();
-        let close = on_close.clone();
-        let close_id = format!("{id}-close");
-        let close_selector = close_id.clone();
-        let close_button = close_button(
-            SharedString::from(close_id),
-            Look {
-                touch,
-                lit: true,
-                still: false,
-            },
-            &style,
-        )
-        .debug_selector(move || close_selector)
-        .on_click(move |_, window, cx| {
-            if let Some(close) = &close {
-                close(window, cx)
-            }
-        });
-        // Never focused (`window::round_button`): no ring.
+        self.closes = true;
         let body = self
             .build_body_with(&style, window, cx, |id, element, radius, cx| match &ring {
                 Some(ring) => ring.control(
@@ -1257,15 +1313,7 @@ impl RenderOnce for AboutDialog {
                     cx,
                 ),
                 None => element,
-            })
-            .relative()
-            .child(
-            div()
-                .absolute()
-                .top(px(DIALOG_CLOSE_INSET))
-                .right(px(DIALOG_CLOSE_INSET))
-                .child(close_button),
-        );
+            });
         let drag = crate::preferences::dialog::header_drag_area(format!("{id}-header-drag"), touch);
         let mut dialog = Dialog::new(id)
             .label(label)
@@ -1282,6 +1330,16 @@ impl RenderOnce for AboutDialog {
         }
         dialog
     }
+}
+
+/// What a page's words are on.
+fn card(style: &Style) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .p(px(space::L))
+        .rounded(px(radius::SURFACE))
+        .bg(style.inset)
 }
 
 #[cfg(test)]

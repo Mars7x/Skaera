@@ -145,7 +145,7 @@ impl Render for Header {
                 div().absolute().right(px(20.)).top(px(self.top)).child(
                     MenuButton::new("main")
                         .icon("open-menu")
-                        .label("Main menu")
+                        .label("Menu")
                         .menu(main_menu(&self.log)),
                 ),
             )
@@ -267,17 +267,17 @@ fn a_press_outside_only_closes_the_menu(cx: &mut TestAppContext) {
 fn screen_readers_hear_the_button_the_menu_and_its_items(cx: &mut TestAppContext) {
     let (_, _, window) = header(cx, 800., 20.);
     let nodes = window.a11y_tree();
-    let button = find(&nodes, Role::Button, "Main menu");
+    let button = find(&nodes, Role::Button, "Menu");
     assert_eq!(button.has_popup(), Some(HasPopup::Menu));
     assert_eq!(button.is_expanded(), Some(false));
     assert!(button.toggled().is_none(), "not a toggle button");
     click(window, "main");
     let nodes = window.a11y_tree();
     assert_eq!(
-        find(&nodes, Role::Button, "Main menu").is_expanded(),
+        find(&nodes, Role::Button, "Menu").is_expanded(),
         Some(true)
     );
-    find(&nodes, Role::Menu, "Main menu");
+    find(&nodes, Role::Menu, "Menu");
     let new = find(&nodes, Role::MenuItem, "New Window");
     assert_eq!(new.keyboard_shortcut(), Some("Ctrl+N"));
     assert_eq!(
@@ -308,7 +308,7 @@ fn screen_readers_hear_the_button_the_menu_and_its_items(cx: &mut TestAppContext
 #[skaera::test]
 fn the_keyboard_opens_walks_and_closes_a_menu(cx: &mut TestAppContext) {
     let (_, log, window) = header(cx, 800., 20.);
-    focus_on(window, Role::Button, "Main menu");
+    focus_on(window, Role::Button, "Menu");
     window.simulate_keystrokes("enter");
     // Opened from the keyboard, its first item has the focus.
     assert_eq!(focused(window), Some((Role::MenuItem, "New Window".into())));
@@ -340,7 +340,7 @@ fn the_keyboard_opens_walks_and_closes_a_menu(cx: &mut TestAppContext) {
     // Escape closes it, choosing nothing, and the button has the focus.
     window.simulate_keystrokes("escape");
     assert!(window.debug_bounds("main-menu").is_none());
-    assert_eq!(focused(window), Some((Role::Button, "Main menu".into())));
+    assert_eq!(focused(window), Some((Role::Button, "Menu".into())));
     assert!(log.borrow().is_empty());
     // Enter chooses.
     window.simulate_keystrokes("space");
@@ -348,13 +348,13 @@ fn the_keyboard_opens_walks_and_closes_a_menu(cx: &mut TestAppContext) {
     window.simulate_keystrokes("enter");
     assert_eq!(*log.borrow(), ["new-tab"]);
     assert!(window.debug_bounds("main-menu").is_none());
-    assert_eq!(focused(window), Some((Role::Button, "Main menu".into())));
+    assert_eq!(focused(window), Some((Role::Button, "Menu".into())));
 }
 
 #[skaera::test]
 fn a_submenu_slides_in_in_place_with_a_back_row(cx: &mut TestAppContext) {
     let (_, log, window) = header(cx, 800., 20.);
-    focus_on(window, Role::Button, "Main menu");
+    focus_on(window, Role::Button, "Menu");
     window.simulate_keystrokes("enter");
     window.simulate_keystrokes("end");
     let menu = window.debug_bounds("main-menu").unwrap();
@@ -394,7 +394,7 @@ fn rows_light_only_once_the_pointer_moves(cx: &mut TestAppContext) {
     // Under a still pointer, nothing lights: the focus stays on the menu.
     window.simulate_mouse_move(row, None, Modifiers::default());
     window.run_until_parked();
-    assert_eq!(focused(window), Some((Role::Menu, "Main menu".into())));
+    assert_eq!(focused(window), Some((Role::Menu, "Menu".into())));
     window.simulate_mouse_move(row + point(px(0.), px(6.)), None, Modifiers::default());
     window.run_until_parked();
     assert_eq!(focused(window), Some((Role::MenuItem, "New Tab".into())));
@@ -494,7 +494,7 @@ fn a_right_click_opens_a_context_menu_at_the_pointer(cx: &mut TestAppContext) {
 }
 
 #[skaera::test]
-fn the_menu_key_and_shift_f10_open_a_context_menu(cx: &mut TestAppContext) {
+fn the_menu_key_and_ctrl_m_open_a_context_menu(cx: &mut TestAppContext) {
     let (view, window) = open(cx, 800., 600., |_, _| Files {
         log: Log::default(),
         at: None,
@@ -522,17 +522,17 @@ fn the_menu_key_and_shift_f10_open_a_context_menu(cx: &mut TestAppContext) {
         focused(window),
         Some((Role::ListItem, "harbour.jpg".into()))
     );
-    window.simulate_keystrokes("shift-f10");
+    window.simulate_keystrokes("ctrl-m");
     window.run_until_parked();
     view.read_with(window, |files, _| assert!(files.at.is_some()));
 }
 
 #[test]
-fn menu_keys_are_the_menu_key_and_shift_f10() {
+fn menu_keys_are_the_menu_key_and_ctrl_m() {
     let key = |source: &str| context::is_menu_key(&skaera::Keystroke::parse(source).unwrap());
     assert!(key("menu"));
-    assert!(key("shift-f10"));
-    assert!(!key("f10"));
+    assert!(key("ctrl-m"));
+    assert!(!key("m"));
     assert!(!key("ctrl-menu"));
 }
 

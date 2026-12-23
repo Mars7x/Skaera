@@ -112,8 +112,7 @@ what it is, with its screen-reader role and keys, and list it in
   both sides share a colour (over art), where `divider` adds one.
 - It's never a floating card, nor a panel over the content on a scrim.
 - Its header is as tall as the page's and moves the window too. The app's
-  name sits there, and the main menu at its end (Settings, Keyboard
-  shortcuts, About).
+  name sits there, and the main menu at its end (see [Menus](#menus)).
 - The two panes' header bars share the window buttons: the
   start buttons in the sidebar's, the end buttons in the content's.
 - One that can be put away is an `OverlaySplitView`: a flap that slides, the
@@ -221,8 +220,10 @@ else. A highlight or a focus ring follows its control's own corners.
 - `progress(...)` fills a button under its label as work goes (Skiff's
   Install turning into its download). It doesn't spring, so fill and
   progress stay together.
-- An icon-only button always has a `label` for screen readers and a
-  tooltip. A button whose words show never gets a tooltip.
+- An icon-only button always has a `label`, which is its tooltip and what
+  screen readers say, and `shortcut` with any keys that do the same. A
+  button whose words show never gets a tooltip (see
+  [Tooltips](#tooltips)).
 
 ### Toggles and switches
 
@@ -270,6 +271,8 @@ else. A highlight or a focus ring follows its control's own corners.
   with no arrow, at least 8 points from the window's edge, above when
   there's no room below. It's as wide as its longest row, 200 to 420
   points.
+- The main menu ends the same way in every app: Keyboard shortcuts, About
+  {app}, then Settings, always last. The app's own actions come before them.
 - An action whose result isn't plain from its name gets a `subtitle`, a
   second line saying what happens ("Steam deletes its files"). Keep
   `detail` for the few words beside a label.
@@ -330,6 +333,24 @@ event's has its title, its time and its calendar.
 - Dialogs are solid. They're frosted only over a view that already blurs
   (see [Colour](#colour-accent-and-light-and-dark)).
 
+### Tooltips
+
+- Every icon-only button has a tooltip: its label, then its keys if it has
+  any ("Search", Ctrl+F). `Button` and `MenuButton` make it from `label` and
+  `shortcut`; don't write one by hand. The window's and a dialog's own
+  Close, Minimise and Maximise have none.
+- Give the keys whenever there are any the shortcuts dialog lists. Leave out
+  Escape, which closes whatever's open.
+- The same button says the same thing in every app: "Menu", "Sort",
+  "Search" (Ctrl+F), "Back" (Alt+Left), "Forward" (Alt+Right), "Show
+  sidebar" or "Hide sidebar" (Ctrl+B). One that adds says what: "Add game",
+  "Add event".
+- A button that does the opposite the second time says what it'll do now
+  ("Hide sidebar"), with `Button::tooltip`; its `label` stays the same.
+- Files and pictures are said at the foot of their page, not beside each:
+  `HoverStatus`, a name in full with its size after it in brackets, frosted
+  as a toast is.
+
 ### Banners, toasts and status
 
 - **`Banner`** is news about the page that stays until it's dealt with
@@ -353,8 +374,12 @@ event's has its title, its time and its calendar.
   it. An error rings the field in red with its message under it.
 - Search is a `SearchBar` that slides down under the header (56 points)
   with a `SearchEntry`. Ctrl+F opens it and, from inside the field, closes
-  it. Typing over a view opens it. Escape empties the field, then closes
+  it. The header's search button is lit while it's open, and closes it. Typing over a view opens it. Escape empties the field, then closes
   the bar (`input/search.rs`).
+- Selected text is a tone of the accent (`Style::selected_text`) on a quiet
+  wash of it (`Style::text_selection`), with 4-point corners and 3 points
+  of room past the text's first and last letters. High contrast keeps the
+  text its own colour.
 - Notes are a `TextInput::lines`, which grows with its text and then scrolls.
   Enter starts a line there, and Ctrl+Enter submits.
 - Edit in place where one line of text is all there is. Save on Enter or
@@ -430,7 +455,7 @@ have dropped frames.
 | `MOVE` | 240 ms | Something changing size or place, or appearing: the search bar, a header's shadow, a scrollbar's glide |
 | `ENTER` | 200 ms | A page, tab or dialog fading in |
 | `EXIT` | 140 ms | A dialog going: quicker than it came |
-| `PAGE` | 300 ms | A page sliding in at phone width |
+| `PAGE` | 500 ms | A page sliding over another, on a spring that settles softly: most of the way there by 200 ms (`page_progress`) |
 | `SNAP` | 300 ms | Something snapping into place as it opens (a dialog, a sheet, a popover, the search bar), on the `snap` spring |
 | `RISE` | 10 points | How far something coming in rises |
 | `GROW_FROM` | 80% | The size a dialog grows from as it opens |
@@ -667,7 +692,7 @@ and always have buttons that do what a swipe does.
 - A logo keeps its own shape and is drawn at 20 points, not 16
   (`SidebarItem::logo`).
 - An icon-only control always has a label for screen readers and a
-  tooltip.
+  tooltip (see [Tooltips](#tooltips)).
 - An app icon is flat colours with no tile behind it, each part with a
   darker copy of its own colour just below it, as Aera's and Skiff's are.
 - Check in a test that every icon named in the source ships (Aera's
@@ -688,6 +713,9 @@ and always have buttons that do what a swipe does.
   asks more before acting ("Move…").
 - Say why something failed and what to do about it, in a line in the error
   colour, or a toast that stays.
+- A button's tooltip stays away while the menu or popover it opened is open.
+  `MenuButton` does this; a `Button` opening the app's own menu says so with
+  `popup`.
 - A tooltip never repeats words already on screen.
 
 ## Accessibility
@@ -708,15 +736,18 @@ and always have buttons that do what a swipe does.
 ## About windows and credits
 
 - Use `AboutDialog` (`crates/skaera-widgets/src/about.rs`), opened from
-  About in the main menu, not from Settings. Keyboard shortcuts sits above
-  it in the same menu.
-- It shows the app's icon, name, version in a pill and a one-line tagline
-  ("A file browser for Linux"), over three rows: What's new
+  About in the main menu, not from Settings. It's second last in
+  that menu, Settings under it.
+- It shows the app's icon, name, a one-line tagline ("A file browser for
+  Linux") and the version in small print, over three rows: What's new
   (`about::recent_changes` from the changelog), System details
-  (`about::system_details`, with Copy for a bug report) and Credits.
+  (`about::system_details`, with Copy for a bug report, and Report a
+  problem beside it where the app takes them on the web) and Credits.
 - Credits are `CreditGroup`s: who made it, then what it's built on, then
   the licence as a line of small print.
-- Its pages slide in over the first and back on Back (or Alt+Left).
+- "About {name}" isn't written on it: the name is there under the icon.
+- Its pages slide in over the first, titles, close buttons and all, and back on Back,
+  Alt+Left or a swipe right.
   Escape, its close button or a press outside closes it. At phone width
   it's a sheet.
 
@@ -732,7 +763,7 @@ and always have buttons that do what a swipe does.
       view, for its main action.
 - [ ] One accent button per page or dialog.
 - [ ] Sidebar is a `NavigationSplitView`, flush and full height; the main
-      menu has Settings, Keyboard shortcuts and About.
+      menu ends in Keyboard shortcuts, About and Settings.
 - [ ] The window works at 360 points wide: pages full screen, dialogs as
       sheets, a bottom view switcher where there are tabs.
 - [ ] Tab moves between sections, the arrows reach every control,

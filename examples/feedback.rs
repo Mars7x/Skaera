@@ -17,7 +17,7 @@ use skaera::widgets::navigation::breakpoints::{self, Layout};
 use skaera::widgets::{
     Avatar, Badge, Banner, Button, ButtonSize, Clamp, LevelBar, LevelSegment, LevelTone,
     PreferencesGroup, Presence, ProgressRow, ProgressState, StatusIndicator, StatusPage, Style,
-    Tag, TagTone, Tooltip, focus::Ring,
+    Tag, TagTone, focus::Ring,
 };
 use skaera::{
     App, Application, Bounds, Context, FontWeight, SharedString, Window, WindowBounds,
@@ -69,8 +69,8 @@ impl Render for Gallery {
                 .icon(icon)
                 .label(label);
             let button = match label {
-                "Refresh" => button.tooltip(Tooltip::new(label).shortcut("ctrl-r")),
-                _ => button.tooltip(label),
+                "Refresh" => button.shortcut("ctrl-r"),
+                _ => button,
             };
             ring.control(button.build(&style), id.into(), 999., cx)
         };

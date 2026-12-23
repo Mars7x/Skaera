@@ -368,7 +368,7 @@ fn a_collapsed_split_view_slides_the_content_in(cx: &mut TestAppContext) {
     let leaving = window.debug_bounds("split-leaving").unwrap();
     assert!(page.left() > px(0.) && page.left() < px(380.), "{page:?}");
     assert!(leaving.left() < px(0.), "{leaving:?}");
-    crate::motion::advance(std::time::Duration::from_millis(400));
+    crate::motion::advance(std::time::Duration::from_secs_f32(crate::motion::PAGE));
     window.update(|window, _| window.refresh());
     window.run_until_parked();
     assert_eq!(window.debug_bounds("split-page").unwrap().left(), px(0.));

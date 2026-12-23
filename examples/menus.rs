@@ -2,7 +2,7 @@
 //! with icons and shortcuts, a check, radios under a heading, a submenu
 //! that slides in place, a disabled item), a sort menu, a split button,
 //! an account card, and a file area whose context menu opens on a right
-//! click, the Menu key or Shift+F10, or a long press: as a native popup
+//! click, the Menu key or Ctrl+M, or a long press: as a native popup
 //! where one can open, in the window otherwise.
 //!
 //! Narrow the window to a phone's width and the menus still fit it. Tab
@@ -125,9 +125,9 @@ impl Gallery {
                 None::<&str>,
                 Menu::new()
                     .item(
-                        MenuItem::new("shortcuts", "Keyboard Shortcuts")
+                        MenuItem::new("shortcuts", "Keyboard shortcuts")
                             .shortcut("ctrl-?")
-                            .on_activate(Self::say(cx, "Keyboard Shortcuts")),
+                            .on_activate(Self::say(cx, "Keyboard shortcuts")),
                     )
                     .item(
                         MenuItem::new("about", "About Gallery")
@@ -173,7 +173,7 @@ impl Gallery {
                     )
                     .item(
                         MenuItem::new("rename", "Rename")
-                            .shortcut("f2")
+                            .shortcut("ctrl-r")
                             .on_activate(Self::say(cx, "Rename")),
                     ),
             )
@@ -290,7 +290,7 @@ impl Render for Gallery {
             .child(
                 MenuButton::new("main")
                     .icon("open-menu")
-                    .label("Main menu")
+                    .label("Menu")
                     .menu(main_menu),
             );
         let request = cx.listener(|this, request: &ContextRequest, window, cx| {
@@ -340,7 +340,7 @@ impl Render for Gallery {
                     cx.notify();
                 });
             });
-        let shortcuts = ["ctrl-shift-n", "Ctrl+Q", "alt-enter", "f2"]
+        let shortcuts = ["ctrl-shift-n", "Ctrl+Q", "alt-enter", "ctrl-r"]
             .into_iter()
             .map(|keys| ShortcutLabel::new(keys).id(SharedString::from(format!("keys-{keys}"))));
         div()

@@ -284,7 +284,6 @@ impl Banner {
                 .size(ButtonSize::Icon)
                 .icon("window-close")
                 .label("Dismiss")
-                .tooltip("Dismiss")
                 .on_click(move |event, window, cx| handler(event, window, cx))
                 .build(style)
                 .size(px(30.));

@@ -134,6 +134,7 @@ impl Render for About {
                     items: vec!["Everything".into()],
                 }])
                 .system_details(details())
+                .report_problems_at("https://example.com/problems")
                 .credits([CreditGroup::new("Interface", ["Skaera"])])
                 .on_page(move |shown, _, _| page.borrow_mut().pages.push(*shown))
                 .on_copy(move |text, _, _| copy.borrow_mut().copied.push(text.clone()))
@@ -249,6 +250,7 @@ fn a_page_slides_in_over_the_first_and_away_again(cx: &mut TestAppContext) {
     window.update(|_, cx| cx.set_animations_enabled(true));
     motion::freeze_clock(Some(motion::now()));
     let home = window.debug_bounds("about-main").unwrap();
+    let at_rest = window.debug_bounds("about-close").unwrap();
     click(window, "about-credits");
     motion::advance(std::time::Duration::from_millis(60));
     window.update(|window, _| window.refresh());
@@ -257,11 +259,18 @@ fn a_page_slides_in_over_the_first_and_away_again(cx: &mut TestAppContext) {
     let coming = window.debug_bounds("about-page-Credits").unwrap();
     assert!(coming.left() > home.left());
     assert!(window.debug_bounds("about-main").unwrap().left() < home.left());
-    motion::advance(std::time::Duration::from_millis(400));
+    // Its close button comes with it; the first page keeps its own.
+    let close = window.debug_bounds("about-close").unwrap();
+    let apart = (close.left() - at_rest.left()) - (coming.left() - home.left());
+    assert!(apart.abs() < skaera::px(1.), "{apart:?} apart");
+    assert!(window.debug_bounds("about-close-under").unwrap().left() < at_rest.left());
+    motion::advance(std::time::Duration::from_millis(700));
     window.update(|window, _| window.refresh());
     window.run_until_parked();
     assert!(window.debug_bounds("about-main").is_none());
     assert_eq!(window.debug_bounds("about-page-Credits").unwrap().left(), home.left());
+    assert_eq!(window.debug_bounds("about-close"), Some(at_rest));
+    assert!(window.debug_bounds("about-close-under").is_none());
     motion::freeze_clock(None);
 }
 
@@ -305,4 +314,63 @@ fn the_keyboard_opens_a_page_and_alt_left_comes_back(cx: &mut TestAppContext) {
     assert_eq!(heard.borrow().pages, [Some(AboutPage::ReleaseNotes), None]);
     window.simulate_keystrokes("escape");
     assert_eq!(heard.borrow().closes, 1);
+}
+
+/// Two fingers moving `by` over the dialog, in `steps`, and lifting.
+fn swipe(window: &mut VisualTestContext, by: f32, steps: usize, lift: bool) {
+    use skaera::{ScrollDelta, ScrollWheelEvent, TouchPhase, point, px};
+    let at = window.debug_bounds("about").unwrap().center();
+    let mut send = |delta: f32, touch_phase| {
+        window.simulate_event(ScrollWheelEvent {
+            position: at,
+            delta: ScrollDelta::Pixels(point(px(delta), px(0.))),
+            touch_phase,
+            ..Default::default()
+        });
+        window.run_until_parked();
+    };
+    for _ in 0..steps {
+        send(by / steps as f32, TouchPhase::Moved);
+    }
+    if lift {
+        send(0., TouchPhase::Ended);
+    }
+}
+
+#[skaera::test]
+fn fingers_take_a_page_away_and_bring_it_back(cx: &mut TestAppContext) {
+    let (heard, window) = open(cx);
+    let home = window.debug_bounds("about-main").unwrap();
+    // Nothing's been left yet, so there's nothing to bring.
+    swipe(window, -300., 10, true);
+    assert!(heard.borrow().pages.is_empty());
+    click(window, "about-credits");
+    let page = window.debug_bounds("about-page-Credits").unwrap();
+    let back = window.debug_bounds("about-back").unwrap();
+
+    // Partway, the page and its title are where the fingers have them, the
+    // first uncovered under it.
+    swipe(window, 200., 10, false);
+    let moved = window.debug_bounds("about-page-Credits").unwrap().left() - page.left();
+    assert!(moved > skaera::px(150.), "moved {moved:?}");
+    assert_eq!(window.debug_bounds("about-back").unwrap().left() - back.left(), moved);
+    assert!(window.debug_bounds("about-main").unwrap().left() < home.left());
+    assert_eq!(heard.borrow().pages.len(), 1);
+    swipe(window, 150., 5, true);
+    assert_eq!(heard.borrow().pages.last(), Some(&None));
+    assert_eq!(window.debug_bounds("about-main"), Some(home));
+    assert!(window.debug_bounds("about-page-Credits").is_none());
+
+    // And back again, the other way.
+    swipe(window, -350., 10, true);
+    assert_eq!(heard.borrow().pages.last(), Some(&Some(AboutPage::Credits)));
+    assert_eq!(window.debug_bounds("about-page-Credits"), Some(page));
+}
+
+#[skaera::test]
+fn a_problem_is_reported_from_the_system_details(cx: &mut TestAppContext) {
+    let (_, window) = open(cx);
+    click(window, "about-details");
+    click(window, "about-report");
+    assert_eq!(window.opened_url().as_deref(), Some("https://example.com/problems"));
 }

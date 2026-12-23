@@ -46,13 +46,51 @@ pub const PARALLAX: f32 = 0.3;
 /// How far the page underneath fades as another covers it.
 pub const DIM: f32 = 0.5;
 
-/// How much of its [`PARALLAX`] the page underneath has still to come back,
-/// `k` of the way through a page going back off it. It eases on the square
-/// of the leaving page's own way left, so it's home as that page goes out
-/// of sight: on the same curve, a third as far, it was still creeping in
-/// for a few frames after the page above it had gone.
-fn returning(k: f32) -> f32 {
-    (1. - k) * (1. - k)
+/// How far the shadow a page casts on the one under it reaches.
+const SHADOW: f32 = 28.;
+
+/// How far back, of its width, the page underneath is drawn, one over it
+/// covering `covered` of it, 0 to 1. It eases on the square of that, so it's
+/// home as the page above goes out of sight: on the same curve, a third as
+/// far, it was still creeping in for a few frames after that had gone.
+pub(crate) fn drift(covered: f32) -> f32 {
+    PARALLAX * covered * covered
+}
+
+/// What says one page is over another as it slides: a soft shadow on the one
+/// under, up to the edge at `1 - covered` of the width, and on a page too
+/// dark to show one, a hairline. There's no shadow as the page sets off, nor
+/// as it arrives.
+pub(crate) fn page_edge(covered: f32, style: &Style) -> Div {
+    let near = 1. - (1. - 2. * covered).abs();
+    let strength = if style.light { 0.16 } else { 0.5 };
+    let shade = skaera::black().opacity(strength * (3. * near).min(1.));
+    let dark = !style.light && style.main.l < 0.04;
+    // One within the other: faint from afar, deepening close to the edge.
+    let falling = |reach: f32, part: f32| {
+        div()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .right_0()
+            .w(px(reach))
+            .bg(skaera::linear_gradient(
+                90.,
+                skaera::linear_color_stop(shade.opacity(0.), 0.),
+                skaera::linear_color_stop(shade.opacity(part), 1.),
+            ))
+    };
+    div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .left(relative(1. - covered))
+        .ml(px(-SHADOW))
+        .w(px(SHADOW))
+        .child(falling(SHADOW, 0.3))
+        .child(falling(SHADOW * 0.55, 0.35))
+        .child(falling(SHADOW * 0.25, 0.35))
+        .when(dark, |edge| edge.border_r_1().border_color(style.edge))
 }
 
 /// Whether `keystroke` goes back: Alt+Left, as in browsers. For an app whose
@@ -315,7 +353,7 @@ pub fn back_button(
         .size(ButtonSize::Icon)
         .icon(SharedString::from(icon.to_owned()))
         .label("Back")
-        .tooltip(crate::Tooltip::new("Back").shortcut("alt-left"))
+        .shortcut("alt-left")
         .touch(touch)
         .build(style)
         .debug_selector(move || selector.to_string());
@@ -367,14 +405,14 @@ impl Moves {
             self.depth = depth;
         }
         let (start, side) = self.moving?;
-        let t = motion::elapsed(start).as_secs_f32() / motion::PAGE;
-        if t >= 1. || !animate {
+        let (progress, moving) = motion::page_progress(start);
+        if !moving || !animate {
             self.moving = None;
             return None;
         }
         Some(PageTransition {
             side,
-            progress: motion::ease_out(t),
+            progress,
         })
     }
 }
@@ -402,15 +440,6 @@ pub(super) fn swiped(
             .flex()
             .flex_col()
     };
-    let edge = |at: f32| {
-        div()
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .left(relative(at))
-            .w(px(1.))
-            .bg(style.edge)
-    };
     let stack = div().relative().size_full().overflow_hidden();
     if let Some(over) = over.filter(|_| offset < 0.) {
         let covered = -offset;
@@ -428,13 +457,13 @@ pub(super) fn swiped(
                     .child(
                         layer("page")
                             .w(relative(1. / left))
-                            .left(relative(-PARALLAX * covered / left))
+                            .left(relative(-drift(covered) / left))
                             .opacity(1. - DIM * covered)
                             .child(page),
                     ),
             )
             .child(layer("over").w_full().left(relative(1. - covered)).child(over))
-            .when(covered < 1., |stack| stack.child(edge(1. - covered)));
+            .when(covered < 1., |stack| stack.child(page_edge(covered, style)));
     }
     let under = under.filter(|_| offset > 0.).map(|under| {
         // As wide as what's uncovered, holding the page at its full width.
@@ -448,7 +477,7 @@ pub(super) fn swiped(
             .child(
                 layer("under")
                     .w(relative(1. / offset))
-                    .left(relative(-PARALLAX * returning(offset) / offset))
+                    .left(relative(-drift(1. - offset) / offset))
                     .opacity(1. - DIM * (1. - offset))
                     .child(under),
             )
@@ -456,19 +485,20 @@ pub(super) fn swiped(
     stack
         .children(under)
         .child(layer("page").w_full().left(relative(offset)).child(page))
-        .when(offset > 0., |stack| stack.child(edge(offset)))
+        .when(offset > 0., |stack| stack.child(page_edge(1. - offset, style)))
 }
 
 /// The page shown, and while one is coming in, the page it replaces,
 /// placed as the move has them, clipped to the view. Pages moving are
-/// filled with `backing`, so the one under doesn't show through.
+/// filled with the window's colour, so the one under doesn't show through.
 pub(super) fn stack(
     id: &str,
     page: AnyElement,
     leaving: Option<AnyElement>,
     transition: Option<PageTransition>,
-    backing: Hsla,
+    style: &Style,
 ) -> Div {
+    let backing = style.main;
     let layer = |x: f32, name: &'static str| {
         let selector = format!("{id}-{name}");
         div()
@@ -490,17 +520,19 @@ pub(super) fn stack(
     match leaving {
         Some(old) if side > 0. => stack
             .child(
-                moving(layer(-PARALLAX * k, "leaving"))
+                moving(layer(-drift(k), "leaving"))
                     .opacity(1. - DIM * k)
                     .child(old),
             )
+            .child(page_edge(k, style))
             .child(moving(layer(1. - k, "coming")).child(page)),
         Some(old) if side < 0. => stack
             .child(
-                moving(layer(-PARALLAX * returning(k), "coming"))
+                moving(layer(-drift(1. - k), "coming"))
                     .opacity(1. - DIM * (1. - k))
                     .child(page),
             )
+            .child(page_edge(1. - k, style))
             .child(moving(layer(k, "leaving")).child(old)),
         Some(old) => stack
             .child(moving(layer(0., "leaving")).child(old))
@@ -509,7 +541,7 @@ pub(super) fn stack(
         // it keeps its own colour (clear, over a window's art).
         None if side > 0. => stack.child(layer(1. - k, "coming").child(page)),
         None if side < 0. => stack.child(
-            layer(-PARALLAX * returning(k), "coming")
+            layer(-drift(1. - k), "coming")
                 .opacity(1. - DIM * (1. - k))
                 .child(page),
         ),
@@ -746,7 +778,6 @@ impl RenderOnce for NavigationView {
             palette,
         } = self;
         let style = palette.unwrap_or_else(|| cx.global::<Style>().clone());
-        let backing = style.main;
         let look = Look {
             style,
             touch,
@@ -786,7 +817,7 @@ impl RenderOnce for NavigationView {
         let listen =
             swipe.map(|swipe| swipe.listen(pop.clone(), on_forward.clone(), forward_follows));
         let pages = if offset == 0. {
-            stack(&id, shown, leaving, transition, backing)
+            stack(&id, shown, leaving, transition, &look.style)
         } else {
             let under = under.map(|under| {
                 let pop = pop.clone().filter(|_| depth > 1);
@@ -812,23 +843,23 @@ pub fn header_room(touch: bool) -> f32 {
 }
 
 #[cfg(test)]
-mod returning_tests {
+mod drift_tests {
     use super::*;
 
     #[test]
     fn the_page_underneath_is_home_as_the_page_above_goes() {
         // Starts where covering left it, and comes back all the way.
-        assert_eq!(PARALLAX * returning(0.), PARALLAX);
-        assert_eq!(returning(1.), 0.);
+        assert_eq!(drift(1.), PARALLAX);
+        assert_eq!(drift(0.), 0.);
         for step in 0..=100 {
             let k = step as f32 / 100.;
             // Never further off than the page going back has left to go,
             // so it never trails it.
-            assert!(PARALLAX * returning(k) <= (1. - k) * PARALLAX + f32::EPSILON);
+            assert!(drift(1. - k) <= (1. - k) * PARALLAX + f32::EPSILON);
             // With a twentieth of the page above still on screen, under a
             // thousandth of a page left to come: under a pixel in a phone.
             if 1. - k <= 0.05 {
-                assert!(PARALLAX * returning(k) < 0.001, "{k}");
+                assert!(drift(1. - k) < 0.001, "{k}");
             }
         }
     }

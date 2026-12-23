@@ -30,7 +30,7 @@ pub const QUICK: f32 = 0.16;
 /// How long something takes to change size or place, or to appear.
 pub const MOVE: f32 = 0.24;
 /// How long a page takes to come in at phone width.
-pub const PAGE: f32 = 0.3;
+pub const PAGE: f32 = 0.5;
 /// How long a page, tab or dialog takes to fade in.
 pub const ENTER: f32 = 0.2;
 /// How long a dialog takes to go: quicker than it came.
@@ -230,6 +230,21 @@ impl SwitchSpring {
 /// [`MOVE`].
 const GLIDE: f32 = 28.;
 
+/// The same for a whole page ([`Glide::page`]), which has further to go:
+/// settled in about [`PAGE`].
+const PAGE_GLIDE: f32 = 18.;
+
+/// How far a page that set off at `start` has come, 0 to 1, and whether it's
+/// still moving: a [`Glide::page`] that's never turned round.
+pub fn page_progress(start: Instant) -> (f32, bool) {
+    let t = elapsed(start).as_secs_f32();
+    if t >= PAGE {
+        return (1., false);
+    }
+    let gone = |t: f32| 1. - (1. + PAGE_GLIDE * t) * (-PAGE_GLIDE * t).exp();
+    (gone(t) / gone(PAGE), true)
+}
+
 /// Something large sliding to its place, as a sidebar does, on a spring that
 /// doesn't go past it. It gathers speed before it slows: a wide thing that
 /// sets off at full speed, as [`ease_out`] does, looks to have skipped its
@@ -239,13 +254,25 @@ pub struct Glide {
     position: f32,
     velocity: f32,
     target: f32,
+    rate: f32,
     updated: Instant,
 }
 
 impl Glide {
     /// At rest at `at`.
     pub fn new(at: f32) -> Self {
+        Self::at_rate(at, GLIDE)
+    }
+
+    /// At rest at `at`, for a whole page: slower to its place, and softer
+    /// into it.
+    pub fn page(at: f32) -> Self {
+        Self::at_rate(at, PAGE_GLIDE)
+    }
+
+    fn at_rate(at: f32, rate: f32) -> Self {
         Self {
+            rate,
             position: at,
             velocity: 0.,
             target: at,
@@ -270,10 +297,10 @@ impl Glide {
         let t = now.saturating_duration_since(self.updated).as_secs_f32();
         self.updated = now;
         let offset = self.position - self.target;
-        let pull = self.velocity + GLIDE * offset;
-        let left = (-GLIDE * t).exp();
+        let pull = self.velocity + self.rate * offset;
+        let left = (-self.rate * t).exp();
         self.position = self.target + (offset + pull * t) * left;
-        self.velocity = (self.velocity - GLIDE * pull * t) * left;
+        self.velocity = (self.velocity - self.rate * pull * t) * left;
         let moving = (self.position - self.target).abs() > 0.001 || self.velocity.abs() > 0.02;
         if !moving {
             (self.position, self.velocity) = (self.target, 0.);

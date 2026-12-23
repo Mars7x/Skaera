@@ -36,7 +36,7 @@ pub use lazy::{LazyLayout, LazyRows};
 pub use lift::{Lift, lift};
 pub use list_view::ListView;
 pub use scrollbar::{ScrollBar, Scrolled, autoscroll_speed};
-pub use scrolled_window::{ScrolledWindow, reveal, reveal_offset};
+pub use scrolled_window::{REVEAL_ROOM, ScrolledWindow, reveal, reveal_offset};
 pub use selection::{
     KeyAction, Selection, SelectionChange, SelectionMode, Shape, TypeAhead, key_action,
 };

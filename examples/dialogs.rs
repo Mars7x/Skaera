@@ -50,7 +50,7 @@ fn sections() -> Vec<ShortcutsSection> {
             .item(ShortcutsItem::new("Type a location", "Ctrl+L")),
         ShortcutsSection::new("Files")
             .item(ShortcutsItem::new("New folder", "Ctrl+Shift+N"))
-            .item(ShortcutsItem::new("Rename", "F2"))
+            .item(ShortcutsItem::new("Rename", "Ctrl+R"))
             .item(ShortcutsItem::new("Move to Trash", "Delete"))
             .item(ShortcutsItem::new("Properties", "Alt+Enter")),
         ShortcutsSection::new("View")

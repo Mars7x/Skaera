@@ -44,7 +44,7 @@ fn shortcut_sections() -> Vec<ShortcutsSection> {
             .item(ShortcutsItem::new("Type a location", "Ctrl+L")),
         ShortcutsSection::new("Files")
             .item(ShortcutsItem::new("New folder", "Ctrl+Shift+N"))
-            .item(ShortcutsItem::new("Rename", "F2")),
+            .item(ShortcutsItem::new("Rename", "Ctrl+R")),
         ShortcutsSection::new("View")
             .item(ShortcutsItem::new("Search", "Ctrl+F"))
             .item(ShortcutsItem::new("Zoom in", "Ctrl+Plus").or("Ctrl+scroll up")),
@@ -533,7 +533,7 @@ fn shortcuts_open_on_their_search_and_filter_as_its_typed(cx: &mut TestAppContex
         Some((Role::SearchInput, "Search shortcuts".into()))
     );
     let nodes = window.a11y_tree();
-    let dialog = find(&nodes, Role::Dialog, "Keyboard Shortcuts");
+    let dialog = find(&nodes, Role::Dialog, "Keyboard shortcuts");
     assert!(dialog.is_modal());
     find(&nodes, Role::List, "Navigation");
     find(&nodes, Role::Heading, "Files");

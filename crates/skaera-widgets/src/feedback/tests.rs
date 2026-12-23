@@ -346,7 +346,7 @@ impl Render for Toolbar {
                     .size(ButtonSize::Icon)
                     .icon("view-more")
                     .label("Search")
-                    .tooltip(Tooltip::new("Search").shortcut("ctrl-f"))
+                    .shortcut("ctrl-f")
                     .on_click(move |_, _, _| searched.add())
                     .build(&style)
                     .debug_selector(|| "search".into()),
@@ -357,7 +357,6 @@ impl Render for Toolbar {
                     .size(ButtonSize::Icon)
                     .icon("view-more")
                     .label("Show Hidden Files")
-                    .tooltip("Show Hidden Files")
                     .build(&style)
                     .debug_selector(|| "hidden".into()),
             )
@@ -433,6 +432,33 @@ fn a_tooltip_shows_after_a_rest_and_describes_its_button(cx: &mut TestAppContext
 }
 
 #[skaera::test]
+fn coming_back_to_a_button_its_tooltip_waits_again(cx: &mut TestAppContext) {
+    let (_, window) = open(cx, 600., |_, _| Toolbar {
+        searched: Count::default(),
+    });
+    let away = |window: &mut VisualTestContext| {
+        window.simulate_mouse_move(point(px(500.), px(600.)), None, Modifiers::default());
+        window.run_until_parked();
+    };
+    hover(window, "search");
+    wait(window, tooltip::DELAY * 2);
+    assert_eq!(tooltips(window).len(), 1);
+    // Off it and straight back.
+    away(window);
+    hover(window, "search");
+    assert!(tooltips(window).is_empty(), "at once");
+    wait(window, tooltip::DELAY / 2);
+    assert!(tooltips(window).is_empty());
+    wait(window, tooltip::DELAY);
+    assert_eq!(tooltips(window), ["Search, Ctrl+F"]);
+    // Another button, but not straight on to it.
+    away(window);
+    wait(window, tooltip::BROWSE * 2);
+    hover(window, "hidden");
+    assert!(tooltips(window).is_empty());
+}
+
+#[skaera::test]
 fn a_tooltip_fades_out_where_it_was_shown(cx: &mut TestAppContext) {
     let (_, window) = open(cx, 600., |_, _| Toolbar {
         searched: Count::default(),
@@ -494,6 +520,68 @@ fn a_press_or_escape_hides_a_tooltip_and_keyboard_focus_shows_it(cx: &mut TestAp
         focused(window),
         Some((Role::Button, "Show Hidden Files".to_owned()))
     );
+}
+
+/// A button whose menu the test opens and closes.
+struct Opener(bool);
+
+impl Render for Opener {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        div().size_full().p(px(40.)).child(
+            crate::Button::new("menu")
+                .size(crate::ButtonSize::Icon)
+                .icon("menu")
+                .label("Menu")
+                .popup(skaera::HasPopup::Menu, self.0)
+                .build(&style)
+                .debug_selector(|| "menu".into()),
+        )
+    }
+}
+
+/// While its menu is open a button's tooltip stays away, however often the
+/// pointer comes back to it; afterwards it shows as ever.
+#[skaera::test]
+fn a_tooltip_stays_away_while_its_buttons_menu_is_open(cx: &mut TestAppContext) {
+    let (view, window) = open(cx, 600., |_, _| Opener(false));
+    let set = |window: &mut VisualTestContext, open| {
+        view.update(window, |view, cx| {
+            view.0 = open;
+            cx.notify();
+        });
+        window.run_until_parked();
+    };
+    let leave = |window: &mut VisualTestContext| {
+        window.simulate_mouse_move(point(px(500.), px(500.)), None, Modifiers::default());
+        wait(window, tooltip::BROWSE * 2);
+    };
+    hover(window, "menu");
+    wait(window, tooltip::DELAY * 2);
+    assert_eq!(tooltips(window), ["Menu"]);
+    set(window, true);
+    assert!(tooltips(window).is_empty());
+    for _ in 0..2 {
+        leave(window);
+        hover(window, "menu");
+        wait(window, tooltip::DELAY * 2);
+        assert!(tooltips(window).is_empty());
+    }
+    // Closed under the pointer, it waits for the pointer to leave.
+    set(window, false);
+    wait(window, tooltip::DELAY * 2);
+    assert!(tooltips(window).is_empty());
+    leave(window);
+    hover(window, "menu");
+    wait(window, tooltip::DELAY * 2);
+    assert_eq!(tooltips(window), ["Menu"]);
+    // Closed with the pointer elsewhere, the next hover shows it.
+    set(window, true);
+    leave(window);
+    set(window, false);
+    hover(window, "menu");
+    wait(window, tooltip::DELAY * 2);
+    assert_eq!(tooltips(window), ["Menu"]);
 }
 
 // Avatar.
@@ -841,4 +929,132 @@ fn a_tooltip_goes_on_a_press_elsewhere_a_scroll_or_the_pointer_leaving(cx: &mut 
     });
     window.run_until_parked();
     assert!(tooltips(window).is_empty(), "the pointer leaving the window");
+}
+
+// Every icon-only button's tooltip.
+
+struct Icons;
+
+impl Render for Icons {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        div()
+            .size_full()
+            .p(px(200.))
+            .flex()
+            .gap(px(8.))
+            .child(
+                crate::MenuButton::new("menu")
+                    .icon("open-menu")
+                    .label("Menu")
+                    .menu(crate::Menu::new()),
+            )
+            .child(
+                Button::new("sidebar")
+                    .size(ButtonSize::Icon)
+                    .icon("view-more")
+                    .label("Sidebar")
+                    .tooltip("Hide sidebar")
+                    .shortcut("ctrl-b")
+                    .build(&style)
+                    .debug_selector(|| "sidebar".into()),
+            )
+            .child(
+                Button::new("save")
+                    .label("Save")
+                    .tooltip("Save")
+                    .shortcut("ctrl-s")
+                    .build(&style)
+                    .debug_selector(|| "save".into()),
+            )
+    }
+}
+
+#[skaera::test]
+fn every_icon_alone_has_a_tooltip_with_its_keys(cx: &mut TestAppContext) {
+    let (_, window) = open(cx, 800., |_, _| Icons);
+    hover(window, "menu");
+    wait(window, tooltip::DELAY * 2);
+    assert_eq!(tooltips(window), ["Menu"]);
+    hover(window, "sidebar");
+    assert_eq!(tooltips(window), ["Hide sidebar, Ctrl+B"]);
+    // Its words show: nothing more to say.
+    hover(window, "save");
+    wait(window, tooltip::DELAY * 2);
+    assert!(tooltips(window).is_empty());
+}
+
+// What's under the pointer.
+
+struct Files {
+    about: Option<(&'static str, Option<&'static str>)>,
+}
+
+impl Render for Files {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let mut status = crate::HoverStatus::new("status");
+        if let Some((name, detail)) = self.about {
+            status = status.about(name);
+            if let Some(detail) = detail {
+                status = status.detail(detail);
+            }
+        }
+        div().relative().size_full().child(status)
+    }
+}
+
+#[skaera::test]
+fn whats_under_the_pointer_is_said_at_the_pages_foot(cx: &mut TestAppContext) {
+    use super::hover_status::{INSET, LINGER};
+    let (files, window) = open(cx, 600., |_, _| Files { about: None });
+    let say = |window: &mut VisualTestContext, about| {
+        files.update(window, |files, cx| {
+            files.about = about;
+            cx.notify();
+        });
+        window.run_until_parked();
+    };
+    let page = window.update(|window, _| window.viewport_size());
+    let at = |window: &mut VisualTestContext, x: f32, y: f32| {
+        window.simulate_mouse_move(skaera::point(px(x), px(y)), None, Modifiers::default());
+        window.run_until_parked();
+    };
+    at(window, 20., 20.);
+    say(window, Some(("Beach.jpg", None)));
+    assert!(window.debug_bounds("status").is_none(), "after a rest");
+    // Its size, come meanwhile, doesn't start the wait again.
+    wait(window, tooltip::DELAY / 2);
+    say(window, Some(("Beach.jpg", Some("131.7 kB"))));
+    wait(window, tooltip::DELAY / 2);
+    let pill = window.debug_bounds("status").expect("it shows");
+    assert_eq!(pill.right(), page.width - px(INSET));
+    assert_eq!(pill.bottom(), page.height - px(INSET));
+    // Onto the next over a gap: it stays, and follows at once.
+    say(window, None);
+    wait(window, LINGER / 2);
+    say(window, Some(("A much longer name than that.jpg", Some("2 MB"))));
+    wait(window, LINGER * 2);
+    let longer = window.debug_bounds("status").expect("still there");
+    assert!(longer.size.width > pill.size.width);
+    // The longest name leaves its size room.
+    say(
+        window,
+        Some((
+            "A name so long that it could never fit in half of a window as narrow as this one is.jpg",
+            Some("2 MB"),
+        )),
+    );
+    let longest = window.debug_bounds("status").unwrap();
+    assert!(longest.size.width <= page.width / 2.);
+    // Out of the pointer's way.
+    at(window, 560., f32::from(page.height) - 12.);
+    assert_eq!(window.debug_bounds("status").unwrap().left(), px(INSET));
+    at(window, 560., 20.);
+    assert_eq!(
+        window.debug_bounds("status").unwrap().right(),
+        page.width - px(INSET)
+    );
+    say(window, None);
+    wait(window, LINGER * 2);
+    assert!(window.debug_bounds("status").is_none(), "it goes");
 }

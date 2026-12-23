@@ -508,7 +508,7 @@ impl Diary {
                     .item(ShortcutsItem::new("Month or week before", "pageup"))
                     .item(ShortcutsItem::new("Month or week after", "pagedown"))
                     .item(ShortcutsItem::new("Search", "ctrl-f"))
-                    .item(ShortcutsItem::new("Sidebar", "f9"));
+                    .item(ShortcutsItem::new("Sidebar", "ctrl-b"));
                 let events = ShortcutsSection::new("Events")
                     .item(ShortcutsItem::new("Open an event", "enter"))
                     .item(ShortcutsItem::new("Add an event, on a day of the week", "enter"));

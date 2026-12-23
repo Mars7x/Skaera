@@ -255,8 +255,7 @@ impl ProgressRow {
                 let button = Button::new(action.clone())
                     .size(ButtonSize::Icon)
                     .icon(symbol)
-                    .label(label.clone())
-                    .tooltip(label)
+                    .label(label)
                     .on_click(move |event, window, cx| handler(event, window, cx))
                     .build(style)
                     .debug_selector(move || selector.to_string());
