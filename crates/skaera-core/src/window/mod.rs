@@ -1562,39 +1562,49 @@ impl ContentMask<Pixels> {
     /// corners' radius rather than shrinking them to what still shows.
     pub fn intersect(&self, other: &Self) -> Self {
         let bounds = self.bounds.intersect(&other.bounds);
-        // The larger radius among masks with a corner here, and that mask.
+        // The larger radius among masks with a corner here, and that mask: one
+        // whose rounded shape ends here first, over one cut off here, whose
+        // curve lies further out.
         let corner = |at: fn(&Bounds<Pixels>) -> Point<Pixels>,
                       radius: fn(&Corners<Pixels>) -> Pixels| {
             let here = at(&bounds);
             [self, other]
                 .into_iter()
                 .filter(|mask| at(&mask.bounds) == here && radius(&mask.corner_radii) > Pixels::ZERO)
-                .max_by(|a, b| radius(&a.corner_radii).0.total_cmp(&radius(&b.corner_radii).0))
-                .map(|mask| (radius(&mask.corner_radii), mask))
+                .max_by(|a, b| {
+                    let whole = |mask: &Self| at(&mask.corner_bounds) == here;
+                    let radius = |mask: &Self| radius(&mask.corner_radii).0;
+                    whole(a).cmp(&whole(b)).then(radius(a).total_cmp(&radius(b)))
+                })
         };
         let top_left = corner(|b| b.origin, |r| r.top_left);
         let top_right = corner(|b| b.top_right(), |r| r.top_right);
         let bottom_right = corner(|b| b.bottom_right(), |r| r.bottom_right);
         let bottom_left = corner(|b| b.bottom_left(), |r| r.bottom_left);
 
-        // A side with no rounded corner of its own reaches as far as the
-        // shapes rounding the opposite side's corners did.
-        let reach = |own: [&Option<(Pixels, &Self)>; 2],
-                     opposite: [&Option<(Pixels, &Self)>; 2],
+        // A side reaches as far as the shape rounding its own corners, past
+        // `bounds` where that was cut off already (the nearer of two); one
+        // with no rounded corner, as far as the shapes rounding the opposite
+        // side's corners did.
+        let reach = |own: [Option<&Self>; 2],
+                     opposite: [Option<&Self>; 2],
                      edge: fn(&Bounds<Pixels>) -> Pixels,
                      further: fn(Pixels, Pixels) -> Pixels| {
-            let mut at = edge(&bounds);
-            if own.iter().all(|corner| corner.is_none()) {
-                for (_, mask) in opposite.into_iter().flatten() {
-                    at = further(at, edge(&mask.corner_bounds));
-                }
+            let shape = |mask: &Self| edge(&mask.corner_bounds);
+            match own {
+                [None, None] => opposite
+                    .into_iter()
+                    .flatten()
+                    .fold(edge(&bounds), |at, mask| further(at, shape(mask))),
+                [Some(mask), None] | [None, Some(mask)] => shape(mask),
+                [Some(a), Some(b)] if further(shape(a), shape(b)) == shape(a) => shape(b),
+                [Some(a), Some(_)] => shape(a),
             }
-            at
         };
-        let left = reach([&top_left, &bottom_left], [&top_right, &bottom_right], |b| b.left(), cmp::min);
-        let right = reach([&top_right, &bottom_right], [&top_left, &bottom_left], |b| b.right(), cmp::max);
-        let top = reach([&top_left, &top_right], [&bottom_left, &bottom_right], |b| b.top(), cmp::min);
-        let bottom = reach([&bottom_left, &bottom_right], [&top_left, &top_right], |b| b.bottom(), cmp::max);
+        let left = reach([top_left, bottom_left], [top_right, bottom_right], |b| b.left(), cmp::min);
+        let right = reach([top_right, bottom_right], [top_left, bottom_left], |b| b.right(), cmp::max);
+        let top = reach([top_left, top_right], [bottom_left, bottom_right], |b| b.top(), cmp::min);
+        let bottom = reach([bottom_left, bottom_right], [top_left, top_right], |b| b.bottom(), cmp::max);
         let corner_bounds = Bounds::from_corners(point(left, top), point(right, bottom));
 
         // A corner the other mask cuts off: the rounded shape's own corner
@@ -1603,24 +1613,20 @@ impl ContentMask<Pixels> {
         // `bounds`, so what's left of the curve shows, and none of it once
         // the cut is past it; a radius of zero squared it off the moment
         // the element was cut.
-        let cut = |found: Option<(Pixels, &Self)>,
-                   at: fn(&Bounds<Pixels>) -> Point<Pixels>,
-                   radius: fn(&Corners<Pixels>) -> Pixels| {
-            found.map(|(r, _)| r).or_else(|| {
-                let corner = at(&corner_bounds);
-                [self, other]
-                    .into_iter()
-                    .filter(|mask| at(&mask.corner_bounds) == corner)
-                    .map(|mask| radius(&mask.corner_radii))
-                    .max_by(|a, b| a.0.total_cmp(&b.0))
-            })
+        let round = |at: fn(&Bounds<Pixels>) -> Point<Pixels>,
+                     radius: fn(&Corners<Pixels>) -> Pixels| {
+            let corner = at(&corner_bounds);
+            [self, other]
+                .into_iter()
+                .filter(|mask| at(&mask.corner_bounds) == corner)
+                .map(|mask| radius(&mask.corner_radii))
+                .fold(Pixels::ZERO, cmp::max)
         };
-        let radius = |radius: Option<Pixels>| radius.unwrap_or(Pixels::ZERO);
         let corner_radii = Corners {
-            top_left: radius(cut(top_left, |b| b.origin, |r| r.top_left)),
-            top_right: radius(cut(top_right, |b| b.top_right(), |r| r.top_right)),
-            bottom_right: radius(cut(bottom_right, |b| b.bottom_right(), |r| r.bottom_right)),
-            bottom_left: radius(cut(bottom_left, |b| b.bottom_left(), |r| r.bottom_left)),
+            top_left: round(|b| b.origin, |r| r.top_left),
+            top_right: round(|b| b.top_right(), |r| r.top_right),
+            bottom_right: round(|b| b.bottom_right(), |r| r.bottom_right),
+            bottom_left: round(|b| b.bottom_left(), |r| r.bottom_left),
         }
         .clamp_radii_for_quad_size(corner_bounds.size);
         ContentMask {
@@ -4003,7 +4009,7 @@ impl Window {
         let element_opacity = self.element_opacity();
         let scale_factor = self.scale_factor();
         let mut glyph_origin = (origin + shadow.offset).scale(scale_factor);
-        glyph_origin.x = glyph_origin.x.round();
+        glyph_origin.x = ScaledPixels(nearest_pixel(glyph_origin.x.0));
         let params = RenderGlyphParams {
             font_id,
             glyph_id,
@@ -4037,7 +4043,7 @@ impl Window {
             return Ok(());
         };
         let bounds = Bounds {
-            origin: glyph_origin.map(|px| px.floor())
+            origin: glyph_origin.map(|px| ScaledPixels((px.0 + PIXEL_SLACK).floor()))
                 + raster_bounds.origin.map(Into::into)
                 - point(ScaledPixels(pad as f32), ScaledPixels(pad as f32)),
             size: tile.bounds.size.map(Into::into),
@@ -4079,7 +4085,7 @@ impl Window {
         // A glyph is drawn on a whole device pixel, its advance
         // rounded when laid out: every glyph equally crisp, where one at a
         // fraction of a pixel drew softer and lighter than its neighbours.
-        glyph_origin.x = glyph_origin.x.round();
+        glyph_origin.x = ScaledPixels(nearest_pixel(glyph_origin.x.0));
 
         let params = RenderGlyphParams {
             font_id,
@@ -4099,7 +4105,7 @@ impl Window {
                 })?
                 .expect("Callback above only errors or returns Some");
             let bounds = Bounds {
-                origin: glyph_origin.map(|px| px.floor()) + raster_bounds.origin.map(Into::into),
+                origin: glyph_origin.map(|px| ScaledPixels((px.0 + PIXEL_SLACK).floor())) + raster_bounds.origin.map(Into::into),
                 size: tile.bounds.size.map(Into::into),
             };
             for (content_mask, part) in self.glyph_parts(bounds) {
@@ -4155,7 +4161,7 @@ impl Window {
                 .expect("Callback above only errors or returns Some");
 
             let bounds = Bounds {
-                origin: glyph_origin.map(|px| px.floor()) + raster_bounds.origin.map(Into::into),
+                origin: glyph_origin.map(|px| ScaledPixels((px.0 + PIXEL_SLACK).floor())) + raster_bounds.origin.map(Into::into),
                 size: tile.bounds.size.map(Into::into),
             };
             for (content_mask, part) in self.glyph_parts(bounds) {
@@ -4220,8 +4226,8 @@ impl Window {
         let tile_size = tile.bounds.size.map(|value| value.0 as f32);
         let svg_bounds = Bounds {
             origin: Point::new(
-                ScaledPixels((bounds.center().x.0 - tile_size.width / 2.).round()),
-                ScaledPixels((bounds.center().y.0 - tile_size.height / 2.).round()),
+                ScaledPixels(nearest_pixel(bounds.center().x.0 - tile_size.width / 2.)),
+                ScaledPixels(nearest_pixel(bounds.center().y.0 - tile_size.height / 2.)),
             ),
             size: tile_size.map(ScaledPixels),
         };
@@ -6324,6 +6330,27 @@ mod text_shadow_tests {
     }
 
     #[test]
+    fn a_shape_cut_twice_isnt_rounded_at_the_cut() {
+        use crate::{Bounds, ContentMask, Corners, point, px, size};
+        let page = |x: f32, w: f32, r: f32| {
+            ContentMask::rounded(
+                Bounds::new(point(px(x), px(0.)), size(px(w), px(300.))),
+                Corners::all(px(r)),
+            )
+        };
+        // A rounded window, cut at x 100 by a page sliding over it, and in
+        // it the page underneath, drifting, 20 to the left: what shows is
+        // square at the cut, its curve still off at the window's edge.
+        let window = page(0., 400., 12.);
+        let shown = window.intersect(&page(0., 100., 0.)).intersect(&page(-20., 400., 12.));
+        assert_eq!(shown.bounds.right(), px(100.));
+        assert_eq!(shown.corner_bounds.right(), px(400.));
+        // And its left corners stay the window's.
+        assert_eq!(shown.corner_bounds.left(), px(0.));
+        assert_eq!(shown.corner_radii.bottom_left, px(12.));
+    }
+
+    #[test]
     fn an_element_cut_across_keeps_its_corners_radius() {
         use crate::{Bounds, ContentMask, Corners, point, px, size};
         // A list ending at y 300, and a rounded cover from y 290, so only
@@ -6631,13 +6658,25 @@ mod display_colour_tests {
     }
 }
 
+/// How far short of a half or a whole pixel still counts as there: more than
+/// the error in a sum of layout offsets, less than anybody could see.
+const PIXEL_SLACK: f32 = 0.01;
+
+/// The whole device pixel nearest `at`, a half going up. Centred things sit
+/// on halves, and moving, the error in adding up where they are put them now
+/// a hair under, now over: rounded as is, text and icons flickered a pixel
+/// against each other in a page sliding slowly.
+fn nearest_pixel(at: f32) -> f32 {
+    (at + 0.5 + PIXEL_SLACK).floor()
+}
+
 /// `bounds`, in device pixels, with each edge on the nearest whole pixel.
 /// Something there but less than a pixel across keeps one pixel, so a
 /// hairline never vanishes.
 fn snap_to_pixels(bounds: Bounds<ScaledPixels>) -> Bounds<ScaledPixels> {
     let edges = |start: f32, length: f32| {
-        let from = start.round();
-        let to = (start + length).round();
+        let from = nearest_pixel(start);
+        let to = nearest_pixel(start + length);
         let to = if length > 0. && to <= from { from + 1. } else { to };
         (from, to - from)
     };

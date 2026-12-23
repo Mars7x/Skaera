@@ -17,7 +17,7 @@ env:
   RUST_BACKTRACE: 1
 
 # No rustfmt job: the code from gpui and the vendored crates isn't
-# rustfmt-clean (see README.md, "Building and testing").
+# rustfmt-clean (see docs/architecture.md, "Contributing").
 #
 # What's built links nothing but libc: Wayland is spoken in Rust, Vulkan is
 # loaded at run time, fonts and D-Bus are pure Rust. kbvm's build script

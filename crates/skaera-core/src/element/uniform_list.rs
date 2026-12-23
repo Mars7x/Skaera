@@ -479,9 +479,12 @@ impl Element for UniformList {
 
                     let first_visible_element_ix =
                         (-(scroll_offset.y + padding.top) / item_height).floor() as usize;
-                    let last_visible_element_ix = ((-scroll_offset.y + padded_bounds.size.height)
-                        / item_height)
-                        .ceil() as usize;
+                    // To the list's edge, not where its padding starts: rows
+                    // scroll through the room under the last one.
+                    let foot = bounds.bottom() - padded_bounds.origin.y - padding.top;
+                    let last_visible_element_ix =
+                        (((foot - scroll_offset.y) / item_height).ceil() as usize)
+                            .max(first_visible_element_ix);
 
                     let visible_range = first_visible_element_ix
                         ..cmp::min(last_visible_element_ix, self.item_count);

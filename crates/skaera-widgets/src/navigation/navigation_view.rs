@@ -28,6 +28,7 @@ use super::toolbar_view::ToolbarView;
 use crate::button::{Button, ButtonSize};
 use crate::focus::Ring;
 use crate::motion;
+use crate::pixels::{Snapped, snapped};
 use crate::style::{Style, radius, size, text};
 use crate::{HeaderBar, TEXT_INPUT_CONTEXT};
 use skaera::prelude::*;
@@ -47,7 +48,9 @@ pub const PARALLAX: f32 = 0.3;
 pub const DIM: f32 = 0.5;
 
 /// How far the shadow a page casts on the one under it reaches.
-const SHADOW: f32 = 28.;
+const SHADOW: f32 = 36.;
+/// How many strips it's drawn in.
+const STRIPS: usize = 9;
 
 /// How far back, of its width, the page underneath is drawn, one over it
 /// covering `covered` of it, 0 to 1. It eases on the square of that, so it's
@@ -61,36 +64,55 @@ pub(crate) fn drift(covered: f32) -> f32 {
 /// under, up to the edge at `1 - covered` of the width, and on a page too
 /// dark to show one, a hairline. There's no shadow as the page sets off, nor
 /// as it arrives.
-pub(crate) fn page_edge(covered: f32, style: &Style) -> Div {
+pub(crate) fn page_edge(covered: f32, style: &Style) -> Snapped {
     let near = 1. - (1. - 2. * covered).abs();
-    let strength = if style.light { 0.16 } else { 0.5 };
-    let shade = skaera::black().opacity(strength * (3. * near).min(1.));
+    let strength = if style.light { 0.16 } else { 0.5 } * (3. * near).min(1.);
     let dark = !style.light && style.main.l < 0.04;
-    // One within the other: faint from afar, deepening close to the edge.
-    let falling = |reach: f32, part: f32| {
+    // One curve, faint from afar and deepening to the edge, in strips each
+    // straight: enough of them that it has no corners to see.
+    let strip = SHADOW / STRIPS as f32;
+    let at = |n: usize| {
+        let near = n as f32 / STRIPS as f32;
+        skaera::black().opacity(strength * near * near)
+    };
+    let strips = (0..STRIPS).map(|n| {
         div()
             .absolute()
             .top_0()
             .bottom_0()
-            .right_0()
-            .w(px(reach))
+            .left(px(n as f32 * strip - SHADOW))
+            .w(px(strip))
             .bg(skaera::linear_gradient(
                 90.,
-                skaera::linear_color_stop(shade.opacity(0.), 0.),
-                skaera::linear_color_stop(shade.opacity(part), 1.),
-            ))
-    };
-    div()
-        .absolute()
-        .top_0()
-        .bottom_0()
-        .left(relative(1. - covered))
-        .ml(px(-SHADOW))
-        .w(px(SHADOW))
-        .child(falling(SHADOW, 0.3))
-        .child(falling(SHADOW * 0.55, 0.35))
-        .child(falling(SHADOW * 0.25, 0.35))
-        .when(dark, |edge| edge.border_r_1().border_color(style.edge))
+                skaera::linear_color_stop(at(n), 0.),
+                skaera::linear_color_stop(at(n + 1), 1.),
+            )
+            .dithered_over(style.main))
+    });
+    // On the same whole pixel as the page's own edge.
+    snapped(
+        div()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left(relative(1. - covered))
+            .w(px(0.))
+            .children(strips)
+            .when(dark, |edge| {
+                edge.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .left(px(-1.))
+                        .w(px(1.))
+                        // Solid once the page is on its way: see-through, a
+                        // picture under it showed as a bright outline.
+                        .bg(style.main.opacity((3. * near).min(1.)))
+                        .child(div().size_full().bg(style.edge)),
+                )
+            }),
+    )
 }
 
 /// Whether `keystroke` goes back: Alt+Left, as in browsers. For an app whose
@@ -454,15 +476,17 @@ pub(super) fn swiped(
                     .left_0()
                     .w(relative(left))
                     .overflow_hidden()
-                    .child(
+                    .child(snapped(
                         layer("page")
                             .w(relative(1. / left))
                             .left(relative(-drift(covered) / left))
                             .opacity(1. - DIM * covered)
                             .child(page),
-                    ),
+                    )),
             )
-            .child(layer("over").w_full().left(relative(1. - covered)).child(over))
+            .child(snapped(
+                layer("over").w_full().left(relative(1. - covered)).child(over),
+            ))
             .when(covered < 1., |stack| stack.child(page_edge(covered, style)));
     }
     let under = under.filter(|_| offset > 0.).map(|under| {
@@ -474,22 +498,23 @@ pub(super) fn swiped(
             .left_0()
             .w(relative(offset))
             .overflow_hidden()
-            .child(
+            .child(snapped(
                 layer("under")
                     .w(relative(1. / offset))
                     .left(relative(-drift(1. - offset) / offset))
                     .opacity(1. - DIM * (1. - offset))
                     .child(under),
-            )
+            ))
     });
     stack
         .children(under)
-        .child(layer("page").w_full().left(relative(offset)).child(page))
+        .child(snapped(layer("page").w_full().left(relative(offset)).child(page)))
         .when(offset > 0., |stack| stack.child(page_edge(1. - offset, style)))
 }
 
 /// The page shown, and while one is coming in, the page it replaces,
-/// placed as the move has them, clipped to the view. Pages moving are
+/// placed as the move has them, clipped to the view, each on whole pixels
+/// so that all of it moves together. Pages moving are
 /// filled with the window's colour, so the one under doesn't show through.
 pub(super) fn stack(
     id: &str,
@@ -519,32 +544,32 @@ pub(super) fn stack(
     let moving = |layer: Div| layer.bg(backing);
     match leaving {
         Some(old) if side > 0. => stack
-            .child(
+            .child(snapped(
                 moving(layer(-drift(k), "leaving"))
                     .opacity(1. - DIM * k)
                     .child(old),
-            )
+            ))
             .child(page_edge(k, style))
-            .child(moving(layer(1. - k, "coming")).child(page)),
+            .child(snapped(moving(layer(1. - k, "coming")).child(page))),
         Some(old) if side < 0. => stack
-            .child(
+            .child(snapped(
                 moving(layer(-drift(1. - k), "coming"))
                     .opacity(1. - DIM * (1. - k))
                     .child(page),
-            )
+            ))
             .child(page_edge(1. - k, style))
-            .child(moving(layer(k, "leaving")).child(old)),
+            .child(snapped(moving(layer(k, "leaving")).child(old))),
         Some(old) => stack
             .child(moving(layer(0., "leaving")).child(old))
             .child(moving(layer(0., "coming")).opacity(k).child(page)),
         // With nothing to leave, the new page moves alone, over nothing:
         // it keeps its own colour (clear, over a window's art).
-        None if side > 0. => stack.child(layer(1. - k, "coming").child(page)),
-        None if side < 0. => stack.child(
+        None if side > 0. => stack.child(snapped(layer(1. - k, "coming").child(page))),
+        None if side < 0. => stack.child(snapped(
             layer(-drift(1. - k), "coming")
                 .opacity(1. - DIM * (1. - k))
                 .child(page),
-        ),
+        )),
         None => stack.child(layer(0., "coming").opacity(k).child(page)),
     }
 }

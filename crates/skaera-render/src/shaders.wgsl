@@ -128,7 +128,8 @@ struct Background {
     solid: Hsla,
     gradient_angle_or_pattern_height: f32,
     colors: array<LinearColorStop, 2>,
-    pad: u32,
+    // How much a gradient's alpha varies from pixel to pixel.
+    dither: f32,
 }
 
 struct AtlasTextureId {
@@ -528,6 +529,12 @@ fn prepare_gradient_color(tag: u32, color_space: u32,
     return result;
 }
 
+// Interleaved gradient noise, 0 to 1, fixed to the pixel: what breaks up the
+// steps of a soft gradient in 8 bits, too fine to see as grain.
+fn pixel_noise(position: vec2<f32>) -> f32 {
+    return fract(52.9829189 * fract(dot(floor(position), vec2<f32>(0.06711056, 0.00583715))));
+}
+
 fn gradient_color(background: Background, position: vec2<f32>, bounds: Bounds,
     solid_color: vec4<f32>, color0: vec4<f32>, color1: vec4<f32>) -> vec4<f32> {
     var background_color = vec4<f32>(0.0);
@@ -576,6 +583,10 @@ fn gradient_color(background: Background, position: vec2<f32>, bounds: Bounds,
                     let oklab_color = mix(color0, color1, t);
                     background_color = oklab_to_linear_srgb(oklab_color);
                 }
+            }
+            if (background.dither > 0.0 && globals.hdr_output == 0u) {
+                background_color.a = saturate(background_color.a
+                    + (pixel_noise(position) - 0.5) * background.dither);
             }
         }
         case 2u: {
@@ -1757,12 +1768,9 @@ fn fs_backdrop(input: BackdropVarying) -> @location(0) vec4<f32> {
     let blurred = textureSampleLevel(t_blur, s_blur, position / backdrop_params.texture_size, 0.0);
 
     // The blur is worked in half floats; writing it to the 8-bit frame
-    // rounds a soft gradient into bands. Half a level of noise a pixel
-    // (interleaved gradient noise, fixed to the pixel) dithers the
-    // rounding away, too fine to see as grain. HDR's target is half floats
-    // too, and needs none.
-    let pixel = floor(input.position.xy);
-    let noise = fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
+    // rounds a soft gradient into bands, which half a level of noise a pixel
+    // dithers away. HDR's target is half floats too, and needs none.
+    let noise = pixel_noise(input.position.xy);
     let dither = select((noise - 0.5) / 255.0, 0.0, globals.hdr_output != 0u);
     let dithered = vec4<f32>(blurred.rgb + dither, blurred.a);
 

@@ -7,6 +7,7 @@ use crate::style::Style;
 use crate::{Button, ButtonSize, PreferencesGroup};
 use skaera::prelude::*;
 use skaera::{
+    Bounds, Pixels,
     Context, Modifiers, Render, Role, TestAppContext, VisualTestContext, Window, div, point, px,
     size,
 };
@@ -984,29 +985,35 @@ fn every_icon_alone_has_a_tooltip_with_its_keys(cx: &mut TestAppContext) {
     assert!(tooltips(window).is_empty());
 }
 
-// What's under the pointer.
+// What the chosen item is.
 
 struct Files {
     about: Option<(&'static str, Option<&'static str>)>,
+    at: Bounds<Pixels>,
 }
 
 impl Render for Files {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let mut status = crate::HoverStatus::new("status");
+        let mut status = crate::ItemStatus::new("status").clear_of(self.at);
         if let Some((name, detail)) = self.about {
             status = status.about(name);
-            if let Some(detail) = detail {
-                status = status.detail(detail);
-            }
+            status = match detail {
+                Some(detail) => status.detail(detail),
+                None => status.detail_coming(),
+            };
         }
         div().relative().size_full().child(status)
     }
 }
 
 #[skaera::test]
-fn whats_under_the_pointer_is_said_at_the_pages_foot(cx: &mut TestAppContext) {
-    use super::hover_status::{INSET, LINGER};
-    let (files, window) = open(cx, 600., |_, _| Files { about: None });
+fn the_chosen_item_is_said_at_the_pages_foot(cx: &mut TestAppContext) {
+    use super::item_status::{INSET, LINGER};
+    let tile = |x: f32, y: f32| Bounds::new(skaera::point(px(x), px(y)), skaera::size(px(90.), px(90.)));
+    let (files, window) = open(cx, 600., |_, _| Files {
+        about: None,
+        at: tile(20., 20.),
+    });
     let say = |window: &mut VisualTestContext, about| {
         files.update(window, |files, cx| {
             files.about = about;
@@ -1015,46 +1022,108 @@ fn whats_under_the_pointer_is_said_at_the_pages_foot(cx: &mut TestAppContext) {
         window.run_until_parked();
     };
     let page = window.update(|window, _| window.viewport_size());
+    let foot = f32::from(page.height) - 95.;
     let at = |window: &mut VisualTestContext, x: f32, y: f32| {
-        window.simulate_mouse_move(skaera::point(px(x), px(y)), None, Modifiers::default());
+        files.update(window, |files, cx| {
+            files.at = tile(x, y);
+            cx.notify();
+        });
         window.run_until_parked();
     };
-    at(window, 20., 20.);
+    let pill = |window: &mut VisualTestContext| window.debug_bounds("status");
     say(window, Some(("Beach.jpg", None)));
-    assert!(window.debug_bounds("status").is_none(), "after a rest");
+    assert!(pill(window).is_none(), "after a rest");
     // Its size, come meanwhile, doesn't start the wait again.
     wait(window, tooltip::DELAY / 2);
     say(window, Some(("Beach.jpg", Some("131.7 kB"))));
     wait(window, tooltip::DELAY / 2);
-    let pill = window.debug_bounds("status").expect("it shows");
-    assert_eq!(pill.right(), page.width - px(INSET));
-    assert_eq!(pill.bottom(), page.height - px(INSET));
+    let beach = pill(window).expect("it shows");
+    assert_eq!(beach.right(), page.width - px(INSET));
+    assert_eq!(beach.bottom(), page.height - px(INSET));
     // Onto the next over a gap: it stays, and follows at once.
     say(window, None);
     wait(window, LINGER / 2);
     say(window, Some(("A much longer name than that.jpg", Some("2 MB"))));
     wait(window, LINGER * 2);
-    let longer = window.debug_bounds("status").expect("still there");
-    assert!(longer.size.width > pill.size.width);
-    // The longest name leaves its size room.
+    let longer = pill(window).expect("still there");
+    assert!(longer.size.width > beach.size.width);
+    // One whose size is on its way: the last stays until it's come.
+    say(window, Some(("Beach.jpg", None)));
+    assert_eq!(pill(window), Some(longer));
+    say(window, Some(("Beach.jpg", Some("131.7 kB"))));
+    assert_eq!(pill(window), Some(beach));
+    // Clear of the item it's about.
+    at(window, 500., foot);
+    assert_eq!(pill(window).unwrap().left(), px(INSET));
+    at(window, 20., foot);
+    assert_eq!(pill(window).unwrap().right(), page.width - px(INSET));
+    // One longer than half the page is whole. In the middle, there's no side
+    // of the item to go to.
+    say(
+        window,
+        Some(("956580199_18654853801047082_8060.jpg", Some("131.7 kB"))),
+    );
+    at(window, 255., foot);
+    let whole = pill(window).unwrap();
+    assert!(whole.size.width > page.width / 2.);
+    assert_eq!(whole.bottom(), px(foot - INSET));
+    // The longest leaves its size room.
+    at(window, 20., 20.);
     say(
         window,
         Some((
-            "A name so long that it could never fit in half of a window as narrow as this one is.jpg",
+            "A name so long that it could never fit in a window as narrow as this one is, however it was drawn.jpg",
             Some("2 MB"),
         )),
     );
-    let longest = window.debug_bounds("status").unwrap();
-    assert!(longest.size.width <= page.width / 2.);
-    // Out of the pointer's way.
-    at(window, 560., f32::from(page.height) - 12.);
-    assert_eq!(window.debug_bounds("status").unwrap().left(), px(INSET));
-    at(window, 560., 20.);
-    assert_eq!(
-        window.debug_bounds("status").unwrap().right(),
-        page.width - px(INSET)
-    );
+    assert_eq!(pill(window).unwrap().size.width, page.width - px(2. * INSET));
     say(window, None);
     wait(window, LINGER * 2);
-    assert!(window.debug_bounds("status").is_none(), "it goes");
+    assert!(pill(window).is_none(), "it goes");
+}
+
+#[skaera::test]
+fn the_pill_glides_to_the_next_name(cx: &mut TestAppContext) {
+    let (files, window) = open(cx, 600., |_, _| Files {
+        about: Some(("Beach.jpg", Some("2 MB"))),
+        at: Bounds::default(),
+    });
+    let refresh = |window: &mut VisualTestContext| {
+        window.update(|window, _| window.refresh());
+        window.run_until_parked();
+    };
+    crate::motion::freeze_clock(Some(crate::motion::now()));
+    window.update(|_, cx| cx.set_animations_enabled(true));
+    window.executor().advance_clock(tooltip::DELAY * 2);
+    // Drawn first a moment after it was told to show: whole already.
+    crate::motion::advance(Duration::from_millis(20));
+    window.run_until_parked();
+    crate::motion::advance(Duration::from_millis(20));
+    refresh(window);
+    let growing = window.debug_bounds("status").unwrap();
+    crate::motion::advance(Duration::from_secs(1));
+    refresh(window);
+    let short = window.debug_bounds("status").unwrap();
+    assert_eq!(growing, short);
+    files.update(window, |files, cx| {
+        files.about = Some(("A longer name than that.jpg", Some("2 MB")));
+        cx.notify();
+    });
+    window.run_until_parked();
+    // It sets off from the length it had, its end staying put.
+    assert_eq!(window.debug_bounds("status"), Some(short));
+    crate::motion::advance(Duration::from_secs_f32(crate::motion::MOVE / 4.));
+    refresh(window);
+    let midway = window.debug_bounds("status").unwrap();
+    crate::motion::advance(Duration::from_secs(1));
+    refresh(window);
+    let long = window.debug_bounds("status").unwrap();
+    assert!(short.size.width < midway.size.width && midway.size.width < long.size.width);
+    assert_eq!(midway.right(), long.right());
+    assert_eq!(short.size.height, midway.size.height);
+    // As long as it glided to: no jump as it settles.
+    files.update(window, |_, cx| cx.notify());
+    refresh(window);
+    assert_eq!(window.debug_bounds("status"), Some(long));
+    crate::motion::freeze_clock(None);
 }

@@ -42,6 +42,8 @@ pub const GAP: f32 = 6.;
 pub const MAX_WIDTH: f32 = 360.;
 /// How tall a one-line tooltip is.
 pub const HEIGHT: f32 = 30.;
+/// The room either side of its words.
+pub(super) const PAD: f32 = 12.;
 /// How tall the pointer is drawn, to keep a tooltip placed by it clear.
 const POINTER: f32 = 24.;
 /// The tooltip's element id, under its widget's: what the widget's
@@ -600,12 +602,12 @@ fn popup(
     )
 }
 
-/// The pill a tooltip's words are on, as a [`super::HoverStatus`]'s are.
+/// The pill a tooltip's words are on, as a [`super::ItemStatus`]'s are.
 pub(super) fn card(style: &Style) -> Div {
     div()
         .relative()
         .min_h(px(HEIGHT))
-        .px(px(12.))
+        .px(px(PAD))
         .py(px(5.))
         .flex()
         .items_center()

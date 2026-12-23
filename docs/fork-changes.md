@@ -1,311 +1,124 @@
-# Changes from GPUI 0.2.2
+# Changes from GPUI
 
-How Skaera's code differs from the GPUI 0.2.2 it started from, in detail.
-`CHANGELOG.md` has the summary; each change is its own commit, and the
-first commit is the untouched upstream code, tagged `upstream/gpui-0.2.2`,
-so `git format-patch upstream/gpui-0.2.2..main` exports the series.
+Skaera began as a copy of GPUI 0.2.2, the Apache-licensed UI framework of the
+Zed editor. This page sums up what was changed from it, by area.
 
-**Linux Wayland only**: the macOS, Windows and X11 platforms, screen capture
-(`scap`), the Metal renderer and blade-graphics' Metal, WebGL and GLES
-backends are gone, with the `x11`, `macos-blade`, `screen-capture`,
-`windows-manifest` and `runtime_shaders` features. The headless Linux client
-stays, for `Application::headless` and for running without a Wayland display.
-The core's examples left are `backdrop_blur`, `text_input` and
-`window_shadow`, now in `examples/` with the widgets'.
+The first commit is GPUI's code, untouched, tagged `upstream/gpui-0.2.2`. Every
+change since is its own commit:
 
-**Kept to what Skiff and Aera use**: what gpui carried for other platforms
-or for Zed alone is gone. From the platform traits and `App` and `Window`:
-screen capture, app and dock menus (`Menu`, `MenuItem`, `OsMenu`), jump
-lists and recent documents, hiding apps, macOS's native window tabs
-(`SystemWindowTab`, `WindowOptions::tabbing_identifier`), the edited mark
-and character palette, restarting (`App::restart`, `on_app_restart`), URL
-scheme registration, the keyring (`write_credentials` and its kin, with
-`oo7`), `path_for_auxiliary_executable`, a display's UUID and
-`ElementId::Uuid` (with `uuid`). The inspector and its `inspector` feature
-(with `#[derive_inspector_reflection]` and `skaera::inspector_reflection`),
-and the `debug`/`debug_below` outlines, with `Element::source_location`
-and the `InspectorElementId` `Element`'s methods took. Actions lose their
-JSON schemas (`schemars` and every `JsonSchema` derive), deprecated aliases and documentation; key bindings
-their `KeyBindingMetaIndex`. The list's scrollbar helpers, the test
-contexts' `notifications`, `events` and `condition` helpers (with
-`postage`), and other functions nothing called are gone too.
+```sh
+git log upstream/gpui-0.2.2..main
+```
 
-**Wayland**
-- Native file drag and drop, both ways: `wl_data_device.start_drag` with the
-  pointer-grab serial, copy/move `text/uri-list` plus XDG FileTransfer portal
-  payloads, a shm drag icon, bounded incoming URI reads, live accept/decline, and
-  an app-drawn drag over its own window.
-- Clipboard: nonblocking writes, byte-exact text, bounded reads, file lists
-  (`x-special/gnome-copied-files`) and HTML.
-- `WindowKind::PopUp` as a pointer-anchored `xdg_popup` with an explicit grab
-  (`WindowOptions::popup_anchor` for button menus).
-- Input serial tracking for popup grabs that survives serial wraparound.
-- Startup notification: the first window activates with `XDG_ACTIVATION_TOKEN`.
-- App ID and title sent with `get_toplevel`; the initial commit waits for
-  `map_window`.
-- Drawing while the compositor withholds frame callbacks; an input region limited
-  to the window plus a resize band; touchscreens as pointer input, with flinging.
-- wayland-rs's Rust backend instead of `libwayland-client`: windows draw into
-  three images handed over as dma-bufs (tiled DRM modifiers where both sides
-  take one, a sync file instead of a CPU wait) or copied into `wl_shm`. Portal
-  parents through `xdg_foreign`.
+[Licensing](licensing.md) says which files keep GPUI's licence.
 
-**Accessibility**: GPUI's AccessKit support (zed#56065, with zed#57885 and
-zed#57954) backported to 0.2.2 for Wayland.
+## Structure
 
-**Pure Rust**: no HTTP client, no `stacksafe`, font matching by CSS rules instead
-of font-kit, `kbvm` instead of `libxkbcommon`, Wayland-only default features,
-`test-support` without `gpui_util`'s test helpers (they need `git2`, and so
-libgit2's C, for a Zed-only `TempTree`).
+- The project is named Skaera, and `gpui` is split into crates. The core
+  depends on neither Wayland nor the GPU ([Architecture](architecture.md)).
+- The traits between them are public, as `skaera::platform`.
+- Zed's helper crates are folded in and cut to what's used: `gpui-macros` and
+  `gpui_derive_refineable` into `skaera-macros`, and `gpui_collections`,
+  `gpui_refineable`, `gpui_sum_tree` and `gpui_util` into `skaera-core`'s
+  `util/`.
+- Blade, kbvm and taffy are in `vendor/`. Their changes are in each crate's
+  `PATCHES.md`.
+- Environment variables and clipboard metadata start with `SKAERA_` or
+  `skaera:`.
 
-**Everything in one place**: the crates gpui pulled from crates.io that
-came with it, Zed's helpers and blade's, are here, so nothing comes from
-Zed or blade on crates.io. Zed's are part of our crates: `gpui_macros` is
-`skaera-macros`, with `derive_refineable`; `collections`, `refineable`,
-`sum_tree` and `util` are in `skaera-core`'s `util/`. Blade's `blade-util` and
-`blade-macros` are in `vendor/`. Each is cut to what gpui uses. `util` keeps `ArcCow`,
-`ResultExt`, `TryFutureExt::log_tracked_err`, `defer`, `post_inc`, `measure`
-and `debug_panic!`; Zed's paths, shell, archive, markdown, JSON-merging and
-test helpers are gone. `sum_tree` loses `TreeMap`, `TreeSet`, the
-rayon-parallel builders and the editing methods gpui never calls;
-`Refineable` loses `Cascade`, `is_superset_of` and `subtract`;
-`collections` drops the `IndexMap` aliases. Zed's `perf`, `util_macros`
-(only `#[perf]`, for two tests) and `semantic_version` (re-exported, used by
-nothing) are gone. Every manifest is written by hand.
+## Removed
 
-**Rendering and text**: atlas sampling clamped to the tile, path gradients over
-the whole path, antialiased far edges, unrounded layout and sprite bounds, SVG
-icons rasterized at their device-pixel size, glyph advances on whole pixels,
-truncation by the laid-out line with cached truncation points, box shadows
-drawn only outside their element (as CSS does, so translucent or frosted
-elements don't show their own shadow). Layout stays unrounded, but an
-unzoomed quad's edges, and its shadow's, snap to whole device pixels as
-they're painted, as browsers snap backgrounds and borders, so a box that
-starts part way into a pixel isn't soft on one side. A box shadow's
-`blur_radius` is CSS's blur radius, twice the Gaussian's standard
-deviation; GPUI took it as the deviation itself, so every shadow spread
-twice as far as written.
+- The macOS, Windows and X11 platforms, with the Metal renderer and Blade's
+  Metal and GLES backends.
+- The features `x11`, `macos-blade`, `screen-capture`, `windows-manifest` and
+  `runtime_shaders`.
+- Screen capture, app and dock menus, jump lists, native window tabs, the
+  keyring, URL scheme registration and restarting the app.
+- The HTTP client.
+- The inspector, debug outlines and JSON schemas for actions.
+- C libraries: font-kit with FreeType and fontconfig, libxkbcommon and
+  libwayland-client are replaced by Rust code.
+- GPUI's examples, except `window_shadow`. The text field started from its
+  `input` example.
 
-**Layout**: text has a min-content width, its widest word, as CSS's: a
-text that can wrap shrinks to the room a row or a column with only a
-maximum width leaves it, where it was measured unwrapped and pushed its
-parent wider (`LineWrapper::min_content_width`). Taffy is our copy in
-`vendor/taffy`, with a fix to its layout cache: a full-width child of a
-block under a flex column kept its least width; and with room in that cache
-for every way a box is measured, which cut the layout in a deep page to a
-quarter (`vendor/taffy/PATCHES.md`).
+## Wayland
 
-`kept` (`element/kept.rs`) goes further for what only moves: it paints an
-element from a recording of its last paint, at its new place, while the
-window says it's moving (`Window::set_moving`, which scrolling, `Pager` and
-the split view's slide call). GPUI's `AnyView::cached` reuses a view only
-where it was. A recording can't be pressed or hovered, so a press, a key, or
-60 ms without motion draws the real thing first, and there are none while a
-screen reader listens.
+- Frames are drawn into three images and handed to the compositor as GPU
+  buffers, without a copy or a wait, or through shared memory as a fallback.
+- Only changed parts are sent. An idle or hidden window draws nothing.
+- Popups are real Wayland popups, placed where the app asks.
+- Files drag in and out, with copy or move and a drag image.
+- The clipboard doesn't block when writing, and carries file lists and HTML.
+- Touchscreens act as a pointer, with scrolling, flinging and long presses.
+- Windows open with the launcher's activation token.
+- The desktop's style, accent, motion and caret settings are read before the
+  first window opens, waiting 250 ms at most.
+- When the pointer leaves a window, nothing in it stays hovered.
+- Links and files open through portals.
 
-**Input**: mouse-wheel notches in scroll containers glide in over a few frames
-instead of jumping (a tenth at once, the rest easing out, the total distance
-kept, at most 480 px queued per axis); touchpads and other precise devices pass
-through unchanged and cancel a glide (`element/wheel_motion.rs`). Content that shrinks under the scroll position (a tab
-switched to a shorter one, rows removed) settles the offset at the new end over
-240 ms, eased out, instead of jumping there; a resize of the container, and
-scrolling into the end, still clamp at once. Whatever moves it, scrolled
-content is drawn on whole device pixels while the exact offset is kept
-(`wheel_motion::on_device_pixels`): at a fraction of a pixel, glyphs (drawn
-on whole pixels on Linux) and the quads and images around them moved by
-different amounts from frame to frame, and edges and images went soft.
+## Drawing
 
-**Rounded content masks**: an element that clips its overflow clips its
-children to its own rounded corners (inside a border, to the border's inner
-curve), as CSS `overflow: hidden` with `border-radius` does. `ContentMask` has
-`corner_radii`, and `corner_bounds`, the rounded shape those radii belong
-to. Nested masks intersect keeping each corner's rounding where that corner
-is shared (the larger, if both); a side with no rounded corner of its own
-reaches as far as the shape rounding the opposite side did, so an element cut
-across by another's edge (a cover half under a list's end) keeps its corners'
-radius however little of it shows, rather than having them squeezed to the
-part that shows. The rectangle still clips in the vertex stage; every Blade
-fragment shader (quads, shadows, underlines, sprites, paths, backdrops,
-dma-buf frames) multiplies in the antialiased coverage of the rounded shape,
-at no cost where the mask is square. `ContentMask::new(bounds)`
-makes a square mask and `ContentMask::rounded(bounds, radii)` a rounded one;
-struct literals need `corner_radii` and `corner_bounds` (or
-`..Default::default()`).
+- Elements clip their contents to their rounded corners (`ContentMask` has
+  `corner_radii` and `corner_bounds`).
+- Unzoomed boxes and their shadows snap to whole pixels.
+- A shadow's `blur_radius` is CSS's blur radius, and shadows are drawn only
+  outside their box.
+- `.backdrop_blur()` and `.glass()` blur what's behind an element. In a
+  see-through window they ask the compositor to blur the desktop too.
+- `.text_shadow()` draws a soft shadow that follows the letters.
+- `scroll_shadow` draws a shadow at a scrolled edge.
+- `Window::with_element_zoom` scales part of a window.
+- `Window::paint_dma_buf` draws another program's GPU frames, and `SharedImage`
+  and `MappedImagePool` draw the app's own.
+- HDR pictures are shown in HDR ([HDR](hdr.md)).
 
-**Scroll shadows**: `scroll_shadow(id, scroll_handle, ShadowEdge::Top |
-Bottom, color)` draws a shadow falling from an edge of a scrolled area, as
-GNOME's headers and footers cast one only while content has scrolled beneath
-them: a gradient from `color` to clear, its strength rising smoothly over
-the first 24 points scrolled past that edge and easing there over 240 ms
-(`SHADOW_FADE`, cubic ease out), so a notch that jumps past still fades it
-in and scrolling back fades it out (`element/scroll_shadow.rs`). It's a
-`canvas`: the caller places and sizes it (absolutely, a few points tall,
-along the edge of a `relative` container over the scrolled area) and
-chooses its colour.
+## Text
 
-**API additions**: `capture_scroll_wheel`, public `SvgRenderer`,
-`Window::start_file_drag` and the drag hooks, `VisualTestContext::a11y_nodes`;
-`Window::refresh_rate`, the refresh rate of the display a window is on (a
-Wayland output's current mode; `PlatformDisplay::refresh_rate`); and
-`KeyDownEvent::keycode` and `KeyUpEvent::keycode`, the key's place on the
-keyboard whatever its layout, the X keycode the compositor sent (`None`
-for a key an input method or a test made).
+- Fonts are matched in Rust, and text is shaped with cosmic-text.
+- Text is blended as GTK blends it, without Zed's gamma and contrast changes.
+- One variable font file draws every weight at its own weight.
+- Text can shrink to its widest word in a layout, as in CSS.
+- Line breaking and right-to-left editing are corrected.
 
-**Text with Inter's variable font.** One file draws every weight at its own
-weight (cosmic-text 0.19 sets its `wght` axis when shaping and drawing),
-rather than the nearest of three static cuts or a thinner one thickened.
-`skaera::widgets::FONT_FAMILY` names it ("Inter Variable"). Text is drawn
-as GTK draws it: glyphs hinted to the pixel grid vertically (as GNOME's
-"slight" hinting), placed on whole pixels, their coverage blended as it is,
-without the gamma and contrast changes Zed made to imitate Windows
-(`SKAERA_FONTS_GAMMA` and `SKAERA_FONTS_GRAYSCALE_ENHANCED_CONTRAST` still
-set them).
+## Pictures
 
-**The pointer leaving a window** leaves everything in it: the window
-forgets the pointer's last place until it moves in again, so nothing in it
-is hovered (no hitbox, no hover style), and an element's `on_hover`
-listener hears `false`, as it does when the pointer moves off it.
+- `img()` loads through a shared loader: in the background, at the size shown,
+  into a cache with a memory budget ([Images](images.md)).
+- Pictures from outside the app are decoded in sandboxed workers
+  ([Sandboxing](sandboxing.md)).
+- JPEG XL and animated PNG are supported.
+- Colour profiles and EXIF orientation are applied.
 
-**Tests type as a keyboard does**: `simulate_keystrokes` and
-`simulate_input` press each key and let it go (a `KeyUpEvent` through the
-window's input), running until parked after each, so widgets that act on a
-key's release (Enter and Space on a button) answer them.
+## Layout and speed
 
-**Backdrop blur** ("frosted glass", CSS `backdrop-filter: blur()`):
-`.backdrop_blur(px(radius))` on any `Styled` element (or the Tailwind-scale
-`backdrop_blur_xs` … `_3xl`, `_none`) blurs what's painted beneath it, tinted
-by the element's own translucent `bg` and clipped to its rounded corners and
-content mask; `Window::paint_backdrop_blur` does the same for custom elements.
-It follows the Filter Effects 2 draft: the radius is the Gaussian's standard
-deviation, the input is the element's clipped border box, and the blur reads
-past its edges in mirror edge mode. The scene orders it like any other
-primitive (`Backdrop`, `PrimitiveBatch::Backdrops`); the Blade renderer copies
-each box out of the frame, downsamples it, blurs it with a separable Gaussian
-and mixes it back in, between two halves of the main pass, so the cost follows
-the elements' area (tens of microseconds for a screen of badges; nothing on
-frames without backdrops). The blur works in half floats and its result is
-dithered by half a level as it's written to the 8-bit frame, so a blur of a
-smooth backdrop doesn't band.
-`cargo run -p skaera-examples --example backdrop_blur` shows it.
+- Layout is kept between frames, so only what changed is worked out again.
+- Shaders and fonts load on their own threads while the app starts.
+- Windows share one set of shaders and one texture cache.
+- Animations ask for frames only while they can be seen.
+- `kept` paints something that only moves from a recording.
 
-**Glass and the desktop's blur**: `.glass(tint)` is frosted glass with
-sensible defaults: a 48px backdrop blur, the tint covering half of it when
-dark and 62% when light, inside a hairline white rim. In a see-through window
-(`Transparent` or `Blurred`) every element with a backdrop blur also asks the
-compositor to blur the desktop behind it, in its rounded shape, so glass over
-the desktop shows it blurred (`ext-background-effect-v1`, GNOME 51; KDE's
-blur too). A `Blurred` window's blurred area takes the corners of the first
-visible quad covering it, its background; `Window::set_background_corner_radius`
-overrides them.
+## Input and focus
 
-**A text field** (`skaera::widgets::TextInput`, in `skaera-widgets`'
-`text_input.rs`, on the core's public input API): one line, complete
-enough to use as it is, behaving as GTK's entries do: moving and deleting by
-character and word, Shift to select, Home and End, undo and redo, the
-clipboard and (on Linux) the primary selection with middle-click paste,
-double-click word and drag-by-word, triple-click all, edge scrolling while
-dragging, input-method composition, a password mode, and a caret that blinks
-as the desktop sets it (`App::cursor_blink`, GNOME's `cursor-blink`
-settings). Its keys bind themselves the first time one is made (context
-`TextInput`); colours come from the text style, or `TextInputStyle` as a
-global; it reports `TextInputEvent`s, and can let Enter and Escape go on to
-the keys around it (`pass_enter_and_escape`). It can start with part of its
-text selected (`with_selection`), and `TextInput::passive` draws it without
-taking input, as it fades out. It draws only its line, for the app to frame.
+- Mouse wheels glide and touchpads fling.
+- When content shrinks under the scroll position, it settles at the new end
+  instead of jumping.
+- Tab moves between sections of a window, and the arrow keys move the focus by
+  where things are on screen.
+- Keys still reach the window when the focused element has gone.
 
-**The desktop's settings from the first frame**: on Linux the portal is
-asked before the first window opens (waiting at most 250 ms), so
-`window_appearance()` and `cursor_blink()` are right from the start rather
-than defaults until its answer arrives.
+## Accessibility
 
-**Startup and frames that cost less**: the system's fonts load and the
-portal is read on threads of their own while the GPU starts, rather than
-one after another (an example's first frame came about 85 ms after start
-in a release build, now about 57; 555 ms in a debug build, now 433). Every window shares its context's render
-pipelines, made once for each kind of frame and only when a frame is first
-drawn: a window made see-through and then opaque before its first frame
-compiled the shaders twice, and every popup menu compiled them again (14
-ms in a release build, 95 in a debug one). Animations (`with_animation`,
-so the spinner) and the widgets' sweep ask for frames only while they can
-be seen, and an animated picture redraws when its next frame is due rather
-than at every frame of the display. `SKAERA_MEASUREMENTS=1` prints startup
-steps (`startup: first frame drawn at 61.4 ms`) as well as each frame's
-time. `examples/scroll_bench.rs` times frames while scrolling a library of
-600 covers and a list of 50,000 files, and `skaera-widgets`'
-`tests/frame_budget.rs` keeps allocations a frame within budgets and checks
-that a still window asks for no frames.
+- AccessKit support is brought back from later GPUI versions (zed#56065,
+  zed#57885 and zed#57954) and extended with more names, states and actions.
 
-The usual window's pipelines are
-compiled on a thread from the moment the GPU is open (`PipelineCache::start`),
-to be ready when the first frame has been laid out. The thread loading the
-system's fonts also shapes a word in each of the interface font's weights
-(`CosmicTextSystem::ready_for_windows`), as the first line in a weight looks
-into every font file there is; `expect_interface_font` tells it the app's own.
+## API additions
 
-**Text shadows** (CSS `text-shadow`): `.text_shadow(color, offset, blur)` on
-any `Styled` element (and `text_shadow_none`) draws a soft shadow under its
-text's glyphs, following the letters rather than their box: each glyph's
-coverage mask, padded by three standard deviations and blurred by a separable
-Gaussian on the CPU, is kept in the sprite atlas (`AtlasKey::BlurredGlyph`) and
-drawn in the shadow's color before the line itself (`paint_line_shadow`), so
-no glyph's shadow falls over its neighbour. `Window::paint_glyph_shadow` does
-one glyph for custom elements. `blur` is the Gaussian's standard deviation;
-`TextStyle::shadow` cascades like the text's color. Every renderer draws it,
-being monochrome sprites.
+- `capture_scroll_wheel`, `Window::refresh_rate`, `Window::start_file_drag`, and
+  `keycode` on key events.
+- `Window::display_colour` and `Application::with_platform`.
+- `VisualTestContext::a11y_nodes` and `a11y_tree`.
+- In tests, `simulate_keystrokes` and `simulate_input` release each key as well
+  as pressing it.
 
-**Other processes' GPU frames** (Linux): `Window::paint_dma_buf(bounds,
-DmaBufFrame)` draws a frame another process drew on the GPU and shared as a
-single-plane BGRA dma-buf laid out by a DRM format modifier (Chromium off
-screen, for example), stretched to the bounds, without copying it.
-The scene carries it as a `PaintSurface`; the Blade renderer imports each
-buffer once, by the frame's `key` (producers cycle a few), readies it for
-sampling before the frame's passes, samples it in `fs_surface_rgba`
-(premultiplied, as Chromium and the compositor keep it), clipped to the
-content mask's rounded corners like everything else drawn, and frees an
-import that goes 120 frames undrawn.
-
-**blade-graphics**: dma-buf export of render targets (linear, dedicated memory,
-row pitch), `submit_with_sync_file`, DRM format modifier images, and
-`import_dma_buf_texture` for a dma-buf made elsewhere, with its explicit
-plane layout and only the memory types the buffer allows
-(`vendor/blade-graphics/src/vulkan/dma_buf.rs`). Its `PATCHES.md` lists every
-change.
-
-**kbvm**: its X11 and RMLVO registry modules, which only features Skaera
-never enables built, are gone (`vendor/kbvm/PATCHES.md`).
-
-**Images** (`docs/images.md`): `img()` loads paths, embedded assets and
-`Image`s through a shared loader: decoded off the main thread at the size
-they're drawn (scaled in linear light), newest first, cancelled when they
-leave the screen before decoding, and cached by source and size with a
-memory budget. JPEG XL (jxl-rs) and APNG join PNG, JPEG, WebP, GIF and SVG;
-WebP, GIF, APNG and JPEG XL animate; ICC profiles are converted to sRGB
-(moxcms) and JPEG's EXIF orientation applied. `decode_image` is public.
-The decoders live in `skaera-decode`, and everything but pictures compiled
-into the app decodes in sandboxed worker processes (`docs/sandboxing.md`):
-apps call `skaera::sandbox::dispatch()` first in `main`.
-`crates/skaera-decode/tests/fixtures/animated.jxl` is from jxl-rs's test data
-(BSD-3-Clause, the JPEG XL Project Authors).
-
-**HDR** (`docs/hdr.md`): on a display the desktop runs in HDR, windows are
-drawn in 16-bit float, linear light, and described to the compositor
-through `wp_color_manager_v1` (`wayland-protocols` 0.32); the interface
-stays at SDR reference white, and HDR JPEG XLs and PNGs (PQ, HLG) are drawn
-at their true brightness, tone mapped to the display's peak.
-`Window::display_colour` says what a window is drawn in.
-
-**Firmer seams**: the platform and renderer traits are a documented public
-module, `skaera::platform` (`Platform`, `PlatformWindow`, `PlatformDisplay`,
-`PlatformTextSystem`, `PlatformAtlas`, the `Scene` and its primitives), and
-the Wayland platform and the Blade renderer are crates of their own,
-`skaera-wayland` and `skaera-render`, so `skaera-core` depends on neither
-Wayland nor Blade. The core's `Application::with_platform` takes the
-platform; `skaera::Application::new` passes the Wayland one, so apps are
-unchanged. The core's `wayland` feature is gone.
-
-Environment variables and metadata names carry a `SKAERA_` or `skaera:`
-prefix: `SKAERA_SHM_FRAMES`, `SKAERA_LINEAR_FRAMES`, `SKAERA_HEADLESS`,
-`SKAERA_DUMP_FRAMES` (a folder: each window's newest frame written there as a PNG, twice a second, for checking what's on screen without a screenshot), `SKAERA_WINDOW_SIZE` (`<width>x<height>`: windows open at that size, for checking how views adapt, a phone's say), `SKAERA_DEVICE_ID`, `SKAERA_PATH_SAMPLE_COUNT`, `SKAERA_FONTS_GAMMA`,
-`SKAERA_FONTS_GRAYSCALE_ENHANCED_CONTRAST`, `SKAERA_MEASUREMENTS`,
-`SKAERA_NO_SANDBOX`, `SKAERA_HDR` (`docs/hdr.md`), and the
-`skaera:files:*` and `skaera:clipboard:html` clipboard metadata.
+The widgets in `skaera-widgets` are new, not from GPUI, except that the text
+field started from its example.

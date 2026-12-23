@@ -73,7 +73,7 @@ impl ViewSwitcherItem {
 }
 
 /// The room round the tabs along a window's foot, and a settings sheet's.
-pub(crate) const BAR_INSET: f32 = 4.;
+pub(crate) const BAR_INSET: f32 = 6.;
 
 /// How a switcher is laid out.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -130,7 +130,7 @@ impl Switcher {
                     30.
                 }
             }
-            // Along the foot, all of the bar but 4 points round it: an icon
+            // Along the foot, all of the bar but the room round it: an icon
             // over a label needs the room above and below them.
             Look::Bar => size::header_height(touch) - 2. * BAR_INSET,
             Look::Header => size::control_height(touch),

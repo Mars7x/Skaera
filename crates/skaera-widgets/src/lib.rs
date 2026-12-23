@@ -126,7 +126,7 @@ pub use dialog::{
     ShortcutsSection,
 };
 pub use feedback::{
-    Avatar, Badge, Banner, BannerKind, HoverStatus, Presence, ProgressRow, ProgressState,
+    Avatar, Badge, Banner, BannerKind, ItemStatus, Presence, ProgressRow, ProgressState,
     StatusIndicator, StatusPage, Tag, TagTone, Tooltip,
 };
 pub use header_bar::HeaderBar;

@@ -49,6 +49,9 @@ const PULL: f32 = 0.12;
 const SETTLE: f32 = 14.;
 /// Nearer its place than this, of its width, it's there.
 const THERE: f32 = 0.003;
+/// Held this close to its place, in points, or to being out of sight, it's
+/// drawn there: any nearer was a hair of the other page along its edge.
+const HAIR: f32 = 2.;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) enum Swipe {
@@ -99,12 +102,20 @@ pub(crate) struct Motion {
 impl Motion {
     /// How far right the page is drawn, of its width.
     pub(crate) fn offset(&self) -> f32 {
-        if self.gone >= 0. {
+        let offset = if self.gone >= 0. {
             self.gone.min(1.)
         } else if self.follows {
             self.gone.max(-1.)
         } else {
             -PULL * (-self.gone / PULL).tanh()
+        };
+        let hair = HAIR / self.extent.max(1.);
+        if offset.abs() < hair {
+            0.
+        } else if offset.abs() > 1. - hair {
+            offset.signum()
+        } else {
+            offset
         }
     }
 
@@ -426,6 +437,18 @@ mod tests {
         }
         assert!(!motion.moving() && motion.offset() == 0., "at rest");
         went
+    }
+
+    #[test]
+    fn held_a_hair_from_its_place_its_drawn_there() {
+        let (mut motion, at) = motion(true, false);
+        let at = swipe(&mut motion, (10., 0.), 30, at);
+        // Back to a point and a half from home, still held.
+        let at = swipe(&mut motion, (-9.95, 0.), 30, at);
+        assert!(motion.gone > 0.001 && motion.offset() == 0., "{}", motion.gone);
+        // Nor does the page going leave one at the far side.
+        swipe(&mut motion, (99.75, 0.), 10, at);
+        assert!(motion.gone < 1. && motion.offset() == 1., "{}", motion.gone);
     }
 
     #[test]

@@ -357,9 +357,16 @@ impl RenderOnce for Footnote {
 pub struct PreferencesPage {
     id: SharedString,
     width: f32,
-    children: Vec<AnyElement>,
+    children: Vec<Child>,
     footnote: Option<Footnote>,
     scroll: Option<ScrollHandle>,
+}
+
+/// What's in a page's column. A group is drawn with its page, in its page's
+/// style: left to draw itself it took the app's, black on a dialog's grey.
+enum Child {
+    Group(PreferencesGroup),
+    Other(AnyElement),
 }
 
 impl PreferencesPage {
@@ -375,13 +382,13 @@ impl PreferencesPage {
 
     /// One more group.
     pub fn group(mut self, group: PreferencesGroup) -> Self {
-        self.children.push(group.into_any_element());
+        self.children.push(Child::Group(group));
         self
     }
 
     /// Something else in the column: a status card, a grid.
     pub fn child(mut self, child: impl IntoElement) -> Self {
-        self.children.push(child.into_any_element());
+        self.children.push(Child::Other(child.into_any_element()));
         self
     }
 
@@ -404,6 +411,10 @@ impl PreferencesPage {
         let footnote = self
             .footnote
             .map(|footnote| div().px(px(4.)).child(footnote.build(style)));
+        let children = self.children.into_iter().map(|child| match child {
+            Child::Group(group) => group.build(style).into_any_element(),
+            Child::Other(child) => child,
+        });
         div()
             .id(self.id)
             .debug_selector(move || id.to_string())
@@ -417,7 +428,7 @@ impl PreferencesPage {
                 column(column_width(self.width))
                     .pt(px(PAGE_TOP))
                     .pb(px(PAGE_BOTTOM))
-                    .children(self.children)
+                    .children(children)
                     .children(footnote),
             )
     }

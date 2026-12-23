@@ -1,118 +1,69 @@
-<h1 align="center">Skaera</h1>
-
-<p align="center">A UI toolkit for Linux Wayland apps, written in Rust.</p>
-
 <p align="center">
-  <a href="https://github.com/Mars7x/Skaera/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Mars7x/Skaera/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
-  <img src="https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-blue?style=flat-square" alt="License: MIT or Apache-2.0">
-  <img src="https://img.shields.io/badge/written%20in-pure%20Rust-orange?style=flat-square" alt="Written in pure Rust">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/skaera-dark.svg">
+    <img src="docs/logo/skaera.svg" width="128" height="128" alt="">
+  </picture>
 </p>
 
-Skaera is a Rust toolkit for building desktop apps that run on Linux under
-Wayland, the display system GNOME and KDE use. It is the toolkit behind
-[Skiff](https://github.com/Mars7x/Skiff) (a game launcher), Aera (a file
-browser) and Luma (a wallpaper library).
+<h1 align="center">Skaera</h1>
 
-It comes with a full set of widgets in a look of its own, for windows that
-work as well at a phone's width as on a desktop. You can build an app from
-these ready-made widgets, draw everything yourself, or mix the two.
+<p align="center">A toolkit for building Linux apps in Rust.</p>
 
-Skaera is a separate project with its own design. That design takes
-inspiration from GNOME and iOS, and many widgets share a name with the one in
-[libadwaita](https://gnome.pages.gitlab.gnome.org/libadwaita/) that does the
-same job.
+Skaera draws an app's windows, buttons, menus and everything else you see. It
+comes with a full set of ready-made widgets that fit a desktop, a laptop or a
+phone-sized screen.
+
+Skaera is written in Rust and runs on Linux with Wayland. These apps are built
+with it:
+
+- [Aera](https://github.com/Mars7x/Aera), a file manager
+- [Skiff](https://github.com/Mars7x/Skiff), a game launcher
+- Henday, a calendar
+- Luma, a wallpaper player
 
 ## Features
 
-- **Fast on the GPU.** Every window is drawn with Vulkan and handed to the
-  compositor (the program that puts windows on screen) without copying.
-  Only the parts that changed are sent, and a window that isn't changing
-  uses no CPU at all.
-- **Made for Wayland.** Native popups and menus, drag and drop, the
-  clipboard, touch, fractional scaling, monitor hotplug, and the desktop's
-  light or dark style, accent colour and reduced-motion setting.
-- **A complete widget set.** Header bars, sidebars, split and navigation
-  views, buttons, text fields, switches, sliders, menus and popovers,
-  lists and grids, calendars, dialogs, preferences, toasts and more, all adapting from
-  desktop to phone-sized windows.
-- **Good-looking by default.** Frosted-glass blur, soft shadows, rounded
-  corners that clip cleanly, and smooth spring animations. Boxes, text and
-  icons sit on whole pixels, so edges stay crisp at any scale.
-- **HDR.** HDR pictures show in HDR on an HDR display, and everything else
-  stays as it should.
-- **Safe with untrusted pictures.** Images from outside the app are decoded
-  in locked-down helper processes. PNG, JPEG, WebP, GIF, SVG, ICO and JPEG
-  XL are supported.
-- **Accessible.** Screen readers can read every widget and follow the caret
-  in text fields. Every control can be reached by keyboard, and the arrow keys
-  move between controls by where they are on screen, ready for a game
-  controller.
-- **Text in every language.** Proper line breaking for every script,
-  right-to-left text, colour emoji and font fallback.
-- **Pure Rust.** No C libraries to install: a built app links only libc.
+- Widgets for a whole app: header bars, sidebars, buttons, text fields, menus,
+  dialogs, lists, grids, calendars, settings pages and more
+- Layouts that change from desktop to phone size on their own
+- Light and dark styles that follow the desktop, with its accent colour
+- Touch, touchpad swipes, and smooth animations that respect reduced motion
+- Full keyboard use, and names and roles for screen readers
+- Text in every language, including right-to-left scripts and colour emoji
+- Pictures in PNG, JPEG, WebP, GIF, SVG, ICO and JPEG XL, opened in locked-down
+  helper processes so a harmful file can't reach the rest of the app
+- HDR pictures on HDR displays
+- Drawing on the graphics card with Vulkan, and no work at all while nothing
+  changes
+- An icon set of its own, Skaera Icons
 
-## Where it comes from
+## Install
 
-Skaera is derived from [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui)
-0.2.2, the UI framework of the Zed editor. It keeps GPUI's programming
-model (see [Main ideas](#main-ideas)):
+You need:
 
-- state lives in entities, and views render elements
-- elements are styled with a Tailwind-like builder API
-- actions and key bindings drive the keyboard
+- a Wayland desktop
+- a graphics card with a Vulkan driver
+- [Rust](https://rustup.rs) 1.98 or later
+- `pkg-config` and the XKB keyboard data, which most desktops have
 
-Around that model it was rebuilt for one platform, Linux Wayland. Skaera
-has:
-
-- its own Wayland and Vulkan backends
-- a sandboxed picture decoder
-- its own text layout, accessibility, motion and focus handling
-- the widget set
-
-The first commit in this repository is the GPUI 0.2.2 source, untouched and
-tagged `upstream/gpui-0.2.2`. Every change since is its own commit, and
-[docs/fork-changes.md](docs/fork-changes.md) describes them in detail.
-
-## Requirements
-
-- Linux with a Wayland compositor. Skaera is developed and tested on
-  GNOME. There is no X11, macOS or Windows support.
-- A GPU with a Vulkan driver. Without one, the app exits with a message
-  saying what to install.
-- Rust. The crates build with Rust 1.98 or later; this repository pins
-  1.100 in `rust-toolchain.toml`.
-
-Skaera's apps ship as Flatpaks. Skaera itself needs only the Wayland
-socket and the GPU (`--socket=wayland`, `--device=dri`); everything else
-goes through desktop portals ([docs/sandboxing.md](docs/sandboxing.md#flatpak)).
-
-## Add it to an app
-
-Depend on the `skaera` crate. It includes everything, with the widgets at
-`skaera::widgets`. Either use a release tag:
+Add Skaera to your app's `Cargo.toml`:
 
 ```toml
 [dependencies]
-skaera = { git = "https://github.com/Mars7x/Skaera", tag = "v2026.12.22" }
+skaera = { git = "https://github.com/Mars7x/Skaera" }
 ```
 
-A release's version is the day it was made: year, month, day. A newer one may
-change the API; [CHANGELOG.md](CHANGELOG.md) says what's different.
-
-Or, as Skiff, Aera and Luma do, use a checkout beside your app:
+Or use a copy beside your app, as the apps above do:
 
 ```toml
 [dependencies]
 skaera = { path = "../skaera/crates/skaera" }
 ```
 
-For tests, turn on the `test-support` feature (test windows, a test
-platform and `#[skaera::test]`).
+## Your first app
 
-### The smallest app
-
-A window with a button that counts its clicks
-([examples/hello.rs](examples/hello.rs)):
+This opens a window with a button that counts its clicks. It's
+[examples/hello.rs](examples/hello.rs).
 
 ```rust
 use skaera::widgets::{Button, Style};
@@ -174,70 +125,23 @@ fn main() {
 }
 ```
 
-What each part does:
+What the parts do:
 
-- `skaera::sandbox::dispatch()` must be the first call in `main`. Skaera
-  decodes pictures in locked-down copies of your program, and this is
-  where those copies branch off. Without it, a release build won't show
-  pictures from outside the app.
-- `with_assets(skaera::widgets::icons::Assets)` gives the app the shared
-  icons the widgets use.
-- `skaera::widgets::init` reads the desktop's settings (dark or light
-  style, accent colour, reduced motion, high contrast, large text) and
-  keeps following them.
-- `Counter` is a *view*: state that knows how to draw itself. `render`
-  returns a tree of *elements*, here a `div` holding text and a `Button`.
-- A widget is built with the window's palette, `.build(&style)`.
-- `cx.notify()` tells Skaera the view changed, so the window draws again.
-
-## Main ideas
-
-Skaera keeps GPUI's programming model. These words come up everywhere:
-
-- **Entity**: a piece of app state owned by Skaera, reached through a
-  handle (`Entity<T>`). You read and change it through a context (`cx`).
-- **View**: an entity that implements `Render`. Each window has a root
-  view.
-- **Element**: what `render` returns. `div()` is the basic box, styled
-  with chained methods much like Tailwind CSS (`.flex()`, `.gap(px(12.))`,
-  `.bg(colour)`). Layout is flexbox and grid.
-- **Action**: a named command, such as `Quit`, bound to keys with
-  `cx.bind_keys`. Key presses go to the focused element first, then out
-  through its parents.
-- **Style**: the widgets' palette and design tokens (colours, type sizes,
-  corner radii, spacing), a global read with `cx.global::<Style>()`.
-- **Focus ring**: the accent outline round whatever the keyboard is on.
-  Each window keeps one `focus::Ring` and draws it last.
-
-[docs/architecture.md](docs/architecture.md) explains these in more depth.
-
-## The widgets
-
-The widgets are grouped by what they are for. Each has a screen-reader
-role and full keyboard use. [docs/widgets.md](docs/widgets.md) describes
-each one.
-
-| Group | Widgets |
-| --- | --- |
-| Window and navigation | `HeaderBar`, `ToolbarView`, `NavigationSplitView`, `OverlaySplitView`, `NavigationView`, `Sidebar`, `ViewSwitcher`, `ViewSwitcherBar`, `InlineViewSwitcher`, `PathBar`, `ActionBar`, `Pager`, `Clamp` |
-| Buttons and choices | `Button`, `Switch`, `ToggleGroup`, `CheckButton`, `LinkButton`, `MenuButton`, `SplitButton` |
-| Text and numbers | `TextInput`, `Entry`, `PasswordEntry`, `SearchEntry`, `SearchBar`, `SpinButton`, `Scale` |
-| Settings | `PreferencesDialog`, `PreferencesPage`, `PreferencesGroup`, `ActionRow`, `SwitchRow`, `ComboRow`, `EntryRow`, `PasswordEntryRow`, `ButtonRow`, `CheckRow`, `RadioRow`, `SpinRow`, `ExpanderRow`, `ColourRow` |
-| Menus and popovers | `PopoverMenu` (with `Menu` and `MenuItem`), `Popover`, `ContextMenuArea`, `ShortcutLabel`, `Tooltip` |
-| Dialogs | `Dialog`, `AlertDialog`, `ShortcutsDialog`, `AboutDialog` |
-| Lists and grids | `ScrolledWindow`, `ListView`, `GridView`, `ColumnView`, `LazyRows`, drag and drop (`DragIcon`, `DropZone`) |
-| Calendars | `Calendar` (a date picker), `MonthView`, `WeekView` |
-| Feedback | `Toast`, `Banner`, `StatusPage`, `Spinner`, `ProgressBar`, `ProgressRow`, `LevelBar`, `StatusIndicator`, `Avatar`, `Badge`, `Tag` |
-| Pictures | `img()` for files and assets, `SurfaceView` for another program's live frames |
-
-[docs/hig.md](docs/hig.md) is the design guide: how to lay out an app so
-it fits beside Skiff, Aera and Luma.
+- `skaera::sandbox::dispatch()` comes first in `main`. It lets Skaera open
+  pictures in separate, locked-down processes.
+- `with_assets` gives the app the widgets' icons.
+- `skaera::widgets::init` reads the desktop's style and keeps following it.
+- `Counter` is a view: something that knows how to draw itself. Its `render`
+  returns what the window shows.
+- `cx.notify()` says the view changed, so the window is drawn again.
 
 ## Examples
 
-Each example is one window. Run one with:
+Each example opens one window. To run one:
 
 ```sh
+git clone https://github.com/Mars7x/Skaera
+cd Skaera
 cargo run -p skaera-examples --example hello
 ```
 
@@ -262,52 +166,29 @@ cargo run -p skaera-examples --example hello
 | `image_grid` | A benchmark: 400 pictures through `img()` |
 | `scroll_bench` | A benchmark: frame times while scrolling 600 covers and 50,000 files |
 
-## Build and test
+## Good to know
 
-Building needs Rust, `pkg-config` and the XKB keyboard data (for the
-keyboard crate's build script). The tests also need a system font. No test
-needs a GPU or a running desktop.
+- Skaera runs only on Linux with Wayland. There's no X11, macOS or Windows
+  version.
+- There's no numbered release yet, so an update may change how something is
+  called. The [changelog](CHANGELOG.md) says what's different.
+- Skaera started from [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui)
+  0.2.2, the toolkit of the Zed editor. [Changes from GPUI](docs/fork-changes.md)
+  lists what's different.
 
-```sh
-git clone https://github.com/Mars7x/Skaera
-cd Skaera
-cargo test --workspace
-```
+## Documentation
 
-CI runs clippy with warnings as errors, and the whole test suite, on every
-push.
-
-## Contributing
-
-- **Format only what you change.** Run `cargo fmt` on your own files, never
-  over the whole tree (`cargo fmt --all`): the code from GPUI and `vendor/`
-  isn't rustfmt-clean, and a blanket format would bury real changes.
-- **Comment every workaround** with why it is there and when it can go.
-- **Changes to vendored crates** (`vendor/`) are listed in that crate's
-  `PATCHES.md`.
-- **One change per commit**, with a message that says what changed and why.
-- **Interface changes start as mockups.** A change to how widgets look or
-  behave is drawn as a few options first, and one is chosen before it is
-  built ([docs/hig.md](docs/hig.md#principles)).
-- **New widgets** are named plainly for what they are, have a picture and
-  a screen-reader role and keys, and are listed in
-  [docs/widgets.md](docs/widgets.md).
-
-## Learn more
-
-- [Architecture](docs/architecture.md): the crates, how a frame is drawn,
-  views, keys and accessibility.
-- [Widgets](docs/widgets.md): every widget, with what screen readers hear
-  and which keys it takes.
-- [Design guidelines](docs/hig.md): how to design an app on Skaera.
-- [Pictures](docs/images.md), [sandboxing](docs/sandboxing.md) and
-  [HDR](docs/hdr.md).
-- [Changes from GPUI](docs/fork-changes.md), the [changelog](CHANGELOG.md)
-  and the [roadmap](ROADMAP.md).
+- [Widgets](docs/widgets.md): every widget and how to use it
+- [Design guidelines](docs/hig.md): how to lay out an app
+- [Architecture](docs/architecture.md): how Skaera works, and how to build, test
+  and change it
+- [Pictures](docs/images.md), [HDR](docs/hdr.md) and
+  [sandboxing](docs/sandboxing.md)
+- [Roadmap](ROADMAP.md): what's missing
+- [Changelog](CHANGELOG.md): what changed, newest first
 
 ## Licence
 
 MIT or Apache 2.0, at your choice. See [LICENSE-MIT](LICENSE-MIT) and
-[LICENSE-APACHE](LICENSE-APACHE). Code that came from GPUI and other
-projects keeps its own licence; [docs/licensing.md](docs/licensing.md) lists
-each part.
+[LICENSE-APACHE](LICENSE-APACHE). Parts that came from other projects
+keep their own licences, listed in [Licensing](docs/licensing.md).
