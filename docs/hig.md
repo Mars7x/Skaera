@@ -83,7 +83,7 @@ All sizes are in points, which the desktop's scale turns into pixels.
   appears when content scrolls under a header or footer.
 - Beside a sidebar, the window buttons are shared: those at the start go in the
   sidebar's header, those at the end in the page's.
-- Frost a header only over a view that already blurs its background.
+- A header is solid, never frosted.
 
 ### Pages
 
@@ -269,8 +269,8 @@ name, a one-line description and the version. Under them are three rows:
 - A button whose words show has no tooltip. A tooltip never repeats words
   already on screen.
 - Close, Minimise and Maximise have none.
-- It appears after the pointer rests for half a second, or at once on keyboard
-  focus. It stays away while the button's menu is open.
+- It appears after the pointer rests for half a second. The keyboard's focus
+  doesn't bring it. It stays away while the button's menu is open.
 - Give the keys whenever the shortcuts dialog lists them, but leave out Escape.
 - Use the same words in every app: "Menu", "Sort", "Search" (Ctrl+F), "Back"
   (Alt+Left), "Forward" (Alt+Right). A button that adds something says what,
@@ -409,16 +409,9 @@ least 4.5:1.
 
 ### Surfaces
 
-- Toasts, `ItemStatus` and `ActionBar` are frosted: they float for a moment over
-  content that carries on under them.
-- Menus, popovers and dialogs are solid, and a step lighter than the page in the
-  dark style.
-- Dialogs are frosted only over a view that already blurs its
-  background, such as Cubby's game page. The palette decides this
-  (`Style::over_blur`), so none has a setting of its own.
-- Lines on frosted glass are see-through, so they take on the colour beneath.
-  `Style::on_glass` has them.
-- An app can turn all frosting off with `style::allow_blur(false)`.
+- Everything that floats is solid: menus, popovers, dialogs, toasts, tooltips,
+  `ItemStatus` and `ActionBar`. Nothing blurs what's under it.
+- In the dark style they are a step lighter than the page (`Style::raised`).
 - Only floating things have a shadow.
 - HDR pictures can be brighter than the interface. Don't brighten interface
   colours to match ([HDR](hdr.md)).
@@ -461,17 +454,26 @@ is under [Presses and highlights](#presses-and-highlights).
 | Token | Time | For |
 | --- | --- | --- |
 | `HOVER_IN` | 100 ms | Lighting up under the pointer |
-| `HOVER_OUT`, `QUICK` | 160 ms | Hover fading, a press, a selection, the focus ring |
+| `HOVER_OUT`, `QUICK` | 160 ms | Hover fading, a press, a selection |
 | `MOVE` | 240 ms | Changing size or place |
 | `LOAD` | 240 ms | Loaded content fading in |
 | `ENTER` | 200 ms | A page, tab or dialog fading in |
 | `EXIT` | 140 ms | A dialog closing |
-| `SNAP` | 300 ms | A dialog, sheet, popover or search bar opening |
+| `SNAP` | 300 ms | A dialog, popover or search field opening |
+| `SHEET` | 420 ms | A sheet rising from the foot |
 | `PAGE` | 500 ms | A page sliding over another, most of the way by 200 ms |
 
 - Something fading in may rise 10 points (`RISE`). A dialog grows from 80% of
-  its size (`GROW_FROM`), and a pill in a corner from 60%, out of that corner
-  (`SPROUT_FROM`).
+  its size (`GROW_FROM`). A menu, a popover or a pill in a corner grows from 60%
+  (`SPROUT_FROM`), out of the pointer, the button or the corner it belongs to, and
+  goes back into it.
+- The focus ring slides on springs of its own ([The focus ring](#the-focus-ring)).
+- Only small things bounce. A page that makes room for something, such as a search
+  bar, glides there and stops (`Glide`), and what comes in settles over it. The
+  words in a field that settles in stop as they arrive, while the field goes a
+  little past and back (`motion::steady`).
+- An item held by a finger presses in, then lifts off the page. Held on, the window
+  dims and its menu comes beside it (`Lift`). A mouse's right click lifts nothing.
 - Use the ready-made `motion::appear`, `arrive` and `reveal` rather than timing
   a fade in the app.
 - With the desktop's animations off, everything happens at once. An app that
@@ -544,16 +546,25 @@ Everything can be reached from the keyboard.
 - The pointer stays an arrow over buttons, rows and sliders. Only links show a
   hand, and only text fields the text beam.
 - On a touchscreen, controls grow to the touch sizes above.
+- A finger that holds an item for 300 ms can drag it. At 500 ms the item's menu
+  opens, and moving still drags the item and closes the menu. A finger that moves
+  sooner scrolls.
 - A swipe is never the only way to do something. Give it a button too.
 
 ### The focus ring
 
-- The ring is a 2-point accent line, 3 points outside its item, and follows the
-  item's corners.
+- The ring is a 2.5-point accent line with a clear gap of 3 points between it and
+  its item. It follows the item's corners.
 - The item also shows its hover state.
 - The ring shows only while the keyboard is in use. A press of the pointer hides
   it, and Escape doesn't bring it back.
-- It never slides. It fades in at the new item and out at the old one.
+- It slides from item to item. It pulls in tight as it goes, and its gap opens as
+  it lands. A key held down moves it faster.
+- It doesn't slide across a gap of more than 72 points, or to an item more than
+  2.6 times as wide or as narrow. It fades out at the old item and grows out from
+  under the new one.
+- It stays on its item as the page scrolls.
+- Leave at least 6 points clear round an item, so the ring isn't cut off.
 
 [Set up the focus ring](widgets.md#the-focus-ring) once for each window.
 
@@ -609,6 +620,6 @@ Look and words:
 
 - [ ] Light, dark, high contrast and large text all work.
 - [ ] Motion stops when the desktop's animations are off.
-- [ ] Menus and popovers are solid. So are dialogs, unless over a view that blurs.
+- [ ] Everything that floats is solid, with no blur.
 - [ ] Text is in sentence case and plain words, with no middle dots.
 - [ ] About has release notes, system details and credits.

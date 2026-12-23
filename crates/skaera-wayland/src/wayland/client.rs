@@ -97,7 +97,7 @@ use skaera_core::{
     ForegroundExecutor, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent,
     MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection,
     Pixels, PlatformDisplay, PlatformInput, PlatformKeyboardLayout, Point, ScrollDelta,
-    ScrollWheelEvent, Size, TouchPhase, point, px, size,
+    ScrollWheelEvent, Size, TouchHold, TouchHoldEvent, TouchPhase, point, px, size,
 };
 use skaera_render::BladeContext;
 
@@ -268,6 +268,8 @@ struct NativeFileDrag {
     /// app draws the drag itself, so a drop or cancel there continues from
     /// what is on screen; the icon carries the drag outside it.
     icon_visible: bool,
+    /// A finger carries it, not the pointer.
+    touch: bool,
 }
 impl NativeFileDrag {
     fn show_icon(&mut self, visible: bool) {
@@ -472,7 +474,9 @@ impl WaylandClientStatePtr {
         }
         let client = self.get_client();
         let mut state = client.borrow_mut();
-        if state.native_drag.is_some() || state.button_pressed != Some(MouseButton::Left) {
+        let touch = state.touch.dragging();
+        let pressed = touch || state.button_pressed == Some(MouseButton::Left);
+        if state.native_drag.is_some() || !pressed {
             return false;
         }
         // The drag begins over the dragged items, where a drop does nothing;
@@ -481,7 +485,10 @@ impl WaylandClientStatePtr {
         let (Some(manager), Some(device), Some(window)) = (
             state.globals.data_device_manager.as_ref(),
             state.data_device.as_ref(),
-            state.mouse_focused_window.as_ref(),
+            match touch {
+                true => state.touch_window.as_ref(),
+                false => state.mouse_focused_window.as_ref(),
+            },
         ) else {
             return false;
         };
@@ -613,7 +620,11 @@ impl WaylandClientStatePtr {
             finished: Some(finished),
             cancelled: true,
             icon_visible: false,
+            touch,
         });
+        if touch {
+            state.touch.hand_over();
+        }
         true
     }
     /// Shows or hides the compositor's icon for the app's own drag.
@@ -2213,7 +2224,7 @@ fn touch_after(
             let modifiers = state.modifiers;
             drop(state);
             if let (Some(gesture), Some(window)) = (gesture, window) {
-                touch_gesture(&window, gesture, modifiers);
+                touch_act(&client, &window, gesture, modifiers);
             }
             TimeoutAction::Drop
         })
@@ -2228,12 +2239,34 @@ fn touch_lost(state: &mut WaylandClientState) {
         let modifiers = state.modifiers;
         state
             .loop_handle
-            .insert_idle(move |_| touch_gesture(&window, gesture, modifiers));
+            .insert_idle(move |_| {
+                touch_gesture(&window, gesture, modifiers);
+            });
     }
 }
 
-/// A touch gesture, given to `window` as the pointer input it means.
-fn touch_gesture(window: &WaylandWindowStatePtr, gesture: Gesture, modifiers: Modifiers) {
+/// Gives `window` a touch `gesture`, and tells the finger what came of it.
+fn touch_act(
+    client: &Rc<RefCell<WaylandClientState>>,
+    window: &WaylandWindowStatePtr,
+    gesture: Gesture,
+    modifiers: Modifiers,
+) {
+    let taken = touch_gesture(window, gesture, modifiers);
+    match gesture {
+        Gesture::Hold { .. } if taken => client.borrow_mut().touch.grab(),
+        Gesture::Pull { .. } if !taken => client.borrow_mut().touch.let_go(),
+        _ => {}
+    }
+}
+
+/// A touch gesture, given to `window` as the pointer input it means. Whether
+/// something was there to pick up, or came with the finger.
+fn touch_gesture(
+    window: &WaylandWindowStatePtr,
+    gesture: Gesture,
+    modifiers: Modifiers,
+) -> bool {
     let at = |position| {
         PlatformInput::MouseMove(MouseMoveEvent {
             position,
@@ -2241,6 +2274,14 @@ fn touch_gesture(window: &WaylandWindowStatePtr, gesture: Gesture, modifiers: Mo
             modifiers,
         })
     };
+    let drag = |position| {
+        PlatformInput::MouseMove(MouseMoveEvent {
+            position,
+            pressed_button: Some(MouseButton::Left),
+            modifiers,
+        })
+    };
+    let hold = |position, phase| PlatformInput::TouchHold(TouchHoldEvent { position, phase });
     let press = |position, button, click_count| {
         [
             PlatformInput::MouseDown(MouseDownEvent {
@@ -2268,8 +2309,8 @@ fn touch_gesture(window: &WaylandWindowStatePtr, gesture: Gesture, modifiers: Mo
     };
     // A finger leaves nothing hovered: the pointer Skaera follows is taken off
     // the window.
+    let away = point(px(-10000.), px(-10000.));
     let leave = || {
-        let away = point(px(-10000.), px(-10000.));
         window.handle_input(at(away));
         window.handle_input(PlatformInput::MouseExited(MouseExitEvent {
             position: away,
@@ -2302,6 +2343,37 @@ fn touch_gesture(window: &WaylandWindowStatePtr, gesture: Gesture, modifiers: Mo
             window.handle_input(at(position));
         }
         Gesture::Leave => leave(),
+        Gesture::Hold { position } => {
+            return window.handle_input(hold(position, TouchHold::Held));
+        }
+        Gesture::Pull { start, position } => {
+            window.handle_input(hold(start, TouchHold::Pulled));
+            window.handle_input(at(start));
+            let [down, _] = press(start, MouseButton::Left, 1);
+            window.handle_input(down);
+            if window.handle_input(drag(position)) {
+                return true;
+            }
+            // Nothing came: let go where there's nothing to click.
+            let [_, up] = press(away, MouseButton::Left, 1);
+            window.handle_input(drag(away));
+            window.handle_input(up);
+            leave();
+        }
+        Gesture::Drag { position } => {
+            window.handle_input(drag(position));
+        }
+        Gesture::Drop { position } => {
+            let [_, up] = press(position, MouseButton::Left, 1);
+            window.handle_input(up);
+            leave();
+        }
+        Gesture::Abandon => {
+            let [_, up] = press(away, MouseButton::Left, 1);
+            window.handle_input(drag(away));
+            window.handle_input(up);
+            leave();
+        }
         Gesture::ContextMenu { position } => {
             window.handle_input(at(position));
             for input in press(position, MouseButton::Right, 1) {
@@ -2309,6 +2381,7 @@ fn touch_gesture(window: &WaylandWindowStatePtr, gesture: Gesture, modifiers: Mo
             }
         }
     }
+    false
 }
 
 impl Dispatch<wl_touch::WlTouch, ()> for WaylandClientStatePtr {
@@ -2341,6 +2414,7 @@ impl Dispatch<wl_touch::WlTouch, ()> for WaylandClientStatePtr {
                 state.touch_pressed = true;
                 state.touch_window = get_window(&mut state, &surface.id());
                 touch_after(&state, touch::REST, Touch::rest);
+                touch_after(&state, touch::HOLD, Touch::hold);
                 // Still down and still after a while: the context menu.
                 touch_after(&state, touch::LONG_PRESS, Touch::long_press);
                 let window = state.touch_window.clone();
@@ -2370,7 +2444,7 @@ impl Dispatch<wl_touch::WlTouch, ()> for WaylandClientStatePtr {
         let modifiers = state.modifiers;
         drop(state);
         if let (Some(gesture), Some(window)) = (gesture, window) {
-            touch_gesture(&window, gesture, modifiers);
+            touch_act(&client, &window, gesture, modifiers);
         }
     }
 }
@@ -3114,8 +3188,14 @@ impl Dispatch<wl_data_source::WlDataSource, ()> for WaylandClientStatePtr {
                     if let Some(drag) = &mut state.native_drag {
                         drag.cancelled = matches!(event, wl_data_source::Event::Cancelled);
                     }
-                    state.native_drag = None;
+                    let touch = state.native_drag.take().is_some_and(|drag| drag.touch);
                     state.button_pressed = None;
+                    if touch && let Some(window) = state.touch_window.clone() {
+                        // The finger that carried it has gone.
+                        let modifiers = state.modifiers;
+                        drop(state);
+                        touch_gesture(&window, Gesture::Leave, modifiers);
+                    }
                 }
                 _ => {}
             }

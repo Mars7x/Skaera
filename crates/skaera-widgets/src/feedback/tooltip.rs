@@ -2,9 +2,9 @@
 //!
 //! It shows after the pointer rests on its widget for [`DELAY`] (at once
 //! when the pointer runs straight on from another's, within [`BROWSE`], along
-//! a toolbar; coming back to the same one it waits again), and at once when the widget takes the keyboard focus. A press
-//! on the widget, or Escape, hides it until the pointer and the focus have
-//! both left, and it stays away while what the widget opened is open
+//! a toolbar; coming back to the same one it waits again). The keyboard's focus
+//! doesn't bring one. A press on the widget, or Escape, hides it until the
+//! pointer has left, and it stays away while what the widget opened is open
 //! ([`Tooltip::held`]). It's on the menu surface, just below its widget, [`GAP`]
 //! away (placed as a popover is, [`crate::menu::placement`]), and never
 //! over the pointer. It fades in and out, at once with animations off.
@@ -22,7 +22,7 @@ use crate::shortcut_label;
 use crate::style::{Style, text};
 use skaera::prelude::*;
 use skaera::{
-    AnyElement, App, Bounds, Context, DispatchPhase, Div, Element, ElementId, Entity, EntityId, FocusHandle,
+    AnyElement, App, Bounds, Context, DispatchPhase, Div, Element, ElementId, Entity, EntityId,
     FontWeight, GlobalElementId, Hitbox, HitboxBehavior, LayoutId, MouseDownEvent, MouseExitEvent,
     MouseMoveEvent, ScrollWheelEvent,
     Pixels, SharedString, Size, Stateful, Task, Window, canvas, div, px, size,
@@ -65,7 +65,6 @@ thread_local! {
 pub struct Tooltip {
     text: SharedString,
     shortcut: Option<SharedString>,
-    focus: Option<FocusHandle>,
     palette: Option<Style>,
     held: bool,
 }
@@ -75,7 +74,6 @@ impl Tooltip {
         Tooltip {
             text: text.into(),
             shortcut: None,
-            focus: None,
             palette: None,
             held: false,
         }
@@ -84,14 +82,6 @@ impl Tooltip {
     /// The keys that do the same ("ctrl-f" or "Ctrl+F"), after its words.
     pub fn shortcut(mut self, shortcut: impl Into<SharedString>) -> Self {
         self.shortcut = Some(shortcut.into());
-        self
-    }
-
-    /// The widget's focus handle, where it isn't a plain Tab stop (one
-    /// with a `tab_index` is found by itself): it shows while that has
-    /// the keyboard focus.
-    pub fn focus(mut self, handle: &FocusHandle) -> Self {
-        self.focus = Some(handle.clone());
         self
     }
 
@@ -167,8 +157,7 @@ type Slot = Rc<RefCell<Option<Entity<TipState>>>>;
 /// A tooltip's state, kept under its widget.
 struct TipState {
     hovered: bool,
-    focused: bool,
-    /// Hidden by a press or Escape, until the pointer and focus both leave.
+    /// Hidden by a press or Escape, until the pointer leaves.
     suppressed: bool,
     /// Kept away while what its widget opened is open ([`Tooltip::held`]).
     held: bool,
@@ -190,7 +179,6 @@ impl TipState {
     fn new() -> Self {
         TipState {
             hovered: false,
-            focused: false,
             suppressed: false,
             held: false,
             awaiting_move: false,
@@ -258,30 +246,16 @@ impl TipState {
         }
     }
 
-    /// The widget took the keyboard focus or lost it.
-    fn focus(&mut self, focused: bool, cx: &mut Context<Self>) {
-        if self.focused == focused {
-            return;
-        }
-        self.focused = focused;
-        if focused && !self.suppressed {
-            self.show(true, cx);
-        } else if !focused {
-            self.settle(cx);
-        }
-    }
-
-    /// With the pointer and the focus both gone, it goes, and the next
-    /// hover or focus may show it again.
+    /// With the pointer gone, it goes, and the next hover may show it again.
     fn settle(&mut self, cx: &mut Context<Self>) {
-        if !self.hovered && !self.focused && !self.held {
+        if !self.hovered && !self.held {
             self.suppressed = false;
             self.timer = None;
             self.show(false, cx);
         }
     }
 
-    /// A press on the widget: it goes until the pointer and focus leave.
+    /// A press on the widget: it goes until the pointer leaves.
     fn press(&mut self, cx: &mut Context<Self>) {
         self.suppressed = true;
         self.timer = None;
@@ -289,7 +263,7 @@ impl TipState {
     }
 
     /// What the widget opens opened, or closed: then it's as after a press,
-    /// back once the pointer and focus have left.
+    /// back once the pointer has left.
     fn hold(&mut self, held: bool, cx: &mut Context<Self>) {
         if self.held == held {
             return;
@@ -302,7 +276,7 @@ impl TipState {
         }
     }
 
-    /// Escape: it goes, until the pointer and focus leave.
+    /// Escape: it goes, until the pointer leaves.
     fn dismiss(&mut self, cx: &mut Context<Self>) {
         self.press(cx);
     }
@@ -346,7 +320,7 @@ impl Drop for TipState {
     }
 }
 
-/// Laid out inside the trigger: watches the pointer and focus over it, and
+/// Laid out inside the trigger: watches the pointer over it, and
 /// draws the tooltip while it shows.
 struct Host {
     tip: Tooltip,
@@ -422,32 +396,19 @@ impl Element for Host {
     ) {
         layout.child.paint(window, cx);
         let state = layout.state.clone();
-        // Where the widget is, for placing the tooltip next frame; and
-        // whether it has the keyboard focus: its own handle, or the
-        // focused tab stop drawn over it.
-        // Only the keyboard's: a click or a tap leaves the focus there too,
-        // and says nothing more is wanted.
-        let focused = window.focus_visible()
-            && (self
-                .tip
-                .focus
-                .as_ref()
-                .is_some_and(|handle| handle.is_focused(window))
-                || window
-                    .focused_tab_stop()
-                    .is_some_and(|stop| bounds.contains(&stop.bounds.center())));
+        // Where the widget is, for placing the tooltip next frame.
         let hovered = hitbox.is_hovered(window);
         let moved = state.read(cx).anchor != Some(bounds);
         let held = self.tip.held;
-        let (was_focused, was_hovered, was_held) = {
+        let (was_hovered, was_held) = {
             let state = state.read(cx);
-            (state.focused, state.hovered, state.held)
+            (state.hovered, state.held)
         };
         // Hover checked both ways each frame, not only when the pointer
         // moves: something opening over the widget, or the page scrolling
         // under a still pointer, without a move over it, left a tooltip up
         // (or never brought one).
-        if moved || focused != was_focused || hovered != was_hovered || held != was_held {
+        if moved || hovered != was_hovered || held != was_held {
             let state = state.clone();
             // Changed after this frame, not in the middle of drawing it.
             cx.defer(move |cx| {
@@ -456,7 +417,6 @@ impl Element for Host {
                     if held {
                         state.hold(true, cx);
                     }
-                    state.focus(focused, cx);
                     state.seen(hovered, cx);
                     state.hold(held, cx);
                 })
@@ -485,8 +445,8 @@ impl Element for Host {
                 scrolled.update(cx, |state, cx| state.interrupt(cx));
             }
         });
-        // A press on the widget hides it until the pointer and focus leave;
-        // one anywhere else, just now.
+        // A press on the widget hides it until the pointer leaves; one
+        // anywhere else, just now.
         let pressed = hitbox.clone();
         window.on_mouse_event(move |_: &MouseDownEvent, phase, window, cx| {
             if phase != DispatchPhase::Capture {
@@ -541,8 +501,7 @@ fn popup(
         fading_out.unwrap_or_else(|| placement::place(anchor, wanted, area, Align::Center, GAP));
     let pointer = window.mouse_position();
     if fading_out.is_none() && placed.bounds.contains(&pointer) {
-        // Over the pointer (shown for the keyboard while the pointer rests
-        // below the widget): above the widget, or else below the pointer.
+        // Over the pointer (the widget moved under it): above the widget, or else below the pointer.
         let above = Bounds::from_corners(area.origin, skaera::point(area.right(), anchor.top()));
         let tried = placement::place(anchor, wanted, above, Align::Center, GAP);
         placed = if tried.above && !tried.bounds.contains(&pointer) {

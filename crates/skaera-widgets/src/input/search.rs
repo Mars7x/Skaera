@@ -3,9 +3,9 @@
 //! - [`SearchEntry`]: the app's [`TextInput`] in a filled pill with a
 //!   search icon, a Clear button while it holds text, and an optional
 //!   status at its end ("2 games", "No games" in red).
-//! - [`SearchBar`]: a bar under a header that slides down open, holding
-//!   the entry and whatever goes beside it (a filters button), and slides
-//!   up closed. With animations off it opens and closes at once.
+//! - [`SearchBar`]: a bar under a header, holding the entry and whatever
+//!   goes beside it (a filters button). The page glides down to make room
+//!   and the entry settles in. With animations off it's at once.
 //!
 //! Search opens three ways, which the app wires up from these helpers:
 //!
@@ -31,7 +31,7 @@ use super::entry::Field;
 use crate::button::{Button, ButtonSize};
 use crate::focus::Ring;
 use crate::icons::icon;
-use crate::motion;
+use crate::motion::{self, Phase};
 use crate::style::{Style, text};
 use crate::text_input::{TEXT_INPUT_CONTEXT, TextInput};
 use skaera::prelude::*;
@@ -270,9 +270,75 @@ impl RenderOnce for SearchEntry {
     }
 }
 
-/// A bar under a header that slides down open holding a [`SearchEntry`] (and
-/// whatever goes beside it), and slides up closed. The app says whether it's
-/// `open`; the bar keeps its own slide, under its id.
+/// How long after the page starts making room the field comes in.
+const LATE: f32 = 0.05;
+
+/// How far open a [`SearchBar`] is. The page glides down to make room, with
+/// no bounce, as everything under the bar moves with it; the field, which is
+/// small, drops the last of the way in on the spring once there's room, its
+/// words stopping as they arrive ([`motion::steady`]).
+/// Closing, the field goes first and the page glides back.
+///
+/// The bar keeps one of its own. An app keeps it instead
+/// ([`SearchBar::slide`]) to hold it still ([`SearchSlide::hold`]), or to
+/// know how far it is.
+#[derive(Clone, Copy, Debug)]
+pub struct SearchSlide {
+    room: motion::Glide,
+    field: motion::Track,
+    /// How much room it had when last sampled, and so drawn, and whether it
+    /// was moving.
+    drawn: (f32, bool),
+}
+
+impl SearchSlide {
+    /// At rest, open or closed.
+    pub fn new(open: bool) -> Self {
+        let at = if open { 1. } else { 0. };
+        SearchSlide {
+            room: motion::Glide::new(at),
+            field: motion::Track::new(LATE + motion::SNAP, motion::EXIT, at),
+            drawn: (at, false),
+        }
+    }
+
+    /// Heads open or closed from wherever it is: at once without `animate`.
+    pub fn head_for(&mut self, open: bool, animate: bool) {
+        self.room.head_for(if open { 1. } else { 0. }, animate);
+        self.field.set(open, animate);
+    }
+
+    /// Keeps the page where it was last drawn, until told where to head
+    /// again: a drag that starts on it must not see it move.
+    pub fn hold(&mut self) {
+        self.room.head_for(self.drawn.0, false);
+    }
+
+    /// How much of its room it has now, 0 to 1, and whether anything of it
+    /// is still moving. An app keeping its own samples it once a frame, and
+    /// the bar draws that.
+    pub fn sample(&mut self) -> (f32, bool) {
+        let (room, gliding) = self.room.sample(motion::now());
+        self.drawn = (room, gliding || self.field.sample().1);
+        self.drawn
+    }
+
+    /// The field's own coming or going.
+    fn field(&self) -> Phase {
+        let t = self.field.sample().0;
+        match self.field.leaving() {
+            true => Phase { t, leaving: true },
+            false => Phase {
+                t: ((t * (LATE + motion::SNAP) - LATE) / motion::SNAP).max(0.),
+                leaving: false,
+            },
+        }
+    }
+}
+
+/// A bar under a header holding a [`SearchEntry`] (and whatever goes beside
+/// it): the page makes room for it, and it settles in ([`SearchSlide`]). The
+/// app says whether it's `open`; the bar keeps its own slide, under its id.
 ///
 /// Closed and still, it draws nothing (an empty element with its id).
 #[derive(IntoElement)]
@@ -282,7 +348,7 @@ pub struct SearchBar {
     entry: Option<AnyElement>,
     end: Vec<AnyElement>,
     inset: f32,
-    progress: Option<f32>,
+    slide: Option<SearchSlide>,
 }
 
 impl SearchBar {
@@ -294,7 +360,7 @@ impl SearchBar {
             entry: None,
             end: Vec::new(),
             inset: 12.,
-            progress: None,
+            slide: None,
         }
     }
 
@@ -310,12 +376,10 @@ impl SearchBar {
         self
     }
 
-    /// How far open it is, 0 to 1, from the app's own slide, in place of
-    /// the bar's: for an app that times the slide itself (holding it
-    /// still during a drag, say) or reads where it is. Shaped as the app
-    /// likes: a spring's ([`motion::snap`]) rebound past 1 is kept.
-    pub fn progress(mut self, progress: f32) -> Self {
-        self.progress = Some(progress.max(0.));
+    /// Where it is, from the app's own slide in place of the bar's. The app
+    /// tells it where to head, and asks for frames while it moves.
+    pub fn slide(mut self, slide: SearchSlide) -> Self {
+        self.slide = Some(slide);
         self
     }
 
@@ -327,11 +391,6 @@ impl SearchBar {
     }
 }
 
-/// A bar's slide between frames.
-struct BarState {
-    shown: motion::Track,
-}
-
 impl RenderOnce for SearchBar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let SearchBar {
@@ -340,68 +399,57 @@ impl RenderOnce for SearchBar {
             entry,
             end,
             inset,
-            progress,
+            slide,
         } = self;
-        // How far open: the app's own, shaped as it likes; or Skaera's,
-        // snapping open on the spring and closing quickly.
-        let eased = match progress {
-            Some(progress) => progress,
+        let slide = match slide {
+            Some(slide) => slide,
             None => {
                 let animate = motion::animate(cx);
-                let state = window.use_keyed_state(id.clone(), cx, |_, _| BarState {
-                    // Open from the start, it's there at once.
-                    // Snapping open over SNAP, closing over EXIT; even in
-                    // time, the curve its own (below).
-                    shown: motion::Track::new(
-                        motion::SNAP,
-                        motion::EXIT,
-                        if open { 1. } else { 0. },
-                    ),
+                let state = window.use_keyed_state(id.clone(), cx, |_, _| SearchSlide::new(open));
+                let slide = state.update(cx, |slide, _| {
+                    slide.head_for(open, animate);
+                    slide.sample();
+                    *slide
                 });
-                state.update(cx, |state, _| state.shown.set(open, animate));
-                let (shown, moving) = state.read(cx).shown.sample();
-                if moving {
+                if slide.drawn.1 {
                     motion::next_frame(window);
                 }
-                if open {
-                    motion::snap(shown)
-                } else {
-                    1. - motion::ease_out(1. - shown)
-                }
+                slide
             }
         };
-        if eased <= 0. && !open {
+        let (room, moving) = slide.drawn;
+        if room <= 0. && !open {
             return div().id(id);
         }
         let selector = id.clone();
-        // How much of it shows, on whole pixels, and its content moved up by
-        // what doesn't: both by whole pixels together, so the field's text
-        // keeps its place in the field as it slides (moved by fractions, the
-        // text, drawn on whole pixels, jittered against it).
-        let showing = crate::pixels::whole(px(BAR_HEIGHT * eased.max(0.)), window);
-        // It takes a growing share of its height, the bar sliding down
-        // into it from under the header, its field fading in as it comes.
+        let field = slide.field().settling(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .w_full()
+                .h(px(BAR_HEIGHT))
+                .px(px(inset))
+                .pt(px(8.))
+                .pb(px(12.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .children(entry)
+                .children(end),
+        );
         div()
             .id(id)
             .debug_selector(move || selector.to_string())
             .flex_none()
+            .relative()
             .w_full()
-            .h(showing)
-            .overflow_hidden()
-            .child(
-                div()
-                    .relative()
-                    .top(showing - px(BAR_HEIGHT))
-                    .h(px(BAR_HEIGHT))
-                    .px(px(inset))
-                    .pt(px(8.))
-                    .pb(px(12.))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .opacity(eased.min(1.))
-                    .children(entry)
-                    .children(end),
-            )
+            // On whole pixels, so the page's text keeps its place in it.
+            .h(crate::pixels::whole(px(BAR_HEIGHT * room), window))
+            .child(match moving {
+                // Whole, over the page still making room for it.
+                true => skaera::deferred(field).into_any_element(),
+                false => field.into_any_element(),
+            })
     }
 }

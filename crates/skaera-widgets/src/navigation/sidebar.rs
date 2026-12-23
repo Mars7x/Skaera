@@ -22,7 +22,7 @@
 
 use crate::feedback::Badge;
 use crate::icons::icon;
-use crate::press::{Fill, press_fill};
+use crate::press::{Drawn, Fill, drawn_press_fill};
 use crate::style::{Style, size, text};
 use skaera::prelude::*;
 use skaera::{
@@ -391,6 +391,46 @@ fn heading(id: &str, index: usize, title: SharedString, style: &Style) -> Statef
         .child(title)
 }
 
+/// A row's fill. One fill all through, swiped or not: with another for the
+/// swipe, its own would still be where it was before and fade over again as
+/// the page landed.
+fn row_fill(
+    id: String,
+    selected: bool,
+    swiped: Option<f32>,
+    disabled: bool,
+    style: &Style,
+) -> impl IntoElement {
+    let clear = style.fill.opacity(0.);
+    let chosen = |rest| Fill {
+        rest,
+        hover: rest,
+        pressed: rest,
+        radius: crate::style::radius::ROW,
+        spring: false,
+    };
+    let fill = match swiped {
+        Some(part) => chosen(style.selected.opacity(part)),
+        None => Fill {
+            hover: match (disabled, selected) {
+                (true, _) => clear,
+                (false, true) => style.selected,
+                (false, false) => style.fill,
+            },
+            pressed: if disabled { clear } else { style.window_button_hover },
+            ..chosen(if selected { style.selected } else { clear })
+        },
+    };
+    drawn_press_fill(
+        id,
+        fill,
+        Drawn {
+            at_once: swiped.is_some(),
+            ..Drawn::default()
+        },
+    )
+}
+
 /// A row as drawn: its fill, icon, title and end.
 fn row(
     item: SidebarItem,
@@ -448,41 +488,16 @@ fn row(
         // choice made or unmade fades, with no spring and no slide. Part way
         // through a swipe it's as far as the swipe is, with no fade to lag
         // behind it.
-        .children(swiped.map(|part| {
-            let selector = format!("{count_id}-swiped");
+        .child(
             div()
-                .debug_selector(move || selector)
                 .absolute()
                 .inset_0()
-                .rounded(px(crate::style::radius::ROW))
-                .bg(style.selected.opacity(part))
-        }))
-        .children(swiped.is_none().then(|| {
-            press_fill(
-                fill_id.clone(),
-                Fill {
-                    rest: if selected {
-                        style.selected
-                    } else {
-                        style.fill.opacity(0.)
-                    },
-                    hover: if disabled {
-                        style.fill.opacity(0.)
-                    } else if selected {
-                        style.selected
-                    } else {
-                        style.fill
-                    },
-                    pressed: if disabled {
-                        style.fill.opacity(0.)
-                    } else {
-                        style.window_button_hover
-                    },
-                    radius: crate::style::radius::ROW,
-                    spring: false,
-                },
-            )
-        }))
+                .when(swiped.is_some(), |fill| {
+                    let selector = format!("{count_id}-swiped");
+                    fill.debug_selector(move || selector)
+                })
+                .child(row_fill(fill_id.clone(), selected, swiped, disabled, style)),
+        )
         .children(under.map(|under| div().absolute().inset_0().child(under)))
         .children(symbol.map(|name| {
             // A dimmed row's icon takes its text's colour, brightening with

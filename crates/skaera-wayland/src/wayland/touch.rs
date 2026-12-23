@@ -8,7 +8,10 @@
 //!   when it lifts. It scrolls what it went down on, wherever it goes;
 //! - down on content still moving: stops it, and clicks nothing;
 //! - held a moment: what's under it lights, as under a pointer;
-//! - held still for `LONG_PRESS`: a right click, for the context menu.
+//! - held still for `HOLD`: picks up what's under it, if that can be dragged,
+//!   and moving then drags it;
+//! - held still for `LONG_PRESS`: a right click, for the context menu. Moving
+//!   still drags what was picked up, and the menu closes.
 //!
 //! Only the first finger down is followed; others are ignored until it lifts.
 
@@ -20,6 +23,8 @@ pub(crate) const SLOP: f32 = 8.;
 /// How long a finger rests before what's under it lights: one that's about to
 /// pan has moved by then.
 pub(crate) const REST: Duration = Duration::from_millis(100);
+/// How long a finger held still picks up what's under it.
+pub(crate) const HOLD: Duration = Duration::from_millis(300);
 /// How long a finger held still opens the context menu.
 pub(crate) const LONG_PRESS: Duration = Duration::from_millis(500);
 /// How soon a second tap makes a double click.
@@ -43,6 +48,20 @@ pub(crate) enum Gesture {
     ContextMenu { position: Point<Pixels> },
     /// A finger resting on something, not yet read as anything.
     Rest { position: Point<Pixels> },
+    /// A finger held still long enough to pick up what's under it. If there's
+    /// something to, [`Touch::grab`] it.
+    Hold { position: Point<Pixels> },
+    /// A finger that picked something up set off with it, from `start`.
+    Pull {
+        start: Point<Pixels>,
+        position: Point<Pixels>,
+    },
+    /// It carries it on.
+    Drag { position: Point<Pixels> },
+    /// It lifted, dropping it.
+    Drop { position: Point<Pixels> },
+    /// The touch was taken away as it dragged: nothing is dropped.
+    Abandon,
     /// The finger that was scrolling, or had stopped what was moving, lifted.
     Lift { position: Point<Pixels> },
     /// The finger went with nothing more to do.
@@ -60,6 +79,10 @@ struct Finger {
     done: bool,
     /// It stopped something moving, so it isn't a tap.
     caught: bool,
+    /// It picked up what's under it.
+    grabbed: bool,
+    /// It's dragging that.
+    dragging: bool,
 }
 
 /// The finger being followed, and the last tap, for double taps.
@@ -88,6 +111,8 @@ impl Touch {
             panning: false,
             done: false,
             caught: false,
+            grabbed: false,
+            dragging: false,
         });
         true
     }
@@ -99,9 +124,50 @@ impl Touch {
         }
     }
 
+    /// The finger held still picked up what's under it.
+    pub(crate) fn grab(&mut self) {
+        if let Some(finger) = self.finger.as_mut() {
+            finger.grabbed = true;
+        }
+    }
+
+    /// What the finger picked up didn't come: it does nothing more.
+    pub(crate) fn let_go(&mut self) {
+        if let Some(finger) = self.finger.as_mut() {
+            finger.grabbed = false;
+            finger.dragging = false;
+            finger.done = true;
+        }
+    }
+
+    /// Whether the finger is dragging something.
+    pub(crate) fn dragging(&self) -> bool {
+        self.finger.as_ref().is_some_and(|finger| finger.dragging)
+    }
+
+    /// The compositor carries on the drag: the finger is its own now.
+    pub(crate) fn hand_over(&mut self) {
+        self.finger = None;
+        self.last_tap = None;
+    }
+
     /// A finger moved.
     pub(crate) fn motion(&mut self, id: i32, position: Point<Pixels>) -> Option<Gesture> {
-        let finger = self.finger.as_mut().filter(|f| f.id == id && !f.done)?;
+        let finger = self.finger.as_mut().filter(|f| f.id == id)?;
+        if finger.dragging {
+            finger.last = position;
+            return Some(Gesture::Drag { position });
+        }
+        if finger.grabbed && distance(position, finger.start) > SLOP {
+            finger.dragging = true;
+            finger.last = position;
+            self.last_tap = None;
+            let start = finger.start;
+            return Some(Gesture::Pull { start, position });
+        }
+        if finger.done || finger.grabbed {
+            return None;
+        }
         if !finger.panning && distance(position, finger.start) > SLOP {
             finger.panning = true;
         }
@@ -118,6 +184,11 @@ impl Touch {
     pub(crate) fn up(&mut self, id: i32, now: Instant) -> Option<Gesture> {
         let finger = self.finger.take_if(|f| f.id == id)?;
         let position = finger.start;
+        if finger.dragging {
+            return Some(Gesture::Drop {
+                position: finger.last,
+            });
+        }
         if finger.panning || finger.caught {
             return Some(Gesture::Lift { position });
         }
@@ -153,6 +224,19 @@ impl Touch {
         })
     }
 
+    /// Checked once `HOLD` after a finger went down: a finger still down and
+    /// still picks up what's under it.
+    pub(crate) fn hold(&mut self, now: Instant) -> Option<Gesture> {
+        let finger = self.finger.as_ref()?;
+        let held = !finger.panning
+            && !finger.done
+            && !finger.caught
+            && now.saturating_duration_since(finger.down) >= HOLD;
+        held.then_some(Gesture::Hold {
+            position: finger.start,
+        })
+    }
+
     /// Checked once `LONG_PRESS` after a finger went down: a finger still
     /// down and still is a long press.
     pub(crate) fn long_press(&mut self, now: Instant) -> Option<Gesture> {
@@ -160,6 +244,7 @@ impl Touch {
         if finger.panning
             || finger.done
             || finger.caught
+            || finger.dragging
             || now.saturating_duration_since(finger.down) < LONG_PRESS
         {
             return None;
@@ -176,6 +261,9 @@ impl Touch {
     pub(crate) fn cancel(&mut self) -> Option<Gesture> {
         let finger = self.finger.take()?;
         self.last_tap = None;
+        if finger.dragging {
+            return Some(Gesture::Abandon);
+        }
         Some(match finger.panning || finger.caught {
             true => Gesture::Lift {
                 position: finger.start,
@@ -187,7 +275,7 @@ impl Touch {
 
 #[cfg(test)]
 mod tests {
-    use super::{Gesture, LONG_PRESS, REST, Touch};
+    use super::{Gesture, HOLD, LONG_PRESS, REST, Touch};
     use skaera_core::{point, px};
     use std::time::{Duration, Instant};
 
@@ -262,6 +350,67 @@ mod tests {
         t.down(2, p, now);
         t.motion(2, point(px(40.), px(90.)));
         assert_eq!(t.long_press(now + LONG_PRESS), None);
+    }
+
+    #[test]
+    fn what_a_finger_holds_it_drags_menu_or_not() {
+        let now = Instant::now();
+        let start = point(px(40.), px(40.));
+        let near = point(px(44.), px(42.));
+        let away = point(px(40.), px(90.));
+        for menu in [false, true] {
+            let mut t = Touch::default();
+            t.down(0, start, now);
+            assert_eq!(t.hold(now + HOLD / 2), None, "an earlier finger's timer");
+            assert_eq!(t.hold(now + HOLD), Some(Gesture::Hold { position: start }));
+            t.grab();
+            if menu {
+                let opened = Some(Gesture::ContextMenu { position: start });
+                assert_eq!(t.long_press(now + LONG_PRESS), opened);
+            }
+            // A wobble is still a hold.
+            assert_eq!(t.motion(0, near), None);
+            let position = away;
+            assert_eq!(t.motion(0, away), Some(Gesture::Pull { start, position }));
+            assert!(t.dragging());
+            assert_eq!(t.long_press(now + LONG_PRESS), None);
+            assert_eq!(t.motion(0, near), Some(Gesture::Drag { position: near }));
+            assert_eq!(t.up(0, now), Some(Gesture::Drop { position: near }));
+        }
+        // Nothing there to drag: it scrolls as ever.
+        let mut t = Touch::default();
+        t.down(0, start, now);
+        t.hold(now + HOLD);
+        assert!(matches!(t.motion(0, away), Some(Gesture::Scroll { .. })));
+        // Held a while and lifted, it's still a tap.
+        let mut t = Touch::default();
+        t.down(0, start, now);
+        t.grab();
+        assert!(matches!(t.up(0, now + HOLD), Some(Gesture::Click { .. })));
+    }
+
+    #[test]
+    fn a_drag_taken_away_drops_nothing() {
+        let now = Instant::now();
+        let (start, away) = (point(px(40.), px(40.)), point(px(40.), px(90.)));
+        let mut t = Touch::default();
+        t.down(0, start, now);
+        t.grab();
+        t.motion(0, away);
+        assert_eq!(t.cancel(), Some(Gesture::Abandon));
+        // The compositor's own drag: the next finger is a new one.
+        t.down(0, start, now);
+        t.grab();
+        t.motion(0, away);
+        t.hand_over();
+        assert_eq!(t.up(0, now), None);
+        assert!(t.down(1, start, now));
+        // Nothing came of it: the rest of the touch does nothing.
+        t.grab();
+        t.motion(1, away);
+        t.let_go();
+        assert_eq!(t.motion(1, start), None);
+        assert_eq!(t.up(1, now), Some(Gesture::Leave));
     }
 
     #[test]

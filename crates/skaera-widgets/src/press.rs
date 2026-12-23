@@ -136,6 +136,9 @@ pub(crate) struct Drawn {
     /// Told how far a press has shrunk it, for what's drawn elsewhere to
     /// shrink with it.
     pub scale: Option<Rc<Cell<f32>>>,
+    /// Shown as it is, with no fade: something else moves its colours, such
+    /// as a swipe. It fades on from there once that's over.
+    pub at_once: bool,
 }
 
 /// One press: when it went down, and when (and from where) it let go.
@@ -267,6 +270,7 @@ pub(crate) fn drawn_press_fill(
         within,
         across,
         scale: told,
+        at_once,
     } = drawn;
     let id: String = id.into();
     canvas(
@@ -382,7 +386,7 @@ pub(crate) fn drawn_press_fill(
                 colour: ColourFade::new(target),
                 rest: fill.rest,
             });
-            let seconds = match animate {
+            let seconds = match animate && !at_once {
                 true => fill.seconds(target, &fill_fade.colour, fill_fade.rest),
                 false => 0.,
             };

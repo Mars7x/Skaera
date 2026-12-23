@@ -1262,6 +1262,7 @@ impl RenderOnce for PopoverMenu {
             self.align,
             self.anchor.gap(),
         );
+        let corner = placed.corner(self.anchor.bounds());
         let on_close = self.on_close.clone();
         let finish_state = state.clone();
         let finish: Finish = Rc::new(move |activate, window, cx| {
@@ -1298,7 +1299,7 @@ impl RenderOnce for PopoverMenu {
         skaera::deferred(
             skaera::anchored()
                 .position(placed.bounds.origin)
-                .child(Phase { t, leaving }.popover(panel, !placed.above)),
+                .child(Phase { t, leaving }.sprouting(corner, panel)),
         )
         .with_priority(1)
         .into_any_element()

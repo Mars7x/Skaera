@@ -330,6 +330,14 @@ impl Scene {
         &self.surfaces
     }
 
+    /// The plain fills painted, where each is and its colour, for tests.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn fills(&self) -> impl Iterator<Item = (Bounds<ScaledPixels>, Hsla)> {
+        self.quads
+            .iter()
+            .map(|quad| (quad.bounds, quad.background.solid))
+    }
+
     /// The frame's primitives in batches of one kind (and one atlas
     /// texture, for sprites), in the order they're drawn.
     pub fn batches(&self) -> impl Iterator<Item = PrimitiveBatch<'_>> {

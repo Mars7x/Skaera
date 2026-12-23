@@ -3,7 +3,7 @@
 //! other edge and then shifted to stay inside the window; and no larger
 //! than the window, at a phone's width too.
 
-use skaera::{Bounds, Pixels, Size, Window, point, px, size};
+use skaera::{Bounds, Pixels, Point, Size, Window, point, px, size};
 
 /// The gap between a popover and what it opens from.
 pub const GAP: f32 = 4.;
@@ -28,6 +28,21 @@ pub enum Align {
 pub struct Placement {
     pub bounds: Bounds<Pixels>,
     pub above: bool,
+}
+
+impl Placement {
+    /// The point of it nearest `anchor`, as a share of its width and
+    /// height: what it grows out of as it opens, and back into.
+    pub fn corner(&self, anchor: Bounds<Pixels>) -> Point<f32> {
+        let share = |at: Pixels, start: Pixels, length: Pixels| {
+            (f32::from(at - start) / f32::from(length).max(1.)).clamp(0., 1.)
+        };
+        let (at, bounds) = (anchor.center(), self.bounds);
+        point(
+            share(at.x, bounds.left(), bounds.size.width),
+            share(at.y, bounds.top(), bounds.size.height),
+        )
+    }
 }
 
 /// Where a popover of `wanted` size goes, opening from `anchor` (a button's
@@ -173,6 +188,22 @@ mod tests {
         let placed = place(low, size(px(220.), px(118.)), window(), Align::End, GAP);
         assert!(placed.above);
         assert_eq!(placed.bounds.origin.y, px(520. - 4. - 118.));
+    }
+
+    #[test]
+    fn it_grows_out_of_what_it_opens_from() {
+        let from = |anchor, align, gap| {
+            let wanted = size(px(200.), px(100.));
+            place(anchor, wanted, window(), align, gap).corner(anchor)
+        };
+        // A header's end button, its middle 18 points from the menu's end.
+        let button = bounds(500., 100., 36., 36.);
+        assert_eq!(from(button, Align::End, GAP), point(0.91, 0.));
+        // The pointer: its corner there, whichever way the menu went.
+        let pointer = |x, y| from(bounds(x, y, 0., 0.), Align::Start, 0.);
+        assert_eq!(pointer(100., 100.), point(0., 0.));
+        assert_eq!(pointer(700., 100.), point(1., 0.));
+        assert_eq!(pointer(100., 550.), point(0., 1.));
     }
 
     #[test]

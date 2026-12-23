@@ -622,6 +622,40 @@ fn a_sheet_rises_smoothly_into_place_without_overshooting() {
     assert!(steps.last().is_some_and(|&last| last < 2.), "{steps:?}");
 }
 
+/// Closed while it's still coming, a sheet goes from where it had got to,
+/// and one there with animations off never moves.
+#[test]
+fn a_sheet_closed_as_it_comes_goes_from_where_it_is() {
+    use super::Rise;
+    use crate::motion::Phase;
+    let at = |t, leaving| Phase { t, leaving };
+    let mut rise = Rise::default();
+    assert_eq!(rise.sample(Phase::SHOWN, false), (0., false), "there at once");
+
+    crate::motion::advance(std::time::Duration::ZERO);
+    let mut rise = Rise::default();
+    assert_eq!(rise.sample(at(0., false), false), (1., true));
+    crate::motion::advance(std::time::Duration::from_millis(80));
+    let (half, moving) = rise.sample(at(0.27, false), false);
+    assert!(moving && half > 0.2 && half < 0.9, "{half}");
+    // It goes from there, to all the way down.
+    let mut last = half;
+    for step in 0..=9 {
+        let (sunk, _) = rise.sample(at(0.27 * (1. - step as f32 / 9.), true), false);
+        assert!(sunk >= last - 0.001, "{sunk} after {last}");
+        assert!(step > 0 || (sunk - half).abs() < 0.001);
+        last = sunk;
+    }
+    assert!((last - 1.).abs() < 0.001, "{last}");
+    // It outlasts the dialog's own coming, and then rests.
+    let mut rise = Rise::default();
+    rise.sample(at(0., false), false);
+    crate::motion::advance(std::time::Duration::from_millis(330));
+    assert!(rise.sample(Phase::SHOWN, false).1);
+    crate::motion::advance(std::time::Duration::from_millis(100));
+    assert_eq!(rise.sample(Phase::SHOWN, false), (0., false));
+}
+
 /// Fingers on the middle of `id` going down by each of `by`, without lifting.
 fn fingers_down(window: &mut VisualTestContext, id: &'static str, by: &[f32]) {
     let position = window.debug_bounds(id).unwrap().center();

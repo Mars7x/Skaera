@@ -390,8 +390,7 @@ impl AlertDialog {
         self
     }
 
-    /// The colours to draw it in; otherwise the [`Style`] global's. A
-    /// palette that's [`Style::blurred`] frosts it.
+    /// The colours to draw it in; otherwise the [`Style`] global's.
     pub fn palette(mut self, style: &Style) -> Self {
         self.palette = Some(style.clone());
         self

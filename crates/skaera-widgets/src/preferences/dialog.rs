@@ -198,8 +198,7 @@ impl PreferencesDialog {
         self
     }
 
-    /// Draws it in `style` rather than the app's: a palette marked by
-    /// [`Style::over_blur`] frosts it, as [`Dialog::palette`] does.
+    /// Draws it in `style` rather than the app's.
     pub fn palette(mut self, style: &Style) -> Self {
         self.palette = Some(style.clone());
         self

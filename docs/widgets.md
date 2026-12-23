@@ -141,8 +141,7 @@ ToolbarView::new("page")
   scrolls in another way.
 - `content_top` moves the top shadow below a fixed strip, such as a table's
   titles.
-- `frosted` blurs the content under the top bars. Use it only over a view that
-  already blurs.
+- `frosted` blurs the content under the top bars. Skaera's own apps don't use it.
 
 Screen readers: its bars and content, from top to bottom.
 
@@ -295,8 +294,8 @@ Screen readers: a button for each folder. The one shown says it is current.
 ### ActionBar
 
 A floating bar of buttons for the selected items, such as Copy, Cut and Trash.
-The app places it near the window's foot, and shows and hides it. It's frosted,
-so build its buttons in `style.on_glass()`.
+The app places it near the window's foot, and shows and hides it. It's solid,
+as menus are, so build its buttons in `style.raised()`.
 
 Screen readers: a toolbar with its buttons.
 
@@ -362,7 +361,8 @@ ToggleGroup::new("open-with")
     .build(&style)
 ```
 
-`round` gives it round ends. The chosen fill slides to the next one, as it does
+Its track is a shade of whatever it's on, so it shows on a card as well as on the
+page. `round` gives it round ends. The chosen fill slides to the next one, as it does
 in tabs.
 
 Keys: Left and Right choose the next one, Home and End the first and last.
@@ -468,10 +468,13 @@ Screen readers: a text or password field, with its error as its description.
 
 ### SearchBar and SearchEntry
 
-A bar that slides down under the header, holding a search field.
+A bar under the header, holding a search field. The page glides down to make room
+for it, and the field settles in.
 
 - `SearchEntry::status` adds a note at the end, such as "2 games".
 - `SearchBar::end` puts something beside the field, such as a filter button.
+- `SearchSlide` is the bar's motion. An app keeps its own only to hold the page
+  still for a moment (`SearchSlide::hold`).
 - `SearchDelay` waits for a short pause in typing before it runs a search.
 
 The app connects the keys with three helpers in `input::search`:
@@ -676,6 +679,23 @@ Keys: the Menu key or Ctrl+M.
 
 Screen readers: nothing of its own.
 
+### Lift
+
+`Lift` wraps an item that has a context menu, so that it answers a finger held on
+it. The item presses in, then lifts off the page. Held on, the window dims behind it
+until its menu closes. A tap, a scroll or a mouse does none of this.
+
+An item with `on_drag` can be dragged once it has lifted, or after its menu has
+come, which closes the menu.
+
+```rust
+Lift::new("photo", tile).radius(12.).open(menu_is_open)
+```
+
+- Open the menu from `Lift::anchor(cx)` when there is one, so that it is beside
+  the item and not under the finger. Otherwise open it at the pointer.
+- Any open menu will do for `open`, as only the held item is lifted.
+
 ### Popover
 
 A card opened from a widget, for content of the app's own.
@@ -704,7 +724,8 @@ A few words under an icon-only button. [`Button`](#button) and `MenuButton` make
 their own. For anything else, use `Tooltip::new("Search").attach(element)` on an
 element with an id.
 
-It shows after half a second, or at once on keyboard focus. A press hides it.
+It shows after the pointer rests for half a second, never for the keyboard's focus.
+A press hides it.
 
 Keys: Escape hides it.
 
@@ -1023,6 +1044,7 @@ toasts.update(cx, |toasts, cx| {
 - `failed` marks a failure, which stays until it is closed. `succeeded` adds a
   tick.
 - `detail`, `icon`, `picture` and `progress` add more to it.
+- `drain` shows the time it has left, in a ring round its close button.
 - `ToastOverlay::on_action` runs when a button is pressed.
 - `ToastOverlay::live` shows work under way, drawn from the app's own state.
 - A new toast replaces the one showing. The time stops while the pointer is on

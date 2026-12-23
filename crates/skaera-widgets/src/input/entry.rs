@@ -19,6 +19,7 @@
 use crate::button::{Button, ButtonSize};
 use crate::focus::Ring;
 use crate::icons::icon;
+use crate::motion::steady;
 use crate::press::hover_fill;
 use crate::style::{Style, size, text};
 use crate::text_input::TextInput;
@@ -139,21 +140,21 @@ impl Field {
                     })
             })
             .when(error, |field| field.border_2().border_color(style.error))
-            // A rim on frosted glass, as the neutral buttons have.
+            // A rim in high contrast, as the neutral buttons have.
             .when(!error, |field| crate::button::rim(field, style))
-            .children(prefix.map(|prefix| div().relative().flex_none().child(prefix)))
+            .children(prefix.map(|prefix| div().relative().flex_none().child(steady(prefix))))
             .child(
                 div()
                     .relative()
                     .flex_1()
                     .min_w_0()
                     .when(!lines, |inner| inner.h_full())
-                    .child(text),
+                    .child(steady(text)),
             )
             .children(
                 suffix
                     .into_iter()
-                    .map(|end| div().relative().flex_none().child(end)),
+                    .map(|end| div().relative().flex_none().child(steady(end))),
             )
             .when(disabled, |field| field.opacity(0.5))
             .when_some(ring.filter(|_| !inert), |field, ring| {

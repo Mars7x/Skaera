@@ -6,8 +6,7 @@
 //!
 //! - **Springs**, for what answers a press physically: a switch's knob
 //!   ([`SwitchSpring`] along [`bounce`]), a sidebar sliding ([`Glide`]), a
-//!   menu opening ([`spring`]), a
-//!   button's fill (`press`).
+//!   menu or dialog opening ([`snap`]), a button's fill (`press`).
 //! - **Eases**, for everything else: one curve, [`ease_out`] (cubic), and
 //!   three durations:
 //!   - [`QUICK`] for a colour or opacity changing in place: a press lighting
@@ -49,12 +48,21 @@ pub const GROW_FROM: f32 = 0.8;
 /// How large something small starts as it grows out of a corner: smaller than
 /// a dialog, or on a pill it's too little to see.
 pub const SPROUT_FROM: f32 = 0.6;
+/// How large something wide starts as it settles into its place: near its
+/// size, or its ends would sweep across the page.
+pub const SETTLE_FROM: f32 = 0.92;
+/// How far through [`SNAP`] the spring first reaches its place, before it
+/// goes past.
+const ARRIVES: f32 = 0.34;
 /// The share of something's coming over which it fades in: a little over
 /// a tenth of a second over [`SNAP`].
 pub const FADE_IN_SHARE: f32 = 0.4;
-/// How long something takes to snap into place as it opens (a dialog, a
-/// sheet, a popover, the search bar): the [`snap`] spring's time to settle.
+/// How long something takes to snap into place as it opens (a dialog,
+/// a popover, the search bar): the [`snap`] spring's time to settle.
 pub const SNAP: f32 = 0.3;
+/// How long a sheet takes to rise: longer than [`SNAP`], as it travels its
+/// whole height, which in that time went by in jumps.
+pub const SHEET: f32 = 0.42;
 
 /// Whether motion plays: off when the desktop's animations are, and then
 /// everything happens at once.
@@ -123,7 +131,11 @@ pub fn snap(t: f32) -> f32 {
     let time = t.max(0.) * SNAP;
     let damped = OMEGA * (1. - ZETA * ZETA).sqrt();
     let decay = (-ZETA * OMEGA * time).exp();
-    1. - decay * ((damped * time).cos() + ZETA * OMEGA / damped * (damped * time).sin())
+    let left = decay * ((damped * time).cos() + ZETA * OMEGA / damped * (damped * time).sin());
+    // The spring alone never quite arrives: cut off, what had slowed to a stop
+    // jumped its last few hundredths, its words from soft to sharp. This
+    // leaves its movement be and brings it to rest.
+    1. - left * (1. - t.powi(4))
 }
 
 /// Symmetric ease-in-out (smootherstep): no jump in speed at either end.
@@ -558,18 +570,6 @@ impl Phase {
             .inert(self.leaving)
     }
 
-    /// A popover coming from what opened it: dropping down into place when
-    /// it opens below (`below`), rising when above, so it always moves away
-    /// from its button. Faded, and inert as it goes.
-    pub fn popover(self, child: impl IntoElement, below: bool) -> Layer {
-        let layer = layer(child).opacity(self.opacity()).inert(self.leaving);
-        if below {
-            layer.drop(self.motion())
-        } else {
-            layer.rise(self.motion())
-        }
-    }
-
     /// Faded, and inert as it goes, without moving: a dialog's dimmed layer
     /// and all on it, its panel rising inside ([`Phase::rising`]).
     pub fn fading(self, child: impl IntoElement) -> Layer {
@@ -582,9 +582,22 @@ impl Phase {
         layer(child).grow(self.motion())
     }
 
+    /// Dropping the last [`RISE`] into place, growing from [`SETTLE_FROM`]
+    /// about its centre: a search field under its header. Faded, and inert
+    /// as it goes. What's [`steady`] in it stops as it arrives, while the
+    /// rest goes a little past and back.
+    pub fn settling(self, child: impl IntoElement) -> Layer {
+        let mut layer = self.fading(child);
+        layer.scale = SETTLE_FROM + (1. - SETTLE_FROM) * self.motion();
+        layer.offset.y = px(-RISE * (1. - self.motion()));
+        layer.arrived = !self.leaving && self.t >= ARRIVES;
+        layer
+    }
+
     /// Growing out of `corner`, a share of its width and height, from
-    /// [`SPROUT_FROM`], and back into it: a pill in the corner of a page.
-    /// Faded, and inert as it goes.
+    /// [`SPROUT_FROM`], and back into it: a menu or popover from what opened
+    /// it (`Placement::corner`), a pill in the corner of a page. Faded, and
+    /// inert as it goes.
     pub fn sprouting(self, corner: Point<f32>, child: impl IntoElement) -> Layer {
         let mut layer = self.fading(child);
         layer.scale = SPROUT_FROM + (1. - SPROUT_FROM) * self.motion();
@@ -654,6 +667,8 @@ pub struct Layer {
     /// What it's scaled about, as a share of its width and height.
     about: Point<f32>,
     inert: bool,
+    /// It has come as far as its place: what's [`steady`] in it stays there.
+    arrived: bool,
 }
 
 /// How much smaller a pressed picture is drawn ([`Layer::sink`]).
@@ -668,6 +683,87 @@ pub fn layer(child: impl IntoElement) -> Layer {
         scale: 1.,
         about: point(0.5, 0.5),
         inert: false,
+        arrived: false,
+    }
+}
+
+/// How far an arrived [`Layer`] is from its place as it's drawn.
+#[derive(Clone, Copy)]
+struct Astray {
+    offset: Point<Pixels>,
+    about: Point<Pixels>,
+    scale: f32,
+}
+
+thread_local! {
+    /// The arrived layer being drawn, for what's [`steady`] in it.
+    static ASTRAY: Cell<Option<Astray>> = const { Cell::new(None) };
+}
+
+/// `child`, kept in its place once a layer it's in ([`Phase::settling`]) has
+/// arrived: the words, icon and caret of a wide field, which going past and
+/// back with it would be seen to shift as they came to rest.
+pub fn steady(child: impl IntoElement) -> Steady {
+    Steady(child.into_any_element())
+}
+
+/// See [`steady`].
+pub struct Steady(AnyElement);
+
+impl IntoElement for Steady {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl Element for Steady {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.0.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let back = ASTRAY
+            .get()
+            .map_or(Point::default(), |astray| astray.offset.map(|by| -by));
+        window.with_element_offset(back, |window| self.0.prepaint(window, cx));
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        match ASTRAY.get() {
+            Some(Astray { about, scale, .. }) => {
+                window.with_element_zoom(about, scale.recip(), |window| self.0.paint(window, cx))
+            }
+            None => self.0.paint(window, cx),
+        }
     }
 }
 
@@ -698,10 +794,9 @@ impl Layer {
         self
     }
 
-    /// Drops into place as `eased` goes to 1: from [`RISE`] above.
-    pub fn drop(mut self, eased: f32) -> Self {
-        self.offset.y = px(-RISE * (1. - eased));
-        self
+    /// Drawn at `scale` of its size.
+    pub(crate) fn scale_to(&mut self, scale: f32) {
+        self.scale = scale;
     }
 
     pub fn inert(mut self, inert: bool) -> Self {
@@ -711,6 +806,40 @@ impl Layer {
 
     fn faded(&self) -> Option<f32> {
         (self.opacity < 1.).then_some(self.opacity)
+    }
+
+    /// How far it's moved as it's drawn: by whole pixels, as everything that
+    /// moves (`pixels::whole`).
+    fn moved(&self, window: &Window) -> Point<Pixels> {
+        self.offset
+            .map(|distance| crate::pixels::whole(distance, window))
+    }
+
+    /// Where it's scaled about, `bounds` being where it's laid out.
+    fn centre(&self, bounds: Bounds<Pixels>, window: &Window) -> Point<Pixels> {
+        point(
+            bounds.left() + bounds.size.width * self.about.x,
+            bounds.top() + bounds.size.height * self.about.y,
+        ) + self.moved(window)
+    }
+
+    /// Draws its child by `f`, which hears how far from its place it is if
+    /// it has arrived there ([`steady`]).
+    fn told<R>(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+        f: impl FnOnce(&mut AnyElement, &mut Window) -> R,
+    ) -> R {
+        let astray = self.arrived.then(|| Astray {
+            offset: self.moved(window),
+            about: self.centre(bounds, window),
+            scale: self.scale,
+        });
+        let before = ASTRAY.replace(astray);
+        let result = f(&mut self.child, window);
+        ASTRAY.set(before);
+        result
     }
 }
 
@@ -742,20 +871,18 @@ impl Element for Layer {
     fn prepaint(
         &mut self,
         _: Option<&GlobalElementId>,
-        _: Bounds<Pixels>,
+        bounds: Bounds<Pixels>,
         _: &mut (),
         window: &mut Window,
         cx: &mut App,
     ) {
         let faded = self.faded();
-        // By whole pixels, as everything that moves (`pixels::whole`).
-        let offset = self
-            .offset
-            .map(|distance| crate::pixels::whole(distance, window));
-        let child = &mut self.child;
+        let offset = self.moved(window);
         window.with_inert(self.inert, |window| {
             window.with_element_offset(offset, |window| {
-                window.with_element_opacity(faded, |window| child.prepaint(window, cx))
+                window.with_element_opacity(faded, |window| {
+                    self.told(bounds, window, |child, window| child.prepaint(window, cx))
+                })
             })
         });
     }
@@ -771,18 +898,13 @@ impl Element for Layer {
     ) {
         let faded = self.faded();
         // About a point of it where it's drawn: moved as it was in prepaint.
-        let offset = self
-            .offset
-            .map(|distance| crate::pixels::whole(distance, window));
-        let about = point(
-            bounds.left() + bounds.size.width * self.about.x,
-            bounds.top() + bounds.size.height * self.about.y,
-        ) + offset;
+        let about = self.centre(bounds, window);
         let scale = self.scale;
-        let child = &mut self.child;
         window.with_inert(self.inert, |window| {
             window.with_element_opacity(faded, |window| {
-                window.with_element_zoom(about, scale, |window| child.paint(window, cx))
+                window.with_element_zoom(about, scale, |window| {
+                    self.told(bounds, window, |child, window| child.paint(window, cx))
+                })
             })
         });
     }
@@ -1109,6 +1231,8 @@ mod tests {
         let peak = (1..100).map(|i| snap(i as f32 / 100.)).fold(0f32, f32::max);
         assert!(peak > 1.05 && peak < 1.12, "{peak}");
         // ...settled by the end, and still after.
+        // It comes to rest, with nothing left to jump at the end.
+        assert!((snap(0.97) - 1.).abs() < 0.0008, "{}", snap(0.97));
         assert!((snap(0.99) - 1.).abs() < 0.01, "{}", snap(0.99));
         assert_eq!(snap(1.), 1.);
         assert_eq!(snap(2.), 1.);
@@ -1290,5 +1414,64 @@ mod tests {
         advance(Duration::from_secs(1));
         assert_eq!(track.sample(), (0., false));
         freeze_clock(None);
+    }
+
+    /// [`ARRIVES`] is where the spring first reaches its place.
+    #[test]
+    fn the_spring_first_arrives_when_it_says() {
+        assert!((snap(ARRIVES) - 1.).abs() < 0.01, "{}", snap(ARRIVES));
+        assert!(snap(ARRIVES - 0.05) < 0.99 && snap(ARRIVES + 0.05) > 1.01);
+    }
+
+    /// A field settling in goes past its place and back, and what's written
+    /// in it doesn't: that stops as it arrives.
+    #[skaera::test]
+    fn what_is_steady_stops_as_its_layer_arrives(cx: &mut skaera::TestAppContext) {
+        use skaera::{Context, Hsla, Render, div, red, size};
+        struct Settling(f32);
+        impl Render for Settling {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let words = div().size(px(20.)).bg(red());
+                let field = div().w(px(800.)).h(px(40.)).bg(skaera::black());
+                let phase = Phase {
+                    t: self.0,
+                    leaving: false,
+                };
+                div()
+                    .pt(px(50.))
+                    .child(phase.settling(field.child(steady(words))))
+            }
+        }
+        let (view, window) = cx.add_window_view(|_, _| Settling(0.));
+        window.simulate_resize(size(px(800.), px(400.)));
+        let mut at = |t: f32| {
+            view.update(window, |view, cx| {
+                view.0 = t;
+                cx.notify();
+            });
+            window.run_until_parked();
+            window.update(|window, _| {
+                let left = |colour| {
+                    let mut fills = window.rendered_scene().fills();
+                    let (bounds, _) = fills.find(|(_, c)| Hsla { a: 1., ..*c } == colour).unwrap();
+                    (bounds.origin.x.0, bounds.origin.y.0, bounds.size.width.0)
+                };
+                (left(skaera::black()), left(red()))
+            })
+        };
+        let (field, words) = at(1.);
+        for t in [ARRIVES, 0.4, 0.5, 0.6, 0.75, 0.85, 0.95] {
+            let (_, there) = at(t);
+            for (now, rest) in [
+                (there.0, words.0),
+                (there.1, words.1),
+                (there.2, words.2),
+            ] {
+                assert!((now - rest).abs() < 0.01, "at {t}: {there:?}, not {words:?}");
+            }
+        }
+        // The field itself still goes past, and on its way in both move.
+        assert!(at(0.48).0.2 > field.2 + 1.);
+        assert!(at(0.1).1.0 > words.0 + 1.);
     }
 }

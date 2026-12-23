@@ -490,7 +490,7 @@ impl Button {
         } else {
             button.px(px(padding))
         };
-        // A rim on frosted glass: round every filled button (neutral,
+        // A rim in high contrast: round every filled button (neutral,
         // accent or destructive, alike, so answers side by side match), and
         // round a flat one while chosen. Icon buttons have none. It's drawn
         // with the fill, so a press shrinks both together.
@@ -602,7 +602,7 @@ impl RenderOnce for Button {
     }
 }
 
-/// A rim round a control on frosted glass ([`Style::rim`]), as the neutral
+/// A rim round a control in high contrast ([`Style::rim`]), as the neutral
 /// buttons have; nothing elsewhere.
 pub fn rim<E: Styled>(element: E, style: &Style) -> E {
     match style.rim {

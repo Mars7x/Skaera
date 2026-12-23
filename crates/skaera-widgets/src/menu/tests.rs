@@ -7,8 +7,8 @@ use crate::TextInput;
 use crate::style::Style;
 use skaera::prelude::*;
 use skaera::{
-    Context, Entity, FocusHandle, Focusable, HasPopup, Modifiers, MouseButton, Render, Role, TestAppContext, Toggled,
-    VisualTestContext, Window, div, point, px, size,
+    Bounds, Context, Entity, FocusHandle, Focusable, HasPopup, Modifiers, MouseButton, Pixels, Point, Render, Role,
+    ScrollWheelEvent, TestAppContext, Toggled, TouchPhase, VisualTestContext, Window, div, point, px, size,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -1052,4 +1052,207 @@ fn a_dialog_from_a_clicked_menu_gives_the_focus_back_to_its_button(cx: &mut Test
     });
     window.run_until_parked();
     assert!(window.update(|window, _| button.is_focused(window)));
+}
+
+/// A file whose menu opens from where it's asked for, held by a finger or
+/// not.
+struct Held {
+    open: bool,
+    from: Option<Bounds<Pixels>>,
+}
+
+impl Render for Held {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let file = div()
+            .id("photo")
+            .debug_selector(|| "photo".into())
+            .size(px(100.))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|held: &mut Held, _, _, cx| {
+                    held.open = true;
+                    held.from = Lift::anchor(cx);
+                    cx.notify();
+                }),
+            );
+        let entity = cx.entity().downgrade();
+        div()
+            .size_full()
+            .p(px(50.))
+            .child(Lift::new("lift", file).radius(12.).open(self.open))
+            .child(
+                PopoverMenu::new("photo-menu", Menu::new().item(MenuItem::new("copy", "Copy")))
+                    .anchor(self.from.unwrap_or_default())
+                    .align(Align::Start)
+                    .open(self.open)
+                    .on_close(move |_, cx| {
+                        let _ = entity.update(cx, |held, cx| {
+                            held.open = false;
+                            cx.notify();
+                        });
+                    }),
+            )
+    }
+}
+
+fn finger(window: &mut VisualTestContext, at: Point<Pixels>, touch_phase: TouchPhase) {
+    window.simulate_event(ScrollWheelEvent {
+        position: at,
+        delta: skaera::ScrollDelta::Pixels(Point::default()),
+        modifiers: Modifiers::default(),
+        touch_phase,
+    });
+}
+
+#[skaera::test]
+fn a_held_item_lifts_with_its_menu_beside_it(cx: &mut TestAppContext) {
+    let (view, window) = open(cx, 800., 600., |_, _| Held {
+        open: false,
+        from: None,
+    });
+    let at = point(px(90.), px(90.));
+    // The mouse's right press: from the pointer, nothing lifted.
+    window.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
+    window.run_until_parked();
+    view.read_with(window, |held, _| assert_eq!((held.open, held.from), (true, None)));
+    window.simulate_keystrokes("escape");
+    // A finger: down, resting, and held long enough.
+    finger(window, at, TouchPhase::Started);
+    window.simulate_mouse_move(at, None, Modifiers::default());
+    window.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
+    window.run_until_parked();
+    let item = window.debug_bounds("photo").unwrap();
+    assert_eq!(item.origin, point(px(50.), px(50.)), "its place stays");
+    let menu = window.debug_bounds("photo-menu").expect("open");
+    // Clear of the item, grown by 3 points on each side.
+    assert_eq!(menu.top(), item.bottom() + px(3. + placement::GAP));
+    assert_eq!(menu.left(), item.left() - px(3.));
+    // A finger lifting leaves it open; a menu from the mouse after it is
+    // at the pointer again.
+    window.simulate_event(skaera::MouseExitEvent::default());
+    assert!(window.debug_bounds("photo-menu").is_some());
+    window.simulate_keystrokes("escape");
+    assert!(window.debug_bounds("photo-menu").is_none());
+    window.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
+    view.read_with(window, |held, _| assert_eq!((held.open, held.from), (true, None)));
+    window.simulate_keystrokes("escape");
+    // So it is if the menu closed before the finger lifted.
+    finger(window, at, TouchPhase::Started);
+    window.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
+    view.read_with(window, |held, _| assert!(held.from.is_some()));
+    window.simulate_keystrokes("escape");
+    window.simulate_event(skaera::MouseExitEvent::default());
+    window.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
+    view.read_with(window, |held, _| assert_eq!((held.open, held.from), (true, None)));
+}
+
+/// A tile that can be dragged, with a menu, as a file is.
+struct Tile {
+    open: bool,
+    dragged: bool,
+}
+
+struct Ghost;
+
+impl Render for Ghost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+impl Render for Tile {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let entity = cx.entity().downgrade();
+        let dragged = entity.clone();
+        let file = div()
+            .id("tile")
+            .size(px(80.))
+            .on_drag((), move |_, _, _, cx| {
+                let _ = dragged.update(cx, |tile, _| tile.dragged = true);
+                cx.new(|_| Ghost)
+            })
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|tile: &mut Tile, _, _, cx| {
+                    tile.open = true;
+                    cx.notify();
+                }),
+            );
+        div()
+            .size_full()
+            .p(px(50.))
+            .child(Lift::new("lift", file).open(self.open))
+            .child(
+                PopoverMenu::new("tile-menu", Menu::new().item(MenuItem::new("copy", "Copy")))
+                    .anchor(Bounds::new(point(px(50.), px(50.)), size(px(80.), px(80.))))
+                    .open(self.open)
+                    .on_close(move |_, cx| {
+                        let _ = entity.update(cx, |tile, cx| {
+                            tile.open = false;
+                            cx.notify();
+                        });
+                    }),
+            )
+    }
+}
+
+/// Held, an item is there to be dragged, before its menu comes and after:
+/// the menu goes, and the press beneath it reaches the item.
+#[skaera::test]
+fn a_held_item_drags_and_its_menu_goes(cx: &mut TestAppContext) {
+    let (view, window) = open(cx, 800., 600., |_, _| Tile {
+        open: false,
+        dragged: false,
+    });
+    let at = point(px(90.), px(90.));
+    for menu in [false, true] {
+        finger(window, at, TouchPhase::Started);
+        window.simulate_mouse_move(at, None, Modifiers::default());
+        let hold = |phase| skaera::TouchHoldEvent {
+            position: at,
+            phase,
+        };
+        window.simulate_event(hold(skaera::TouchHold::Held));
+        assert!(
+            window.update(|window, _| window.default_prevented()),
+            "it can be dragged, so the finger won't scroll"
+        );
+        if menu {
+            window.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
+            assert!(window.debug_bounds("tile-menu").is_some());
+        }
+        window.simulate_event(hold(skaera::TouchHold::Pulled));
+        view.read_with(window, |tile, _| assert!(!tile.open, "the menu goes"));
+        let left = Modifiers::default();
+        window.simulate_mouse_move(at, None, left);
+        window.simulate_mouse_down(at, MouseButton::Left, left);
+        let on = at + point(px(12.), px(0.));
+        window.simulate_mouse_move(on, MouseButton::Left, left);
+        assert!(window.update(|window, _| window.default_prevented()), "it came");
+        view.read_with(window, |tile, _| assert!(tile.dragged));
+        window.simulate_mouse_up(on, MouseButton::Left, left);
+        window.simulate_event(skaera::MouseExitEvent::default());
+        view.update(window, |tile, _| tile.dragged = false);
+    }
+    // Nothing to drag beside it: the finger scrolls.
+    let beside = point(px(400.), px(400.));
+    window.simulate_mouse_move(beside, None, Modifiers::default());
+    window.simulate_event(skaera::TouchHoldEvent {
+        position: beside,
+        phase: skaera::TouchHold::Held,
+    });
+    assert!(!window.update(|window, _| window.default_prevented()));
+}
+
+#[skaera::test]
+fn a_finger_that_scrolls_lifts_nothing(cx: &mut TestAppContext) {
+    let (view, window) = open(cx, 800., 600., |_, _| Held {
+        open: false,
+        from: None,
+    });
+    let at = point(px(90.), px(90.));
+    finger(window, at, TouchPhase::Started);
+    finger(window, at, TouchPhase::Moved);
+    window.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
+    view.read_with(window, |held, _| assert_eq!(held.from, None));
 }

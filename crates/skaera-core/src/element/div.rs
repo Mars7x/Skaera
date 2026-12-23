@@ -25,8 +25,8 @@ use crate::{
     KeyboardButton, KeyboardClickEvent, LayoutId, ModifiersChangedEvent, MouseButton,
     MouseClickEvent, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, Overflow,
     ParentElement, Pixels, Point, Render, ScrollWheelEvent, SharedString, Size, Style,
-    StyleRefinement, Styled, Task, TooltipId, Visibility, Window, WindowControlArea, point, px,
-    size,
+    StyleRefinement, Styled, Task, TooltipId, TouchHold, TouchHoldEvent, Visibility, Window,
+    WindowControlArea, point, px, size,
 };
 use smallvec::SmallVec;
 use std::{
@@ -2569,6 +2569,21 @@ impl Interactivity {
                     }
                 });
 
+                // A finger held on something to drag drags it, rather than
+                // scrolling what it's in.
+                if drag_listener.is_some() {
+                    let hitbox = hitbox.clone();
+                    window.on_mouse_event(move |event: &TouchHoldEvent, phase, window, cx| {
+                        if phase == DispatchPhase::Bubble
+                            && event.phase == TouchHold::Held
+                            && hitbox.is_hovered(window)
+                        {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                        }
+                    });
+                }
+
                 window.on_mouse_event({
                     let pending_mouse_down = pending_mouse_down.clone();
                     let hitbox = hitbox.clone();
@@ -2597,6 +2612,8 @@ impl Interactivity {
                             }
                             pending_mouse_down.take();
                             window.refresh();
+                            // Said to a finger, whose drag this may be.
+                            window.prevent_default();
                             cx.stop_propagation();
                         }
                     }

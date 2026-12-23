@@ -11,10 +11,8 @@
 //! answers stacked. Escape or a press on the scrim closes it
 //! ([`Dialog::on_close`]).
 //!
-//! One surface rule, as for popovers: solid, and frosted only over
-//! a view that already blurs what's behind it, which the palette says
-//! ([`Style::blurred`], set by [`Style::over_blur`]). There's no per-dialog
-//! switch; [`content_palette`] is the palette for what an app puts in one.
+//! It's solid, as everything that floats is. [`content_palette`] is the
+//! palette for what an app puts in one.
 //!
 //! A dialog keeps no state of the app's: the app says what it shows, and
 //! is told what was answered. To fade it out after it's closed, the app
@@ -55,6 +53,7 @@ use skaera::{
     FocusHandle, FontWeight, GlobalElementId, LayoutId, Pixels, Position, ScrollHandle,
     SharedString, StyleRefinement, Window, canvas, div, point, px, relative,
 };
+use std::cell::Cell;
 use std::rc::Rc;
 
 /// The key context round a dialog's card: keys an app binds in it act
@@ -70,8 +69,6 @@ pub const PADDING: f32 = space::XL;
 pub const MARGIN: f32 = space::M;
 /// How far a sheet stops short of the window's top.
 pub const SHEET_GAP: f32 = 64.;
-/// How much of its own colour a frosted dialog lays over the blur.
-const DIALOG_GLASS_TINT: f32 = 0.78;
 
 type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 
@@ -177,28 +174,79 @@ pub fn sheet_handle(style: &Style) -> Div {
         )
 }
 
-/// How far a sheet has risen `t` (0 to 1) through its coming
-/// ([`motion::SNAP`]): a critically damped spring, quick away and settling
-/// gently into place with no overshoot.
+/// How far a sheet has risen `t` (0 to 1) through its coming: a critically
+/// damped spring, quick away and settling gently into place with no
+/// overshoot.
 fn sheet_rise(t: f32) -> f32 {
     if t >= 1. {
         return 1.;
     }
-    const RATE: f32 = 16.;
+    /// The spring's rate, by its whole time.
+    const RATE: f32 = 4.8;
     let t = t.max(0.);
-    let time = t * motion::SNAP;
-    let spring = (-RATE * time).exp() * (1. + RATE * time);
+    let spring = (-RATE * t).exp() * (1. + RATE * t);
     // The spring alone never quite arrives: cut off here, a tall sheet jumped
     // its last 20 points. This leaves its start be and brings it to rest.
     1. - spring * (1. - t.powi(3)).powi(2)
 }
 
+/// A sheet's own coming and going, kept from frame to frame.
+#[derive(Clone, Copy, Default)]
+enum Rise {
+    #[default]
+    Gone,
+    /// Rising since then.
+    Coming(std::time::Instant),
+    Up,
+    /// Going, from that far down, that far through its dialog's phase.
+    Going { sunk: f32, from: f32 },
+}
+
+impl Rise {
+    /// How far down it is (0 up, 1 gone), its dialog being at `phase`, and
+    /// whether it's still coming. `swiped`, a swipe had it moving already.
+    fn sample(&mut self, phase: Phase, swiped: bool) -> (f32, bool) {
+        let coming = |since| 1. - sheet_rise(motion::elapsed(since).as_secs_f32() / motion::SHEET);
+        if phase.leaving {
+            if !matches!(self, Rise::Going { .. }) {
+                let sunk = match *self {
+                    Rise::Coming(since) => coming(since),
+                    _ => 0.,
+                };
+                *self = Rise::Going { sunk, from: 1. - phase.t };
+            }
+            let Rise::Going { sunk, from } = *self else {
+                return (1., false);
+            };
+            let t = ((1. - phase.t - from) / (1. - from).max(0.001)).clamp(0., 1.);
+            let gone = if swiped { t } else { t * t };
+            return (sunk + (1. - sunk) * gone, false);
+        }
+        if matches!(self, Rise::Gone | Rise::Going { .. }) {
+            // There at once with animations off, or drawn first when it's up.
+            *self = if phase.t < 1. {
+                Rise::Coming(motion::now())
+            } else {
+                Rise::Up
+            };
+        }
+        match *self {
+            Rise::Coming(since) => {
+                let sunk = coming(since);
+                if sunk <= 0. {
+                    *self = Rise::Up;
+                }
+                (sunk, sunk > 0.)
+            }
+            _ => (0., false),
+        }
+    }
+}
+
 /// A sheet's own colour, painted up to the window's visible foot, even
 /// while it travels below it, with a shadow over its top edge only. Its
 /// top corners are [`radius::SHEET`], its bottom ones `bottom_radius` (the
-/// window's, when it floats). `frosted`, over a view that blurs, it's the
-/// floating dialog's glass: what's behind blurred, `colour` over it at
-/// [`DIALOG_GLASS_TINT`], inside a faint rim.
+/// window's, when it floats).
 ///
 /// Workaround: painted rather than given as the sheet's background, as a
 /// full box shadow darkened the clear pixels outside the window's bottom
@@ -208,7 +256,6 @@ pub fn sheet_backing(
     bottom_radius: f32,
     colour: skaera::Hsla,
     shadow: BoxShadow,
-    frosted: bool,
 ) -> impl IntoElement {
     canvas(
         |_, _, _| {},
@@ -243,30 +290,8 @@ pub fn sheet_backing(
                     window.paint_shadows(sheet, corners, std::slice::from_ref(&shadow));
                 });
             }
-            if frosted {
-                window.paint_backdrop_blur(visible, corners, px(48.), DIALOG_GLASS_TINT);
-            }
-            let mut backing = skaera::fill(
-                visible,
-                if frosted {
-                    colour.opacity(DIALOG_GLASS_TINT)
-                } else {
-                    colour
-                },
-            );
+            let mut backing = skaera::fill(visible, colour);
             backing.corner_radii = corners;
-            if frosted {
-                // The glass's rim, as `Styled::glass` draws it, along the
-                // sides and top (its foot is the window's).
-                backing.border_widths = skaera::Edges {
-                    top: px(1.),
-                    left: px(1.),
-                    right: px(1.),
-                    bottom: px(0.),
-                };
-                backing.border_color =
-                    skaera::white().opacity(if colour.l > 0.5 { 0.55 } else { 0.12 });
-            }
             window.paint_quad(backing);
         },
     )
@@ -366,15 +391,9 @@ impl IntoElement for Centred {
 }
 
 /// The palette for what goes in a dialog or popover opened over a page drawn
-/// in `style`: the raised one ([`Style::raised`]), or the glass palette
-/// ([`Style::on_glass`] over [`Style::over_art`]) where it's frosted, over a
-/// view that blurs ([`Style::blurred`]).
+/// in `style`: the raised one ([`Style::raised`]).
 pub fn content_palette(style: &Style) -> Style {
-    if style.blurred {
-        style.over_art().on_glass()
-    } else {
-        style.raised()
-    }
+    style.raised()
 }
 
 /// Whether a dialog in `window` is a bottom sheet: at a phone's width
@@ -393,6 +412,8 @@ struct Kept {
     bar: ScrollBar,
     /// How far down a swipe has it, as a sheet.
     swipe: SheetSwipe,
+    /// How far it has come or gone, as a sheet.
+    rise: Rc<Cell<Rise>>,
 }
 
 /// The action in a form dialog's header: its label, how it looks, and
@@ -534,8 +555,7 @@ impl Dialog {
         self
     }
 
-    /// The colours to draw it in; otherwise the [`Style`] global's. A
-    /// palette that's [`Style::blurred`] frosts it.
+    /// The colours to draw it in; otherwise the [`Style`] global's.
     pub fn palette(mut self, style: &Style) -> Self {
         self.palette = Some(style.clone());
         self
@@ -849,9 +869,6 @@ impl RenderOnce for Dialog {
             Some(style) => style,
             None => cx.global::<Style>().clone(),
         };
-        // Frosted over a view that blurs: the glass palette, its fills
-        // washes that let the blur show through.
-        let frosted = style.blurred;
         let style = content_palette(&style);
         let phase = self.phase;
         let sheet = self.sheet.unwrap_or_else(|| is_sheet(window));
@@ -862,8 +879,10 @@ impl RenderOnce for Dialog {
             scroll: ScrollHandle::new(),
             bar: ScrollBar::default(),
             swipe: SheetSwipe::default(),
+            rise: Rc::default(),
         });
         let swipe = kept.read(cx).swipe.clone();
+        let rise = kept.read(cx).rise.clone();
         let (focus, focused, scroll, bar) = {
             let kept = kept.read(cx);
             let (scroll, bar) = (kept.scroll.clone(), kept.bar.clone());
@@ -952,7 +971,6 @@ impl RenderOnce for Dialog {
                     window_radius,
                     style.main,
                     sheet_shadow(&style),
-                    frosted,
                 ))
                 .child(sheet_handle(&style))
         } else {
@@ -965,15 +983,8 @@ impl RenderOnce for Dialog {
                 })
                 .rounded(px(radius::SURFACE))
                 .shadow(vec![shadow(&style)]);
-            if frosted {
-                // Frosted, but more of its own colour than a menu's glass: a
-                // dialog is large and sits over the art's hard edges, which
-                // at half tint showed through as a light line along its top.
-                card.glass(style.main).bg(style.main.opacity(DIALOG_GLASS_TINT))
-            } else {
-                // The raised palette's page: a step above the one behind.
-                card.bg(style.main).border_1().border_color(style.edge)
-            }
+            // The raised palette's page: a step above the one behind.
+            card.bg(style.main).border_1().border_color(style.edge)
         };
         card.style().refine(&self.refinement);
         let (on_close, on_enter) = (self.on_close.clone(), self.on_enter.clone());
@@ -1066,24 +1077,22 @@ impl RenderOnce for Dialog {
             scrim = scrim.on_press(move |window, cx| close(window, cx));
         }
         if sheet {
-            // The scrim fades; the sheet rises from below the foot as it
-            // comes, slowing into place, and sinks as it goes, starting
-            // gently and speeding away.
+            // The sheet rises from below the foot as it comes, slowing into
+            // place, and sinks as it goes, starting gently and speeding
+            // away. The dim behind keeps step with it.
             // A swipe has it further down, and its dim fainter; closed by
             // one, it's moving already, and goes on from there.
             if phase.leaving {
                 swipe.leave();
             }
             let down = swipe.down();
-            let eased = phase.opacity() * (1. - swipe.gone());
-            let sunk = if phase.leaving {
-                let t = 1. - phase.t;
-                if down > 0. { t } else { t * t }
-            } else {
-                // Its own curve: a sheet travels its whole height, which on
-                // the dialog's quick spring shot up the window.
-                1. - sheet_rise(phase.t)
-            };
+            let mut risen = rise.get();
+            let (sunk, moving) = risen.sample(phase, down > 0.);
+            rise.set(risen);
+            if moving {
+                motion::next_frame(window);
+            }
+            let eased = (1. - sunk) * (1. - swipe.gone());
             // By whole pixels, as everything that moves (`pixels::whole`).
             let card = card.top(crate::pixels::whole(px(down + sunk * (height - SHEET_GAP - down).max(0.)), window));
             motion::layer(

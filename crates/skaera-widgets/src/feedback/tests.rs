@@ -482,7 +482,7 @@ fn a_tooltip_fades_out_where_it_was_shown(cx: &mut TestAppContext) {
 }
 
 #[skaera::test]
-fn a_press_or_escape_hides_a_tooltip_and_keyboard_focus_shows_it(cx: &mut TestAppContext) {
+fn a_press_or_escape_hides_a_tooltip_and_keyboard_focus_brings_none(cx: &mut TestAppContext) {
     let searched = Count::default();
     let (_, window) = open(cx, 600., |_, _| Toolbar {
         searched: searched.clone(),
@@ -500,19 +500,18 @@ fn a_press_or_escape_hides_a_tooltip_and_keyboard_focus_shows_it(cx: &mut TestAp
     wait(window, tooltip::DELAY * 2);
     assert!(tooltips(window).is_empty());
 
-    // Away from them both, then the keyboard: it shows at once on focus.
+    // Away from it, the keyboard's focus brings none, however long it's there.
     window.simulate_mouse_move(point(px(500.), px(600.)), None, Modifiers::default());
     window.update(|window, _| window.blur());
     wait(window, tooltip::BROWSE * 2);
-    // The focus alone, as a click leaves it, shows nothing.
-    focus_on(window, Role::Button, "Show Hidden Files");
-    window.update(|window, _| window.refresh());
-    window.run_until_parked();
-    assert!(tooltips(window).is_empty());
     window.simulate_keystrokes("tab");
     focus_on(window, Role::Button, "Show Hidden Files");
     window.update(|window, _| window.refresh());
-    window.run_until_parked();
+    wait(window, tooltip::DELAY * 2);
+    assert!(tooltips(window).is_empty());
+    // The pointer still does, on the button with the focus.
+    hover(window, "hidden");
+    wait(window, tooltip::DELAY * 2);
     assert_eq!(tooltips(window), ["Show Hidden Files"]);
     // Escape hides it; the focus stays on the button.
     window.simulate_keystrokes("escape");

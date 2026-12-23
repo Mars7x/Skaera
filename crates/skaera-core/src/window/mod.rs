@@ -953,6 +953,8 @@ pub struct Window {
     pub(crate) element_opacity: f32,
     /// Where glyphs fade out ([`Window::with_text_fade`]).
     text_fade: Option<Bounds<Pixels>>,
+    /// A finger's hold has just turned into a drag ([`crate::TouchHold::Pulled`]).
+    pulled: bool,
     /// What what's painted now is scaled by ([`Window::with_element_zoom`]).
     pub(crate) element_zoom: Option<crate::render::scene::Zoom>,
     /// How many [`Window::with_inert`] scopes are open.
@@ -1441,6 +1443,7 @@ impl Window {
             content_mask_stack: Vec::new(),
             element_opacity: 1.0,
             text_fade: None,
+            pulled: false,
             element_zoom: None,
             inert_depth: 0,
             requested_autoscroll: None,
@@ -4811,6 +4814,11 @@ impl Window {
                 self.modifiers = scroll_wheel.modifiers;
                 PlatformInput::ScrollWheel(scroll_wheel)
             }
+            PlatformInput::TouchHold(hold) => {
+                self.mouse_position = hold.position;
+                self.pulled = hold.phase == crate::TouchHold::Pulled;
+                PlatformInput::TouchHold(hold)
+            }
             // Translate dragging and dropping of external files from the operating system
             // to internal drag and drop events.
             PlatformInput::FileDrop(file_drop) => match file_drop {
@@ -4865,8 +4873,14 @@ impl Window {
             PlatformInput::MouseMove(_)
             | PlatformInput::MouseDown(_)
             | PlatformInput::MouseUp(_)
-            | PlatformInput::ScrollWheel(_) => self.pointer_outside = false,
+            | PlatformInput::ScrollWheel(_)
+            | PlatformInput::TouchHold(_) => self.pointer_outside = false,
             _ => {}
+        }
+        // The menu a hold opened closed as its finger moved. Drawn without
+        // it, the press that begins the drag reaches what's under it.
+        if matches!(event, PlatformInput::MouseDown(_)) && mem::take(&mut self.pulled) {
+            self.draw(cx).clear();
         }
 
         self.draw_recorded(&event, cx);

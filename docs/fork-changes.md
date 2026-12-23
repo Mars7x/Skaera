@@ -49,7 +49,8 @@ git log upstream/gpui-0.2.2..main
 - Popups are real Wayland popups, placed where the app asks.
 - Files drag in and out, with copy or move and a drag image.
 - The clipboard doesn't block when writing, and carries file lists and HTML.
-- Touchscreens act as a pointer, with scrolling, flinging and long presses.
+- Touchscreens act as a pointer, with scrolling, flinging and long presses. An item
+  held for a moment can be dragged, to other apps too.
 - Windows open with the launcher's activation token.
 - The desktop's style, accent, motion and caret settings are read before the
   first window opens, waiting 250 ms at most.
@@ -61,6 +62,8 @@ git log upstream/gpui-0.2.2..main
 - Elements clip their contents to their rounded corners (`ContentMask` has
   `corner_radii` and `corner_bounds`).
 - Unzoomed boxes and their shadows snap to whole pixels.
+- Each frame is drawn for one time, on the display's beat, so motion steps evenly
+  (`clock::Beat`).
 - A shadow's `blur_radius` is CSS's blur radius, and shadows are drawn only
   outside their box.
 - `.backdrop_blur()` and `.glass()` blur what's behind an element. In a
