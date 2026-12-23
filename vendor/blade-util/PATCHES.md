@@ -29,3 +29,5 @@ one-off upload of a large picture included.
   remembers the flush it was last used in.
 - `BufferBelt::trim(&mut self, gpu)` does both; call it after `flush`.
 - A test (`belt::tests`) on a GPU where there is one.
+
+**`src/belt.rs` follows `wait_for`'s `Result`**, taking an error as not done.

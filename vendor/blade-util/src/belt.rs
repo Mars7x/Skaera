@@ -85,7 +85,7 @@ impl BufferBelt {
         let index_maybe = self
             .buffers
             .iter()
-            .position(|(rb, sp, _)| size <= rb.size && gpu.wait_for(sp, 0));
+            .position(|(rb, sp, _)| size <= rb.size && gpu.wait_for(sp, 0) == Ok(true));
         if let Some(index) = index_maybe {
             let (rb, _, _) = self.buffers.remove(index);
             let piece = rb.raw.into();
@@ -164,7 +164,7 @@ impl BufferBelt {
     /// chunks unused for `max_idle_flushes` flushes.
     pub fn trim(&mut self, gpu: &gpu::Context) {
         self.dedicated.retain(|(buffer, done_at)| {
-            let done = done_at.as_ref().is_some_and(|sp| gpu.wait_for(sp, 0));
+            let done = done_at.as_ref().is_some_and(|sp| gpu.wait_for(sp, 0) == Ok(true));
             if done {
                 gpu.destroy_buffer(*buffer);
             }
@@ -176,7 +176,7 @@ impl BufferBelt {
         }
         let flushes = self.flushes;
         self.buffers.retain(|(rb, sp, used)| {
-            let idle = flushes - used >= max_idle && gpu.wait_for(sp, 0);
+            let idle = flushes - used >= max_idle && gpu.wait_for(sp, 0) == Ok(true);
             if idle {
                 gpu.destroy_buffer(rb.raw);
             }
@@ -215,7 +215,7 @@ mod tests {
             encoder.start();
             let sp = gpu.submit(&mut encoder);
             belt.flush(&sp);
-            assert!(gpu.wait_for(&sp, 10_000));
+            assert_eq!(gpu.wait_for(&sp, 10_000), Ok(true));
             belt.trim(&gpu);
         };
 

@@ -94,3 +94,13 @@ the GPU or the CPU (`skaera::SharedImage`, `skaera::MappedImagePool`;
   most 256 MiB, never exported.
 - `mod.rs` exports both. `command.rs`, `init.rs` and `pipeline.rs` only
   take newer Rust's lints: elided lifetimes written as `'_`, and `u64::MAX`.
+
+**Taken from newer Blade**, adapted by hand and cut to what Skaera needs:
+- `ContextDesc::ray_tracing` (upstream `c7edf7b`): off unless asked for.
+  Before, every device that had ray tracing was opened with it.
+- `Memory::Download` (upstream `3809bd7`): CPU-cached memory for what the CPU
+  reads back. `skaera-render`'s shared-memory frames use it.
+- `wait_for` returns `Result<bool, DeviceError>` (upstream `3064d69`), so a
+  lost device is told apart from a timeout.
+- `Context`'s `Drop` cleans up on a panic too (upstream `316c64e`), and frees
+  memory that was never given back (upstream `33ad812`, which also names it).
