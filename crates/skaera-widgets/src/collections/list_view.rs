@@ -136,7 +136,7 @@ macro_rules! collection_methods {
         /// Whether a press on an item is the view's (on unless said): it
         /// selects (through `on_select`), and a double click opens it
         /// (`on_activate`). Off, the app's items answer presses themselves
-        /// (Aera's tiles, which tap, hold and drag), while the view still
+        /// (Jellyfiche's tiles, which tap, hold and drag), while the view still
         /// answers the keyboard, type-ahead and the rubber band (which
         /// starts only on empty space), keeps screen readers on the item the
         /// keyboard is on, and lights and presses each item's fill.
@@ -156,7 +156,7 @@ macro_rules! collection_methods {
 
         /// Room either side of the view, outside it, where a rubber band
         /// can start and reach too: the padding of a pane the view sits in
-        /// (Aera's, whose band reaches the pane's edges, as Files' does).
+        /// (Jellyfiche's, whose band reaches the pane's edges, as Files' does).
         pub fn band_margin(mut self, margin: f32) -> Self {
             self.config.band_margin = margin;
             self

@@ -5,7 +5,7 @@
 //!
 //! A [`crate::ListView`] or [`crate::GridView`] turns presses and keys into
 //! a [`SelectionChange`] and hands it to the app, which applies it to
-//! whatever it keeps (a [`Selection`], or its own set, as Aera keeps file
+//! whatever it keeps (a [`Selection`], or its own set, as Jellyfiche keeps file
 //! names with their inodes). The widgets keep no selection of their own.
 //!
 //! A plain press selects only the item; Ctrl+press adds or takes away one;

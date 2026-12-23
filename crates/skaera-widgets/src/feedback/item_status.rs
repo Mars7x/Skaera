@@ -33,7 +33,7 @@ use skaera::{
 };
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The room between the pill and the page's edges.
 pub const INSET: f32 = 8.;
@@ -46,8 +46,13 @@ const PATIENCE: Duration = Duration::from_millis(150);
 
 /// The room between the name and what goes after it.
 const GAP: f32 = 5.;
-/// The share of the words' changing over by which the old ones have gone.
-const GONE_BY: f32 = 0.7;
+/// How long the words take to change over, in seconds, and the shares of it
+/// by which the old ones have gone and from which the new ones come. Both
+/// ease in and out: on a curve that sets off fast, as things that move do, a
+/// name was half there in its first frames, and seemed to pop in.
+const CHANGE: f32 = 0.3;
+const GONE_BY: f32 = 0.5;
+const COMES_FROM: f32 = 0.25;
 
 /// The pill's words: a name, faded where it doesn't fit, and what goes
 /// after it, always whole.
@@ -117,7 +122,8 @@ struct State {
     length: Fade,
     /// The words before these, and their length, while they change over.
     before: Option<(Words, f32)>,
-    change: Fade,
+    /// When the words began to come: with the pill, or in place of others.
+    came: Option<Instant>,
 }
 
 /// Where the pill is, at the page's foot.
@@ -142,7 +148,7 @@ impl State {
             page: Rc::default(),
             length: Fade::new(motion::MOVE, 0.),
             before: None,
-            change: Fade::new(motion::QUICK, 1.),
+            came: None,
         }
     }
 
@@ -191,8 +197,7 @@ impl State {
         self.before = None;
         if self.track.sample().0 > 0. && motion::animate(cx) {
             self.before = Some((was, self.length.to()));
-            self.change = Fade::new(motion::QUICK, 0.);
-            self.change.retarget(1.);
+            self.came = Some(motion::now());
         }
     }
 
@@ -204,11 +209,17 @@ impl State {
             self.track = Track::new(motion::SNAP, motion::EXIT, 0.);
             self.track.set(true, true);
             self.before = None;
+            self.came = Some(motion::now());
         }
     }
 
     fn show(&mut self, shown: bool, cx: &App) {
         if self.shown != shown {
+            // Back before it had gone, its words are there already.
+            if shown && self.track.sample().0 == 0. {
+                self.came = motion::animate(cx).then(motion::now);
+                self.before = None;
+            }
             self.shown = shown;
             self.track.set(shown, motion::animate(cx));
         }
@@ -254,7 +265,7 @@ impl RenderOnce for ItemStatus {
                 }
             }
             let (t, moving) = state.track.sample();
-            let changing = state.length.sample().1 || state.change.sample().1;
+            let changing = state.length.sample().1 || state.coming() < 1.;
             (t, moving || (t > 0. && changing))
         });
         if moving {
@@ -310,8 +321,8 @@ impl State {
         let glass = style.on_glass();
         let pill = tooltip::card(&glass)
             .when(crate::style::blur_allowed(), |pill| pill.glass(glass.main));
-        let ((length, gliding), (change, changing)) = (self.length.sample(), self.change.sample());
-        if !gliding && !changing {
+        let ((length, gliding), change) = (self.length.sample(), self.coming());
+        if !gliding && change >= 1. {
             return pill.gap(px(GAP)).children(words(&self.says));
         }
         // From the pill's still side, so the words don't slide as it glides.
@@ -332,15 +343,21 @@ impl State {
             }
         };
         let before = self.before.as_ref().filter(|_| change < GONE_BY);
-        let before = before.map(|(said, length)| set(said, *length, 1. - change / GONE_BY));
+        let before = before.map(|(said, length)| set(said, *length, 1. - motion::ease_in_out(change / GONE_BY)));
         pill.w(crate::pixels::whole(px(length), window)).child(
             div()
                 .absolute()
                 .inset_0()
                 .overflow_hidden()
                 .children(before)
-                .child(set(&self.says, self.length.to(), change)),
+                .child(set(&self.says, self.length.to(), arrival(change))),
         )
+    }
+
+    /// How far through coming the words are, 0 to 1, in time.
+    fn coming(&self) -> f32 {
+        self.came
+            .map_or(1., |came| (motion::elapsed(came).as_secs_f32() / CHANGE).min(1.))
     }
 
     /// `length`, or the page's if that's shorter.
@@ -348,6 +365,11 @@ impl State {
         let page = f32::from(self.page.get().size.width) - 2. * INSET;
         if page > AROUND { length.min(page) } else { length }
     }
+}
+
+/// How much of itself a name shows, `change` of the way through coming.
+fn arrival(change: f32) -> f32 {
+    motion::ease_in_out((change - COMES_FROM) / (1. - COMES_FROM))
 }
 
 /// What the pill is longer than its words by: the room round them and its
@@ -375,4 +397,23 @@ fn words((name, detail): &Words) -> impl Iterator<Item = Div> {
 
 fn bracketed(detail: &SharedString) -> String {
     format!("({detail})")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A name comes in gently: hardly there in its first frames, and never
+    /// more than a small step from one frame to the next.
+    #[test]
+    fn a_name_eases_in() {
+        let frame = 1. / (60. * CHANGE);
+        assert!(arrival(COMES_FROM + 2. * frame) < 0.05);
+        let frames = (1. / frame).ceil() as usize;
+        for n in 0..frames {
+            let step = arrival((n + 1) as f32 * frame) - arrival(n as f32 * frame);
+            assert!((0. ..0.16).contains(&step), "{step} at {n}");
+        }
+        assert_eq!(arrival(1.), 1.);
+    }
 }

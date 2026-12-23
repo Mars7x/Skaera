@@ -1,6 +1,6 @@
 //! Widget group a, structure and navigation: a window built from a
 //! navigation split view, a sidebar, view switchers, a toolbar view, a
-//! navigation view, a clamp and a path bar, as Skiff and Aera are.
+//! navigation view, a clamp and a path bar, as Skiff and Jellyfiche are.
 //!
 //! Narrow the window past 600 points and the sidebar becomes a page of its
 //! own, with what it opens pushed over it; past 550 the view switcher moves

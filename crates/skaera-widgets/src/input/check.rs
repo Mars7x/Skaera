@@ -20,7 +20,7 @@
 //! Over a picture (selection mode on a photo, [`CheckButton::over_picture`])
 //! a check is a circle with a white ring and a soft shadow, barely
 //! filled, so it reads on a light photo and a dark one; checked, the
-//! accent with a white tick. This replaces Aera's own select-mode circles.
+//! accent with a white tick. This replaces Jellyfiche's own select-mode circles.
 
 use crate::focus::Ring;
 use crate::icons::icon;
@@ -210,7 +210,7 @@ fn indicator_sized(
 
 /// A check over a picture: a circle with a white ring, barely filled, and
 /// a soft shadow, so it shows on a light photo and a dark one (filled
-/// dark, Aera found it read as a hole punched in a folder); checked, the
+/// dark, Jellyfiche found it read as a hole punched in a folder); checked, the
 /// accent with a white tick, fading in place.
 fn picture_indicator(id: &SharedString, on: bool, edge: f32, style: &Style) -> Div {
     let white = skaera::white();

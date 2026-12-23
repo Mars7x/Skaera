@@ -284,9 +284,10 @@ pub struct Style {
     /// for the desktop's High Contrast setting.
     pub high_contrast: bool,
     /// Whether the view this palette is for already blurs what's behind
-    /// it ([`Style::over_blur`]): Skiff's game page over its art. Menus
-    /// and popovers opened over it are frosted glass; everywhere else they
-    /// are solid. This is the one place that rule is decided.
+    /// it ([`Style::over_blur`]): Skiff's game page over its art.
+    /// Popovers and dialogs opened over it are frosted glass; everywhere else
+    /// they are solid. This is the one place that rule is decided. (Menus
+    /// are frosted everywhere.)
     pub blurred: bool,
 }
 
@@ -534,6 +535,10 @@ impl Style {
         } else {
             skaera::white().opacity(0.09)
         };
+        // Lines and edges let the glass through too, a tint of whatever
+        // colour is under them: a flat grey lay on the glass as if painted.
+        let ink = if self.light { skaera::black() } else { skaera::white() };
+        let line = ink.opacity(if self.light { 0.12 } else { 0.16 });
         let shade = |amount: f32| wash.opacity(amount);
         let (fill, selected, inset) = if self.light {
             (shade(0.45), shade(0.75), shade(0.3))
@@ -546,6 +551,10 @@ impl Style {
             fill,
             selected,
             rule: rim,
+            border: line,
+            divider: line,
+            settings_divider: line,
+            control_edge: ink.opacity(if self.light { 0.22 } else { 0.28 }),
             window_button_hover: if self.light { shade(0.7) } else { shade(0.1) },
             window_button_pressed: if self.light { shade(0.9) } else { shade(0.15) },
             rim: Some(rim),
@@ -554,9 +563,9 @@ impl Style {
     }
 
     /// This palette for a view that already blurs what's behind it (a
-    /// frosted header over a game's art): the menus and popovers opened
+    /// frosted header over a game's art): the popovers and dialogs opened
     /// over it are frosted too ([`Style::blurred`]). A view without blur
-    /// never sets this, so its menus stay solid; nor does anything while
+    /// never sets this, so its dialogs stay solid; nor does anything while
     /// the app has blur turned off ([`allow_blur`]).
     pub fn over_blur(&self) -> Style {
         Style {
@@ -774,7 +783,7 @@ pub struct AccentFamily {
 /// little colour to match. Lime
 /// and Amber are too light to show on a white page, so their light shades
 /// are their darker namesakes, grass green and ochre. These are also the
-/// colours of Aera's folders.
+/// colours of Jellyfiche's folders.
 pub const ACCENTS: [AccentFamily; 10] = [
     family(0x469cdf, 0x3b7db1), // Cerulean
     family(0x7a87c9, 0x616fc3), // Cornflower
@@ -1160,6 +1169,9 @@ mod tests {
             let glass = style.on_glass();
             assert!(glass.rim.is_some());
             assert!(glass.fill.a < 1. && glass.selected.a < 1. && glass.inset.a < 1.);
+            for line in [glass.border, glass.divider, glass.settings_divider] {
+                assert!(line.a < 1., "the glass's colour shows through a line");
+            }
         }
     }
 
@@ -1282,7 +1294,7 @@ mod tests {
     }
 
     #[test]
-    fn the_scales_are_aeras() {
+    fn the_scales_are_jellyfiches() {
         assert_eq!(text::BODY.size, 14.);
         assert_eq!(text::TITLE.line, 24.);
         assert_eq!(radius::SHEET, 20.);

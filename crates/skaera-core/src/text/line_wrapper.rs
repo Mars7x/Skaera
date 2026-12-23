@@ -843,7 +843,7 @@ mod tests {
     /// A label that fits as it's laid out, its letters' advances rounded to
     /// whole pixels, is never cut; laid out alone, each letter takes a whole
     /// pixel more than it sits apart on the line, so measuring a label by its
-    /// letters seemed it wider than it is. (Moved here from Aera.)
+    /// letters seemed it wider than it is. (Moved here from Jellyfiche.)
     #[test]
     fn a_label_that_fits_as_laid_out_is_never_cut() {
         // Eighteen letters ("Keyboard shortcuts"), each 7.4 wide, laid out

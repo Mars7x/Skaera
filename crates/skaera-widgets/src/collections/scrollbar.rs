@@ -9,7 +9,7 @@
 //! shows when everything fits. With animations off, it comes, widens and goes
 //! at once.
 //!
-//! Merged from Skiff's `scrollbar.rs` and Aera's `scrollbar.rs` and
+//! Merged from Skiff's `scrollbar.rs` and Jellyfiche's `scrollbar.rs` and
 //! `SmoothScroll::scrollbar`. What it scrolls is anything [`Scrolled`]:
 //! a Skaera scroll area (a [`ScrollHandle`]), or something scrolled
 //! elsewhere that reports where it is (Skiff's store page, scrolled in
@@ -48,7 +48,7 @@ pub const WIDE: f32 = 8.;
 pub const WIDE_INSET: f32 = THIN_INSET;
 /// The strip along the edge that takes the pointer: the thin thumb with
 /// its inset either side, so a press just beside it reaches what's
-/// beneath (wider, it covered the edge of Aera's tiles).
+/// beneath (wider, it covered the edge of Jellyfiche's tiles).
 pub const HIT_WIDTH: f32 = THIN + 2. * THIN_INSET;
 /// The track stops this far short of the area's top and bottom: where a
 /// window's corner starts to curve, so scrolled to the end, the thumb's round
@@ -113,7 +113,7 @@ impl Geometry {
 /// near or past the `top` or `bottom` of an area: a rubber band or a drag
 /// held at its edge scrolls it. Slow just inside the edge, quickening over
 /// 300 points beyond it, never faster than 3600; positive scrolls up.
-/// From Aera's `selection_velocity`.
+/// From Jellyfiche's `selection_velocity`.
 pub fn autoscroll_speed(y: f32, top: f32, bottom: f32) -> f32 {
     if !y.is_finite() || bottom <= top {
         return 0.;

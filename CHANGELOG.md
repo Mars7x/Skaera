@@ -20,7 +20,9 @@ was made: year, month, day.
   the page following the fingers (`NavigationView::swipe`,
   `NavigationSplitView::swipe`).
 - `NavigationView::forward_follows` brings the next page in with the fingers.
-- Pages slide the same way everywhere, on a spring with a soft shadow.
+- Pages slide the same way everywhere, on a spring with a soft shadow. The page
+  behind stays where it is and dims evenly, without flickering in a slow swipe.
+- `SidebarItem::under` puts something behind a row's icon and title.
 - `Pager` turns endless pages with a swipe, making only those in sight.
 - `OverlaySplitView`'s sidebar slides on a wide window too.
 - `ViewSwitcherBar`'s tabs are taller, and a tab with a count keeps its label.
@@ -29,8 +31,11 @@ was made: year, month, day.
 
 - A dialog shown as a bottom sheet closes with a swipe down.
 - A dialog too tall for its window scrolls under its header.
-- In the dark style, menus, popovers and dialogs are dark grey on the black
-  page.
+- Menus are frosted glass, and the lines between their sections take on the
+  colour beneath.
+- Blur is free of banding under any tint. `Window::paint_backdrop_blur` takes
+  how opaque the tint is.
+- In the dark style, popovers and dialogs are dark grey on the black page.
 - `AboutDialog` has a larger icon, sliding pages and a Report a problem button
   (`report_problems_at`).
 - `Popover::beside` opens a card at the side of what it's about, and
@@ -135,14 +140,14 @@ was made: year, month, day.
   its buttons are too dark to see.
 - `progress_fill` and `sweep_fill` take the corner radius to follow.
 - `style::ACCENTS` has ten colours, with their names in `ACCENT_NAMES`.
-- `PAGE_FADE` and `PAGE_PARALLAX` are gone.
+- `PAGE_FADE`, `PAGE_PARALLAX` and `PARALLAX` are gone.
 - Rust 1.98 is enough to build the crates.
 - The repository is now `Mars7x/Skaera`, with a capital S.
 
 ## 0.1.0 (2026-12-16)
 
 The first release: a UI toolkit for Linux with Wayland, and the widgets Skiff
-and Aera share. It began as a fork of GPUI 0.2.2, and the changes below are
+and Jellyfiche share. It began as a fork of GPUI 0.2.2, and the changes below are
 from that version.
 
 ### New name and layout

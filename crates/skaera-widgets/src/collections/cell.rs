@@ -6,7 +6,7 @@
 //! A `div` with an id looks its state up three times a frame, and an item
 //! drawn as divs (a lane round it, the item, a canvas for its fill, a box
 //! round its content) was four elements where an app's own grid had one.
-//! Item by item, that made the keyboard in Aera's folder of 50,000 files 15%
+//! Item by item, that made the keyboard in Jellyfiche's folder of 50,000 files 15%
 //! slower (each key draws the window). A cell is one element, and what
 //! carries over between frames (the pointer, a press, a fill's fade) is
 //! kept once for the whole view ([`super::view`]).

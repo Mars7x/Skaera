@@ -106,7 +106,7 @@ impl GridLayout {
 
     /// As many items `width` × `height` as fit across `room`, `gap` apart,
     /// the room to spare shared between the lanes, each item in its lane's
-    /// middle (Aera's file grid).
+    /// middle (Jellyfiche's file grid).
     pub fn spread_lanes(room: f32, width: f32, height: f32, gap: f32, row_gap: f32) -> Self {
         let columns = ((room + gap) / (width + gap)).floor().max(1.) as usize;
         let lane = ((room - gap * (columns - 1) as f32) / columns as f32).max(width);
@@ -683,7 +683,7 @@ fn scroll_of(config: &Config) -> ScrollHandle {
 }
 
 /// Scrolls item `index` into view, eased, with the room below the items
-/// (left for something over the view's foot, as Aera's selection bar)
+/// (left for something over the view's foot, as Jellyfiche's selection bar)
 /// showing under it.
 fn reveal_item(config: &Config, state: &Shared, index: usize) {
     let scroll = scroll_of(config);
@@ -1412,7 +1412,7 @@ fn paint_band(
             skaera::size(px(rect.size.width), px(rect.size.height)),
         );
         // On whole device pixels: between them, its thin rounded edge
-        // shimmered as it moved (Aera's).
+        // shimmered as it moved (Jellyfiche's).
         let scale = window.scale_factor();
         let snap = |v: Pixels| px((f32::from(v) * scale).round() / scale);
         let clipped = shown.intersect(&bounds);

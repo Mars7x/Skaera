@@ -8,7 +8,7 @@
 //! sorts by it, and on the sorted one reverses it ([`ColumnViewHeader::on_sort`]:
 //! the app sorts). Columns are a set width, or fill what's left; columns
 //! of numbers sit at their end. Columns don't resize: an app hides the
-//! ones that don't fit a narrow window (Aera's list keeps its name and
+//! ones that don't fit a narrow window (Jellyfiche's list keeps its name and
 //! type at a phone's width).
 //!
 //! The rows are [`crate::ListView`]'s, selected and moved through alike.

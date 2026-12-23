@@ -1,7 +1,7 @@
 //! An app's About dialog: its icon, name, version and what it is, over a
 //! group of rows opening a page each: what's new, the system it runs on (to
 //! copy into a bug report), and what it's built on. A page slides in whole
-//! over the first, its title with it, which drifts back and dims under it,
+//! over the first, its title with it, which stays where it is and dims,
 //! and slides away again on Back. Two fingers (or one on a touchscreen) going
 //! right take it back with them, and going left bring back the page just
 //! left ([`crate::navigation::swipe`]). At phone width it's a sheet.
@@ -9,11 +9,11 @@
 //! ```ignore
 //! AboutDialog::new("about")
 //!     .icon("app.svg")
-//!     .name("Aera")
+//!     .name("Jellyfiche")
 //!     .version(env!("CARGO_PKG_VERSION"))
 //!     .tagline("A file browser for Linux")
 //!     .release_notes(about::recent_changes(include_str!("../CHANGELOG.md"), 8, 1))
-//!     .system_details(about::system_details("Aera 1.0", window, cx))
+//!     .system_details(about::system_details("Jellyfiche 1.0", window, cx))
 //!     .credits(credits)
 //!     .on_close(|window, cx| ...)
 //! ```
@@ -46,7 +46,7 @@ use crate::focus::Ring;
 use crate::icons::icon;
 use crate::motion::{self, Glide, Phase};
 use crate::navigation::SwipeState;
-use crate::navigation::navigation_view::{DIM, drift, page_edge};
+use crate::navigation::navigation_view::{dimmed, page_edge};
 use crate::preferences::{ActionRow, INSET_ROW_RADIUS, PreferencesGroup, sheet_height};
 use crate::style::{Style, radius, size, space, text};
 use crate::window::{DIALOG_CLOSE_INSET, Look, close_button};
@@ -228,7 +228,7 @@ pub fn details_text(details: &[(SharedString, SharedString)]) -> String {
 }
 
 /// What a bug report wants to know: the app and its version (`app`, such
-/// as "Aera 1.0"), the desktop and session, the system and its kernel, the
+/// as "Jellyfiche 1.0"), the desktop and session, the system and its kernel, the
 /// window's scale, and light or dark.
 pub fn system_details(
     app: impl Into<SharedString>,
@@ -1161,7 +1161,7 @@ impl AboutDialog {
         // On glass nothing hides the page under: one goes as the other comes.
         let (under, over) = match style.blurred {
             true => ((1. - 2. * depth).max(0.), (2. * depth - 1.).max(0.)),
-            false => (1. - DIM * depth, 1.),
+            false => (1., 1.),
         };
         let height = self.height.unwrap_or_else(|| {
             let viewport = window.viewport_size();
@@ -1186,12 +1186,16 @@ impl AboutDialog {
                 // The slide and the scroll together put the page between
                 // pixels: it's snapped once, as a whole.
                 .child(crate::pixels::snapped(main));
+            let layer = layer(0., under)
+                .child(scrolling(None, area, &home_scroll, window, cx))
+                .child(shadow(&home_scroll))
+                .children(close(shown.is_none()));
+            let layer = match style.blurred {
+                true => layer,
+                false => dimmed(layer, depth, style),
+            };
             stack = stack.child(crate::pixels::snapped(
-                layer(-drift(depth), under)
-                    .child(scrolling(None, area, &home_scroll, window, cx))
-                    .child(shadow(&home_scroll))
-                    .children(close(shown.is_none()))
-                    .when(shown.is_some(), |layer| layer.child(shield())),
+                layer.when(shown.is_some(), |layer| layer.child(shield())),
             ));
         }
         let page = shown

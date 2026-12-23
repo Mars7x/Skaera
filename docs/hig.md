@@ -1,6 +1,6 @@
 # Design guidelines
 
-How to design an app built on Skaera, so that it fits beside Aera, Skiff, Henday
+How to design an app built on Skaera, so that it fits beside Jellyfiche, Skiff, Henday
 and Luma. The [widgets page](widgets.md) describes each widget named here.
 
 - [Principles](#principles)
@@ -41,7 +41,7 @@ with the keyboard and screen readers included. An app does not draw its own
 buttons, rows, badges, cards or header shadows.
 
 Only the app's content may be drawn by hand, such as a game's art, a picture of
-a file or a QR code. Aera and Skiff check this with
+a file or a QR code. Jellyfiche and Skiff check this with
 `scripts/check-nothing-custom.sh`. Copy the script into a new app, list what
 that app may draw itself, and run it with the tests.
 
@@ -90,8 +90,8 @@ All sizes are in points, which the desktop's scale turns into pixels.
 - A page has its title in the middle of its header and Back at the start, as an
   icon alone.
 - All pages slide the same way, through `NavigationView`. A deeper page slides
-  in from the end over the one before, and going back uncovers it. A page at the
-  same depth fades in.
+  in from the end over the one before, and going back uncovers it. The page
+  behind stays where it is and dims. A page at the same depth fades in.
 - Back is also Alt+Left, the mouse's back button, Escape and a swipe. Where an
   app can go forward, so are Alt+Right and the mouse's forward button.
 - Keep text and rows in a centred column. A wide window gets wider margins, not
@@ -398,13 +398,16 @@ least 4.5:1.
 
 ### Surfaces
 
-- Menus, popovers and dialogs are solid, and a step lighter than the page in the
-  dark style.
-- They are frosted only over a view that already blurs its background, such as
-  Skiff's game page. The palette decides this (`Style::over_blur`), so no menu
-  or dialog has a setting of its own.
-- Toasts, `ItemStatus` and `ActionBar` are always frosted: they're small, and
-  float over content that carries on under them.
+- Menus, toasts, `ItemStatus` and `ActionBar` are frosted: they float for a
+  moment over content that carries on under them.
+- Popovers and dialogs are solid, and a step lighter than the page in the dark
+  style. They hold fields and longer text.
+- Popovers and dialogs are frosted only over a view that already blurs its
+  background, such as Skiff's game page. The palette decides this
+  (`Style::over_blur`), so none has a setting of its own.
+- Lines on frosted glass are see-through, so they take on the colour beneath.
+  `Style::on_glass` has them.
+- Menus are solid in high contrast.
 - An app can turn all frosting off with `style::allow_blur(false)`.
 - Only floating things have a shadow.
 - HDR pictures can be brighter than the interface. Don't brighten interface
@@ -482,7 +485,7 @@ Everything can be reached from the keyboard.
 | Ctrl+F | Search |
 | Ctrl+? | Keyboard shortcuts |
 
-- Never use F keys. Many laptops hide them behind Fn. Rename in Aera is Ctrl+R,
+- Never use F keys. Many laptops hide them behind Fn. Rename in Jellyfiche is Ctrl+R,
   and a context menu is Ctrl+M or the Menu key.
 - The Keyboard shortcuts dialog lists every shortcut the menus show.
 - A window opens with the focus on what it's for, such as the first file or
@@ -563,6 +566,7 @@ Look and words:
 
 - [ ] Light, dark, high contrast and large text all work.
 - [ ] Motion stops when the desktop's animations are off.
-- [ ] Menus and dialogs are solid, unless over a view that blurs.
+- [ ] Menus are frosted. Popovers and dialogs are solid, unless over a view that
+      blurs.
 - [ ] Text is in sentence case and plain words, with no middle dots.
 - [ ] About has release notes, system details and credits.

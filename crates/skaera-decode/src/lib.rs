@@ -10,7 +10,7 @@
 //!
 //! `docs/images.md` describes the decoders and `docs/sandboxing.md` the
 //! workers. Skaera's core re-exports all of this (`skaera::decode_image`,
-//! `skaera::sandbox`); Aera's own preview worker uses the decoders directly.
+//! `skaera::sandbox`); Jellyfiche's own preview worker uses the decoders directly.
 
 mod color;
 mod decode;

@@ -3839,8 +3839,9 @@ impl Window {
     /// Gaussian's standard deviation, as in CSS `blur(<radius>)`.
     ///
     /// Paint the element's own (translucent) background after this to tint
-    /// the glass. Renderers without backdrop support leave the backdrop
-    /// unblurred.
+    /// the glass, and say how opaque it is with `tint`, 0 for none: the
+    /// blur's gradients are kept free of bands under it. Renderers without
+    /// backdrop support leave the backdrop unblurred.
     ///
     /// This method should only be called as part of the paint phase of element drawing.
     pub fn paint_backdrop_blur(
@@ -3848,6 +3849,7 @@ impl Window {
         bounds: Bounds<Pixels>,
         corner_radii: Corners<Pixels>,
         blur_radius: Pixels,
+        tint: f32,
     ) {
         self.invalidator.debug_assert_paint();
 
@@ -3864,6 +3866,7 @@ impl Window {
             content_mask: content_mask.scale(scale_factor),
             corner_radii: corner_radii.scale(scale_factor),
             opacity,
+            dither: Backdrop::dither_under(tint * opacity),
         });
     }
 
@@ -4700,7 +4703,7 @@ impl Window {
     fn reset_cursor_style(&self, cx: &mut App) {
         // Set the cursor only if we're the active window.
         if self.is_window_hovered() {
-            // Aera file drags keep the normal pointer even over text fields
+            // Jellyfiche file drags keep the normal pointer even over text fields
             // and controls. Foreign Wayland surfaces still own their cursor.
             let style = if cx.has_active_drag() || self.native_file_drag_active() {
                 CursorStyle::Arrow

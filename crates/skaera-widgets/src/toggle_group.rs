@@ -365,7 +365,7 @@ mod tests {
                 ToggleGroup::new("open")
                     .toggle(Toggle::new("single", "Single click"))
                     .toggle(Toggle::new("double", "Double click"))
-                    // Each its own width, as Aera gives them.
+                    // Each its own width, as Jellyfiche gives them.
                     .build_with(&style, |index, segment| {
                         segment
                             .debug_selector(move || format!("open-{index}"))
