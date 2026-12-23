@@ -27,14 +27,11 @@ with it:
   dialogs, lists, grids, calendars, settings pages and more
 - Layouts that change from desktop to phone size on their own
 - Light and dark styles that follow the desktop, with its accent colour
-- Touch, touchpad swipes, and smooth animations that respect reduced motion
 - Full keyboard use, and names and roles for screen readers
 - Text in every language, including right-to-left scripts and colour emoji
-- Pictures in PNG, JPEG, WebP, GIF, SVG, ICO and JPEG XL, opened in locked-down
-  helper processes so a harmful file can't reach the rest of the app
+- Pictures in PNG, JPEG, WebP, GIF, SVG, ICO and JPEG XL, with harmful files kept
+  away from the app
 - HDR pictures on HDR displays
-- Drawing on the graphics card with Vulkan, and no work at all while nothing
-  changes
 - An icon set of its own, Skaera Icons
 
 ## Install
