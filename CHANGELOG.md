@@ -31,6 +31,13 @@ repository is now `Mars7x/Skaera`, with a capital S.
 
 ### Keyboard and pointer
 
+- **No F keys:** the keyboard's way to a context menu is the Menu key or
+  Ctrl+M, not Shift+F10 (`ContextMenuArea`, `is_menu_key`).
+- **Room for the focus ring:** a list or grid scrolling to its focused item
+  leaves 8 points beyond it (`collections::REVEAL_ROOM`), and the ring is
+  never drawn past a floating window's edge.
+- **The caret fades** out and back in as it blinks, rather than switching.
+  It draws only while it fades, and stops with the desktop's blinking.
 - **Keys after the focus goes away:** when the focused element is no
   longer drawn, keys go to the nearest element still drawn, so window
   shortcuts (Ctrl+Q, Ctrl+W) keep working without a click.
@@ -45,6 +52,38 @@ repository is now `Mars7x/Skaera`, with a capital S.
 
 ### Widgets
 
+- **`AboutDialog`** has a larger icon without a backdrop, its version in
+  small print, and no title over its name. A page slides in whole, its title
+  and close button with it, on a spring over a soft shadow (`Glide::page`),
+  and follows a swipe back, or forward to the one just left.
+  `report_problems_at(address)` puts Report a problem beside Copy. The words
+  of every page are on a card, as its rows are.
+- **Pages slide one way** everywhere: in `NavigationView`, the split views and
+  `AboutDialog`, by a press or a swipe. They ride a spring that picks up speed
+  before it settles (`motion::page_progress`, `PAGE` now 500 ms), and cast a
+  soft shadow on the page under them, with a hairline only on pages too dark
+  to show one.
+- **`ActionRow::stacked`** puts what a row holds at its end under its title,
+  the row's width, where a choice would leave the title no room.
+- **Tooltips wait again** when the pointer comes back to the button it just
+  left. Only running straight on to the next button shows its tooltip at
+  once (`tooltip::BROWSE`, now 150 ms).
+- **Selected text** is a tone of the accent on a quieter wash of it
+  (`Style::selected_text`), with a little room past the text's ends rather
+  than an edge cutting against its letters.
+- **What's kept keeps its width:** a `kept(...).fits()` drawn again as
+  another row came under the pointer was as wide as its longest line, cut off
+  at its edge.
+- **The main menu ends the same way in every app:** Keyboard shortcuts, About,
+  then Settings last. `ShortcutsDialog` is titled "Keyboard shortcuts".
+- **A button's tooltip stays away while its menu is open**, where coming
+  back to the button showed it behind the menu (`Tooltip::held`, which a
+  `Button` sets by its `popup`).
+- **Every icon-only button has a tooltip:** its label, on a `Button` and a
+  `MenuButton` alike, with the keys that do the same after it
+  (`Button::shortcut`). A button whose words show never has one.
+- **`HoverStatus`** says what's under the pointer, a file's name and size,
+  in a pill at the foot of its page.
 - **`GNOME_ACCENTS` is `SYSTEM_ACCENTS`** now. The GNOME Shell extension that
   coloured the desktop's accents is gone.
 - **Several lines of text:** `TextInput::lines(3..=8)` wraps, grows with what's

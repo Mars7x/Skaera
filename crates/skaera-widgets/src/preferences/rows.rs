@@ -18,7 +18,7 @@ use crate::input::entry::{
     reveal_button,
 };
 use crate::press::{Fill, press_fill};
-use crate::style::{Style, text};
+use crate::style::{Style, space, text};
 use crate::switch::{Switch, SwitchHover, hover_probe};
 use crate::text_input::TextInput;
 use skaera::prelude::*;
@@ -116,6 +116,7 @@ pub struct ActionRow {
     on_click: Option<ClickHandler>,
     inset: bool,
     selected: bool,
+    stacked: bool,
 }
 
 impl ActionRow {
@@ -133,6 +134,7 @@ impl ActionRow {
             on_click: None,
             inset: false,
             selected: false,
+            stacked: false,
         }
     }
 
@@ -203,6 +205,14 @@ impl ActionRow {
         self
     }
 
+    /// What it holds at its end on a line of its own under the title, as
+    /// wide as the row: for a choice that would leave the title no room
+    /// beside it, as at a phone's width.
+    pub fn stacked(mut self, stacked: bool) -> Self {
+        self.stacked = stacked;
+        self
+    }
+
     /// The row drawn in `style`.
     pub fn build(self, style: &Style) -> Stateful<Div> {
         let ActionRow {
@@ -216,6 +226,7 @@ impl ActionRow {
             on_click,
             inset,
             selected,
+            stacked,
         } = self;
         let selector = id.clone();
         let activatable = on_click.is_some();
@@ -271,13 +282,22 @@ impl ActionRow {
             .debug_selector(move || selector.to_string())
             .relative()
             .children(lit)
-            .children(prefix.into_iter().map(|prefix| div().flex_none().child(prefix)))
-            .child(title_block(
-                title.clone(),
-                subtitle,
-                subtitle_colour.unwrap_or(style.muted),
-            ))
-            .when(!ends.is_empty(), |row| row.child(end().children(ends)))
+            .map(|row| {
+                let start = prefix.into_iter().map(|prefix| div().flex_none().child(prefix));
+                let words =
+                    title_block(title.clone(), subtitle, subtitle_colour.unwrap_or(style.muted));
+                if stacked {
+                    let line = || div().w_full().flex().items_center().gap(px(ROW_GAP));
+                    row.flex_col()
+                        .gap(px(space::S))
+                        .child(line().children(start).child(words))
+                        .when(!ends.is_empty(), |row| row.child(line().children(ends)))
+                } else {
+                    row.children(start)
+                        .child(words)
+                        .when(!ends.is_empty(), |row| row.child(end().children(ends)))
+                }
+            })
             .aria_label(title)
             .when_some(description, |row, description| {
                 row.aria_description(description)

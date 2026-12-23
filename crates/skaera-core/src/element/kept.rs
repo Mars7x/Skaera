@@ -22,7 +22,8 @@ use crate::text::LineLayoutIndex;
 use crate::util::refineable::Refineable as _;
 use crate::{
     AnyElement, App, Bounds, ContentMask, Element, ElementId, GlobalElementId, IntoElement,
-    LayoutId, Pixels, Point, Size, Style, StyleRefinement, Styled, TextStyle, Window,
+    LayoutId, ParentElement as _, Pixels, Point, Size, Style, StyleRefinement, Styled, TextStyle,
+    Window, div,
 };
 use std::any::TypeId;
 use std::ops::Range;
@@ -235,12 +236,19 @@ impl<K: PartialEq + 'static> Element for Kept<K> {
     ) -> Drawing {
         let pointed = self.live_under_pointer && bounds.contains(&window.mouse_position());
         let (build, laid_out) = (self.child.take(), laid_out.take());
+        let fits = self.fits;
         let draw = |window: &mut Window, cx: &mut App| {
             if let Some(mut child) = laid_out {
                 child.prepaint(window, cx);
                 return child;
             }
             let mut child = (build.unwrap())(window, cx);
+            if fits {
+                // Laid out in a box as it would have been in this one: by
+                // itself, it'd be as wide as what's in it.
+                let (width, height) = (bounds.size.width, bounds.size.height);
+                child = div().w(width).h(height).child(child).into_any_element();
+            }
             child.prepaint_as_root(bounds.origin, bounds.size.into(), window, cx);
             child
         };
@@ -351,8 +359,7 @@ mod tests {
     use super::*;
     use crate::{
         self as skaera, Context, InteractiveElement as _, IntoElement, Modifiers, MouseButton,
-        ParentElement as _, Render, StatefulInteractiveElement as _, TestAppContext,
-        VisualTestContext, div, point, px, rgb,
+        Render, StatefulInteractiveElement as _, TestAppContext, VisualTestContext, div, point, px, rgb,
     };
     use std::cell::Cell;
     use std::rc::Rc;
@@ -613,6 +620,51 @@ mod tests {
             let mut moved = still.clone();
             moved[1..].iter_mut().for_each(|quad| quad.0 += by);
             assert_eq!(drawn(cx), moved);
+        }
+    }
+
+    /// Two rows, one wider than the column they're kept in, scrolled up
+    /// under the pointer.
+    struct Rows(f32);
+
+    impl Render for Rows {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let row = |id: &'static str| div().id(id).h(px(20.)).on_click(|_, _, _| {});
+            div().relative().size(px(100.)).child(
+                div().absolute().top(px(self.0)).left_0().w(px(50.)).child(
+                    kept("rows", (), move |_, _| {
+                        let rows = div().flex().flex_col().bg(rgb(0xff0000));
+                        let wide = row("wide").child(div().w(px(300.)).h(px(5.)));
+                        rows.child(wide).child(row("other")).into_any_element()
+                    })
+                    .fits()
+                    .w_full(),
+                ),
+            )
+        }
+    }
+
+    /// Another row coming under the pointer has it drawn again, as wide as
+    /// it was and not as wide as what's in it.
+    #[skaera::test]
+    fn whats_drawn_again_keeps_its_width(cx: &mut TestAppContext) {
+        cx.disable_accessibility();
+        let (view, cx) = cx.add_window_view(|_, _| Rows(0.));
+        cx.simulate_mouse_move(point(px(10.), px(10.)), None, Modifiers::default());
+        for by in [0., -1., -5., -12., -15.] {
+            cx.update(|window, cx| {
+                window.set_moving();
+                view.update(cx, |view, cx| {
+                    view.0 = by;
+                    cx.notify();
+                })
+            });
+            let size = cx.update(|window, _| {
+                let scale = window.scale_factor();
+                let size = window.rendered_frame.scene.quads[0].bounds.size;
+                (size.width.0 / scale, size.height.0 / scale)
+            });
+            assert_eq!(size, (50., 40.), "moved by {by}");
         }
     }
 }

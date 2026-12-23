@@ -243,7 +243,7 @@ impl Split {
         let pages = if offset > 0. {
             swiped(&id, shown, leaving, None, offset, &look.style)
         } else {
-            stack(&id, shown, leaving, transition, look.style.main)
+            stack(&id, shown, leaving, transition, &look.style)
         };
         navigation_keys(root, pop, None, true)
             .children(listen)

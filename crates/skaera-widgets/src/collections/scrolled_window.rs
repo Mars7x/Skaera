@@ -229,10 +229,14 @@ impl RenderOnce for ScrolledWindow {
     }
 }
 
+/// The room [`reveal`] leaves between an item and the area's edge, for the
+/// focus ring round it: flush, the ring fell past the window's own edge.
+pub const REVEAL_ROOM: f32 = crate::style::space::S;
+
 /// Scrolls `scrolled` by as little as brings `top..bottom` (in the area's
-/// own coordinates: 0 its content's top) into view, eased as the keyboard
-/// moving through a list is. Nothing when it's already in view; something
-/// taller than the area shows its top.
+/// own coordinates: 0 its content's top) into view, with [`REVEAL_ROOM`]
+/// either side, eased as the keyboard moving through a list is. Nothing when
+/// it's already in view; something taller than the area shows its top.
 pub fn reveal(scroll: &ScrollHandle, top: f32, bottom: f32) {
     if let Some(to) = reveal_offset(scroll, top, bottom) {
         let at = scroll.offset();
@@ -247,6 +251,7 @@ pub fn reveal(scroll: &ScrollHandle, top: f32, bottom: f32) {
 pub fn reveal_offset(scroll: &ScrollHandle, top: f32, bottom: f32) -> Option<f32> {
     let viewport = scroll.viewport();
     let shown = -Scrolled::offset(scroll);
+    let (top, bottom) = (top - REVEAL_ROOM, bottom + REVEAL_ROOM);
     let to = if top < shown || bottom - top > viewport {
         top
     } else if bottom > shown + viewport {

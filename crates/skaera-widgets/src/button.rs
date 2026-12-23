@@ -139,6 +139,7 @@ pub struct Button {
     tab_stop: bool,
     circular: bool,
     tooltip: Option<crate::feedback::Tooltip>,
+    shortcut: Option<SharedString>,
     /// How far its work has got (`Some(None)`: not known), drawn as its
     /// fill.
     progress: Option<Option<f32>>,
@@ -169,6 +170,7 @@ impl Button {
             tab_stop: true,
             circular: false,
             tooltip: None,
+            shortcut: None,
             progress: None,
             indicator: None,
             corners: None,
@@ -302,17 +304,25 @@ impl Button {
     /// A square as high as its size (34, 36 or 40 points), rounded as every
     /// control is, holding its icon alone, flat until the pointer is over it
     /// (give it another role after, such as [`Button::primary`], for one main
-    /// action beside a game's art). Its label is what screen readers say and
-    /// its tooltip, unless it's given a tooltip of its own.
+    /// action beside a game's art). As every icon-only button's, its label is
+    /// its tooltip and what screen readers say.
     pub fn circular(mut self) -> Self {
         self.circular = true;
         self.role = ButtonRole::Flat;
         self
     }
 
-    /// A tooltip saying what it does, for an icon button: shown on hover
-    /// and keyboard focus ([`crate::feedback::Tooltip`]). Not for a button
-    /// whose label shows: a tooltip never repeats what's on screen.
+    /// The keys that do the same ("ctrl-f"), said after its words in its
+    /// tooltip. Give it every icon-only button that has any.
+    pub fn shortcut(mut self, keys: impl Into<SharedString>) -> Self {
+        self.shortcut = Some(keys.into());
+        self
+    }
+
+    /// Other words for its tooltip ([`crate::feedback::Tooltip`]) than its
+    /// label: a sidebar button named "Sidebar" says "Hide sidebar" while
+    /// it's out. An icon-only button has a tooltip without this, its label;
+    /// one whose label shows never has one.
     pub fn tooltip(mut self, tooltip: impl Into<crate::feedback::Tooltip>) -> Self {
         self.tooltip = Some(tooltip.into());
         self
@@ -571,13 +581,17 @@ impl Button {
             Some(handler) if !self.disabled => button.on_click(handler),
             _ => button,
         };
-        // A circular button is an icon alone: its label is its tooltip,
-        // unless it has one of its own.
-        let tooltip = match (self.tooltip, self.circular, self.label) {
-            (Some(tooltip), _, _) => Some(tooltip),
-            (None, true, Some(label)) => Some(crate::feedback::Tooltip::new(label)),
-            (None, _, _) => None,
-        };
+        // An icon alone says what it does, and its keys, in its tooltip. Words
+        // that show are never said again.
+        let tooltip = self
+            .tooltip
+            .or(self.label.map(crate::feedback::Tooltip::new))
+            .filter(|_| icon_only)
+            .map(|tooltip| tooltip.held(self.popup.is_some_and(|(_, open)| open)))
+            .map(|tooltip| match self.shortcut {
+                Some(keys) => tooltip.shortcut(keys),
+                None => tooltip,
+            });
         match tooltip {
             Some(tooltip) if !self.disabled && !self.spoken_for => tooltip.attach(button),
             _ => button,

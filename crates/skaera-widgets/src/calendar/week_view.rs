@@ -1280,7 +1280,7 @@ impl WeekPage {
                 revealed.update(cx, |revealed, _| *revealed = Some(cursor));
                 let top = f32::from(bounds.top() - scroll.bounds().top() - scroll.offset().y);
                 let bottom = top + f32::from(bounds.size.height);
-                reveal(&scroll, top - space::S, bottom + space::S);
+                reveal(&scroll, top, bottom);
                 crate::motion::next_frame(window);
             },
             |_, _, _, _| {},

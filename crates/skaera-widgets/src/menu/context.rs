@@ -1,4 +1,4 @@
-//! What opens a context menu: a right click, the Menu key or Shift+F10 while
+//! What opens a context menu: a right click, the Menu key or Ctrl+M while
 //! something inside has the focus, and (where the app asks, for touch) a long
 //! press.
 //!
@@ -97,12 +97,12 @@ impl Styled for ContextMenuArea {
     }
 }
 
-/// Whether `key` asks for a context menu: the Menu key, or Shift+F10.
+/// Whether `key` asks for a context menu: the Menu key, or Ctrl+M.
 pub fn is_menu_key(keystroke: &skaera::Keystroke) -> bool {
     let m = keystroke.modifiers;
     match keystroke.key.as_str() {
         "menu" => !m.control && !m.alt && !m.platform,
-        "f10" => m.shift && !m.control && !m.alt && !m.platform,
+        "m" => m.control && !m.shift && !m.alt && !m.platform,
         _ => false,
     }
 }

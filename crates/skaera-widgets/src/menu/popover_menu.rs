@@ -1010,7 +1010,7 @@ impl PopoverMenu {
         self
     }
 
-    /// What screen readers call it: "Main menu", say.
+    /// What screen readers call it: "Menu", say.
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.config.label = Some(label.into());
         self

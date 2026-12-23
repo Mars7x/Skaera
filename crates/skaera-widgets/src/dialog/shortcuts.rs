@@ -168,11 +168,11 @@ pub struct ShortcutsDialog {
 }
 
 impl ShortcutsDialog {
-    /// The dialog called `id`, titled "Keyboard Shortcuts".
+    /// The dialog called `id`, titled "Keyboard shortcuts".
     pub fn new(id: impl Into<SharedString>) -> Self {
         ShortcutsDialog {
             id: id.into(),
-            title: "Keyboard Shortcuts".into(),
+            title: "Keyboard shortcuts".into(),
             sections: Vec::new(),
             phase: Phase::SHOWN,
             sheet: None,

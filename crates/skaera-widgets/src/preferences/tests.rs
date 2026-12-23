@@ -432,3 +432,36 @@ fn a_selected_row_is_heard_as_selected(cx: &mut TestAppContext) {
     assert_eq!(find(&nodes, Role::Button, "Wren").is_selected(), Some(true));
     assert_eq!(find(&nodes, Role::Button, "Fen").is_selected(), None);
 }
+
+/// A choice too wide to leave its row's title room, on a phone.
+struct Choice;
+
+impl Render for Choice {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        div().w(px(260.)).child(
+            ActionRow::new("Open items with")
+                .id("choice-row")
+                .stacked(true)
+                .suffix(div().debug_selector(|| "choice".into()).w_full().h(px(32.)))
+                .build(&style),
+        )
+    }
+}
+
+#[skaera::test]
+fn a_stacked_rows_choice_is_as_wide_as_it_under_its_title(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT))
+    });
+    let (_, window) = cx.add_window_view(|_, _| Choice);
+    window.run_until_parked();
+    let row = window.debug_bounds("choice-row").unwrap();
+    let choice = window.debug_bounds("choice").unwrap();
+    assert_eq!(choice.size.width, row.size.width);
+    // Under one line of title, inside the row.
+    let line = crate::style::text::BODY.line_px();
+    assert!(choice.top() >= row.top() + line, "{choice:?} in {row:?}");
+    assert!(choice.top() < row.top() + line * 2., "{choice:?} in {row:?}");
+    assert!(choice.bottom() < row.bottom());
+}

@@ -15,7 +15,7 @@ use super::cell::{Cell, CellFill, Spoken, cell};
 use super::dnd::drop_highlight;
 use super::lazy::{LazyLayout, LazyRows};
 use super::scrollbar::{Scrolled, autoscroll_speed};
-use super::scrolled_window::reveal;
+use super::scrolled_window::{REVEAL_ROOM, reveal};
 use super::selection::{KeyAction, SelectionChange, SelectionMode, Shape, TypeAhead, key_action};
 use crate::focus::Ring;
 use crate::motion::{self, ColourFade};
@@ -694,7 +694,8 @@ fn reveal_item(config: &Config, state: &Shared, index: usize) {
     reveal(
         &scroll,
         start + top,
-        start + top + config.layout.cell_height + room,
+        // The ring's room is part of what's left below.
+        start + top + config.layout.cell_height + (room - REVEAL_ROOM).max(0.),
     );
 }
 

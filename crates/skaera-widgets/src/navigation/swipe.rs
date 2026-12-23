@@ -268,13 +268,13 @@ impl SwipeState {
     }
 
     /// How far right the page is, of its width: below nought, pulled left.
-    pub(super) fn offset(&self) -> f32 {
+    pub(crate) fn offset(&self) -> f32 {
         self.0.borrow().offset()
     }
 
     /// Notes the page drawn: another one is in its place, whatever the swipe
     /// was doing. Whether a swipe brought it, so nothing need bring it in.
-    pub(super) fn follow(&self, tag: &SharedString) -> bool {
+    pub(crate) fn follow(&self, tag: &SharedString) -> bool {
         let mut motion = self.0.borrow_mut();
         if motion.tag.as_ref() == Some(tag) {
             return false;
@@ -314,7 +314,7 @@ impl SwipeState {
     /// Takes the swipes over its parent: put it first there, so it hears
     /// them before what's inside does.
     /// `follows` where the page forward comes with the fingers.
-    pub(super) fn listen(
+    pub(crate) fn listen(
         &self,
         back: Option<Handler>,
         forward: Option<Handler>,

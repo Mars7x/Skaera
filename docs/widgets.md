@@ -65,7 +65,7 @@ need between frames (hover, press, fades, springs) they keep themselves.
 | `text_input` | `TextInput`, the text field the entries hold, of one line or several |
 | `preferences` | `PreferencesGroup`, `PreferencesPage`, `PreferencesDialog`, and the rows: `ActionRow`, `SwitchRow`, `ComboRow`, `EntryRow`, `PasswordEntryRow`, `ButtonRow`, `ColourRow`, `Footnote` |
 | `dialog`, `scrim`, `about` | `Dialog`, `AlertDialog`, `ShortcutsDialog`, `Scrim`, `AboutDialog` |
-| `feedback`, `toast` | `StatusPage`, `Banner`, `Tooltip`, `Avatar`, `Badge`, `Tag`, `StatusIndicator`, `ProgressRow`; `Toast`, `ToastOverlay` |
+| `feedback`, `toast` | `StatusPage`, `Banner`, `Tooltip`, `HoverStatus`, `Avatar`, `Badge`, `Tag`, `StatusIndicator`, `ProgressRow`; `Toast`, `ToastOverlay` |
 | `progress`, `level_bar` | `Spinner`, `ProgressBar`, `LevelBar` |
 | `collections` | `ScrolledWindow`, `ScrollBar`, `ListView`, `GridView`, `ColumnView`, `LazyRows`, selection, drag and drop |
 | `calendar` | `Calendar`, `MonthView`, `WeekView`, and the events they show: `CalendarEvent`, `CalendarColour`, `CalendarClock` |
@@ -299,7 +299,7 @@ window's edge. Use it for context menus.
   menu, a hairline between them. `primary(true)` puts it in the accent.
 - **`ContextMenuArea`**: wraps what a context menu is for. It asks the app
   to open one at the pointer on a right click, near its start on the Menu
-  key or Shift+F10, or on a long press where the app turns that on
+  key or Ctrl+M, or on a long press where the app turns that on
   (`long_press`, for touch).
 
 ### Popover
@@ -362,11 +362,19 @@ What says how things stand, and who someone is, in
   which doesn't take the focus. A failure stays until it's closed.
 - **`Tooltip`**: a small label just below its widget (6 points away), never
   over the pointer. It shows after the pointer rests 500 ms
-  (`tooltip::DELAY`), at once when another tooltip has just
-  shown, and at once on keyboard focus. A press on the widget, or Escape,
-  hides it until the pointer and focus leave. `Button::tooltip` gives an
-  icon button one; `Tooltip::attach` works on any element with an id. Use
-  tooltips only for icon-only buttons and words cut short.
+  (`tooltip::DELAY`), at once when it runs straight on from another
+  button's, and at once on keyboard focus. Coming back to the same button
+  waits again. A press on the widget, or Escape,
+  hides it until the pointer and focus leave. Every icon-only `Button`
+  and `MenuButton` has one, its `label` with its `shortcut` after it;
+  `Button::tooltip` gives it other words. `Tooltip::attach` works on any
+  element with an id. Use tooltips only for icon-only buttons and words cut
+  short.
+- **`HoverStatus`**: what's under the pointer on a page of many things, in a
+  pill at the page's foot, at its end: `about` (a file's name) and `detail`
+  (its size, in brackets). It keeps a tooltip's time, follows from one thing
+  to the next, and moves to the page's start when the pointer comes down to
+  it. It's frosted, as a toast is, and takes no presses.
 - **`Avatar`**: a person's picture, fading in over their initials, which
   show while it loads or if it can't. The initials sit on one of the muted
   accent colours, picked from the name (or `colour_key`, such as an
@@ -425,7 +433,7 @@ example has each one and narrows to a phone's width.
 `TextInput` itself is one line of text:
 moving and selecting by character and word, the clipboard and middle-click
 paste, undo and redo, input methods, a password mode, and a caret that
-blinks as the desktop sets it. It draws only its line; an entry frames it.
+blinks as the desktop sets it, fading out and in (drawing only as it fades). It draws only its line; an entry frames it.
 `TextInput::clear` empties it as an edit Ctrl+Z can undo.
 
 `TextInput::lines(3..=8)` makes it several lines, as notes need: it wraps,
@@ -492,6 +500,9 @@ An `Adjustment` (value, limits, step, page, decimal places) drives
 
 - **`ExpanderRow`**: a row that opens to more rows, which slide open. With
   `switch`, the rows only apply while it's on.
+- **`ActionRow`** (in `preferences`) keeps its title and what it holds at its
+  end on one line. `stacked` puts the latter under the title, the row's
+  width, for a choice at phone width.
 - **`ColourRow`** (in `preferences`): a colour setting as a row of round
   swatches. The last swatch is "A colour of your own", which opens hue,
   saturation and lightness sliders under the row (`custom_open`,
@@ -705,8 +716,11 @@ the shortcuts dialog, and narrows to a phone's width.
 - **`PreferencesDialog`**: settings pages, listed down the side, or as
   tabs along the foot when it's a sheet. Each page is a `PreferencesPage`
   of `PreferencesGroup`s of rows.
-- **`AboutDialog`**: the app's icon, name, version and tagline, over rows
-  for What's new, System details (with Copy) and Credits.
+- **`AboutDialog`**: the app's icon, name, tagline and version, over rows
+  for What's new, System details (with Copy, and Report a problem where
+  there's an address: `report_problems_at`) and Credits. A page slides in
+  whole, its title and close button with it. Swiping right takes it back with the fingers,
+  and left brings back the page just left.
 
 Dialogs follow the same surface rule as menus: solid, and frosted only
 when drawn with a palette from `Style::over_blur`. There's no per-dialog
@@ -910,14 +924,15 @@ is something the keyboard focus can rest on.
 | --- | --- | --- |
 | `PopoverMenu`, `Menu`, `MenuItem` | A menu of menu items: check and radio items as such, each with its place, its shortcut ("Ctrl+N"), its detail or subtitle as its description, and whether it opens a submenu. A submenu's Back row is named "Back". | Up and Down move, going round from end to end and skipping disabled items. Home and End, and typing an item's first letters, jump. Enter and Space choose. Right opens a submenu and Left goes back. Escape and Tab close it. |
 | `Popover` | A dialog named by its `label`, holding what the app puts in it. | It takes the focus as it opens. Tab goes round its controls and the arrows move between them. Escape closes it and gives the focus back. |
-| `ContextMenuArea` | Nothing of its own. | The Menu key or Shift+F10 asks for its menu, which opens with its first item focused. |
+| `ContextMenuArea` | Nothing of its own. | The Menu key or Ctrl+M asks for its menu, which opens with its first item focused. |
 | `Tooltip` | A tooltip named by its words and shortcut ("Search, Ctrl+F"); its widget is described by it while it shows. | It shows when its widget takes the keyboard focus. Escape hides it, then goes on to do what Escape does there. |
+| `HoverStatus` | Nothing: what it's about says the same for itself. | None. |
 | `ShortcutLabel` | With an id, a label named by its keys ("Ctrl+Shift+N"). | None. |
 | `Dialog` | A modal dialog named by its `label` or `title`, with its `description`. | It takes the focus as it opens (`initial_focus` where the app says). Tab goes round its controls and the arrows move between them, never to the page behind. Escape, a press on the dimmed layer, Cancel and Close call `on_close`; in a field, Escape first lets go of a selection or empties a search. Enter calls `on_enter` (or the action, if that isn't set). |
 | `AlertDialog` | An alert dialog named by its heading, its body as its description. Its tick box is a check box; its answers are buttons; two files compared are groups named by what each is. | As `Dialog`. Enter gives the `default_response`, but with a destructive answer the dialog opens on the safe one. Space ticks the box. |
 | `ShortcutsDialog` | A modal dialog with a search field; each section a list with a level 2 heading; each row named by what it does, its keys as its description. | It opens on its search field; typing filters every section. Escape empties the search, then closes. |
 | `PreferencesDialog`, `PageTab` | A modal dialog holding a tab list of its pages, each saying whether it's shown, and a Close button. | As `Dialog`. Each page in the list is a Tab stop. With `on_page`, Enter and Space show it, and the arrows (Up and Down the side list, Left and Right along the tabs), Home and End move to another page; past either end the arrow goes on. |
-| `AboutDialog` | A modal dialog named "About {name}". Its rows, Back, Copy and Close are buttons. | As `Dialog`. Enter and Space open a row's page. Alt+Left or the mouse's back button goes back. |
+| `AboutDialog` | A modal dialog named "About {name}". Its rows, Back, Copy and Close are buttons. | As `Dialog`. Enter and Space open a row's page. Alt+Left, the mouse's back button or a swipe right goes back. |
 | `Scrim` | Nothing: it only dims. | None. |
 
 ### Feedback

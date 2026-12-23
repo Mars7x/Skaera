@@ -20,7 +20,7 @@
 //!   double click selects a word and a drag after it goes by words, a
 //!   triple click selects everything, and a drag past either edge scrolls.
 //! - **The caret** blinks as the desktop says ([`skaera::CursorBlink`]),
-//!   shown solid while typing and once blinking times out, and not at all
+//!   fading out and in, solid while typing and once blinking times out, and not at all
 //!   while the window is in the background.
 //! - **Input methods** compose in place, underlined; a password field
 //!   ([`TextInput::secret`]) shows dots, can't be copied, keeps no history
@@ -169,20 +169,44 @@ pub struct TextInputStyle {
 
 impl Global for TextInputStyle {}
 
-/// Whether the caret shows `t` into a blink of `period`, and when (from
-/// the blink's start) it next switches: shown for the first half, hidden
-/// for the second.
-fn blink_at(t: Duration, period: Duration) -> (bool, Duration) {
-    let half = (period / 2).max(Duration::from_millis(1));
-    let halves = t.as_nanos() / half.as_nanos();
-    let switches = half * u32::try_from(halves + 1).unwrap_or(u32::MAX);
-    (halves.is_multiple_of(2), switches)
+/// How long the caret takes to fade out, or back in, as it blinks.
+const CARET_FADE: Duration = Duration::from_millis(150);
+
+/// Where the caret is in a blink.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Blink {
+    /// Shown (1) or hidden (0) until this long into the blink.
+    Still(f32, Duration),
+    /// On its way from one to the other: this strong.
+    Fading(f32),
+}
+
+/// The caret `t` into a blink of `period`: shown, fading out over `fade`,
+/// hidden, and fading back in.
+fn blink_at(t: Duration, period: Duration, fade: Duration) -> Blink {
+    let half = period / 2;
+    let faded = |into: Duration| {
+        crate::motion::ease_in_out(into.as_secs_f32() / fade.as_secs_f32().max(f32::EPSILON))
+    };
+    if t < half - fade {
+        Blink::Still(1., half - fade)
+    } else if t < half {
+        Blink::Fading(1. - faded(t - (half - fade)))
+    } else if t < period - fade {
+        Blink::Still(0., period - fade)
+    } else {
+        Blink::Fading(faded(t - (period - fade)))
+    }
 }
 
 /// How wide the caret is.
 const CARET_WIDTH: f32 = 2.;
 /// A selection's corners.
-const SELECTION_RADIUS: f32 = 5.;
+const SELECTION_RADIUS: f32 = 4.;
+/// The room a selection leaves past the first and last letters of the text,
+/// so its edge doesn't cut against them. None in the middle of the text: it
+/// starts and ends just where it does.
+const SELECTION_ROOM: f32 = 3.;
 
 /// What a password field shows for each character.
 const DOT: char = '•';
@@ -1306,24 +1330,41 @@ impl TextInput {
         self.blink_timer = None;
     }
 
-    /// How strongly the caret shows now, 0 or 1, setting a timer for when
-    /// that next changes: it blinks as the desktop says, switching on and
-    /// off. One timer a switch is all a blink costs: no frames between.
-    /// Read from motion's clock, so a test that pins it pins the blink.
-    fn caret_alpha(&mut self, cx: &mut Context<'_, Self>) -> f32 {
+    /// How strongly the caret shows now, 0 to 1, and whether it's fading: it
+    /// blinks as the desktop says, fading out and back in over
+    /// [`CARET_FADE`], or switching with animations off. Still, one timer
+    /// waits for its next fade and nothing is drawn; only a fade takes
+    /// frames, and they end with the blinking. Read from motion's clock, so
+    /// a test that pins it pins the blink.
+    fn caret_alpha(&mut self, cx: &mut Context<'_, Self>) -> (f32, bool) {
         let blink = cx.cursor_blink();
         if !blink.enabled || blink.period.is_zero() {
-            return 1.;
+            return (1., false);
         }
         let now = crate::motion::now();
         let elapsed = now.saturating_duration_since(self.blink_from);
         if blink.timeout.is_some_and(|timeout| elapsed >= timeout) {
             self.blink_timer = None;
             self.blink_wake = None;
-            return 1.;
+            return (1., false);
         }
-        let (shown, switches) = blink_at(elapsed, blink.period);
-        let next = self.blink_from + switches;
+        let period = blink.period.max(Duration::from_millis(2));
+        let fade = if crate::motion::animate(cx) {
+            CARET_FADE.min(period / 4)
+        } else {
+            Duration::ZERO
+        };
+        let blinks = u32::try_from(elapsed.as_nanos() / period.as_nanos()).unwrap_or(u32::MAX);
+        let began = period.saturating_mul(blinks);
+        let (alpha, until) = match blink_at(elapsed.saturating_sub(began), period, fade) {
+            Blink::Still(alpha, until) => (alpha, until),
+            Blink::Fading(alpha) => {
+                self.blink_timer = None;
+                self.blink_wake = None;
+                return (alpha, true);
+            }
+        };
+        let next = self.blink_from + began + until;
         if self.blink_wake != Some(next) {
             self.blink_wake = Some(next);
             let wait = next.saturating_duration_since(now);
@@ -1332,7 +1373,7 @@ impl TextInput {
                 let _ = this.update(cx, |_, cx| cx.notify());
             }));
         }
-        if shown { 1. } else { 0. }
+        (alpha, false)
     }
 
     // UTF-16, for the platform's input methods.
@@ -1618,6 +1659,10 @@ impl Render for TextInput {
             .flex_1()
             .min_w_0()
             .flex()
+            // Clipped past the room a selection takes at its ends, with the
+            // text where it would be without it.
+            .px(px(SELECTION_ROOM))
+            .mx(px(-SELECTION_ROOM))
             .overflow_hidden()
             .map(|input| match self.lines {
                 // As tall as its rows.
@@ -1688,6 +1733,10 @@ impl TextInput {
             .h_full()
             .flex()
             .items_center()
+            // Clipped past the room a selection takes at its ends, with the
+            // text where it would be without it.
+            .px(px(SELECTION_ROOM))
+            .mx(px(-SELECTION_ROOM))
             .overflow_hidden()
             .child(TextElement {
                 input: field,
@@ -1697,8 +1746,26 @@ impl TextInput {
 }
 
 impl TextInput {
-    /// `text` (what it shows) in runs to be shaped.
-    fn runs(&self, style: &TextStyle, colour: Hsla, text: &str) -> Vec<TextRun> {
+    /// `text` (what it shows) in runs to be shaped, what's selected in its
+    /// own colour if it has one.
+    fn runs(
+        &self,
+        style: &TextStyle,
+        colour: Hsla,
+        selected: Option<Hsla>,
+        text: &str,
+    ) -> Vec<TextRun> {
+        let runs = self.plain_runs(style, colour, text);
+        match selected.filter(|_| !self.selected_range.is_empty()) {
+            Some(selected) => {
+                let range = &self.selected_range;
+                coloured(runs, self.shown(range.start)..self.shown(range.end), selected)
+            }
+            None => runs,
+        }
+    }
+
+    fn plain_runs(&self, style: &TextStyle, colour: Hsla, text: &str) -> Vec<TextRun> {
         let run = TextRun {
             len: text.len(),
             font: style.font(),
@@ -1744,7 +1811,7 @@ impl TextInput {
     fn shape_rows(
         &self,
         style: &TextStyle,
-        colour: Hsla,
+        (colour, selected): (Hsla, Option<Hsla>),
         height: Pixels,
         width: Pixels,
         window: &Window,
@@ -1753,7 +1820,7 @@ impl TextInput {
             true => self.placeholder.clone(),
             false => self.content.clone(),
         };
-        let runs = self.runs(style, colour, &text);
+        let runs = self.runs(style, colour, selected, &text);
         let size = style.font_size.to_pixels(window.rem_size());
         // Room past the end of a row for the caret.
         Rows::shape(text, &runs, size, height, width - px(CARET_WIDTH), window)
@@ -1819,7 +1886,8 @@ impl Element for TextElement {
                     AvailableSpace::Definite(width) => width,
                     _ => px(0.),
                 });
-                let shaped = input.read(cx).shape_rows(&text, text.color, height, width, window);
+                let colours = (text.color, None);
+                let shaped = input.read(cx).shape_rows(&text, colours, height, width, window);
                 let rows = shaped.count().clamp(*lines.start(), *lines.end().max(lines.start()));
                 skaera::size(width, height * rows as f32)
             };
@@ -1843,9 +1911,9 @@ impl Element for TextElement {
         let active = window.is_window_active();
         // The caret, solid as the field takes the keyboard, then blinking.
         let interactive = self.interactive;
-        let caret_alpha = self.input.update(cx, |input, cx| {
+        let (caret_alpha, fading) = self.input.update(cx, |input, cx| {
             if !interactive {
-                return 0.;
+                return (0., false);
             }
             if focused && !input.was_focused {
                 input.restart_blink();
@@ -1854,10 +1922,13 @@ impl Element for TextElement {
             if !focused || !active {
                 input.blink_timer = None;
                 input.blink_wake = None;
-                return 0.;
+                return (0., false);
             }
             input.caret_alpha(cx)
         });
+        if fading {
+            crate::motion::next_frame(window);
+        }
         let caret_colour = colours
             .caret
             .or_else(|| cx.try_global::<crate::Style>().map(|style| style.accent));
@@ -1865,6 +1936,11 @@ impl Element for TextElement {
             .selection
             .or_else(|| cx.try_global::<crate::Style>().map(|style| style.text_selection))
             .unwrap_or_else(|| hsla(212. / 360., 0.75, 0.55, 0.35));
+        // On a wash of the field's own, the text keeps its colour.
+        let selected_text = match colours.selection {
+            Some(_) => None,
+            None => cx.try_global::<crate::Style>().map(|style| style.selected_text),
+        };
         let input = self.input.read(cx);
         let content = input.content.clone();
         let selected_range = input.selected_range.clone();
@@ -1880,11 +1956,11 @@ impl Element for TextElement {
         } else {
             (input.display(), style.color)
         };
-        let runs = input.runs(&style, text_color, &display_text);
+        let runs = input.runs(&style, text_color, selected_text, &display_text);
 
         if input.lines.is_some() {
             let height = window.line_height();
-            let rows = input.shape_rows(&style, text_color, height, bounds.size.width, window);
+            let rows = input.shape_rows(&style, (text_color, selected_text), height, bounds.size.width, window);
             let most = (rows.total() - bounds.size.height).max(px(0.));
             let mut scroll_y = input.scroll_y.clamp(px(0.), most);
             let place = match content.is_empty() {
@@ -1901,12 +1977,16 @@ impl Element for TextElement {
                 let to = from + point(width, height);
                 fill(pixel_rect(origin + from, origin + to, scale), colour).corner_radii(px(radius))
             };
+            let last = rows.row_of(selected_range.end);
             let selection = match selected_range.is_empty() {
                 true => Vec::new(),
                 false => rows
                     .covered(&selected_range)
                     .into_iter()
                     .map(|(row, from, to)| {
+                        let room = |past: bool| px(if past { SELECTION_ROOM } else { 0. });
+                        let from = from - room(from <= px(0.));
+                        let to = to + room(row == last && selected_range.end == content.len());
                         let at = point(from, height * row as f32);
                         quad(at, to - from, selection_colour, SELECTION_RADIUS)
                     })
@@ -1961,14 +2041,17 @@ impl Element for TextElement {
             )
         } else {
             let x = |i| origin_x + line.x_for_index(input.shown(i));
+            let room = |past: bool| px(if past { SELECTION_ROOM } else { 0. });
+            let from = x(selected_range.start) - room(selected_range.start == 0);
+            let to = x(selected_range.end) + room(selected_range.end == content.len());
             // Rounded, so it holds the words rather than cutting a box out
-            // of the field. Inside the line: the field clips what's past it.
+            // of the field.
             (
                 vec![
                     fill(
                         pixel_rect(
-                            point(x(selected_range.start), bounds.top()),
-                            point(x(selected_range.end), bounds.bottom()),
+                            point(from, bounds.top()),
+                            point(to, bounds.bottom()),
                             scale,
                         ),
                         selection_colour,
@@ -2006,10 +2089,17 @@ impl Element for TextElement {
             );
         }
         let (line, rows) = (prepaint.line.take(), prepaint.rows.take());
-        window.with_content_mask(Some(skaera::ContentMask::new(bounds)), |window| {
+        let room = px(SELECTION_ROOM);
+        let washed = Bounds::from_corners(
+            bounds.origin - point(room, px(0.)),
+            bounds.bottom_right() + point(room, px(0.)),
+        );
+        window.with_content_mask(Some(skaera::ContentMask::new(washed)), |window| {
             for selection in prepaint.selection.drain(..) {
                 window.paint_quad(selection)
             }
+        });
+        window.with_content_mask(Some(skaera::ContentMask::new(bounds)), |window| {
             let origin = bounds.origin - point(prepaint.scroll_x, prepaint.scroll_y);
             // A line that fails to paint leaves the field blank rather than
             // taking the window down.
@@ -2149,6 +2239,27 @@ fn reveal_caret(scroll: Pixels, caret: Pixels, width: Pixels, viewport: Pixels) 
     }
 }
 
+/// `runs` with what's in `range` in `colour`.
+fn coloured(runs: Vec<TextRun>, range: Range<usize>, colour: Hsla) -> Vec<TextRun> {
+    let mut out = Vec::with_capacity(runs.len() + 2);
+    let mut at = 0;
+    for run in runs {
+        let end = at + run.len;
+        let (from, to) = (range.start.clamp(at, end), range.end.clamp(at, end));
+        for (len, color) in [(from - at, run.color), (to - from, colour), (end - to, run.color)] {
+            if len > 0 {
+                out.push(TextRun {
+                    len,
+                    color,
+                    ..run.clone()
+                });
+            }
+        }
+        at = end;
+    }
+    out
+}
+
 /// Where `offset` in `text` falls in what a field shows: the same, except
 /// for a password's dots.
 fn shown_offset(text: &str, offset: usize, secret: bool) -> usize {
@@ -2174,15 +2285,23 @@ fn text_offset(text: &str, shown: usize, secret: bool) -> usize {
 mod tests {
 
     #[test]
-    fn the_caret_switches_on_and_off_as_it_blinks() {
-        use super::blink_at;
+    fn the_caret_fades_out_and_back_in_as_it_blinks() {
+        use super::{Blink, blink_at};
         use std::time::Duration;
         let ms = Duration::from_millis;
-        let period = ms(1200);
-        assert_eq!(blink_at(ms(0), period), (true, ms(600)));
-        assert_eq!(blink_at(ms(599), period), (true, ms(600)));
-        assert_eq!(blink_at(ms(600), period), (false, ms(1200)));
-        assert_eq!(blink_at(ms(1250), period), (true, ms(1800)));
+        let (period, fade) = (ms(1200), ms(150));
+        assert_eq!(blink_at(ms(0), period, fade), Blink::Still(1., ms(450)));
+        assert_eq!(blink_at(ms(700), period, fade), Blink::Still(0., ms(1050)));
+        for t in [ms(525), ms(1125)] {
+            let Blink::Fading(alpha) = blink_at(t, period, fade) else {
+                panic!("still at {t:?}");
+            };
+            assert!((0.2..0.8).contains(&alpha), "{alpha}");
+        }
+        // Without animations it switches.
+        let none = Duration::ZERO;
+        assert_eq!(blink_at(ms(599), period, none), Blink::Still(1., ms(600)));
+        assert_eq!(blink_at(ms(600), period, none), Blink::Still(0., period));
     }
 
     use super::*;
@@ -2215,27 +2334,43 @@ mod tests {
         })
     }
 
-    /// The caret blinks by motion's clock, a timer a switch and no frames,
-    /// and stays shown once blinking times out.
     #[skaera::test]
-    fn the_caret_blinks_on_timers_by_motions_clock(cx: &mut TestAppContext) {
+    fn whats_selected_is_in_its_own_colour(cx: &mut TestAppContext) {
+        let (input, cx) = field("beach at sunset", cx);
+        let (ink, tone) = (skaera::white(), skaera::red());
+        let lengths = |range: Range<usize>, cx: &mut VisualTestContext| {
+            input.update_in(cx, |input, window, _| {
+                input.selected_range = range;
+                let style = window.text_style();
+                let runs = input.runs(&style, ink, Some(tone), input.text());
+                let runs = runs.iter().map(|run| (run.len, run.color == tone));
+                runs.collect::<Vec<_>>()
+            })
+        };
+        assert_eq!(lengths(6..8, cx), [(6, false), (2, true), (7, false)]);
+        assert_eq!(lengths(0..15, cx), [(15, true)]);
+        assert_eq!(lengths(4..4, cx), [(15, false)]);
+    }
+
+    /// The caret blinks by motion's clock: a timer while it's still, frames
+    /// only while it fades, and neither once blinking times out.
+    #[skaera::test]
+    fn the_caret_draws_only_as_it_fades(cx: &mut TestAppContext) {
         crate::motion::freeze_clock(Some(std::time::Instant::now()));
         let (input, cx) = field("abc", cx);
-        let alpha = |input: &Entity<TextInput>, cx: &mut VisualTestContext| {
-            input.update(cx, |input, cx| input.caret_alpha(cx))
+        let at = |ms: u64, cx: &mut VisualTestContext| {
+            crate::motion::advance(Duration::from_millis(ms));
+            input.update(cx, |input, cx| {
+                let (alpha, fading) = input.caret_alpha(cx);
+                (alpha, fading, input.blink_timer.is_some())
+            })
         };
-        let frames = crate::motion::frames_requested();
-        assert_eq!(alpha(&input, cx), 1.);
-        crate::motion::advance(Duration::from_millis(600));
-        cx.executor().advance_clock(Duration::from_millis(600));
-        cx.run_until_parked();
-        assert_eq!(alpha(&input, cx), 0.);
-        crate::motion::advance(Duration::from_millis(600));
-        assert_eq!(alpha(&input, cx), 1.);
-        crate::motion::advance(Duration::from_secs(10));
-        assert_eq!(alpha(&input, cx), 1.);
-        assert!(input.read_with(cx, |input, _| input.blink_timer.is_none()));
-        assert_eq!(crate::motion::frames_requested(), frames);
+        assert_eq!(at(0, cx), (1., false, true));
+        let (alpha, fading, timer) = at(525, cx);
+        assert!(alpha > 0. && alpha < 1. && fading && !timer);
+        assert_eq!(at(175, cx), (0., false, true));
+        assert_eq!(at(600, cx), (1., false, true));
+        assert_eq!(at(10_000, cx), (1., false, false));
         crate::motion::freeze_clock(None);
     }
 

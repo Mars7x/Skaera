@@ -671,18 +671,15 @@ impl Diary {
             }
             return;
         }
-        if keys.key == "f9" && !modifiers.modified() && self.open.is_none() {
-            let room = Room::of(breakpoints::available_width(window));
-            self.flap = Some(!self.flap_out(room));
-            cx.stop_propagation();
-            cx.notify();
-            return;
-        }
         if !modifiers.control || modifiers.alt || self.open.is_some() {
             return;
         }
         match keys.key.as_str() {
             "f" => self.find(window, cx),
+            "b" => {
+                let room = Room::of(breakpoints::available_width(window));
+                self.flap = Some(!self.flap_out(room));
+            }
             "t" => self.go_to(self.today()),
             "1" => self.show_view(View::Month),
             "2" => self.show_view(View::Week),
@@ -721,7 +718,6 @@ impl Diary {
             .size(ButtonSize::Icon)
             .icon(icon)
             .label(label)
-            .tooltip(label)
             .on_click(move |_, window, cx| act(window, cx))
             .build(style);
         self.ring.control(button, id.into(), radius::BUTTON, cx)
@@ -795,6 +791,7 @@ impl Diary {
             .icon("sidebar-show")
             .label("Sidebar")
             .tooltip(if out { "Hide sidebar" } else { "Show sidebar" })
+            .shortcut("ctrl-b")
             .chosen(out)
             .on_click(move |_, window, cx| act(window, cx))
             .build(style);
@@ -867,7 +864,7 @@ impl Diary {
         );
         MenuButton::new("main-menu")
             .icon("open-menu")
-            .label("Main menu")
+            .label("Menu")
             .menu(menu)
             .focus_ring(&self.ring)
             .build(style, window, cx)
