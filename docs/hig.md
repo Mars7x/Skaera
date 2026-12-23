@@ -374,23 +374,34 @@ Use the accent for:
 
 Hover, selection and counts stay grey.
 
-The accent follows the desktop's. Skaera turns it into the nearest of its ten
-own accents, each with a shade for dark and one for light:
+The accent follows the desktop's, so it's the colour someone picked. Skaera keeps
+its hue and changes only two things:
 
-| Accent | GNOME's name | Dark | Light |
+- It is a little softer, at 85% of its strength.
+- It is made lighter in the dark style, or darker in the light one, only as far
+  as it takes to show on a selected row.
+
+These are GNOME's accents, and Ubuntu's brown. Any other colour is treated the
+same way.
+
+| Accent | From the desktop | Dark | Light |
 | --- | --- | --- | --- |
-| Cerulean | Blue, the default | #469cdf | #3b7db1 |
-| Cornflower | Slate | #7a87c9 | #616fc3 |
-| Lavender | Purple | #a388bf | #9373ba |
-| Rose | Pink | #e16e89 | #ac4a5b |
-| Coral | Red | #d36d63 | #cd6056 |
-| Amber | Orange | #dea645 | #ad8522 |
-| Lime | Yellow | #a5e956 | #538f34 |
-| Jade | Green | #5c9f84 | #3e9065 |
-| Turquoise | Teal | #84c7ba | #179084 |
-| Graphite | Brown, and greys | #737b85 | #616a76 |
+| Blue, the default | #3584e4 | #4989da | #4282d2 |
+| Teal | #2190a4 | #4193a4 | #388c9c |
+| Green | #3a944a | #4f9759 | #489052 |
+| Yellow | #c88800 | #c18b34 | #ab7617 |
+| Orange | #ed5b00 | #e16731 | #d45c23 |
+| Red | #e62d42 | #e9545a | #d9454d |
+| Pink | #d56199 | #cc6a98 | #c1608e |
+| Purple | #9141ac | #b16ec9 | #8c4aa3 |
+| Slate | #6f8396 | #798a9a | #728393 |
+| Brown | #b39169 | #af9271 | #977b5a |
 
 Text on the accent is white or black, whichever reads better.
+
+To tell things apart, such as calendars or people, use Skaera's own ten colours
+(`style::ACCENTS`): Cerulean, Cornflower, Lavender, Rose, Coral, Amber, Lime,
+Jade, Turquoise and Graphite. They don't change with the accent.
 
 An app may also take colour from its content, such as a game's art or a
 calendar's colour. Keep it on that content, and keep text at a contrast of at

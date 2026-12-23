@@ -90,6 +90,9 @@ was made: year, month, day.
 
 ### Look and drawing
 
+- The accent keeps the hue chosen on the desktop, softened a little and made light
+  or dark enough to show. It was the nearest of ten colours, so yellow came out
+  green.
 - The dark style is true black.
 - Boxes and their shadows sit on whole pixels, so their edges stay sharp.
 - A page sliding slowly no longer flickers: its text, icons and boxes all move by
@@ -133,6 +136,8 @@ was made: year, month, day.
 
 ### What to change in your app
 
+- `accent_family` and `SYSTEM_ACCENTS` are gone. `muted_accent` gives the accent for
+  any colour from the desktop, and `ACCENTS` is only for telling things apart.
 - A box shadow's `blur_radius` is now CSS's blur radius. Double the values you
   tuned by eye to keep their look.
 - Shift+F10 no longer opens a context menu.

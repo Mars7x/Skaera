@@ -1218,7 +1218,7 @@ For anything else, check `motion::animate(cx)`, read the time from
 | Setting | What it changes |
 | --- | --- |
 | Light or dark style | The palette, in windows that call `Style::follow_window` |
-| Accent colour | The nearest of [Skaera's ten accents](hig.md#the-accent) |
+| Accent colour | The [accent](hig.md#the-accent), in the same hue |
 | Animations off | Everything moves at once, and spinners stand still |
 | Large text | Text sized with `text::BODY.px()` and `.line_px()` |
 | High contrast | A palette with stronger text, lines and outlines |
