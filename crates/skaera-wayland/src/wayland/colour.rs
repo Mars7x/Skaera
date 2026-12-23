@@ -1,5 +1,5 @@
 //! HDR on Wayland: Skaera speaks `wp_color_manager_v1` itself, as GTK does
-//! (`docs/research/hdr-and-image-decoders.md`, A3), since its frames don't
+//! (`docs/hdr.md`, "How it works"), since its frames don't
 //! go through a Vulkan swapchain whose driver could.
 //!
 //! - Each window follows its surface's preferred image description (the

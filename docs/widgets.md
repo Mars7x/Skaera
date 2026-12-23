@@ -1,39 +1,54 @@
 # Widgets
 
-`skaera-widgets` is Skaera's widget set. Apps reach it as
-`skaera::widgets`. Skiff, Aera and Luma are built from it.
+Every widget in Skaera: what it is for, its main options, its keys and what a
+screen reader hears. For how to design with them, see the [design
+guidelines](hig.md).
 
-Every widget can be used with a screen reader and from the keyboard. [hig.md](hig.md) says how to use them
-to design an app; this page says what each one is and does.
+- [Getting started](#getting-started)
+- [Window and navigation](#window-and-navigation)
+- [Buttons and choices](#buttons-and-choices)
+- [Text and numbers](#text-and-numbers)
+- [Settings](#settings)
+- [Menus and popovers](#menus-and-popovers)
+- [Dialogs](#dialogs)
+- [Lists and grids](#lists-and-grids)
+- [Calendars](#calendars)
+- [Feedback](#feedback)
+- [Pictures](#pictures)
+- [The focus ring](#the-focus-ring)
+- [Motion](#motion)
+- [The desktop's settings](#the-desktops-settings)
+- [Testing](#testing)
 
 ## Getting started
 
-Set the widgets up once, before the first window opens:
+Apps reach the widgets as `skaera::widgets`. Set them up once, before the first
+window opens:
 
 ```rust
-skaera::sandbox::dispatch();
-Application::new()
-    .with_assets(skaera::widgets::icons::Assets)
-    .run(|cx: &mut App| {
-        skaera::widgets::init(cx, skaera::widgets::Desktop::read());
-        // open windows here
-    });
+fn main() {
+    skaera::sandbox::dispatch();
+    Application::new()
+        .with_assets(skaera::widgets::icons::Assets)
+        .run(|cx: &mut App| {
+            skaera::widgets::init(cx, skaera::widgets::Desktop::read());
+            // Open windows here.
+        });
+}
 ```
 
-- `icons::Assets` serves Skaera Icons, the shared set. An app with icons of its own
-  serves them from its own asset source and hands any name it doesn't know
-  to `icons::Assets`.
-- `init` registers the Inter typeface, reads the desktop's settings
-  (`Desktop::read`), installs the palette and keeps following the desktop
-  ([The desktop's settings](#the-desktops-settings)).
-- Call `Style::follow_window` from `cx.observe_window_appearance` so the
-  palette follows the desktop's light or dark style in each window.
+- `dispatch` must come first. Pictures are decoded in separate, locked-down
+  copies of the program, which start here ([sandboxing](sandboxing.md)).
+- `icons::Assets` provides the shared icons. An app with its own icons serves
+  those itself and passes any other name on to `icons::Assets`.
+- `init` loads the typeface and [the desktop's
+  settings](#the-desktops-settings).
+- Call `Style::follow_window` from `cx.observe_window_appearance` in each
+  window, so that it follows the desktop's light or dark style.
 
 ### Building a widget
 
-Most widgets are builders. Start with `new`, chain options, and finish
-with `build`, which takes the palette (and, for some widgets, the window
-and context):
+Start with `new`, chain options, and finish with `build`:
 
 ```rust
 let style = cx.global::<Style>().clone();
@@ -44,941 +59,1175 @@ Button::new("save")
     .build(&style)
 ```
 
-The palette is the `Style` global (`cx.global::<Style>()`). Code that
-draws without a `cx` to hand reads the same palette with
-`Style::current()`, or `Style::with_current(|style| ...)` to avoid a copy.
-An app that builds its own palette installs it with `style.install(cx)`,
-not `cx.set_global(style)`, so that `Style::current()` follows it.
+- `Style` is the palette: the colours for light or dark and for the accent. Some
+  widgets' `build` also takes the window and context.
+- Some widgets, such as `Dialog` and `NavigationView`, have no `build`. Add them
+  as a child as they are. They use the window's palette, or the one given to
+  `palette`.
+- The first argument of `new` is usually an id. It must be unique in the window.
+- Widgets keep no app state. Give them plain values, and change your own state
+  in their callbacks.
+- `touch(true)`, where a widget has it, makes it larger for a finger.
+- `focus_ring(&ring)` draws [the focus ring](#the-focus-ring) round it.
 
-Widgets keep no app state. They take plain data and callbacks. What they
-need between frames (hover, press, fades, springs) they keep themselves.
+### Keys and screen readers
 
-## Map of the widgets
+Unless an entry says otherwise, a control can be reached from the keyboard, and
+Enter and Space press it. Each entry lists only the keys it adds.
 
-| Module | What's in it |
-| --- | --- |
-| `button`, `switch`, `toggle_group` | `Button`, `Switch`, `ToggleGroup` and `Toggle` |
-| `header_bar`, `window` | `HeaderBar`; the window's frame, its buttons and the area that moves it |
-| `navigation` | `ToolbarView`, `NavigationSplitView`, `OverlaySplitView`, `NavigationView`, the view switchers, `Sidebar`, `Pager`, `Clamp`, `PathBar`, `ActionBar`, and the breakpoints |
-| `menu` | `Menu` and `MenuItem`, `PopoverMenu`, `MenuButton`, `SplitButton`, `Popover`, `ContextMenuArea`, and placement |
-| `input` | `Entry`, `PasswordEntry`, `SearchEntry`, `SearchBar`, `CheckButton`, `CheckRow`, `RadioRow`, `LinkButton`, `SpinButton`, `SpinRow`, `Scale`, `ExpanderRow` |
-| `text_input` | `TextInput`, the text field the entries hold, of one line or several |
-| `preferences` | `PreferencesGroup`, `PreferencesPage`, `PreferencesDialog`, and the rows: `ActionRow`, `SwitchRow`, `ComboRow`, `EntryRow`, `PasswordEntryRow`, `ButtonRow`, `ColourRow`, `Footnote` |
-| `dialog`, `scrim`, `about` | `Dialog`, `AlertDialog`, `ShortcutsDialog`, `Scrim`, `AboutDialog` |
-| `feedback`, `toast` | `StatusPage`, `Banner`, `Tooltip`, `HoverStatus`, `Avatar`, `Badge`, `Tag`, `StatusIndicator`, `ProgressRow`; `Toast`, `ToastOverlay` |
-| `progress`, `level_bar` | `Spinner`, `ProgressBar`, `LevelBar` |
-| `collections` | `ScrolledWindow`, `ScrollBar`, `ListView`, `GridView`, `ColumnView`, `LazyRows`, selection, drag and drop |
-| `calendar` | `Calendar`, `MonthView`, `WeekView`, and the events they show: `CalendarEvent`, `CalendarColour`, `CalendarClock` |
-| `shortcut_label`, `surface_view` | `ShortcutLabel`; `SurfaceView` |
+- Tab and Shift+Tab move between sections of the window, such as the sidebar and
+  the page. The app connects them: handle Tab on the window's root with
+  `Window::focus_next_section` and `focus_prev_section`.
+- `ToolbarView` marks its bars and content as sections. Mark others with
+  `.focus_section()`.
+- The arrow keys move to the nearest control that way, with nothing to connect.
+  A widget with arrow keys of its own uses them first, and past its last item
+  the focus moves on.
 
-The foundations every widget stands on:
-
-| Module | What it does |
-| --- | --- |
-| `style` | The design tokens: colours (`Colours`), type sizes (`text`), corner radii (`radius`), spacing (`space`) and control sizes (`size`), and the `Style` palette |
-| `desktop` | Reads the desktop's settings through the XDG Settings portal |
-| `motion` | Durations, the easing curve, springs, fades, and the clock all motion reads |
-| `press` | How a button's fill answers hover and a press |
-| `focus` | The keyboard focus ring |
-| `icons` | Crisp icons (`icon`), the shared icon set, and the typeface |
-| `pixels` | Placing things on whole device pixels |
+Each entry also says what a screen reader hears. A widget's `label` is its name.
 
 ## Window and navigation
 
-The widgets a window is laid out with and moved about in, in
-`skaera::widgets::navigation`. The `navigation` example builds a window
-from all of them and narrows to a phone's width.
+The `navigation` and `header_bar` examples show these.
 
-### Breakpoints
+### HeaderBar
 
-Skaera lays out in one pass, so a widget can't measure its own width
-before it's drawn. Instead the app reads how much room it has and tells
-each widget how to lay out (`navigation::breakpoints`):
+The bar across the top of a window or pane. Dragging it moves the window.
 
-- `breakpoints::available_width(window)` is the window's width, less a
-  floating window's shadow.
-- `Layout::of(width)` is `Phone` up to 412 points, `Narrow` below 600 and
-  `Wide` from 600.
-- `Layout::collapsed()` is what a split view's `collapsed` takes.
-- `switcher_at_foot(width)` (below 550) is what a `ViewSwitcherBar`'s
-  `reveal` takes.
+```rust
+HeaderBar::new("header")
+    .start(search_button)
+    .title(page_title("title", "Library", &style))
+    .end(menu_button)
+```
+
+- `back` puts a Back button first, and `trailing` keeps something beside the
+  window buttons.
+- `start_buttons` and `end_buttons` say which window buttons it shows. Beside a
+  sidebar, each header shows one side.
+- `on_close` replaces what Close does.
+- `navigation::page_title` and `back_button` make the standard title and Back.
+
+Keys: none for the window buttons, which the pointer or the desktop's own keys
+press.
+
+Screen readers: a title bar, with its window buttons named.
+
+### Window frame
+
+`widgets::window` has the pieces of a window's frame, for an app that lays out
+its own: `frame`, `surface`, `drag_area`, `window_button` and `close_button`.
+The `header_bar` example shows `surface` and `frame`.
 
 ### ToolbarView
 
-Bars along the top and the foot, round the content.
+Bars along the top and foot, round the content. Use it for every page and pane.
 
-- Give it the content's scroll handle (`scroll`). The top bar then casts a
-  soft 14-point shadow (`SHADOW_HEIGHT`) over content scrolled under it,
-  and the bottom bars cast one while there's more below.
-- Content that doesn't scroll by one handle gives each edge its own source:
-  `top_shadow` and `bottom_shadow` take an `EdgeShadow::Scroll`, or an
-  `EdgeShadow::Strength` the app works out itself. These draw even where
-  the view has no bar on that edge.
-- `content_top` moves the top shadow below a strip that stays put at the
-  content's top, such as a list's column titles.
-- `shadow_colour` and `shadow_inset` are for an app with its own edge look.
-- `frosted(true)` is only for a view already over blur, such as Skiff's
-  game page over its art: the content runs under the top bars, which blur
-  it.
-- Apps never place header or footer shadows themselves.
-  (`window::header_shadow` and `footer_shadow` are the low-level pieces.)
+```rust
+ToolbarView::new("page")
+    .top_bar(header)
+    .content(content)
+    .scroll(&self.scroll)
+    .build(&style)
+```
+
+- `scroll` takes the content's scroll handle. A bar then casts a shadow while
+  content is scrolled under it.
+- `top_shadow` and `bottom_shadow` take an `EdgeShadow`, for content that
+  scrolls in another way.
+- `content_top` moves the top shadow below a fixed strip, such as a table's
+  titles.
+- `frosted` blurs the content under the top bars. Use it only over a view that
+  already blurs.
+
+Screen readers: its bars and content, from top to bottom.
 
 ### Split views
 
-`NavigationSplitView` and `OverlaySplitView` put a sidebar beside the
-content.
+`NavigationSplitView` and `OverlaySplitView` put a sidebar beside a page. In a
+narrow window they show one at a time.
 
-- The sidebar runs the window's full height, flush with its edge. Only its
-  colour sets it apart; there's no line between it and the content.
-  `divider` adds one where both sides share a colour, such as over art.
-- It's never a floating card, and never a panel over the content on a
-  dimmed layer.
-- The two panes' header bars share the window buttons: the start
-  buttons go in the sidebar's header, its end buttons in the content's.
-- **Collapsed** (below the breakpoint) the view becomes two pages.
-  A `NavigationSplitView` starts on the sidebar, full screen; choosing in
-  it (`show_content(true)`) pushes the content over it, with Back in its
-  header (`on_show_sidebar`). An `OverlaySplitView` starts on the content
-  and pushes the sidebar (`show_sidebar`, `on_close_sidebar`).
-- On a wide window an `OverlaySplitView`'s sidebar is a flap: hidden or
-  shown, it slides, and the content takes up or gives the room. Put the
-  button for it (`sidebar-show`) at the start of the content's header. `sidebar_position` puts it at the end.
+```rust
+NavigationSplitView::new("split")
+    .sidebar(sidebar_page)
+    .content(page)
+    .collapsed(layout.collapsed())
+    .show_content(self.show_content)
+    .on_show_sidebar(show_sidebar)
+```
 
-### NavigationView and NavigationPage
+- `NavigationSplitView` always shows its sidebar in a wide window. In a narrow
+  one it starts there, and `show_content` opens the page.
+- `OverlaySplitView` has a sidebar that hides (`show_sidebar`,
+  `on_close_sidebar`). In a narrow window it starts on the page.
+  `sidebar_position` puts the sidebar at the end.
+- `divider` draws a line between the two, for where they share a colour.
+- `swipe` lets a swipe go back in a narrow window.
 
-A stack of pages, as in a settings app.
+Keys: in a narrow window, going back works as in a `NavigationView`.
 
-- The app keeps the stack. It hands the view the page on top and its
-  `depth`.
-- A deeper page slides in from the end over the one before, which drifts
-  back and dims. Going back uncovers it. A page at the same depth fades in.
-- The page being left is drawn only when the app hands it over
-  (`leaving`). An app that times the move itself passes `transition`.
-- With a `SwipeState` the app keeps (`swipe`), two fingers on a touchpad, or
-  one on a touchscreen, go back and forward. The page follows them right,
-  uncovering the one under it, which the app hands over (`under`) while
-  `SwipeState::uncovered` is above nought. Left pulls it a little and goes
-  forward. Where the app can draw the page forward leads to before going
-  there, `forward_follows` has it come in with the fingers instead; hand it
-  over (`over`) while `SwipeState::covered` is above nought. A collapsed `NavigationSplitView` takes one too (`swipe`). Don't
-  give one to a view holding something that scrolls sideways.
-- A page's header has its title in the middle and Back, an icon alone, at
-  its start. A page with its own header (`header`) puts Back in it with
-  `navigation::back_button`.
-- An app whose keyboard focus sits outside the view uses
-  `navigation::is_back_key` and `is_forward_key` to pass those keys on.
+Screen readers: the sidebar's page, then the content's.
+
+### Breakpoints
+
+A widget can't measure its own width before it is drawn, so the app reads the
+window's width and tells it how to lay out. These are in
+`navigation::breakpoints`.
+
+```rust
+let width = breakpoints::available_width(window);
+let layout = Layout::of(width);
+```
+
+| Call | Use it for |
+| --- | --- |
+| `Layout::of(width)` | `Phone` up to 412 points, `Narrow` below 600, then `Wide` |
+| `layout.collapsed()` | A split view's `collapsed` |
+| `switcher_at_foot(width)` | A `ViewSwitcherBar`'s `reveal`, below 550 points |
+
+### NavigationView
+
+A stack of pages, each a `NavigationPage`, that slide over one another.
+
+```rust
+NavigationView::new("pages")
+    .page(NavigationPage::new("game", "Celeste").content(content))
+    .depth(1)
+    .on_pop(go_back)
+```
+
+- The app keeps the stack. It gives the view the top page and its `depth`.
+- `leaving` is the page being left. Without it, the new page moves alone.
+- `on_forward` goes forward, where the app can.
+- `swipe` takes a `SwipeState` that the app keeps, and lets two fingers on a
+  touchpad, or one on a touchscreen, go back and forward. Draw the page beneath
+  with `under` while `SwipeState::uncovered` is above 0. Don't use it over
+  something that scrolls sideways.
+- To have the next page follow the fingers too, set `forward_follows` and draw
+  that page with `over` while `SwipeState::covered` is above 0.
+- A page with its own header (`header`) puts `navigation::back_button` in it.
+
+Keys: Alt+Left, Escape and the mouse's back button go back. Alt+Right and the
+forward button go forward. `pop_on_escape(false)` leaves Escape alone.
+
+Screen readers: the page's title as a heading, and a Back button.
 
 ### View switchers
 
-Tabs choosing which of a few views a page shows.
+Tabs for the few views a page has. Each is a `ViewSwitcherItem` with an icon, a
+label and an optional count (`badge`).
 
-- `ViewSwitcher` goes in a header bar.
-- `ViewSwitcherBar` goes along the foot of a narrow window (`reveal`).
-  There each tab's icon sits over a smaller label, so many tabs fit.
-- `InlineViewSwitcher` goes inside a page, in a rounded track.
+| Widget | Where it goes |
+| --- | --- |
+| `ViewSwitcher` | In a header bar |
+| `ViewSwitcherBar` | Along the foot of a narrow window, shown with `reveal` |
+| `InlineViewSwitcher` | Inside a page |
 
-Each tab is an icon and a label in a pill. The tab shown is filled in
-place: the fill fades in where it is, and nothing slides between tabs. A
-count shows as a neutral `Badge` after the label, or beside the icon where
-the label is under it.
+Keys: Left and Right show the next tab, Home and End the first and last.
+
+Screen readers: a list of tabs, each with its place, its count and whether it is
+shown.
 
 ### Sidebar
 
-Sections of rows under headings (`Sidebar`, `SidebarSection`,
-`SidebarItem`).
+Places to go, in sections under headings.
 
-- Each row has an icon (or a service's `logo`, drawn larger), a title, and at its end a note (`suffix`), a
-  count (`count`, a neutral `Badge`), or something of the app's (`end`).
-- The chosen row is filled grey. The fill fades from row to row; it
-  doesn't slide or spring.
-- `footer_section` keeps sections at the foot while everything fits, with
-  `footer` above them.
-- The sidebar is only its rows. The app scrolls it.
+```rust
+Sidebar::new("places")
+    .label("Places")
+    .section(SidebarSection::titled("Library").item(
+        SidebarItem::new("all", "All games")
+            .icon("library")
+            .selected(true)
+            .on_activate(show_all),
+    ))
+    .build(&style)
+```
+
+- A row can have a note (`suffix`), a count (`count`) or something else at its
+  end (`end`). `logo` draws a service's logo larger than an icon.
+- `dimmed` is for a place that isn't open, such as a drive that isn't mounted.
+- `footer_section` keeps a section at the foot, and `footer` puts something
+  above it.
+- The app scrolls the sidebar.
+
+Keys: Up and Down move between rows, Home and End to the first and last.
+
+Screen readers: a list for each section, with each row's place and whether it is
+selected.
 
 ### Pager
 
-`Pager` shows one page of a run with no first or last (weeks, months,
-pictures), turned by swiping sideways. Every swipe between
-pages goes through it, so they all feel the same: it's taken once it's
-plainly sideways, keeps to the fingers, turns one page at most and settles
-the same way. A scroll up or down is left to what's inside.
+One page of a run without an end, such as weeks or pictures, turned by a
+sideways swipe.
 
-The app keeps the current page and is told how many to go on by
-(`on_turn`). Make only the pages in sight (`PagerState::in_sight`): one at
-rest, two on the way. Move with `PagerState::slide` when a button or key
-goes to another page, so it slides as a swipe would, and `rest` where
-there's nothing to slide from. For rows without end, as `MonthView`'s
-weeks, make the state with `PagerState::rows` and take the swipes with
-`PagerState::listen`: they fling on and stop on a whole row, or
-on a better one near by (`PagerState::land`).
+- Keep a `PagerState`, and make only the pages in `PagerState::in_sight`.
+- `on_turn` says how many pages to go on by.
+- Call `PagerState::slide` when a button or key changes the page, so that it
+  moves as a swipe does. `slide_through` passes every page on the way, and
+  `rest` doesn't slide.
+- `PagerState::rows`, with `listen`, is for rows without an end, such as the
+  weeks of a month. `land` chooses the row a fling stops on.
+- `PagerState::offset` lets something elsewhere move along with the pages.
 
-A finger on a touchscreen swipes as a touchpad does. A swipe is never the
-only way: give previous and next buttons too.
+Keys: none of its own. Give the page previous and next buttons.
 
-One swipe goes on by one page, however long, and resists more the nearer it
-gets. A hard flick goes further, by up to five, and on a
-touchpad fingers that stay down keep taking pages with them. `PagerState::slide_through`
-slides past several small pages at once, as a timetable does to a day chosen
-from its strip. Anything shown elsewhere can go along with the pages by
-drawing from `PagerState::offset`, as `Calendar::going` does in a strip of
-days over a timetable.
+Screen readers: only the current page.
 
-### Clamp, PathBar and ActionBar
+### PathBar
 
-- **`Clamp`**: a centred column at most `maximum_size` wide (600 points).
-  Given its room (`within`), it narrows its margins from
-  `tightening_threshold` (400).
-- **`PathBar`**: the folders on the way to the one shown, in one rounded
-  track. Pressing a folder opens it (`on_activate`).
-  Pressing the folder shown or the empty track, or Ctrl+L, asks for the
-  location field (`on_edit`); the app makes it and hands it back
-  (`editing`). A folder a drag would drop into shows an accent ring
-  (`drop_target`). A long path keeps its end in view and fades out where
-  it's cut.
-- **`ActionBar`**: actions on what's chosen, in a floating pill with a soft
-  shadow, holding the actions for what's selected (Aera's Copy, Cut and
-  Trash). The app places it near the window's foot and times its coming
-  and going.
+The folders on the way to the one shown, in one track. Each is a `PathSegment`.
+
+- `on_activate` opens a folder. `on_edit` asks for a field to type a location
+  in, which the app gives to `editing`.
+- `drop_target` marks the folder a dragged item would go into.
+
+Keys: Ctrl+L asks for the location field, once bound with `path_bar::bind_keys`.
+
+Screen readers: a button for each folder. The one shown says it is current.
+
+### ActionBar
+
+A floating bar of buttons for the selected items, such as Copy, Cut and Trash.
+The app places it near the window's foot, and shows and hides it. It's frosted,
+so build its buttons in `style.on_glass()`.
+
+Screen readers: a toolbar with its buttons.
+
+### Clamp
+
+A centred column with a widest size, 600 points unless `maximum_size` says
+otherwise. Give it the room it has with `within`, and its margins narrow
+smoothly.
+
+Screen readers: only its content.
+
+## Buttons and choices
+
+The `controls` and `inputs` examples show these.
+
+### Button
+
+```rust
+Button::new("search")
+    .icon("system-search")
+    .circular()
+    .label("Search")
+    .shortcut("ctrl-f")
+    .on_click(open_search)
+    .build(&style)
+```
+
+- Roles are `primary`, `destructive`, `flat` and, by default, neutral. Sizes are
+  `Large`, `Medium`, `Small` and `Icon`.
+- `circular` makes a square button for an icon alone. Its label is its tooltip,
+  with its `shortcut` after it. `tooltip` gives the tooltip other words.
+- `pill` gives it round ends, for a view's one main action.
+- `chosen` keeps a flat button filled while it is on.
+- `popup` says that it opens a menu or dialog, and whether that is open.
+- `busy` shows a spinner. `progress` fills the button as work goes, and
+  `progress(None)` shows work whose length isn't known.
+- `chevron` adds an arrow, and `indicator` a coloured dot before the label.
+
+Screen readers: a button. It says when it is pressed (with `chosen`), busy or
+open, and how far its work has got.
+
+### Switch
+
+On or off. In settings, use a [`SwitchRow`](#switchrow).
+
+```rust
+Switch::new("sound", self.sound).label("Sound").on_toggle(set_sound).build(&style)
+```
+
+Screen readers: a switch, on or off.
+
+### ToggleGroup
+
+One of a few choices, side by side.
+
+```rust
+ToggleGroup::new("open-with")
+    .label("Open items with")
+    .toggle(Toggle::new("one", "Single click"))
+    .toggle(Toggle::new("two", "Double click"))
+    .active(self.choice)
+    .on_activate(choose)
+    .build(&style)
+```
+
+`round` gives it round ends.
+
+Keys: Left and Right choose the next one, Home and End the first and last.
+
+Screen readers: a group of radio buttons, each with its place.
+
+### CheckButton
+
+A check box, or a radio button, with its label.
+
+- `CheckButton::radio` makes a radio button. Give it its place with `group`.
+- `CheckState::Mixed` shows that only some of a list is ticked.
+- `detail` adds a line under the label.
+- `flat` is a row with a round check in a colour you give, for something known
+  by that colour, such as a calendar.
+- `over_picture` is a round check that can be read over a photo. `size` sets how
+  large it is.
+
+Keys: on a radio button, the arrows move through its group.
+
+Screen readers: a check box or radio button and its state.
+
+### LinkButton
+
+A link that opens a web page through the desktop.
+
+- `on_click` handles the link in the app instead.
+- `external(false)` removes the arrow that says it leaves the app.
+
+Screen readers: a link, with its address.
+
+### MenuButton
+
+A button that opens a [menu](#menu-and-popovermenu) or a [`Popover`](#popover).
+
+```rust
+MenuButton::new("main-menu")
+    .icon("open-menu")
+    .label("Menu")
+    .menu(menu)
+    .build(&style, window, cx)
+```
+
+- With an `icon` it is an icon alone. With only a `label` it has an arrow.
+- It keeps track of whether it is open. To do that in the app, use `open` and
+  `on_toggle`.
+
+Keys: Escape closes what it opened and returns to the button.
+
+Screen readers: a button that opens a menu or dialog, and whether it is open.
+
+### SplitButton
+
+A main action with an arrow beside it that opens more choices. `primary(true)`
+puts it in the accent, and `menu_label` names the arrow.
+
+Screen readers: two buttons, the action and the arrow.
+
+## Text and numbers
+
+The `inputs` and `text_input` examples show these.
+
+### TextInput
+
+The text field itself, which the app keeps and the entries below frame.
+
+```rust
+let name = cx.new(|cx| TextInput::new("", "Name", cx));
+```
+
+- It reports `TextInputEvent::Changed`, `Submitted` (Enter) and `Cancelled`
+  (Escape).
+- `lines(3..=8)` makes it several lines: three rows to start with, growing to
+  eight, then scrolling.
+- `secret` makes it a password field, which can't be copied.
+- `clear` empties it, and Ctrl+Z brings the text back.
+- `pass_enter_and_escape` also lets a dialog round it hear Enter and Escape.
+
+Keys: the usual ones for moving, selecting, copying, undo and redo. With several
+lines, Enter starts a line and Ctrl+Enter submits.
+
+Screen readers: a text field with its text, caret and selection.
+
+### Entry and PasswordEntry
+
+A `TextInput` in a frame, with its label above.
+
+```rust
+Entry::new("folder", self.folder.clone())
+    .label("Install folder")
+    .error(self.folder_error.clone())
+    .build(&style, cx)
+```
+
+- `error` rings the field in red, with the message under it.
+- `icon` goes before the text, and `suffix` after it.
+- `disabled` fades it. `passive` takes no input but looks the same, for a field
+  that is closing.
+- `PasswordEntry` adds a button to show the password, and warns when Caps Lock
+  is on.
+
+Screen readers: a text or password field, with its error as its description.
+
+### SearchBar and SearchEntry
+
+A bar that slides down under the header, holding a search field.
+
+- `SearchEntry::status` adds a note at the end, such as "2 games".
+- `SearchBar::end` puts something beside the field, such as a filter button.
+- `SearchDelay` waits for a short pause in typing before it runs a search.
+
+The app connects the keys with three helpers in `input::search`:
+
+| Helper | What it is for |
+| --- | --- |
+| `typed` | Typing over the page starts a search |
+| `find_closes` | Ctrl+F opens the search, and closes it from inside the field |
+| `escape` | Escape empties the field, then says to close the bar |
+
+Screen readers: a search field, its status, and a "Clear search" button.
+
+### SpinButton
+
+A number with minus and plus on either side. An `Adjustment` holds its value,
+limits, steps and decimal places.
+
+```rust
+SpinButton::new("limit", Adjustment::new(20., 0., 100.).step(5.))
+    .label("Speed limit")
+    .format(|value| format!("{value} MB/s").into())
+    .on_change(set_limit)
+    .build(&style, window, cx)
+```
+
+Keys: Up and Down change it by a step, Page Up and Page Down by a page, Home and
+End go to the limits. Type a number and press Enter to set it, or Escape to
+leave it. The wheel changes it only while it has the focus.
+
+Screen readers: a spin button with its value, limits and step.
+
+### Scale
+
+A slider, on an `Adjustment` as well. `format` writes the value, and `mark` puts
+a tick and a word under the track.
+
+Keys: the arrow keys change it by a step, Page Up and Page Down by a page, Home
+and End go to the limits.
+
+Screen readers: a slider with its value, limits and step.
+
+## Settings
+
+Rows and the pages that hold them. The `preferences` example shows most of them.
+
+```rust
+PreferencesGroup::new()
+    .heading("Downloads")
+    .row(SwitchRow::new("pause", "Pause while playing", self.pause)
+        .subtitle("Downloads go on when the game closes")
+        .on_toggle(set_pause)
+        .build(&style))
+    .build(&style)
+```
+
+Most rows take a `subtitle`. A screen reader hears a row by its title, with the
+subtitle as its description.
+
+### PreferencesGroup
+
+A heading over a card of rows. `description` adds a line under the heading, and
+`header_suffix` something at its end. `inset` is a rounder card without lines,
+for rows made with `ActionRow::inset`.
+
+Screen readers: a list, named by its heading.
+
+### PreferencesPage and Footnote
+
+`PreferencesPage` is a centred, scrolling column of groups, at most 920 points
+wide. Give it the page's width. `child` adds something other than a group.
+
+`Footnote` is a line of small print, with an optional link, for the foot of a
+page or group.
+
+### ActionRow
+
+A row with a title and something at its end.
+
+- `prefix` goes before the title. `value` is muted text at the end, and `suffix`
+  adds a button or icon there.
+- `on_click` makes the whole row a button.
+- `selected` marks the row that is open beside a list.
+- `stacked` puts what is at the end on a line of its own under the title, for a
+  narrow window.
+
+Screen readers: a button with `on_click`, otherwise a list item.
+
+### SwitchRow
+
+A row with a switch. A click anywhere on it flips the switch.
+
+Screen readers: a switch, on or off.
+
+### CheckRow and RadioRow
+
+Rows with a check box or radio button. A click anywhere chooses the row.
+`detail` adds something under the title. `inset` is for a row outside a group.
+
+Keys: on a radio row, the arrows move through its group.
+
+Screen readers: a check box or radio button and its state.
+
+### ComboRow
+
+A row that shows the current choice and opens a menu of others. `on_open` gives
+the place to open the app's own `PopoverMenu` from.
+
+Screen readers: a combo box, its value, and whether its menu is open.
+
+### EntryRow and PasswordEntryRow
+
+A text field across a row, with the same `error` and `disabled` as an
+[`Entry`](#entry-and-passwordentry).
+
+Screen readers: a text or password field, named by the row's title.
+
+### SpinRow
+
+A row with a [`SpinButton`](#spinbutton). It has the same options, keys and
+screen-reader words.
+
+### ButtonRow
+
+A row with one button. `role`, `size`, `busy` and `disabled` set the button.
+
+Screen readers: a list item, and its button.
+
+### ExpanderRow
+
+A row that opens to show more rows. With `switch`, those rows apply only while
+the switch is on.
+
+Screen readers: a button that says whether it is open, and a switch if it has
+one.
+
+### ColourRow
+
+A colour setting, with a round swatch for each colour. The last swatch is for a
+colour of the user's own. `on_custom` and `custom_open` show its sliders, and
+`stacked` puts the swatches under the title.
+
+Screen readers: a group of radio buttons, each named by its colour.
+
+### PreferencesDialog
+
+An app's settings: `PageTab`s down the side of a dialog, or along the foot of a
+sheet.
+
+- `shown` is the page shown, `content` is what is in it, and `on_page` changes
+  it.
+- `scroll` takes the page's scroll handle, for the shadow under the header.
+
+Keys: the arrow keys move between pages, Home and End to the first and last.
+Escape closes it.
+
+Screen readers: a dialog with a list of tabs.
 
 ## Menus and popovers
 
-What opens from a widget or at the pointer, in `skaera::widgets::menu`.
-The `menus` example has each one.
+The `menus` example shows these. All of them open next to their button, stay
+inside the window, and close with Escape or a press or scroll outside. That
+press does nothing else. The focus then goes back to where it was.
 
-### The menu model
+### Menu and PopoverMenu
 
-`Menu` and `MenuItem` describe a menu.
+`Menu` and `MenuItem` describe a menu, and `PopoverMenu` draws it. A
+[`MenuButton`](#menubutton) does this for you.
 
-- An item can have an icon, a shortcut, a short `detail` beside its label,
-  and a `subtitle`: a second line saying what it does ("Steam deletes its
-  files"). Screen readers hear the subtitle as the description.
-- A shortcut is written `"ctrl-n"` or `"Ctrl+N"` and drawn as key caps.
-  The app's key bindings make it work; the menu only shows it.
-- An item is plain, a `check` or a `radio`. It can be disabled,
-  destructive (red) or the default (bold).
-- `section(label, menu)` sets items apart between separators, under a
-  heading if it has one.
-- `submenu(item, menu)` opens `menu` in the menu's place.
-- An item's `on_activate` runs once the menu has closed, in the window it
-  was opened from.
+```rust
+Menu::new()
+    .item(MenuItem::new("new", "New window").shortcut("ctrl-n"))
+    .section(Some("Sort by"), Menu::new()
+        .item(MenuItem::radio("name", "Name", true))
+        .item(MenuItem::radio("size", "Size", false)))
+```
 
-### PopoverMenu
+- An item is plain, a `check` or a `radio`. It can be `disabled`, `destructive`
+  (red) or the `default` (bold).
+- `detail` adds a few words beside the label, and `subtitle` a second line.
+- `shortcut` only shows the keys. The app's key bindings make them work.
+- `submenu` opens another menu in the same place, with a Back row at its top.
+- `on_activate` runs once the menu has closed.
+- Draw a `PopoverMenu` in every frame, open or not, so that it can fade out.
+  `anchor` opens it from a widget, `at` from a point.
+- `open_popup` opens it as a window of its own, which can reach past the app's
+  edge. Use it for context menus, and call it from the press or key that asked.
+  If it returns an error, draw the menu in the window instead. `MenuPopup::find`
+  gives the one that is open.
 
-The menu in a popover, drawn inside the window.
+Keys: Up and Down move, Home and End jump, and typing goes to an item by its
+first letters. Right opens a submenu and Left goes back. Tab closes the menu.
 
-- The app says whether it's open, where it opens from (`anchor(bounds)`
-  for a widget, `at(point)` for the pointer), and what closing does
-  (`on_close`).
-- Draw it every frame, open or not, so it can fade out and hand the focus
-  back.
-- Rows are 34-point pills (44 on a touchscreen), lit grey in place under
-  the pointer or the keyboard. A menu opened under a still pointer lights
-  nothing until the pointer moves.
-- A submenu slides in in the menu's place, with a Back row at its top.
-- The menu keeps one width: its widest row at any level, 200 to 420
-  points.
+Screen readers: a menu of items, each with its place, state, shortcut and
+subtitle.
 
-`PopoverMenu::open_popup` opens the same menu as a native Wayland popup
-instead, which the compositor places and which can reach past the
-window's edge. Use it for context menus.
+### ContextMenuArea
 
-- It must be opened from the handler of the press or key that asked for
-  it. Where it can't open (in a test, or with no such input), it fails and
-  the app draws the menu in the window instead.
-- It's as tall as the level shown, and resizes when a submenu opens.
-- It's always solid, and appears and goes at once.
-- `MenuPopup::find` gives the open one, for an app or test to close
-  (`dismiss`) or choose in (`choose`).
+Wraps something that has a context menu. `on_request` says where to open it.
+`long_press` also opens it with a long touch.
 
-### Buttons that open menus
+Keys: the Menu key or Ctrl+M.
 
-- **`MenuButton`**: an icon alone (`open-menu`) or a label with a chevron,
-  opening a `Menu` or a `Popover`. It keeps whether it's open itself, or
-  the app does (`open`, `on_toggle`). While open it stays filled.
-- **`SplitButton`**: one pill with an action and an arrow that opens a
-  menu, a hairline between them. `primary(true)` puts it in the accent.
-- **`ContextMenuArea`**: wraps what a context menu is for. It asks the app
-  to open one at the pointer on a right click, near its start on the Menu
-  key or Ctrl+M, or on a long press where the app turns that on
-  (`long_press`, for touch).
+Screen readers: nothing of its own.
 
 ### Popover
 
-A card opened from a widget, holding what the app puts in it (Skiff's
-account card). It's solid and rounder than a menu. It's placed by its
-height as last drawn: a guess on the first frame, put right on the next.
+A card opened from a widget, for content of the app's own.
 
-It opens above or below its anchor, or with `beside` to one side of it, for
-a card about something in the page. While a menu opened from the card is
-open, `held(true)` lets presses on the menu through without closing the card.
-`initial_focus` opens it on a field or a month rather than on the card itself.
+- `beside` opens it to one side of its anchor instead of below.
+- `initial_focus` says where the keyboard starts.
+- `held(true)` keeps it open while a menu opened from it is open.
+- It is 300 points wide unless `width` says otherwise.
 
-### Placement
+Keys: Tab and the arrows stay inside the card.
 
-`menu::placement` decides where every popover goes:
+Screen readers: a dialog, named by its `label`.
 
-- just below what it opens from, 4 points away (`GAP`), with no arrow;
-- above when there's no room below, or on the side with more room,
-  scrolling, when it fits neither;
-- lined up as `Align` says (a header's end by default, the pointer for a
-  context menu), flipped to the other edge where it would leave the
-  window;
-- at least 8 points from the window's edge (`MARGIN`).
+### ShortcutLabel
 
-At a phone's width a popover narrows to fit. It never becomes a bottom
-sheet.
+A keyboard shortcut drawn as keys, written "ctrl-n" or "Ctrl+N". `compact` is
+the size menus use.
 
-### Behaviour
+Keys: none.
 
-- Open, a popover takes the keyboard focus. Every unmodified key goes to it.
-- Escape, or a press or the wheel anywhere outside, closes it. That press
-  does nothing else. The focus goes back to what had it.
-- With animations off it comes and goes at once.
+Screen readers: its keys, if it is given an `id`.
 
-**Solid unless over blur.** Menus and popovers are solid, a step above the
-page. They're frosted only over a view that already blurs what's behind
-it, such as Skiff's game page over its art. One place decides this: the
-palette. A view with blur draws with `style.over_blur()` (`Style::blurred`),
-and any menu or popover given that palette is frosted. There's no
-per-menu switch. A native popup is always solid, as it can't blur.
+### Tooltip
 
-## Feedback and identity
+A few words under an icon-only button. [`Button`](#button) and `MenuButton` make
+their own. For anything else, use `Tooltip::new("Search").attach(element)` on an
+element with an id.
 
-What says how things stand, and who someone is, in
-`skaera::widgets::feedback`. The `feedback` example has each one.
+It shows after half a second, or at once on keyboard focus. A press hides it.
 
-- **`StatusPage`**: fills an empty view. A large muted icon, a title
-  ("Folder Is Empty"), a line saying what to do next, and anything the app
-  adds under it. `compact(true)` is smaller, for part of a page;
-  `narrow(true)` tightens it at a phone's width.
-- **`Banner`**: news about the page that stays until it's dealt with. A
-  floating pill under the header bar, 16 points in from the page's edges
-  (`banner::INSET`). It has an icon by kind (info in the accent, warning
-  yellow, error red), a title, an optional button (`button`,
-  `primary_button`) and Dismiss (`on_dismiss`). The app says whether it's
-  `revealed`; it grows and fades in and out of its place.
-  `narrow(true)` puts the buttons under the words.
-- **`Toast`** in a `ToastOverlay`: a short message at the window's foot,
-  which doesn't take the focus. A failure stays until it's closed.
-- **`Tooltip`**: a small label just below its widget (6 points away), never
-  over the pointer. It shows after the pointer rests 500 ms
-  (`tooltip::DELAY`), at once when it runs straight on from another
-  button's, and at once on keyboard focus. Coming back to the same button
-  waits again. A press on the widget, or Escape,
-  hides it until the pointer and focus leave. Every icon-only `Button`
-  and `MenuButton` has one, its `label` with its `shortcut` after it;
-  `Button::tooltip` gives it other words. `Tooltip::attach` works on any
-  element with an id. Use tooltips only for icon-only buttons and words cut
-  short.
-- **`HoverStatus`**: what's under the pointer on a page of many things, in a
-  pill at the page's foot, at its end: `about` (a file's name) and `detail`
-  (its size, in brackets). It keeps a tooltip's time, follows from one thing
-  to the next, and moves to the page's start when the pointer comes down to
-  it. It's frosted, as a toast is, and takes no presses.
-- **`Avatar`**: a person's picture, fading in over their initials, which
-  show while it loads or if it can't. The initials sit on one of the muted
-  accent colours, picked from the name (or `colour_key`, such as an
-  account id) so a person keeps one colour. `presence` adds a dot: online
-  green, away yellow, do not disturb red, in game the accent; offline has
-  no dot and is dimmed. The status is in the accessible name too.
-- **`Badge`**: a count in a neutral pill (never the accent), "99+" past 99.
-  `on_fill` is for a badge on a chosen fill. View switchers and the
-  sidebar draw their counts with it.
-- **`Tag`**: a word or two in a tinted pill, by `TagTone`: neutral, accent
-  (`Tag::sale`, beside a price), success, warning or error.
-  `Tag::file_type` tints by file extension. `over_picture(colour)` draws a
-  file's type to read on its picture, the same in both themes.
-- **`StatusIndicator`**: a coloured dot (8 points) before words. `presence`
-  colours it as an avatar's; `colour` takes any tone. The words are always
-  there; the colour only sorts them. `status_dot` is the dot alone, which
-  `Button::indicator` and `MenuButton::indicator` put before their label.
-- **`ProgressRow`**: a row for a boxed list showing work under way: an
-  optional picture or icon, a title with its detail, a thin bar under the
-  words, and buttons at its end (`suffix`, or `icon_action`: a round icon
-  button with a tooltip). Running fills the bar with the accent, paused
-  greys it, indeterminate sweeps a sliver along it, failed turns it red,
-  and done drops the bar and ticks the detail in green.
+Keys: Escape hides it.
 
-Also showing progress:
-
-- **`Spinner`** and **`ProgressBar`** (`progress`). A spinner stands still
-  with animations off.
-- **`Button::progress(Option<f32>)`**: the button's fill grows under its
-  label as work goes, gliding to each new value. `None` sweeps a sliver
-  across. The label is the app's ("Downloading 42%").
-- **`LevelBar`**: a thin track of parts, each a `LevelSegment` with its
-  share and a `LevelTone`, such as a drive's used space with a game's share
-  beside it.
-
-## Inputs
-
-What's typed, chosen and set, in `skaera::widgets::input`. The `inputs`
-example has each one and narrows to a phone's width.
-
-### Text fields
-
-`Entry`, `PasswordEntry`, `SearchEntry`, and the rows `EntryRow` and
-`PasswordEntryRow`, each hold a `TextInput` the app keeps.
-
-- A field is a filled pill, 36 points high (40 on a touchscreen), lit under
-  the pointer, with its label above it in small semibold type.
-- An error rings the pill in red with the message under it. A warning
-  (Caps Lock is on) is a line in yellow.
-- The entry names the field for screen readers and makes it a Tab stop.
-- `disabled` fades it and takes it out of the Tab order. `passive` draws
-  it at full strength but takes no input, for a field fading out.
-- A password entry's eye shows the password (`TextInput::set_revealed`).
-  It still can't be copied.
-
-`TextInput` itself is one line of text:
-moving and selecting by character and word, the clipboard and middle-click
-paste, undo and redo, input methods, a password mode, and a caret that
-blinks as the desktop sets it, fading out and in (drawing only as it fades). It draws only its line; an entry frames it.
-`TextInput::clear` empties it as an edit Ctrl+Z can undo.
-
-`TextInput::lines(3..=8)` makes it several lines, as notes need: it wraps,
-is three rows tall to begin with, grows with its text to eight and scrolls
-after that. `Entry` and `EntryRow` take one as it is. Enter then starts a new
-line, and Ctrl+Enter is what submits. Up and Down keep their column, Home and
-End go by row, and with Ctrl to the ends of the text.
-
-### Search
-
-A `SearchBar` slides down under the header (56 points) holding a
-`SearchEntry`: a search icon before the text and a Clear button after it
-while it holds text. The app keeps whether it's open and wires three
-helpers to its keys:
-
-- `search::typed`: the text a key press starts a search with, when the
-  keyboard isn't in a field. Typing over a view opens search.
-- `search::find_closes`: Ctrl+F opens search, and closes it only from
-  inside the field.
-- `search::escape`: Escape empties the field, then says to close.
-
-`SearchDelay` waits for a 150 ms pause in typing before a search runs.
-Emptying the field reports at once.
-
-### Checks and radios
-
-- **`CheckButton`**: a 20-point rounded square, or a circle as a radio
-  (`CheckButton::radio`, with its place in its group from `group`).
-  Unchecked, a plain fill with an edge. Checked, the accent with a white
-  tick (a dash when mixed) or dot. A change fades in place.
-- **`CheckRow`** and **`RadioRow`**: rows whose whole width toggles.
-  `prefix`, `detail` (a line under the title) and `suffix` add to them;
-  `inset` draws one as a pill outside a group's card.
-- **`CheckButton::flat`**: a row whose check is a circle in a colour you
-  give: filled with a tick while it's on, a ring while it's not. For what a
-  sidebar shows or hides that has a colour of its own, such as calendars. Its
-  label ends as far short as you say, for a button over the row's end.
-- **`CheckButton::over_picture`**: a circle with a white ring and a soft
-  shadow, readable on light and dark photos, for selection mode on a
-  file's picture (`size`: 22 on a tile, 18 on a list row).
-
-### Links
-
-**`LinkButton`**: words in the accent, underlined under the pointer, with
-an arrow when it leaves the app. It's the one widget that shows the hand
-pointer. It opens through `App::open_url`, which goes to the desktop's
-OpenURI portal; the toolkit never starts `xdg-open` or a browser itself.
-`on_click` makes an in-app link instead.
-
-### Numbers
-
-An `Adjustment` (value, limits, step, page, decimal places) drives
-`SpinButton`, `SpinRow` and `Scale`.
-
-- A spin button is a pill with minus and plus either side of the number,
-  faded at the limits. A number typed in it is set on Enter or when the
-  keyboard leaves. A typed value that isn't a number turns red; leaving
-  then puts the old value back.
-- A `Scale` is a slider: a fat pill with no knob, the accent filling it as
-  far as its value. A press sets it there and a drag carries on, with a
-  bubble showing the value. `mark` puts ticks and words under it.
-
-### Other inputs
-
-- **`ExpanderRow`**: a row that opens to more rows, which slide open. With
-  `switch`, the rows only apply while it's on.
-- **`ActionRow`** (in `preferences`) keeps its title and what it holds at its
-  end on one line. `stacked` puts the latter under the title, the row's
-  width, for a choice at phone width.
-- **`ColourRow`** (in `preferences`): a colour setting as a row of round
-  swatches. The last swatch is "A colour of your own", which opens hue,
-  saturation and lightness sliders under the row (`custom_open`,
-  `on_custom`). `stacked` puts the swatches under the title, for a narrow
-  card.
-- **`SurfaceView`** (`surface_view`): a live frame from another process,
-  such as a wallpaper engine or a video decoder, shared on the GPU and
-  drawn without copying. `Fit::Fit` shows all of it, with bars where the
-  shapes differ; `Fit::Fill` covers the view and crops.
-- **Circular buttons** (`Button::circular`): a flat circle holding an
-  icon, 34, 36 or 40 points across. Its label is its tooltip.
-
-Choices fill in place: nothing slides between them. Fields, sliders and
-rows take the width they're given, so they work at a phone's width.
-
-## Lists and grids
-
-What shows many things, in `skaera::widgets::collections`. The
-`collections` example has 800 files as a grid, a list and a table, 300
-covers in a page that scrolls as a whole, and drag and drop.
-
-### ScrolledWindow and ScrollBar
-
-- **`ScrolledWindow`**: content scrolling under an overlay `ScrollBar`,
-  with a soft shadow along an edge content has scrolled past (`shadows`
-  turns them off under a `ToolbarView`, which casts its own). It holds
-  children, or a `ListView` or `GridView` that scrolls itself (`list`).
-- Scrolling is the core's: a wheel notch glides in over a few frames, a
-  touchpad moves at once, and lifting the fingers mid-swipe flings the
-  content on (kinetic scrolling). A finger on a touchscreen does the same.
-  A press or a touch stops a fling, and a touch that did taps nothing.
-- `ScrollHandle::glide_by` and `glide_to` scroll smoothly from code;
-  `collections::reveal` brings a stretch into view.
-- Content with nothing the keyboard can move to (a page of text, a
-  picture) can be given a focus handle (`keyboard(&focus)`). The area is
-  then a Tab stop that the arrows, Page Up and Page Down, Space, Home and
-  End scroll.
-- **`ScrollBar`**: 4 points thin while its area scrolls, fading soon after.
-  Under the pointer or dragged it widens to 8 points over a faint track.
-  It takes no room, and doesn't show when everything
-  fits. It can follow anything `Scrolled`, including something scrolled
-  elsewhere that reports its position (Skiff's store web view).
-
-### ListView, GridView and ColumnView
-
-These are *windowed*: only the rows on screen are built, and pictures for
-the rest aren't loaded.
-
-- A view either scrolls itself (`Windowing::Own`, every row the same
-  height, through a `UniformListScrollHandle` the app keeps), or sits in a
-  page that scrolls as a whole (`Windowing::in_page`). In a page its rows
-  are built in chunks near the screen by `LazyRows`, which also windows
-  any long list in a page (Skiff's achievements, friends and chat).
-- Each item is an `Item` the app draws, with a name for screen readers.
-  It can be `selected` (filled grey, in place), `dimmed` (cut) or a
-  `drop_target`.
-- `Item::current` marks one item apart from the selection, such as the
-  wallpaper in use, with a thin accent ring. Say what it means in words
-  too, in the item's `description`.
-- `fill(None)` is for items that draw their own look: a library cover
-  lifts under the pointer (`collections::lift`) and carries no buttons.
-- A `GridLayout` places a grid's items: `fixed`, `spread_gaps` (spare room
-  shared between the gaps, as Skiff's library) or `spread_lanes` (shared
-  between the columns, each item centred, as Aera's files). At a phone's
-  width a grid can go down to one item across.
-- `ColumnView` adds a header (`ColumnViewHeader`): column titles, the
-  sorted one with an arrow. A press sorts by a column, and pressing the
-  sorted one reverses it (`on_sort`; the app does the sorting). Columns are
-  a set width or fill what's left. They don't resize; an app hides the
-  ones a narrow window has no room for.
-- A view in a page that reaches back into the app's own state while it's
-  built (Aera's Recent) goes in an element of its own (`RenderOnce`), drawn
-  after the app's view has finished.
-
-### Selection
-
-`collections::selection` turns presses, keys and rubber bands into a
-`SelectionChange`, which the app applies to a `Selection` (keyed by the
-app's own keys, so it survives sorting) or to its own set.
-
-- `SelectionMode` is none (items only activate: Skiff's library), single,
-  or multiple.
-- In multiple mode, dragging on empty space draws a rubber band that
-  selects what it touches, scrolling the view when held near an edge.
-  Escape cancels it. `band_margin` lets a band start in the padding round
-  the view.
-- A plain press on an item already selected waits for the release, so a
-  drag carries the whole selection.
-- A double click activates, or a single one with `single_click_activate`.
-  Enter activates.
-- `TypeAhead` and `find_typed` go to an item by its first letters.
-- `item_presses(false)` leaves presses to the app's items while the view
-  keeps the keys and the band. `keys(false)` leaves the keys to the app.
-  Either way the view holds the focus, so screen readers hear the item the
-  keyboard is on.
-
-### Drag and drop
-
-`collections::dnd`, built on the core's `on_drag`, `drag_over`, `on_drop`
-and `ExternalPaths`:
-
-- `DragIcon` follows the pointer: the item as a card, up to two more
-  peeking out behind it, a count on its corner, a green "+" while a drop
-  would copy, and what the drop will do under it ("Move to Trips").
-- `drop_highlight` rings what a drop would land in with the accent.
-  `DropTarget` fades it in and out and bounces a target as it takes a drop.
-- `DropZone` makes a whole view a target, with a dashed accent edge.
-- `landing` and `gather` animate the dragged items flying into place.
-- Spring-loaded folders (`collections::spring`): a drag resting on a
-  folder opens it. `spring_fill` draws the countdown;
-  the app times it.
-
-## Calendars
-
-Dates and what happens on them, in `skaera::widgets::calendar`. The
-`calendar` example is a whole calendar window of sample events: its
-sidebar, month, week and agenda, and adding, changing and deleting.
-
-- **`Calendar`**: a month of days to pick one from, and no other month's,
-  with a dot under each that has something on it (`has_events`). `heading(false)` leaves out the
-  month's name and arrows, where the page already has them.
-  `year_arrows` steps the year too and `week_numbers` numbers the weeks,
-  for one in a sidebar beside a `WeekView`, whose days
-  `showing` puts a band behind.
-  `one_week` leaves a strip of one week's days. In a `Pager` of them give
-  `weekday_letters` once, above it, and leave them out of each week
-  (`weekdays(false)`): only the numbers slide. `going` draws the fill and
-  the band part of the way to other days, along with a swipe elsewhere.
-- **`MonthView`**: whole weeks filling the page. Events across days are
-  bars; a timed one is its title in its calendar's colour, and its time where a day is wide
-  enough that the title doesn't pay for it. A full day says how many more
-  it has. At a phone's width events are their titles alone: let a tap open
-  the day (`open_days`). `scrolling` makes it one of a run of months with
-  no end, gone through by a swipe or the wheel: each is a block with its
-  name over its first day, and a flick stops at the start of one.
-- **`WeekView`**: a column of hours for each day, an event as long as it
-  lasts, events across whole days as bars over the columns, and a line
-  across today in red at the time now. An event that starts during another
-  is set in over it, clear of its title; ones starting together share the
-  width.
-  `days` shows fewer than seven. On a phone show two, under a
-  `Calendar` of `one_week` to choose them from. With `scrolling` the days
-  go on without end under a swipe, by the day where few are shown and
-  otherwise by the week, while the hours stay where they are.
-  `WeekView::scroll_to` starts the day at a sensible hour.
-
-In all three red is today and nothing else, and a fill is the day chosen:
-today chosen is a red fill. The accent is only the keyboard's ring.
-
-`on_activate` says what was opened and where it's drawn (`CalendarOpened`),
-so a `Popover` about it can open beside it. A week's `on_create` says which
-empty half hour was clicked (`CalendarSlot`); draw the event being added
-there with `adding`, in the colour of the calendar it's going in. Only the pointer can click an empty time; for the
-keyboard, start one from Enter on a day (`on_activate`).
-
-Times are written by twenty-four hours, or by twelve with
-`clock(CalendarClock::Twelve)`; `CalendarClock::words` writes the app's own
-beside them the same way.
-
-The app keeps the events (`CalendarEvent`, in the time zone being shown,
-repeats worked out) and a `CalendarCursor`: the day, and the event on it,
-that the keyboard is on.
-
-A title too long for its event fades out (`text_fade`) rather than ending in
-"…", which in a narrow day costs a letter or two.
-
-Each calendar has a `CalendarColour`: one of Skaera's accents (`Accent`),
-which follows light and dark, or any other (`Custom`), drawn as it is, or
-only as much lighter or darker as it takes to be seen against the page.
-Give calendars the app makes an accent. A `ColourRow` with the accents
-(`style::ACCENT_NAMES`) as swatches chooses one, and `CalendarColour::of`
-reads the choice. Screen readers hear the calendar's name with each event;
-say it in words too where an event is opened or listed, as colours can be
-hard to tell apart.
+Screen readers: the description of its button.
 
 ## Dialogs
 
-What asks, and what shows over the window, in `skaera::widgets::dialog`.
-The `dialogs` example has a form, a destructive alert, a file conflict and
-the shortcuts dialog, and narrows to a phone's width.
+The `dialogs` and `about` examples show these. In a window up to 412 points wide
+they become sheets, which rise from the foot and close with a swipe down.
 
-- **`Dialog`**: a card over the window, which is dimmed by a `Scrim`.
-  Given a `title` it has a header bar of its own: the title in the middle, and either a form's Cancel (`cancel`) at
-  the start and its action (`action`) at the end, a close button
-  (`close_button`), or what the app puts there (`header_start`,
-  `header_end`). The action stays faded until `action_enabled`, with a
-  spinner while `action_busy`. The header moves the window.
-  `content_width` and `content_height` set its size (420 points wide by
-  default), never more than the window has room for. Without a
-  `content_height` it's as tall as its content, which scrolls under the
-  header when that's taller than the window.
-- **Bottom sheets**: at a phone's width (`Layout::Phone`) a dialog becomes
-  a sheet across the window, rising from its foot with a handle on top.
-  `sheet(bool)` overrides this. A swipe down pulls it with the fingers and
-  closes it (`on_close`), once what's in it has nothing left to scroll up;
-  let go of early, it comes back.
-- **`AlertDialog`**: asks a question. An optional icon, a heading and what
-  it means, then the answers sharing the width along its foot (stacked on
-  a phone). It can also compare two files side by side (`compare`, each a
-  `ComparedFile`), offer a tick box (`choice`), or hold anything of the
-  app's (`extra_child`). Each answer has a `ResponseAppearance`: default,
-  suggested (the accent) or destructive (tinted red, never a solid red
-  button). An alert with a destructive answer opens with the keyboard on
-  the safe answer (`close_response`), so Enter can't do something that
-  can't be undone.
-- **`ShortcutsDialog`**: the app's keyboard shortcuts, from
-  `ShortcutsSection`s of `ShortcutsItem`s the app fills from its own
-  bindings. Keys show as `ShortcutLabel` key caps; a lower-case word
-  ("Ctrl+click", "start typing") shows as words. A search field filters
-  every section. Apps open it from their main menu and with Ctrl+?.
-- **`PreferencesDialog`**: settings pages, listed down the side, or as
-  tabs along the foot when it's a sheet. Each page is a `PreferencesPage`
-  of `PreferencesGroup`s of rows.
-- **`AboutDialog`**: the app's icon, name, tagline and version, over rows
-  for What's new, System details (with Copy, and Report a problem where
-  there's an address: `report_problems_at`) and Credits. A page slides in
-  whole, its title and close button with it. Swiping right takes it back with the fingers,
-  and left brings back the page just left.
+Keys: Tab moves through a dialog's controls and stays inside it. Escape, Cancel,
+Close and a press outside all call `on_close`. The close button is for the
+pointer, so Tab doesn't stop on it.
 
-Dialogs follow the same surface rule as menus: solid, and frosted only
-when drawn with a palette from `Style::over_blur`. There's no per-dialog
-switch. `dialog::content_palette` is the palette for what an app puts in
-one.
+### Dialog
 
-**Window moves.** A drag that starts on a control in a header moves the
-window, and nothing is clicked when the button is let go
-(`Window::start_window_move` marks the press as used). Apps keep no drag
-state of their own.
+```rust
+Dialog::new("rename")
+    .title("Rename file")
+    .cancel("Cancel")
+    .action("rename", "Rename", ResponseAppearance::Suggested)
+    .action_enabled(name_is_free)
+    .on_action(rename)
+    .on_close(close)
+    .child(Entry::new("name", self.name.clone()).build(&style, cx))
+```
 
-With reduced motion a dialog comes and goes at once.
+- A form has `cancel` and `action`. Other dialogs have `close_button(true)`.
+  `header_start` and `header_end` add more to the header.
+- `action_busy` shows a spinner while the action runs.
+- `content_width` and `content_height` set its size. It is 420 points wide by
+  default, and as tall as its content.
+- `flush` lets content run to the dialog's edges.
+- `initial_focus` says where the keyboard starts.
+- `phase` fades it out. Keep what it showed in a `motion::Presence`.
+- `dialog::content_palette` is the palette for what you put in it.
+
+Keys: Enter calls `on_enter`, or the action if that isn't set.
+
+Screen readers: a dialog, named by its title.
+
+### AlertDialog
+
+A question, with its answers along the foot.
+
+```rust
+AlertDialog::new("confirm", "Uninstall Celeste?")
+    .body("Its saves stay.")
+    .response("cancel", "Cancel", ResponseAppearance::Default)
+    .response("uninstall", "Uninstall", ResponseAppearance::Destructive)
+    .on_response(answer)
+    .on_close(close)
+```
+
+- `choice` adds a tick box, and `extra_child` anything else.
+- `compare` shows two files side by side, each a `ComparedFile`.
+- If an answer is `Destructive`, the keyboard starts on the safe one
+  (`close_response`).
+
+Keys: Enter gives the `default_response`, and the arrows move between answers.
+
+Screen readers: an alert, with its heading and body.
+
+### ShortcutsDialog
+
+The app's keyboard shortcuts, as `ShortcutsSection`s of `ShortcutsItem`s, with a
+search field. `ShortcutsItem::or` adds a second way to do the same thing.
+
+Keys: typing filters the list. Escape empties the search, then closes the
+dialog.
+
+Screen readers: a dialog with a list for each section.
+
+### AboutDialog
+
+The app's icon, name and version, with pages for What's new, System details and
+Credits.
+
+```rust
+AboutDialog::new("about")
+    .icon("app.svg")
+    .name("Aera")
+    .version(env!("CARGO_PKG_VERSION"))
+    .tagline("A file browser for Linux")
+    .release_notes(about::recent_changes(include_str!("../CHANGELOG.md"), 8, 1))
+    .system_details(about::system_details("Aera 1.0", window, cx))
+    .credits(credits)
+    .on_close(close)
+```
+
+- `recent_changes` reads the changelog. Here it takes the first line under each
+  of the newest 8 headings.
+- `developer` and `legal` add who made the app and its licence to Credits.
+- `report_problems_at` adds a Report a problem button.
+
+Keys: Alt+Left, the mouse's back button and a swipe right go back.
+
+Screen readers: a dialog named "About" and the app's name.
+
+### Scrim
+
+The dimmed layer behind a dialog. Dialogs draw their own, so it is only for a
+surface you lay out yourself.
+
+Screen readers: nothing.
+
+## Lists and grids
+
+The `collections` example shows these.
+
+### ListView, GridView and ColumnView
+
+A list, a grid and a table for any number of items. Only the rows on screen are
+built.
+
+```rust
+ListView::new("files", &self.scroll, count, 44., item)
+    .label("Files")
+    .mode(SelectionMode::Multiple)
+    .cursor(cursor)
+    .has_selection(!self.selection.is_empty())
+    .focus(&self.focus)
+    .names(names)
+    .on_select(on_select)
+    .on_activate(open)
+    .build(&style, window, cx)
+```
+
+The function `item` returns an `Item` for each index: what to draw, and its name
+for screen readers.
+
+- An item can be `selected`, `dimmed` or a `drop_target`. `current` marks the
+  one in use, apart from the selection. Say what that means in its
+  `description`.
+- `mode` is `None`, `Single` or `Multiple`. With `Multiple`, dragging over empty
+  space draws a box that selects what it touches.
+- `on_select` gives a `SelectionChange`. Apply it to a `Selection`, or to a set
+  of the app's own.
+- A double click opens an item. `single_click_activate` makes it a single one.
+- `fill(None)` is for items with a look of their own, such as a cover that rises
+  under the pointer (`collections::lift`).
+- `item_presses(false)` leaves clicks to the app's items, and `keys(false)`
+  leaves the keys to the app.
+- To put a view in a page that scrolls as a whole, pass `Windowing::in_page` in
+  place of its scroll handle.
+
+A grid's `GridLayout` places its items:
+
+| Layout | What it does |
+| --- | --- |
+| `fixed` | A set number of columns |
+| `spread_gaps` | As many columns as fit, with spare room between the items |
+| `spread_lanes` | As many columns as fit, with each item centred in its column |
+
+A table has `Column`s, each a set `width` or filling what is left. Its rows are
+made with `Item::row`. `on_sort` runs when a title is pressed, and the app does
+the sorting. `ColumnViewHeader` is the row of titles alone. Columns can't be
+resized.
+
+Keys:
+
+| Key | What it does |
+| --- | --- |
+| Arrows, Home, End, Page Up, Page Down | Move and select |
+| Shift with those | Extend the selection |
+| Ctrl with those | Move without selecting |
+| Ctrl+Space | Select or deselect one item |
+| Ctrl+A | Select everything |
+| Escape | Clear the selection |
+| Enter | Open |
+| Letters | Go to an item by its name |
+
+Screen readers: a list, grid or table, with each item's place and whether it is
+selected. A sorted column says which way.
+
+### ScrolledWindow and ScrollBar
+
+An area that scrolls, with a thin bar that takes no room.
+
+```rust
+ScrolledWindow::new("area", &self.scroll, &self.bar)
+    .child(content)
+    .build(&style)
+```
+
+- `list` holds a `ListView` or `GridView` that scrolls itself.
+- `shadows(false, false)` turns its edge shadows off, for use in a
+  `ToolbarView`.
+- `keyboard(&focus)` lets the keyboard scroll content that has no controls, such
+  as a page of text.
+- `ScrollHandle::glide_by` and `glide_to` scroll smoothly from code.
+  `collections::reveal` brings something into view.
+
+Keys: with `keyboard`, the arrows, Page Up, Page Down, Space, Home and End
+scroll.
+
+Screen readers: only its content.
+
+### LazyRows
+
+Builds only the visible rows of a long list inside a page that scrolls as a
+whole. The rows may differ in height. A `LazyLayout` gives a guess at their
+height, and whether the list opens at its start or its end.
+
+Keys and screen readers: those of its rows.
+
+### Drag and drop
+
+Elements take part with `on_drag`, `drag_over` and `on_drop`. Files from other
+apps arrive as `ExternalPaths`. These draw what a drag looks like:
+
+| Piece | What it draws |
+| --- | --- |
+| `DragIcon` | The items under the pointer, how many there are, and what a drop will do |
+| `drop_highlight` | An accent ring round what a drop would go into |
+| `DropTarget` | The timing of that ring, and a bounce when the drop lands |
+| `DropZone` | A dashed edge round a whole view |
+| `spring_fill` | The countdown before a folder opens under a resting drag |
+
+Keys: none. Give the keyboard another way, such as cut and paste.
+
+Screen readers: nothing.
+
+## Calendars
+
+The `calendar` example is a whole calendar window.
+
+The app keeps the events and the day the keyboard is on, and gives them to the
+widget each time it is drawn. In `MonthView` and `WeekView`, a `CalendarCursor`
+holds that day and the event chosen on it.
+
+- A `CalendarEvent` has a title, a time (`EventTime`), a `calendar` name and
+  colour, and perhaps a `place`. `tentative` gives it a dashed outline.
+- Give times in the time zone being shown, with repeating events already worked
+  out.
+- A `CalendarColour` is one of Skaera's accents or any other colour. A
+  [`ColourRow`](#colourrow) can choose one, and `CalendarColour::of` reads the
+  choice.
+- `CalendarClock` writes times in 24 or 12 hours. Its `words` writes them the
+  same way elsewhere in the app.
+- `on_activate` gives a `CalendarOpened`, which says what was opened and where
+  it is drawn, so that a `Popover` can open beside it.
+
+### Calendar
+
+A month of days to choose one from.
+
+- `has_events` puts a dot under a day.
+- `heading(false)` leaves out the month's name and arrows. `year_arrows` adds
+  arrows for the year, and `week_numbers` a number for each week.
+- `showing` puts a band behind the days that a `WeekView` beside it shows.
+- `one_week` shows one week as a strip. In a `Pager` of weeks, put
+  `weekday_letters` once above it and use `weekdays(false)` on each. `going`
+  moves the fill along with a swipe elsewhere.
+
+Keys: the arrows move by day and week, Home and End to the ends of the week,
+Page Up and Page Down by month, or by year with Shift.
+
+Screen readers: a grid named by its month. Each day says its date, and whether
+it is today or has events.
+
+### MonthView
+
+A month of events, a week to a row. A full day says how many more it has.
+
+- `open_days` makes a click open the day, for a narrow window.
+- `scrolling` makes the months go on without end.
+- `MonthView::range` gives the first and last days to load events for.
+
+Keys: as `Calendar`. Enter goes into a day's events, where Up and Down move,
+Enter opens one and Escape comes back out.
+
+Screen readers: a grid as `Calendar`'s. Each day says how many events it has,
+and each event its title, time, calendar and place.
+
+### WeekView
+
+Up to seven days side by side, with events placed by the hour and a red line at
+the time now.
+
+- `days` sets how many to show.
+- `scrolling` makes the days go on without end.
+- `WeekView::scroll_to` opens the day at a sensible hour.
+- `on_create` says which empty half hour was clicked, as a `CalendarSlot`. Draw
+  the new event there with `adding`. The keyboard can't click an empty time, so
+  give it a button or Enter on a day.
+
+Keys: Up and Down move through a day's events, Left and Right to the next day,
+Home and End to a day's first and last, Page Up and Page Down by week. Enter
+opens an event or a day.
+
+Screen readers: a list for each day. Each event also says how many others it
+overlaps.
+
+## Feedback
+
+The `feedback` example shows most of these, `dialogs` shows toasts, and
+`controls` the spinner and progress bar. Unless an entry says otherwise, they
+take no keyboard focus.
+
+### Toast
+
+A short message at the window's foot. Keep a `Toasts` in the app, and draw a
+`ToastOverlay` last in the window.
+
+```rust
+let toasts = cx.new(|_| Toasts::new(Duration::from_secs(6)));
+toasts.update(cx, |toasts, cx| {
+    toasts.push(Toast::new("Moved 3 items to Trash").action("undo", "Undo"), cx)
+});
+```
+
+- `failed` marks a failure, which stays until it is closed. `succeeded` adds a
+  tick.
+- `detail`, `icon`, `picture` and `progress` add more to it.
+- `ToastOverlay::on_action` runs when a button is pressed.
+- `ToastOverlay::live` shows work under way, drawn from the app's own state.
+- A new toast replaces the one showing. The time stops while the pointer is on
+  it.
+
+Keys: its buttons can be reached.
+
+Screen readers: the message as it appears, at once for a failure.
+
+### Banner
+
+News about a page that stays until it is dealt with, under the header.
+
+```rust
+Banner::new("offline", "Steam is offline")
+    .kind(BannerKind::Warning)
+    .revealed(self.offline)
+    .button("Retry", retry)
+    .on_dismiss(dismiss)
+```
+
+- Kinds are `Info`, `Warning` and `Error`.
+- Draw it in every frame, so that `revealed` can open and close it smoothly.
+- `narrow` puts its buttons under the words.
+
+Keys: its buttons can be reached.
+
+Screen readers: the news as it appears, at once for an error.
+
+### StatusPage
+
+Fills an empty view with an icon, a title and a `description` of what to do
+next. Add buttons with `child`. `compact` is for part of a page, and `narrow`
+for a phone's width.
+
+Screen readers: a group, with its title as a heading.
+
+### ItemStatus
+
+Gives the full name of the selected or focused item, in a pill at the foot of a
+page of many things. Draw it in every frame, last in the page.
+
+- `about` is the name, and `detail` a fact such as a size.
+- `detail_coming` says the fact is still being found. The pill waits for it
+  rather than change size twice.
+- `clear_of` is where the item is, so the pill never covers it.
+
+It grows out of the page's corner, and glides to the length of each new name.
+
+Screen readers: nothing, as the item says the same.
+
+### Spinner
+
+Work whose length isn't known. `decorative` is for one inside a control that
+already says it is busy.
+
+Screen readers: busy, called "Loading" or its `label`.
+
+### ProgressBar
+
+A thin bar for how far work has got. `glide` moves smoothly to each new value.
+
+Screen readers: a progress indicator from 0 to 100, if it is given an `id`.
+
+### ProgressRow
+
+A row for work under way, such as a download: a title, a `detail`, a bar and
+buttons.
+
+- `state` is `Running`, `Paused`, `Indeterminate`, `Failed`, `Done` or
+  `Waiting`.
+- `icon_action` adds an icon button, `prefix` a picture, and `suffix` anything
+  else.
+- `on_activate` makes the row a button.
+- `narrow` puts the detail under the title.
+
+Keys: its buttons can be reached.
+
+Screen readers: a list item, or a button with `on_activate`, and how far the
+work has got.
+
+### LevelBar
+
+How full something is, in parts. Each `LevelSegment` has a share and a
+`LevelTone`, such as a drive's used space and a new game's.
+
+Screen readers: a meter, with each part in words, such as "Used 62%, Celeste
+8%".
+
+### StatusIndicator
+
+A coloured dot before words, such as "Online". `presence` or `colour` sets the
+dot. `status_dot` is the dot alone.
+
+Screen readers: its words.
+
+### Avatar
+
+A person's picture in a circle, or their initials until it loads.
+
+- `presence` adds a dot for online, away, busy or in a game, and dims someone
+  offline.
+- `colour_key` keeps the colour behind the initials the same when a name
+  changes.
+- `decorative` is for a row that already names the person.
+
+Screen readers: the person's name and presence.
+
+### Badge and Tag
+
+A `Badge` is a count in a grey pill, up to "99+". Use `on_fill` on a chosen
+item.
+
+A `Tag` is a word or two in a tinted pill. `TagTone` is neutral, accent,
+success, warning or error. `Tag::sale` is for a discount and `Tag::file_type`
+for a file's type. `over_picture` can be read over a photo.
+
+Screen readers: the count or words, if given an `id`. `label` says it another
+way.
+
+## Pictures
+
+### img
+
+Draws a picture from a file or from the app's assets. It decodes the picture at
+the size shown, away from the main thread, and files in a sandbox. HDR pictures
+show in HDR on an HDR display. See [images](images.md) and [HDR](hdr.md).
+
+`img` is part of Skaera's core, so its path is `skaera::img`.
+
+### SurfaceView
+
+Live frames from another program, such as a video decoder, drawn without copying
+them.
+
+- `frame` is the newest frame.
+- `Fit::Fit` shows all of it, and `Fit::Fill` covers the view and crops.
+- `rounded` sets its corners, and `backdrop` the colour round it.
+
+Keys: none.
+
+Screen readers: a picture, named by its label.
+
+### icon
+
+`icon("open-menu", 16.)` draws an icon by name in the colour of the text round
+it. The names are the files in `crates/skaera-widgets/assets/icons`.
+
+Screen readers: nothing, so the control it is in needs a label.
+
+## The focus ring
+
+Each window keeps one `focus::Ring`, which shows where the keyboard is.
+
+1. Call `ring.begin()` at the start of `render`.
+2. Give the ring to each control, in one of the ways below.
+3. Add `ring.overlay(keyboard, cx.animations_enabled())` as the window's last
+   child. For `keyboard`, pass `window.focus_visible()`, which is true while the
+   keyboard is in use.
+
+| Way | For |
+| --- | --- |
+| `.focus_ring(&ring)` | Widgets that have this option |
+| `ring.control(element, id, radius, cx)` | A button or row that `build` returned |
+| `build_with` | Widgets with several parts, such as `ToggleGroup` and `Sidebar` |
+| `ring.follow_focus(true)` | A window whose controls don't take the ring themselves |
+
+A controller can turn the ring on with `Window::set_focus_visible`, and move the
+focus with `Window::focus_toward`.
 
 ## Motion
 
-`skaera::widgets::motion` holds everything that moves.
-[hig.md](hig.md#motion) lists the durations.
+Widgets animate themselves. For an app's own content, use `widgets::motion`. The
+[design guidelines](hig.md#motion) list the timings.
 
-- **Eases** use one curve, `ease_out`, over shared durations (`QUICK`,
-  `MOVE`, `PAGE`, `ENTER`, `EXIT` and others).
-- **Springs** answer a press: `bounce` for a switch's knob (`SwitchSpring`),
-  `snap` for a dialog, sheet or popover opening. `Glide` slides something
-  large, such as a sidebar, and doesn't go past its place.
-- `Fade`, `ColourFade` and `Track` carry a value, a colour or a presence
-  from one state to another. `Presence` and `Phase` time something coming
-  and going.
-- `appear(id, key, child)` fades a child in, rising for a page or tab
-  (`rise`), the first time it's drawn and whenever `key` changes.
-  `changes_only` skips the first drawing, for a tab inside a page that
-  comes in with the page.
-- `arrive(id, ready, child)` fades in content that loads, over `LOAD`
-  (240 ms), once `ready` turns true. Content ready from the start just
-  shows.
-- `reveal(id, shown, child)` eases a child in, rising from its foot, while
-  `shown`, and out while not: a tile's name under the pointer. Draw it
-  every frame. It moves in paint only, so the layout holds.
-- `animate(cx)` says whether the desktop's animations are on. With them
-  off, all motion happens at once.
-- All motion reads time from `now` and asks for frames with `next_frame`,
-  only while something moves. Anything an app animates itself should do
-  the same.
+| Call | What it does |
+| --- | --- |
+| `appear(id, key, child)` | Fades something in at first and whenever `key` changes. `rise` lifts it too |
+| `arrive(id, ready, child)` | Fades in content once it has loaded |
+| `reveal(id, shown, child)` | Eases something in and out, such as a name under the pointer |
+| `Presence`, `Phase` | Keep a closed dialog until it has faded out |
+| `Fade`, `ColourFade` | Ease a number or a colour |
+| `Glide` | Slides something large |
 
-## Keyboard and focus
-
-### Tab, arrows and Escape
-
-The core moves the focus; widgets add their own keys on top.
-
-- **Tab and Shift+Tab** move between *focus sections*: parts of the window
-  such as the sidebar, the header bar, the page and a bottom bar. A
-  section is entered where the focus last was, or at its stop nearest the
-  top left. Mark a section with `.focus_section()`; `ToolbarView` marks its
-  bars and content for you.
-- **The arrow keys** move to the nearest control in that direction on
-  screen (`Window::focus_toward`). Up and Down keep to the column they
-  started in and to the pane they're in, so they never jump from a page
-  into the sidebar. Left and Right go anywhere. An arrow a widget doesn't
-  use falls through to this, so the same moves will serve a controller's
-  d-pad.
-- Widgets with arrows of their own (toggle groups, view switchers, radio
-  groups, the sidebar, preference tabs) move inside themselves, and past
-  their first or last item the arrow goes on to whatever is beside them.
-  Lists and grids move their cursor. Menus go round from the last item to
-  the first.
-- **Escape** goes back, closes what's open, or first empties a field or
-  clears a list's selection.
-- If the focused element goes away (a button that removed itself, a closed
-  page's field), keys go to the nearest element still drawn round where it
-  was, so window shortcuts keep working.
-
-### The focus ring
-
-Each window has one `focus::Ring`, drawn last, over everything. It's a
-2-point accent line just outside its item, following the item's own
-corners, and the item shows its hover state while the keyboard is on it. A
-ring never slides: the new one fades in at its item while the old one
-fades out.
-
-Widgets take the ring from the app in one of three ways:
-
-- round what `build` returns: `ring.control(element, id, radius, cx)`;
-- through `build_with` (`ToggleGroup`, `ButtonRow`, `Sidebar`, the view
-  switchers, `PathBar`) or a `wrap` (`PreferencesDialog::build_body_with`,
-  `AboutDialog::build_body_with`);
-- `focus_ring(&ring)`, for widgets that draw their own controls
-  (`Dialog`, `AlertDialog`, `ShortcutsDialog`, `ToastOverlay`,
-  `HeaderBar`, `PreferencesDialog`, `AboutDialog`, the split and
-  navigation views).
-
-A window whose controls are plain Tab stops can instead have the ring
-follow whatever has the focus: `ring.follow_focus(true)`.
-
-Draw the ring last with `ring.overlay(keyboard, animations)`. `keyboard`
-says whether the keyboard is in use: the examples set it on a key press
-and clear it on a pointer press. The core tracks the same thing as
-`Window::focus_visible` (on with any key, off with a pointer press), and a
-controller's input can turn it on with `Window::set_focus_visible`.
-`focus::keyboard_on` tells a control whether the keyboard is on it, so it
-can show its hover state. The `controls` example wires all of this up.
-
-### The pointer
-
-The pointer stays an arrow over buttons, rows, sliders and checks.
-Only links (`LinkButton`) show the hand. Text fields show
-the text beam, and the window's edge the resize arrows.
+For anything else, check `motion::animate(cx)`, read the time from
+`motion::now`, and call `motion::next_frame` only while something is moving.
 
 ## The desktop's settings
 
-`widgets::init` reads the desktop's settings before the first window, in
-one call to the Settings portal that waits at most 250 ms (`Desktop::read`;
-`Desktop::request` starts the read early on a thread of its own). After
-that, `desktop::follow` keeps to them as they change.
+`init` applies these, and the widgets follow them as they change.
 
-- **Dark or light style**: per window, through `Style::follow_window`.
-- **Accent colour** (`org.freedesktop.appearance accent-color`): mapped to
-  the nearest of Skaera's nine muted accents ([hig.md](hig.md#the-accent)).
-- **Reduced motion** (`org.gnome.desktop.interface enable-animations`
-  off): every widget's motion happens at once, and spinners stand still.
-- **Large Text** (`org.gnome.desktop.interface text-scaling-factor`): the
-  widgets' text scales by it. Size text with `text::BODY.px()` and
-  `.line_px()`, not the bare numbers, so it scales too.
-- **High Contrast** (the portal's `contrast`, or GNOME's
-  `org.gnome.desktop.a11y.interface high-contrast`): the palette becomes
-  its high-contrast version (`Style::with_high_contrast`). Secondary text
-  is nearly as strong as text (7:1 or more), lines are 3:1 or more, chosen
-  fills are stronger, controls on a fill get an outline, and nothing is
-  see-through.
-- **Window buttons and double click**
-  (`org.gnome.desktop.wm.preferences button-layout` and
-  `action-double-click-titlebar`): which window buttons show, on which
-  side, and what a double click on a header does.
+| Setting | What it changes |
+| --- | --- |
+| Light or dark style | The palette, in windows that call `Style::follow_window` |
+| Accent colour | The nearest of [Skaera's ten accents](hig.md#the-accent) |
+| Animations off | Everything moves at once, and spinners stand still |
+| Large text | Text sized with `text::BODY.px()` and `.line_px()` |
+| High contrast | A palette with stronger text, lines and outlines |
+| Window buttons | Which ones show, and on which side |
+| Double click on a header | What it does |
 
-`Application::inaccessible()` turns the accessibility tree off, for
-testing without it.
-
-## Screen readers and keys
-
-What each widget gives screen readers, and the keys it takes. A *Tab stop*
-is something the keyboard focus can rest on.
-
-### Buttons and choices
-
-| Widget | Screen readers hear | Keys |
-| --- | --- | --- |
-| `Button` | A button named by its label (an icon button by its `label`). With `chosen`, a toggle button, pressed or not. With `popup`, that it opens a menu or dialog, and whether that's open. Busy while its spinner turns. With `progress`, how far its work has got (0 to 100). | A Tab stop unless disabled, `spoken_for` or `tab_stop(false)`. Enter and Space press it. |
-| `Switch` | A switch named by its `label`, on or off. Without `on_toggle` it's drawn for a row that speaks for it. | A Tab stop with `on_toggle`. Enter and Space turn it over. |
-| `ToggleGroup`, `Toggle` | A radio group named by its `label`, of radio buttons, each saying whether it's active and its place in the group. | Each toggle is a Tab stop. With `on_activate`, Left and Right move to the next toggle and make it active; past either end, and with Up and Down, the arrow goes on to what's beside the group. Home and End go to the first and last. Enter and Space activate the focused one. |
-| `CheckButton` | A check box (or radio button, with `radio`) named by its label: checked, unchecked or mixed; a radio with its place in its group. | A Tab stop (a disabled radio in a group stays one). Space and Enter toggle a check or choose a radio. On a radio, the arrows move along its group; past either end they go on to what's beside it. |
-| `CheckRow`, `RadioRow` | A check box or radio button named by its title, its subtitle as its description. | The row is a Tab stop. Space and Enter toggle or choose it. On a radio row, the arrows move along its group, as on `CheckButton`. |
-| `LinkButton` | A link named by its words, its address as its value. | A Tab stop. Enter and Space open it. |
-| `MenuButton` | A button that opens a menu (or a dialog, for a popover), and whether it's open. | A Tab stop. Enter and Space open it, its first item (in a radio menu, the chosen one) taking the focus. Escape closes it and gives the focus back. |
-| `SplitButton` | Two buttons: the action, named by its label, and the arrow, named by `menu_label`, that opens a menu. | Each half is a Tab stop that Enter and Space press. |
-| `window::round_button`, `window_button`, `close_button` | A button named for what it does (Minimize, Maximize or Restore, Close). | A Tab stop. Enter and Space press it. |
-
-### Text and numbers
-
-| Widget | Screen readers hear | Keys |
-| --- | --- | --- |
-| `TextInput` | A text field (a password field when `secret`) named by its `label`, or its placeholder. Its text, caret and selection, so a screen reader can follow the caret and read by character and word. Screen readers can set its text and move its caret. | Moving and selecting by character and word, Home and End, deleting by word, the clipboard, undo and redo. Enter and Escape are reported as events. With `lines`, Up and Down go by row, Enter starts a line and Ctrl+Enter is reported. |
-| `Entry` | A text field named by its `label` (or placeholder), its error as its description, invalid while it has one. | A Tab stop unless disabled, with `TextInput`'s keys. A press anywhere on the pill focuses it. |
-| `PasswordEntry` | A password field (dots, even while shown), "Caps Lock is on" as its description while it warns. The eye is a toggle button, "Show password". | As `Entry`. The eye isn't a Tab stop. |
-| `SearchEntry`, `SearchBar` | A search field named by its placeholder, its status ("2 games") as its description, and a "Clear search" button while it holds text. | The field is a Tab stop. Ctrl+F, typing and Escape work as in [Search](#search). After emptying, Ctrl+Z brings the text back. |
-| `SpinButton`, `SpinRow` | A spin button with its number, limits, step and page, and the number in words ("20 MB/s") as its value. Its minus and plus are buttons, "Decrease" and "Increase". | The pill is a Tab stop. Up and Down step, Page Up and Page Down jump a page, Home and End go to the limits. Typing digits enters a number; Enter, Tab or leaving sets it; Escape leaves it. The wheel steps it once it has the focus. |
-| `Scale` | A slider with its number, limits, step and page, the number in words ("62%") as its value. | A Tab stop. Left and Down step down, Right and Up step up, Page Up and Page Down jump a page, Home and End go to the limits. |
-
-### Rows and settings
-
-| Widget | Screen readers hear | Keys |
-| --- | --- | --- |
-| `PreferencesGroup` | A list named by its heading, which is a level 2 heading too. | None of its own. |
-| `PreferencesPage` | Its groups. | Its groups'. |
-| `ActionRow` | Named by its title, its subtitle as its description. With `on_click` a button, otherwise a list item. Selected when it is. | With `on_click`, a Tab stop that Enter and Space press. |
-| `SwitchRow` | A switch named by its title, on or off. | A Tab stop with `on_toggle`. Enter and Space turn it over. |
-| `ComboRow` | A combo box named by its title, its value what's chosen, and whether its menu is open. | A Tab stop with `on_open`. Enter and Space open the menu. |
-| `EntryRow`, `PasswordEntryRow` | A group named by its title round its field, which is named so too, its error (or the Caps Lock warning) as its description. | The field is a Tab stop, with `TextInput`'s keys. |
-| `ButtonRow` | A list item named by its title. Its button says which row it's on. | The button's. |
-| `ExpanderRow` | Its header is a button saying whether it's expanded; its switch is a switch. Its rows while open. | The header and the switch are Tab stops. Enter and Space open and close it, or turn the switch over. |
-| `ColourRow` | A radio group named by its title, of radio buttons named by each colour, the last "A colour of your own". The sliders, open, are sliders. | Each swatch is a Tab stop. Enter and Space choose it. |
-| `ProgressRow` | A list item (a button with `on_activate`) holding a progress indicator: how far (0 to 100), "Paused" or "Failed". | With `on_activate`, a Tab stop. Its icon actions are Tab stops with tooltips. |
-| `Footnote` | Its link is the app's element. | The link's. |
-
-### Window and navigation
-
-| Widget | Screen readers hear | Keys |
-| --- | --- | --- |
-| `HeaderBar` | A title bar holding its content and the window buttons. | The window buttons are Tab stops. A drag anywhere on it moves the window, a double click does what the desktop is set to do, and a right click shows the window menu. |
-| `ToolbarView` | Its bars and content, top to bottom. | Its bars and content are each a focus section. |
-| `NavigationView`, `NavigationPage` | The page's title as a level 1 heading, and Back as a button. | Back is a Tab stop. Alt+Left, the mouse's back button and Escape go back (Escape with `pop_on_escape`, and not while a text field has the focus). Alt+Right and the forward button go forward where the app has `on_forward`. |
-| `NavigationSplitView` | The sidebar's page, then the content's. Collapsed, the page shown, with a Back button. | Collapsed, as `NavigationView`: going back returns to the sidebar. |
-| `OverlaySplitView` | As `NavigationSplitView`. | Collapsed, going back hides the sidebar. |
-| `ViewSwitcher`, `ViewSwitcherBar`, `InlineViewSwitcher` | A tab list of tabs, each saying whether it's shown, its place, and its count as its description. | Each tab is a Tab stop. With `on_activate`, Left and Right move to the next tab and show it (skipping disabled ones); past either end they go on to what's beside the tabs. Home and End go to the first and last. Enter and Space show the focused tab. |
-| `Sidebar` | A navigation landmark; a list per section, its heading a level 2 heading; each row a list item saying whether it's selected and its place. | Each row is a Tab stop that Enter and Space choose. Up and Down move between the rows of a section, Home and End to its first and last; past either end the arrow goes on. |
-| `Pager` | Only the current page is heard. | None of its own: the page's buttons and keys. |
-| `PathBar`, `PathSegment` | A navigation landmark ("Location") of buttons, one per folder; the folder shown says it's current. | Each folder is a Tab stop. Ctrl+L (`path_bar::bind_keys`) asks for the location field. |
-| `ActionBar` | A toolbar named by its `label`, holding its buttons. | Its buttons are Tab stops. |
-| `Clamp` | Only its content. | None. |
-
-### Menus, popovers and dialogs
-
-| Widget | Screen readers hear | Keys |
-| --- | --- | --- |
-| `PopoverMenu`, `Menu`, `MenuItem` | A menu of menu items: check and radio items as such, each with its place, its shortcut ("Ctrl+N"), its detail or subtitle as its description, and whether it opens a submenu. A submenu's Back row is named "Back". | Up and Down move, going round from end to end and skipping disabled items. Home and End, and typing an item's first letters, jump. Enter and Space choose. Right opens a submenu and Left goes back. Escape and Tab close it. |
-| `Popover` | A dialog named by its `label`, holding what the app puts in it. | It takes the focus as it opens. Tab goes round its controls and the arrows move between them. Escape closes it and gives the focus back. |
-| `ContextMenuArea` | Nothing of its own. | The Menu key or Ctrl+M asks for its menu, which opens with its first item focused. |
-| `Tooltip` | A tooltip named by its words and shortcut ("Search, Ctrl+F"); its widget is described by it while it shows. | It shows when its widget takes the keyboard focus. Escape hides it, then goes on to do what Escape does there. |
-| `HoverStatus` | Nothing: what it's about says the same for itself. | None. |
-| `ShortcutLabel` | With an id, a label named by its keys ("Ctrl+Shift+N"). | None. |
-| `Dialog` | A modal dialog named by its `label` or `title`, with its `description`. | It takes the focus as it opens (`initial_focus` where the app says). Tab goes round its controls and the arrows move between them, never to the page behind. Escape, a press on the dimmed layer, Cancel and Close call `on_close`; in a field, Escape first lets go of a selection or empties a search. Enter calls `on_enter` (or the action, if that isn't set). |
-| `AlertDialog` | An alert dialog named by its heading, its body as its description. Its tick box is a check box; its answers are buttons; two files compared are groups named by what each is. | As `Dialog`. Enter gives the `default_response`, but with a destructive answer the dialog opens on the safe one. Space ticks the box. |
-| `ShortcutsDialog` | A modal dialog with a search field; each section a list with a level 2 heading; each row named by what it does, its keys as its description. | It opens on its search field; typing filters every section. Escape empties the search, then closes. |
-| `PreferencesDialog`, `PageTab` | A modal dialog holding a tab list of its pages, each saying whether it's shown, and a Close button. | As `Dialog`. Each page in the list is a Tab stop. With `on_page`, Enter and Space show it, and the arrows (Up and Down the side list, Left and Right along the tabs), Home and End move to another page; past either end the arrow goes on. |
-| `AboutDialog` | A modal dialog named "About {name}". Its rows, Back, Copy and Close are buttons. | As `Dialog`. Enter and Space open a row's page. Alt+Left, the mouse's back button or a swipe right goes back. |
-| `Scrim` | Nothing: it only dims. | None. |
-
-### Feedback
-
-| Widget | Screen readers hear | Keys |
-| --- | --- | --- |
-| `Toast`, `ToastOverlay`, `Toasts` | Each toast as it comes, without it taking the focus: a status (an alert, said at once, for a failure) named by its title. | Its buttons and Dismiss are Tab stops. |
-| `Banner` | A status named by its title, told as it comes (at once for an error), without taking the focus. | Its button and Dismiss are Tab stops. |
-| `StatusPage` | A group named by its title, which is a level 1 heading. | None of its own. |
-| `Spinner` | A busy indicator, "Loading" unless given a `label`. A `decorative` one isn't heard. | None. |
-| `ProgressBar` | With an id, a progress indicator named by its `label`, 0 to 100. | None. |
-| `LevelBar`, `LevelSegment` | A meter named by its `label`, how full in all as its value, each part in words as its description ("Used 62%, Celeste 8%"). | None. |
-| `Avatar` | An image named by the person and their status ("juno, in game"). A `decorative` one isn't heard. | None. |
-| `Badge`, `Tag` | With an id, a label named by its count or words (`label` to say it otherwise). | None. |
-| `StatusIndicator` | A label named by its words ("Online"). The dot isn't heard. | None. |
-
-### Lists, grids and pictures
-
-| Widget | Screen readers hear | Keys |
-| --- | --- | --- |
-| `ScrolledWindow`, `ScrollBar` | Only its content. | The keyboard scrolls it by moving through its content. With `keyboard(&focus)`, the area is a Tab stop that the arrows, Page Up and Page Down, Space, Home and End scroll. |
-| `ListView` | A list (multiselectable in multiple mode) whose current item is the one the keyboard is on; each row a list item saying whether it's selected and its place. | A Tab stop with `focus`. Up and Down, Home and End, Page Up and Page Down move and select. Shift extends, Ctrl moves alone, Ctrl+Space toggles, Ctrl+A selects all, Escape selects none (or, with nothing selected, goes on), Enter activates. Typing a name's first letters goes to it. |
-| `GridView` | A grid with its row and column counts, each cell saying whether it's selected. | As `ListView`, with Left and Right moving by item and Up and Down by row. |
-| `ColumnView`, `ColumnViewHeader` | A table with a header row of column headers (the sorted one saying which way). | The rows as `ListView`'s. Each sortable title is a Tab stop that Enter and Space sort by. |
-| `DragIcon`, `DropZone`, `drop_highlight` | Nothing: dragging is the pointer's. | None: the keyboard moves things with cut and paste. |
-| `SurfaceView` | A picture named by its label. | None. |
-| `Calendar` | A grid named by its month, a row for each week, each day a cell saying its whole date, and whether it's today or has events. | A Tab stop with `focus`. The arrows move by day and week, Home and End to the week's ends, Page Up and Page Down by month (with Shift, by year). Enter and Space pick the day. |
-| `MonthView` | A grid as `Calendar`'s, each day saying how many events it has, each event a button saying its title, times, calendar, place and whether it's tentative. | A Tab stop with `focus`. As `Calendar`, but Enter goes into a day's events: Up and Down go through them, Enter opens one and Escape comes back out. |
-| `WeekView` | A group named by its dates, with a list for each day and one for all-day events; each event as `MonthView`'s, saying how many others it overlaps. | A Tab stop with `focus`. Up and Down go through a day from its heading, Left and Right to the event nearest the same time in the day beside it, Home and End to a day's first and last, Page Up and Page Down by week. Enter opens an event or a day. |
-
-A list, grid or table without `on_select` lets the arrows and Space go on,
-since nothing hears its selection.
-
-The core gives widgets the relations these need: `aria_described_by` (a
-tooltip describing its widget), `aria_active_descendant` (a list's current
-item, while the list keeps the focus), `aria_multiselectable`, `aria_sort`
-and `aria_hidden` ([architecture.md](architecture.md#accessibility)).
+- `Desktop::read` waits at most a quarter of a second for the desktop.
+  `Desktop::request` starts reading earlier, in the background.
+- An app that changes the palette installs it with `style.install(cx)`, so that
+  `Style::current()` finds it where there is no context.
 
 ## Testing
 
-- `VisualTestContext::a11y_tree()` gives a test window's whole tree as a
-  screen reader sees it, and `a11y_focused()` the node with the focus.
-- Each widget's tests check its nodes (role, name, value, states, place in
-  its set) and its keyboard path.
-- A focused control acts on Enter or Space as the key is let go. The
-  widgets' own tests use `a11y_tests::press`, which sends both the press
-  and the release.
-- `window::record_actions` records window actions (move, minimize, close)
-  that a test window can't perform.
+Turn on the `test-support` feature for test windows.
+
+- `VisualTestContext::a11y_tree()` gives everything a screen reader would hear,
+  and `a11y_focused()` the control with the focus.
+- A focused control acts when Enter or Space is released, so a test must send
+  the release as well as the press.
+- `window::record_actions` records moving, minimising and closing, which a test
+  window can't do.
+- `Application::inaccessible()` turns screen-reader support off, to test without
+  it.

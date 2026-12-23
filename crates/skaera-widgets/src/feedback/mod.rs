@@ -1,7 +1,7 @@
 //! Feedback and identity, the widgets for saying how things stand and who
 //! someone is: [`StatusPage`] (a page with nothing to show, or that couldn't
 //! load), [`Banner`] (a floating pill with news and a button), [`Tooltip`]
-//! (what an icon button does, on hover or keyboard focus), [`HoverStatus`]
+//! (what an icon button does, on hover or keyboard focus), [`ItemStatus`]
 //! (what's under the pointer, at the page's foot), [`Avatar`] (a picture or
 //! initials, with a status dot), [`Badge`] and [`Tag`] (counts, sales, file
 //! types), [`StatusIndicator`] (a coloured dot before words: someone's
@@ -19,7 +19,7 @@
 pub mod avatar;
 pub mod badge;
 pub mod banner;
-pub mod hover_status;
+pub mod item_status;
 pub mod progress_row;
 pub mod status_indicator;
 pub mod status_page;
@@ -31,7 +31,7 @@ mod tests;
 pub use avatar::{Avatar, Presence};
 pub use badge::{Badge, Tag, TagTone};
 pub use banner::{Banner, BannerKind};
-pub use hover_status::HoverStatus;
+pub use item_status::ItemStatus;
 pub use progress_row::{ProgressRow, ProgressState};
 pub use status_indicator::{StatusIndicator, status_dot};
 pub use status_page::StatusPage;

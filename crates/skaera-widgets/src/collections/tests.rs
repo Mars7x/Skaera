@@ -306,6 +306,51 @@ fn a_grid_builds_only_the_rows_in_view(cx: &mut TestAppContext) {
     assert!(built.len() <= 24 && built.len() >= 12, "{}", built.len());
 }
 
+/// A list with room under its last row, for a bar over its foot.
+struct WithRoom {
+    room: f32,
+    scroll: UniformListScrollHandle,
+    built: Rc<RefCell<Vec<usize>>>,
+}
+
+impl Render for WithRoom {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        self.built.borrow_mut().clear();
+        let built = self.built.clone();
+        let list = ListView::new("rows", &self.scroll, 200, ROW, move |at, _, _| {
+            built.borrow_mut().push(at);
+            Item::new(format!("Row {at}"), div())
+        })
+        .padding(0., 0., self.room)
+        .build(&style, window, cx);
+        div().size_full().child(list)
+    }
+}
+
+#[skaera::test]
+fn rows_show_through_the_room_under_the_last(cx: &mut TestAppContext) {
+    set_style(cx, false, false);
+    let (view, window) = cx.add_window_view(|_, _| WithRoom {
+        room: 0.,
+        scroll: Default::default(),
+        built: Rc::default(),
+    });
+    window.simulate_resize(skaera::size(px(400.), px(400.)));
+    window.run_until_parked();
+    let last = |window: &mut VisualTestContext| {
+        view.read_with(window, |view, _| view.built.borrow().iter().max().copied())
+    };
+    let without = last(window);
+    assert!(without > Some(3));
+    view.update(window, |view, cx| {
+        view.room = 100.;
+        cx.notify();
+    });
+    window.run_until_parked();
+    assert_eq!(last(window), without);
+}
+
 struct Page {
     lazy: LazyRows,
     scroll: ScrollHandle,

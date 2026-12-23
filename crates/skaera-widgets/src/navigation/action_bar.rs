@@ -1,7 +1,8 @@
 //! A bar of actions on what's chosen: Aera's Copy, Cut and Trash for the files
-//! picked in selection mode. In Skaera's look it floats: a pill on the raised
-//! surface, with its edge and a soft shadow, over the content near the
-//! window's foot. The app places it and times its coming and going (it rises
+//! picked in selection mode. In Skaera's look it floats: a frosted pill with a
+//! soft shadow, the content showing through it, near the window's foot; solid
+//! with blur turned off (`style::allow_blur`). Its buttons are built in
+//! [`Style::on_glass`]. The app places it and times its coming and going (it rises
 //! with the mode it belongs to).
 //!
 //! Screen readers hear a toolbar named by its `label`, holding its
@@ -66,10 +67,13 @@ impl ActionBar {
             .p(px(PADDING))
             // Concentric with the buttons in it.
             .rounded(px(crate::style::radius::BUTTON + PADDING))
-            // A shade of the page's: the buttons in it are drawn for the page.
-            .bg(style.inset)
-            .border_1()
-            .border_color(style.border)
+            .map(|bar| {
+                if crate::style::blur_allowed() {
+                    bar.glass(style.main)
+                } else {
+                    bar.bg(style.surface).border_1().border_color(style.edge)
+                }
+            })
             .shadow(vec![shadow(style)])
             .children(self.children)
     }

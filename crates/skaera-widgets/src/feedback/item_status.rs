@@ -1,0 +1,378 @@
+//! What the chosen item of a page is, said in the corner of the page:
+//! [`ItemStatus`], a file's name in full and its size.
+//!
+//! On a page of many things (files, pictures) names are cut short to fit.
+//! This gives one in full, for the item that's selected or that the keyboard
+//! is on, in a pill at the foot of the page, at its end, [`INSET`] in. Where
+//! that's over the item itself ([`ItemStatus::clear_of`]) it's at the start
+//! instead, or above the item if it's too long for that. It's as long as its
+//! words, up to the page's width; a longer name fades out, and the fact after
+//! it stays whole.
+//!
+//! It's frosted, as a toast is, the page showing through; solid with blur
+//! turned off (`style::allow_blur`). It's over the page's focus ring.
+//!
+//! It grows out of the page's corner on the spring that opens dialogs, and
+//! shrinks back into it. From one item to the next it stays, gliding to the
+//! new name's length as the words change over; where the next is on its side
+//! of the page, it grows again from the other.
+//!
+//! It keeps a tooltip's time: it shows once an item has been chosen for
+//! [`super::tooltip::DELAY`], follows from one to the next while it's up, and
+//! goes when nothing has been chosen for [`LINGER`]. It takes no presses, and
+//! screen readers don't hear it: the item says the same for itself.
+
+use super::tooltip::{self, DELAY};
+use crate::motion::{self, Fade, Phase, Track};
+use crate::style::text;
+use crate::style::Style;
+use skaera::prelude::*;
+use skaera::{
+    App, Bounds, Context, Div, FontWeight, Pixels, SharedString, Task, Window, canvas, deferred,
+    div, point, px, relative,
+};
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
+
+/// The room between the pill and the page's edges.
+pub const INSET: f32 = 8.;
+/// How long it stays once nothing is chosen.
+pub const LINGER: Duration = Duration::from_millis(250);
+
+/// How long it keeps to the last item while the next one's fact is on its
+/// way, rather than show a name alone and at once grow.
+const PATIENCE: Duration = Duration::from_millis(150);
+
+/// The room between the name and what goes after it.
+const GAP: f32 = 5.;
+/// The share of the words' changing over by which the old ones have gone.
+const GONE_BY: f32 = 0.7;
+
+/// The pill's words: a name, faded where it doesn't fit, and what goes
+/// after it, always whole.
+type Words = (SharedString, Option<SharedString>);
+
+/// `ItemStatus::new("status").about("Beach.jpg").detail("131.7 kB")`,
+/// over a page: a child of its `relative` element, drawn every frame,
+/// with nothing to say or something.
+#[derive(IntoElement)]
+pub struct ItemStatus {
+    id: SharedString,
+    about: Option<SharedString>,
+    detail: Option<SharedString>,
+    coming: bool,
+    clear_of: Option<Bounds<Pixels>>,
+}
+
+impl ItemStatus {
+    pub fn new(id: impl Into<SharedString>) -> Self {
+        ItemStatus {
+            id: id.into(),
+            about: None,
+            detail: None,
+            coming: false,
+            clear_of: None,
+        }
+    }
+
+    /// The item, by name.
+    pub fn about(mut self, name: impl Into<SharedString>) -> Self {
+        self.about = Some(name.into());
+        self
+    }
+
+    /// A fact about it, in brackets after its name: a size, a count. It can
+    /// come later than the name.
+    pub fn detail(mut self, detail: impl Into<SharedString>) -> Self {
+        self.detail = Some(detail.into());
+        self
+    }
+
+    /// Its detail is being found, and comes in a later frame.
+    pub fn detail_coming(mut self) -> Self {
+        self.coming = true;
+        self
+    }
+
+    /// Where the item is in the window, for the pill to keep off it.
+    pub fn clear_of(mut self, item: Bounds<Pixels>) -> Self {
+        self.clear_of = Some(item);
+        self
+    }
+}
+
+struct State {
+    /// What's chosen now.
+    wanted: Option<Words>,
+    /// What the pill says: the last it was told while it goes.
+    says: Words,
+    shown: bool,
+    track: Track,
+    /// Until it shows, or goes.
+    timer: Option<Task<()>>,
+    place: Place,
+    page: Rc<Cell<Bounds<Pixels>>>,
+    /// How long the pill is, on its way to its words' length.
+    length: Fade,
+    /// The words before these, and their length, while they change over.
+    before: Option<(Words, f32)>,
+    change: Fade,
+}
+
+/// Where the pill is, at the page's foot.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Place {
+    End,
+    /// The item is at the end.
+    Start,
+    /// There's no room beside the item: this far up, over it.
+    Above(Pixels),
+}
+
+impl State {
+    fn new() -> Self {
+        State {
+            wanted: None,
+            says: Default::default(),
+            shown: false,
+            track: Track::new(motion::SNAP, motion::EXIT, 0.),
+            timer: None,
+            place: Place::End,
+            page: Rc::default(),
+            length: Fade::new(motion::MOVE, 0.),
+            before: None,
+            change: Fade::new(motion::QUICK, 1.),
+        }
+    }
+
+    fn tell(&mut self, wanted: Option<Words>, coming: bool, cx: &mut Context<Self>) {
+        if self.wanted == wanted {
+            return;
+        }
+        let same = matches!((&self.wanted, &wanted), (Some(was), Some(now)) if was.0 == now.0);
+        self.wanted = wanted;
+        let up = self.shown || self.track.sample().0 > 0.;
+        match &self.wanted {
+            Some(_) if up && coming => self.after(PATIENCE, cx),
+            Some(words) if up => {
+                self.say(words.clone(), cx);
+                self.timer = None;
+                self.show(true, cx);
+            }
+            // Its size, come during the wait.
+            Some(_) if same => {}
+            Some(_) => self.after(DELAY, cx),
+            None if self.shown => self.after(LINGER, cx),
+            None => self.timer = None,
+        }
+    }
+
+    /// Shows what's wanted `wait` from now, or goes.
+    fn after(&mut self, wait: Duration, cx: &mut Context<Self>) {
+        self.timer = Some(cx.spawn(async move |state, cx| {
+            cx.background_executor().timer(wait).await;
+            let _ = state.update(cx, |state, cx| {
+                if let Some(words) = state.wanted.clone() {
+                    state.say(words, cx);
+                }
+                state.show(state.wanted.is_some(), cx);
+                cx.notify();
+            });
+        }));
+    }
+
+    /// Changes over to `words`, from the last if they can be seen.
+    fn say(&mut self, words: Words, cx: &App) {
+        if self.says == words {
+            return;
+        }
+        let was = std::mem::replace(&mut self.says, words);
+        self.before = None;
+        if self.track.sample().0 > 0. && motion::animate(cx) {
+            self.before = Some((was, self.length.to()));
+            self.change = Fade::new(motion::QUICK, 0.);
+            self.change.retarget(1.);
+        }
+    }
+
+    /// Moves to `place`: out of its corner again if that's another.
+    fn move_to(&mut self, place: Place, cx: &App) {
+        let corner = std::mem::discriminant(&place) != std::mem::discriminant(&self.place);
+        self.place = place;
+        if corner && self.shown && motion::animate(cx) {
+            self.track = Track::new(motion::SNAP, motion::EXIT, 0.);
+            self.track.set(true, true);
+            self.before = None;
+        }
+    }
+
+    fn show(&mut self, shown: bool, cx: &App) {
+        if self.shown != shown {
+            self.shown = shown;
+            self.track.set(shown, motion::animate(cx));
+        }
+    }
+
+    /// Where the pill, this long, is clear of `item`: at the end, if it can
+    /// be.
+    fn place(&self, item: Option<Bounds<Pixels>>, length: f32) -> Place {
+        let page = self.page.get();
+        let foot = page.bottom() - px(tooltip::HEIGHT + 2. * INSET);
+        let Some(item) = item.filter(|item| item.bottom() > foot && item.top() < page.bottom())
+        else {
+            return Place::End;
+        };
+        let reach = px(length + 2. * INSET);
+        if item.right() <= page.right() - reach {
+            Place::End
+        } else if item.left() >= page.left() + reach {
+            Place::Start
+        } else {
+            Place::Above(page.bottom() - item.top())
+        }
+    }
+}
+
+impl RenderOnce for ItemStatus {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        let state = window.use_keyed_state(self.id.clone(), cx, |_, _| State::new());
+        let wanted = self.about.map(|name| (name, self.detail));
+        let (t, moving) = state.update(cx, |state, cx| {
+            state.tell(wanted, self.coming, cx);
+            let length = state.fit(length(&state.says, &style, window));
+            // Coming out of its corner it's its whole length from the start:
+            // it glides only from other words.
+            let glides = state.before.is_some() && motion::animate(cx);
+            state.length.head_for(length, glides);
+            // Waiting for the next one's fact, it stays where it is.
+            if state.wanted.as_ref() == Some(&state.says) {
+                let place = state.place(self.clear_of, length);
+                if place != state.place {
+                    state.move_to(place, cx);
+                }
+            }
+            let (t, moving) = state.track.sample();
+            let changing = state.length.sample().1 || state.change.sample().1;
+            (t, moving || (t > 0. && changing))
+        });
+        if moving {
+            motion::next_frame(window);
+        }
+        let state = state.read(cx);
+        let (shown, place, page) = (state.shown, state.place, state.page.clone());
+        let selector = self.id;
+        let pill = (shown || t > 0.).then(|| {
+            let pill = state
+                .pill(&style, window)
+                .debug_selector(move || selector.to_string());
+            let phase = Phase { t, leaving: !shown };
+            let corner = match place {
+                Place::Start => point(0., 1.),
+                Place::End | Place::Above(_) => point(1., 1.),
+            };
+            div()
+                .relative()
+                .max_w(relative(1.))
+                .child(phase.sprouting(corner, pill))
+        });
+        let page = div()
+            .absolute()
+            .inset_0()
+            .p(px(INSET))
+            .flex()
+            .items_end()
+            .when(place != Place::Start, |page| page.justify_end())
+            .map(|page| match place {
+                Place::Above(up) => page.pb(up + px(INSET)),
+                _ => page,
+            })
+            .child(
+                canvas(move |bounds, _, _| page.set(bounds), |_, _, _, _| {})
+                    .absolute()
+                    .inset_0(),
+            )
+            .children(pill);
+        // Over the focus ring, which is drawn last; going, it's under what
+        // opens over the page.
+        match shown {
+            true => deferred(page).into_any_element(),
+            false => page.into_any_element(),
+        }
+    }
+}
+
+impl State {
+    /// The pill: its words, or while they change over or it's on its way to
+    /// their length, both, each laid out at its own.
+    fn pill(&self, style: &Style, window: &Window) -> Div {
+        let glass = style.on_glass();
+        let pill = tooltip::card(&glass)
+            .when(crate::style::blur_allowed(), |pill| pill.glass(glass.main));
+        let ((length, gliding), (change, changing)) = (self.length.sample(), self.change.sample());
+        if !gliding && !changing {
+            return pill.gap(px(GAP)).children(words(&self.says));
+        }
+        // From the pill's still side, so the words don't slide as it glides.
+        let set = |said: &Words, length: f32, opacity: f32| {
+            let set = div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .w(px(length - AROUND))
+                .flex()
+                .items_center()
+                .gap(px(GAP))
+                .opacity(opacity)
+                .children(words(said));
+            match self.place {
+                Place::Start => set.left(px(tooltip::PAD)),
+                Place::End | Place::Above(_) => set.right(px(tooltip::PAD)),
+            }
+        };
+        let before = self.before.as_ref().filter(|_| change < GONE_BY);
+        let before = before.map(|(said, length)| set(said, *length, 1. - change / GONE_BY));
+        pill.w(crate::pixels::whole(px(length), window)).child(
+            div()
+                .absolute()
+                .inset_0()
+                .overflow_hidden()
+                .children(before)
+                .child(set(&self.says, self.length.to(), change)),
+        )
+    }
+
+    /// `length`, or the page's if that's shorter.
+    fn fit(&self, length: f32) -> f32 {
+        let page = f32::from(self.page.get().size.width) - 2. * INSET;
+        if page > AROUND { length.min(page) } else { length }
+    }
+}
+
+/// What the pill is longer than its words by: the room round them and its
+/// edge.
+const AROUND: f32 = 2. * (tooltip::PAD + 1.);
+
+/// How long the pill is with these words whole.
+fn length((name, detail): &Words, style: &Style, window: &Window) -> f32 {
+    let measure = |words: &str| {
+        let size = text::SECONDARY.px();
+        crate::menu::popover_menu::measure(words, size, FontWeight::MEDIUM, style, window).ceil()
+    };
+    let detail = detail
+        .as_ref()
+        .map_or(0., |detail| GAP + measure(&bracketed(detail)));
+    measure(name) + detail + AROUND
+}
+
+fn words((name, detail): &Words) -> impl Iterator<Item = Div> {
+    let name = div().min_w_0().text_fade().child(name.clone());
+    let detail = detail.as_ref();
+    let detail = detail.map(|detail| div().flex_none().child(bracketed(detail)));
+    std::iter::once(name).chain(detail)
+}
+
+fn bracketed(detail: &SharedString) -> String {
+    format!("({detail})")
+}

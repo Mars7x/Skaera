@@ -1186,13 +1186,13 @@ impl AboutDialog {
                 // The slide and the scroll together put the page between
                 // pixels: it's snapped once, as a whole.
                 .child(crate::pixels::snapped(main));
-            stack = stack.child(
+            stack = stack.child(crate::pixels::snapped(
                 layer(-drift(depth), under)
                     .child(scrolling(None, area, &home_scroll, window, cx))
                     .child(shadow(&home_scroll))
                     .children(close(shown.is_none()))
                     .when(shown.is_some(), |layer| layer.child(shield())),
-            );
+            ));
         }
         let page = shown
             .or(leaving.filter(|_| sliding))
@@ -1219,7 +1219,7 @@ impl AboutDialog {
                             .bg(style.main),
                     )
                 })
-                .child(
+                .child(crate::pixels::snapped(
                     layer(1. - depth, over)
                         .child(head)
                         .child(
@@ -1232,7 +1232,7 @@ impl AboutDialog {
                         )
                         .children(close(shown.is_some()))
                         .when(shown.is_none(), |layer| layer.child(shield())),
-                );
+                ));
         }
         // The mouse's back and forward buttons move between the pages.
         let (back_page, forward_page) = (go(None), state.read(cx).forward().map(|page| go(Some(page))));

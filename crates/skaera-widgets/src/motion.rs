@@ -21,7 +21,7 @@
 
 use skaera::prelude::*;
 use skaera::{AnyElement, App, Bounds, ElementId, GlobalElementId, Hsla};
-use skaera::{LayoutId, Pixels, Point, Window, px};
+use skaera::{LayoutId, Pixels, Point, Window, point, px};
 use std::cell::Cell;
 use std::time::Instant;
 
@@ -46,6 +46,9 @@ pub const RISE: f32 = 10.;
 /// 80%, a touch past full size, settled in about a quarter of a second, no
 /// rise).
 pub const GROW_FROM: f32 = 0.8;
+/// How large something small starts as it grows out of a corner: smaller than
+/// a dialog, or on a pill it's too little to see.
+pub const SPROUT_FROM: f32 = 0.6;
 /// The share of something's coming over which it fades in: a little over
 /// a tenth of a second over [`SNAP`].
 pub const FADE_IN_SHARE: f32 = 0.4;
@@ -351,6 +354,11 @@ impl Fade {
         }
     }
 
+    /// Where it's heading, or is.
+    pub fn to(&self) -> f32 {
+        self.to
+    }
+
     /// Where it is, and whether it's still moving.
     pub fn sample(&self) -> (f32, bool) {
         if self.from == self.to {
@@ -573,6 +581,16 @@ impl Phase {
     pub fn rising(self, child: impl IntoElement) -> Layer {
         layer(child).grow(self.motion())
     }
+
+    /// Growing out of `corner`, a share of its width and height, from
+    /// [`SPROUT_FROM`], and back into it: a pill in the corner of a page.
+    /// Faded, and inert as it goes.
+    pub fn sprouting(self, corner: Point<f32>, child: impl IntoElement) -> Layer {
+        let mut layer = self.fading(child);
+        layer.scale = SPROUT_FROM + (1. - SPROUT_FROM) * self.motion();
+        layer.about = corner;
+        layer
+    }
 }
 
 /// Something shown while its state says (an open dialog), and for a moment
@@ -631,8 +649,10 @@ pub struct Layer {
     child: AnyElement,
     opacity: f32,
     offset: Point<Pixels>,
-    /// How large it's drawn, about its centre (1: as laid out).
+    /// How large it's drawn (1: as laid out).
     scale: f32,
+    /// What it's scaled about, as a share of its width and height.
+    about: Point<f32>,
     inert: bool,
 }
 
@@ -643,6 +663,7 @@ pub fn layer(child: impl IntoElement) -> Layer {
         opacity: 1.,
         offset: Point::default(),
         scale: 1.,
+        about: point(0.5, 0.5),
         inert: false,
     }
 }
@@ -739,16 +760,19 @@ impl Element for Layer {
         cx: &mut App,
     ) {
         let faded = self.faded();
-        // About its centre where it's drawn: moved as it was in prepaint.
+        // About a point of it where it's drawn: moved as it was in prepaint.
         let offset = self
             .offset
             .map(|distance| crate::pixels::whole(distance, window));
-        let centre = bounds.center() + offset;
+        let about = point(
+            bounds.left() + bounds.size.width * self.about.x,
+            bounds.top() + bounds.size.height * self.about.y,
+        ) + offset;
         let scale = self.scale;
         let child = &mut self.child;
         window.with_inert(self.inert, |window| {
             window.with_element_opacity(faded, |window| {
-                window.with_element_zoom(centre, scale, |window| child.paint(window, cx))
+                window.with_element_zoom(about, scale, |window| child.paint(window, cx))
             })
         });
     }

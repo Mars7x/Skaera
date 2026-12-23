@@ -657,8 +657,9 @@ pub struct Background {
     pub(crate) solid: Hsla,
     pub(crate) gradient_angle_or_pattern_height: f32,
     pub(crate) colors: [LinearColorStop; 2],
-    /// Padding for alignment for repr(C) layout.
-    pad: u32,
+    /// How much a gradient's alpha varies from pixel to pixel
+    /// ([`Background::dithered_over`]).
+    dither: f32,
 }
 
 impl std::fmt::Debug for Background {
@@ -692,7 +693,7 @@ impl Default for Background {
             color_space: ColorSpace::default(),
             gradient_angle_or_pattern_height: 0.0,
             colors: [LinearColorStop::default(), LinearColorStop::default()],
-            pad: 0,
+            dither: 0.,
         }
     }
 }
@@ -772,6 +773,22 @@ impl LinearColorStop {
 }
 
 impl Background {
+    /// For a shade as a gradient of black over `page`: its steps are broken
+    /// up by a noise of one 8-bit level, too fine to see. A soft shadow on a
+    /// dark page has only a few shades to go through, and showed them as
+    /// bands. An HDR window has enough shades, and none is added.
+    pub fn dithered_over(mut self, page: Hsla) -> Self {
+        let linear = |v: f32| match v <= 0.04045 {
+            true => v / 12.92,
+            false => ((v + 0.055) / 1.055).powf(2.4),
+        };
+        let page = Rgba::from(page);
+        let light = page.r.max(page.g).max(page.b);
+        let step = linear(light + 1. / 255.) - linear(light);
+        self.dither = (step / linear(light).max(0.001)).min(0.08);
+        self
+    }
+
     /// Use specified color space for color interpolation.
     ///
     /// <https://developer.mozilla.org/en-US/docs/Web/CSS/color-interpolation-method>

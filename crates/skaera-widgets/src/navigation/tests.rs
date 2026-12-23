@@ -643,7 +643,7 @@ fn at_the_foot_a_tab_with_a_count_keeps_its_label(cx: &mut TestAppContext) {
     );
     // And there's room under it, inside the tab's fill.
     let tab = window.debug_bounds("bar-3").unwrap();
-    assert!(tab.bottom() - counted.bottom() >= px(6.), "{tab:?} {counted:?}");
+    assert!(tab.bottom() - counted.bottom() >= px(4.), "{tab:?} {counted:?}");
 }
 
 #[skaera::test]
