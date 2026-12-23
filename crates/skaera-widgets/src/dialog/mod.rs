@@ -869,6 +869,10 @@ impl RenderOnce for Dialog {
             let (scroll, bar) = (kept.scroll.clone(), kept.bar.clone());
             (kept.focus.clone(), kept.focused, scroll, bar)
         };
+        // Closed, it gives the focus back to what opened it.
+        if !phase.leaving {
+            window.return_focus_after(&focus);
+        }
         // It takes the focus once, as it opens, so Escape and Enter come to
         // it; after this frame, so a field the app focused as it opened is
         // seen to be inside it and keeps it.

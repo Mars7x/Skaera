@@ -70,6 +70,7 @@ pub struct StatusIndicator {
     colour: Option<Hsla>,
     presence: Option<Presence>,
     muted: bool,
+    announced: bool,
 }
 
 impl StatusIndicator {
@@ -81,7 +82,15 @@ impl StatusIndicator {
             colour: None,
             presence: None,
             muted: false,
+            announced: false,
         }
+    }
+
+    /// Screen readers say its words as they change, without the focus on
+    /// it: how an account syncs, not every friend's presence.
+    pub fn announced(mut self) -> Self {
+        self.announced = true;
+        self
     }
 
     /// The dot's colour: the success colour for "Connected", the error
@@ -128,6 +137,7 @@ impl StatusIndicator {
             .text_color(if self.muted { style.muted } else { style.text })
             .role(skaera::Role::Label)
             .aria_label(self.words.clone())
+            .when(self.announced, |status| status.aria_live(skaera::Live::Polite))
             .child(status_dot(
                 SharedString::from(format!("{}-dot", self.id)),
                 dot,

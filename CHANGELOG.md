@@ -38,6 +38,30 @@ was made: year, month, day.
 - Escape in a popover's field closes the popover.
 - The main menu ends with Keyboard shortcuts, About, then Settings.
 
+### Keyboard
+
+- Page Up, Page Down, Home and End move by a page or to its ends, and take the
+  focus along.
+- An arrow scrolls a page when only text is left that way.
+- Tab moves between sections in every window, with no code in the app.
+- A dialog gives the focus back to what opened it, even through a menu
+  (`Window::return_focus_after`).
+- Home and End reach the first and last item of a long list or grid, even if
+  they weren't in sight.
+- An open menu keeps Alt+Left and Alt+Right from the page under it.
+- When a focused control goes, the focus moves to what took its place, or the
+  next arrow goes on from there.
+- Enter and Space press a control only if they went down on it, so opening a
+  dialog with Enter can't answer it too.
+- Space opens an item in a list or grid with no selection, as Enter does.
+- In a week, Left and Right keep to the time when they turn to another week, and
+  Escape on an event goes back to its day.
+- Escape closes an open menu or popover before an app's own binding for Escape.
+- A `MenuButton` with only an icon is named by its menu's label.
+- `StatusIndicator::announced` tells screen readers as its words change.
+- An error under a field is announced as soon as it appears.
+- A screen reader can open a day from its heading in a week.
+
 ### Buttons, fields and rows
 
 - Text fields can hold several lines (`TextInput::lines`): Enter starts a

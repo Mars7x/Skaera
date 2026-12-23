@@ -934,3 +934,107 @@ fn a_subtitle_makes_its_item_taller_and_only_its_item() {
             .is_none()
     );
 }
+
+/// A window whose own Escape is a key binding, and a dialog that a menu item
+/// opens.
+struct Bound {
+    menu: Header,
+    back: Rc<RefCell<usize>>,
+    dialog: Rc<RefCell<bool>>,
+}
+
+skaera::actions!(menu_tests, [Back]);
+
+impl Render for Bound {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (back, open) = (self.back.clone(), self.dialog.clone());
+        let view = cx.entity();
+        let menu = Menu::new().item(MenuItem::new("about", "About").on_activate({
+            let open = open.clone();
+            move |_, cx| {
+                *open.borrow_mut() = true;
+                view.update(cx, |_, cx| cx.notify());
+            }
+        }));
+        let _ = (&self.menu, window);
+        div()
+            .size_full()
+            .key_context("App")
+            .on_action(move |_: &Back, _, _| *back.borrow_mut() += 1)
+            .child(MenuButton::new("main").icon("open-menu").menu_label("Main menu").menu(menu))
+            .child(crate::Button::new("other").label("Other").build(cx.global::<Style>()))
+            .when(*open.borrow(), |page| {
+                page.child(crate::Dialog::new("about").title("About"))
+            })
+    }
+}
+
+fn bound(cx: &mut TestAppContext) -> (skaera::Entity<Bound>, &mut VisualTestContext) {
+    let (view, window) = open(cx, 800., 600., |_, _| Bound {
+        menu: Header {
+            log: Log::default(),
+            top: 0.,
+            pressed: 0,
+        },
+        back: Rc::default(),
+        dialog: Rc::default(),
+    });
+    window.update(|_, cx| {
+        cx.bind_keys([skaera::KeyBinding::new("escape", Back, Some("App"))]);
+    });
+    (view, window)
+}
+
+#[skaera::test]
+fn escape_closes_a_menu_before_the_apps_own_escape(cx: &mut TestAppContext) {
+    let (view, window) = bound(cx);
+    window.simulate_keystrokes("down enter");
+    assert!(window.debug_bounds("main-menu").is_some(), "opened");
+    window.simulate_keystrokes("escape");
+    window.run_until_parked();
+    assert!(window.debug_bounds("main-menu").is_none(), "closed");
+    let back = view.read_with(window, |view, _| view.back.clone());
+    assert_eq!(*back.borrow(), 0);
+    window.simulate_keystrokes("escape");
+    assert_eq!(*back.borrow(), 1);
+}
+
+#[skaera::test]
+fn a_dialog_from_a_menu_gives_the_focus_back_to_the_menus_button(cx: &mut TestAppContext) {
+    let (view, window) = bound(cx);
+    window.simulate_keystrokes("down");
+    let button = window.update(|window, cx| window.focused(cx)).expect("the button");
+    window.simulate_keystrokes("enter enter");
+    window.run_until_parked();
+    let on_button = |window: &mut VisualTestContext| {
+        window.update(|window, _| button.is_focused(window))
+    };
+    assert!(window.debug_bounds("about").is_some(), "the dialog");
+    assert!(!on_button(window));
+    view.update(window, |view, cx| {
+        *view.dialog.borrow_mut() = false;
+        cx.notify();
+    });
+    window.run_until_parked();
+    assert!(on_button(window));
+}
+
+#[skaera::test]
+fn a_dialog_from_a_clicked_menu_gives_the_focus_back_to_its_button(cx: &mut TestAppContext) {
+    let (view, window) = bound(cx);
+    window.simulate_keystrokes("down");
+    let button = window.update(|window, cx| window.focused(cx)).expect("the button");
+    // From somewhere else, which isn't where the focus belongs after.
+    focus_on(window, Role::Button, "Other");
+    click(window, "main");
+    window.run_until_parked();
+    click(window, "main-menu");
+    window.run_until_parked();
+    assert!(window.debug_bounds("about").is_some(), "the dialog");
+    view.update(window, |view, cx| {
+        *view.dialog.borrow_mut() = false;
+        cx.notify();
+    });
+    window.run_until_parked();
+    assert!(window.update(|window, _| button.is_focused(window)));
+}

@@ -104,7 +104,11 @@ git log upstream/gpui-0.2.2..main
   instead of jumping.
 - Tab moves between sections of a window, and the arrow keys move the focus by
   where things are on screen.
-- Keys still reach the window when the focused element has gone.
+- Page Up, Page Down, Home and End move through a page, and an arrow scrolls one
+  with only text left that way.
+- Keys still reach the window when the focused element has gone, and the focus
+  moves to what took its place.
+- A dialog gives the focus back to what opened it (`return_focus_after`).
 
 ## Accessibility
 

@@ -47,6 +47,29 @@ use skaera::{
 };
 use std::rc::Rc;
 
+skaera::actions!(
+    menu,
+    [
+        /// Closes the open menu or popover.
+        CloseMenu
+    ]
+);
+
+/// The key context of an open menu, and of a popover: Escape is bound in it
+/// to close it, before a key binding of the app's own for Escape.
+pub const MENU_CONTEXT: &str = "OpenMenu";
+
+struct EscapeBound;
+impl skaera::Global for EscapeBound {}
+
+/// Binds Escape in menus and popovers, once.
+fn bind_escape(cx: &mut App) {
+    if !cx.has_global::<EscapeBound>() {
+        cx.set_global(EscapeBound);
+        cx.bind_keys([skaera::KeyBinding::new("escape", CloseMenu, Some(MENU_CONTEXT))]);
+    }
+}
+
 /// The room round a menu's rows, and round a popover's content.
 pub const PADDING: f32 = 6.;
 /// A menu's corners: the shared surface roundness, its rows concentric

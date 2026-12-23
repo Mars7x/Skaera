@@ -203,6 +203,15 @@ pub(crate) fn note_under(note: SharedString, colour: Hsla) -> Div {
         .child(note)
 }
 
+/// What's wrong with a field, under it. It's announced as soon as it's there.
+pub(crate) fn error_under(error: SharedString, style: &Style) -> Stateful<Div> {
+    note_under(error.clone(), style.error)
+        .id("error")
+        .role(skaera::Role::Alert)
+        .aria_live(skaera::Live::Assertive)
+        .aria_label(error)
+}
+
 /// A text entry: the app's [`TextInput`] in a filled pill, its label
 /// above.
 ///
@@ -334,8 +343,8 @@ impl Entry {
         field.touch = touch;
         field.ring = ring;
         let under = match error {
-            Some(error) => Some(note_under(error, style.error)),
-            None => note.map(|(note, colour)| note_under(note, colour)),
+            Some(error) => Some(error_under(error, style).into_any_element()),
+            None => note.map(|(note, colour)| note_under(note, colour).into_any_element()),
         };
         let selector = id.clone();
         div()

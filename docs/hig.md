@@ -474,6 +474,8 @@ Everything can be reached from the keyboard.
 | --- | --- |
 | Tab, Shift+Tab | Move between sections: the sidebar, the header, the page, a bottom bar |
 | Arrow keys | Move to the nearest control that way on screen |
+| Page Up, Page Down | Move by a page, the focus with it |
+| Home, End | Go to the start or end of the page or list |
 | Enter, Space | Press the focused control |
 | Escape | Empties a field, clears a selection, closes what is open, or goes back |
 | Alt+Left, Alt+Right | Back and forward |
@@ -483,6 +485,16 @@ Everything can be reached from the keyboard.
 - Never use F keys. Many laptops hide them behind Fn. Rename in Aera is Ctrl+R,
   and a context menu is Ctrl+M or the Menu key.
 - The Keyboard shortcuts dialog lists every shortcut the menus show.
+- A window opens with the focus on what it's for, such as the first file or
+  event, not on the whole window.
+- What closes gives the focus back to what opened it. Coming back to a page, the
+  focus is where it was.
+- What takes a control's place takes its focus. After a row is removed, the
+  focus is on the next one.
+- Escape undoes one thing at a time, the last one first.
+- Shortcuts do nothing to the page behind an open dialog.
+- An arrow scrolls a page when only text is left that way, so nothing is out of
+  reach.
 - The pointer stays an arrow over buttons, rows and sliders. Only links show a
   hand, and only text fields the text beam.
 - On a touchscreen, controls grow to the touch sizes above.
@@ -503,6 +515,9 @@ Everything can be reached from the keyboard.
 
 - Build from widgets. Each one tells screen readers its role, name and state.
 - Give each element an id that stays the same from frame to frame.
+- Give a button with only an icon a name, and a control that shows only its value
+  the name of what it sets.
+- Announce what changes by itself, such as an error or a finished download.
 - Never say something by colour alone. Dots, tags and presence have words too.
 - Respect the desktop's settings for animations, large text and high contrast.
 - Test what screen readers hear and the keyboard paths
@@ -538,6 +553,7 @@ Keyboard and access:
 
 - [ ] Tab moves between sections, the arrows reach every control, and Escape
       goes back.
+- [ ] Closing a dialog, a menu or a page puts the focus back where it was.
 - [ ] No action needs an F key.
 - [ ] Every control shows the focus ring.
 - [ ] The shortcuts dialog matches the menus.

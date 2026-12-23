@@ -662,15 +662,6 @@ impl Diary {
     fn keys(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keys = &event.keystroke;
         let modifiers = keys.modifiers;
-        // Tab goes between the sidebar, the header and the events.
-        if keys.key == "tab" && !modifiers.control && !modifiers.alt {
-            cx.stop_propagation();
-            match modifiers.shift {
-                true => window.focus_prev_section(),
-                false => window.focus_next_section(),
-            }
-            return;
-        }
         if !modifiers.control || modifiers.alt || self.open.is_some() {
             return;
         }

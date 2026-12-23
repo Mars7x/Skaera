@@ -14,8 +14,8 @@ use crate::button::{Button, ButtonRole, ButtonSize};
 use crate::focus::Ring;
 use crate::icons::icon;
 use crate::input::entry::{
-    CAPS_LOCK, Field, caps_lock_icon, caps_lock_warns, follow_caps_lock, name_field, note_under,
-    reveal_button,
+    CAPS_LOCK, Field, caps_lock_icon, caps_lock_warns, error_under, follow_caps_lock, name_field,
+    note_under, reveal_button,
 };
 use crate::press::{Fill, press_fill};
 use crate::style::{Style, space, text};
@@ -700,8 +700,10 @@ impl EntryRow {
         field.disabled = disabled;
         field.ring = ring;
         let under = match error {
-            Some(error) => Some(note_under(error, style.error)),
-            None => warning.map(|warning| note_under(warning, crate::feedback::warning(style))),
+            Some(error) => Some(error_under(error, style).into_any_element()),
+            None => warning.map(|warning| {
+                note_under(warning, crate::feedback::warning(style)).into_any_element()
+            }),
         };
         div()
             .id(id)

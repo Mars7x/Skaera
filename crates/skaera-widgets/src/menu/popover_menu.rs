@@ -108,6 +108,7 @@ pub(crate) struct MenuState {
 
 impl MenuState {
     pub(crate) fn new(cx: &mut App) -> Self {
+        super::bind_escape(cx);
         MenuState {
             focus: cx.focus_handle(),
             rows: Vec::new(),
@@ -320,7 +321,7 @@ fn key(
         return;
     }
     cx.stop_propagation();
-    if stroke.key == "escape" || stroke.key == "tab" {
+    if stroke.key == "tab" {
         finish(None, window, cx);
         return;
     }
@@ -622,7 +623,7 @@ pub(crate) fn panel(
     let label = path_label.or_else(|| config.label.clone());
     let keys_menu = menu.clone();
     let keys_state = state.clone();
-    let keys_finish = finish.clone();
+    let (keys_finish, escape_finish) = (finish.clone(), finish.clone());
     let moves = state.clone();
     div()
         .id(config.id.clone())
@@ -633,6 +634,8 @@ pub(crate) fn panel(
         .role(skaera::Role::Menu)
         .when_some(label, |menu, label| menu.aria_label(label))
         .track_focus(&focus)
+        .key_context(super::MENU_CONTEXT)
+        .on_action(move |_: &super::CloseMenu, window, cx| escape_finish(None, window, cx))
         .occlude()
         .overflow_hidden()
         .flex()
@@ -1225,6 +1228,10 @@ impl RenderOnce for PopoverMenu {
                     window.focus(&restore);
                 }
             });
+        }
+        // A dialog opened from it gives the focus back to what opened this.
+        if open {
+            window.return_focus_after(&state.read(cx).focus.clone());
         }
         let (t, moving) = state.read(cx).track.sample();
         if moving {

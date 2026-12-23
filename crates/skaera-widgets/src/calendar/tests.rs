@@ -109,6 +109,7 @@ impl Render for Diary {
                     let opening = CalendarOpened {
                         at: CalendarCursor::day(date),
                         bounds: Bounds::default(),
+                        clicked: false,
                     };
                     opened(&opening, window, cx)
                 })
@@ -241,6 +242,9 @@ fn a_weeks_arrows_go_through_a_day_in_order_and_across_by_time(cx: &mut TestAppC
     assert_eq!(press(&diary, window, "right"), on(22, "Planning"));
     assert_eq!(press(&diary, window, "home"), on(22, "Visit"));
     assert_eq!(press(&diary, window, "end"), on(22, "Planning"));
+    // Escape goes back to the day, as in a month.
+    assert_eq!(press(&diary, window, "escape"), CalendarCursor::day(date(12, 22)));
+    assert_eq!(press(&diary, window, "end"), on(22, "Planning"));
     // Nothing with a time on Wednesday: its heading.
     let wednesday = CalendarCursor::day(date(12, 23));
     assert_eq!(press(&diary, window, "right"), wednesday);
@@ -285,6 +289,27 @@ fn a_week_is_heard_as_lists_of_events(cx: &mut TestAppContext) {
     press(&diary, window, "down");
     let stand_up = "Stand-up, 09:00 to 09:30, Work";
     assert_eq!(focused(window), (Role::ListItem, stand_up.into()));
+}
+
+#[skaera::test]
+fn a_screen_reader_opens_a_days_heading_as_enter_does(cx: &mut TestAppContext) {
+    let (diary, window) = open(cx, Shown::Week);
+    let nodes = window.a11y_tree_with_ids();
+    let heading = |node: &skaera::accesskit::Node| {
+        let day = |label: &str| label.starts_with("Tuesday 22 December");
+        node.role() == Role::Button && node.label().is_some_and(day)
+    };
+    let (target_node, _) = nodes.iter().find(|(_, node)| heading(node)).unwrap();
+    window.a11y_action(skaera::accesskit::ActionRequest {
+        action: skaera::AccessibleAction::Click,
+        target_tree: skaera::accesskit::TreeId::ROOT,
+        target_node: *target_node,
+        data: None,
+    });
+    let opened = diary.update(window, |diary, _| diary.opened.clone());
+    assert_eq!(opened.len(), 1);
+    assert_eq!(opened[0].at, CalendarCursor::day(date(12, 22)));
+    assert!(!opened[0].clicked && opened[0].bounds.size.width > px(0.));
 }
 
 /// Where a week's block or slot is drawn.

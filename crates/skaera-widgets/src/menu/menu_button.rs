@@ -267,7 +267,9 @@ impl MenuButton {
         if let Some(icon) = self.icon.clone() {
             button = button.icon(icon);
         }
-        if let Some(label) = self.label.clone() {
+        // An icon alone goes by its menu's name, if it has no other.
+        let name = self.label.clone().or_else(|| self.menu_label.clone().filter(|_| icon_only));
+        if let Some(label) = name {
             button = button.label(label);
         }
         if !icon_only {

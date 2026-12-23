@@ -6,7 +6,7 @@ mod key_dispatch;
 mod keymap;
 mod keystroke;
 mod spatial;
-mod tab_stop;
+pub(crate) mod tab_stop;
 
 pub use action::*;
 pub use input_handler::*;

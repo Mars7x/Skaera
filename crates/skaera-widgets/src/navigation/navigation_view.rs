@@ -33,8 +33,8 @@ use crate::style::{Style, radius, size, text};
 use crate::{HeaderBar, TEXT_INPUT_CONTEXT};
 use skaera::prelude::*;
 use skaera::{
-    AnyElement, App, Div, ElementId, FontWeight, Hsla, KeyDownEvent, Keystroke, MouseButton,
-    NavigationDirection, ScrollHandle, SharedString, Stateful, Window, div, px, relative,
+    AnyElement, App, Div, ElementId, FontWeight, Hsla, KeyContext, KeyDownEvent, Keystroke,
+    MouseButton, NavigationDirection, ScrollHandle, SharedString, Stateful, Window, div, px, relative,
 };
 use std::rc::Rc;
 use std::time::Instant;
@@ -740,6 +740,11 @@ pub(super) fn navigation_keys(
     let keys_forward = forward.clone();
     root.on_key_down(move |event: &KeyDownEvent, window, cx| {
         let keys = &event.keystroke;
+        // An open menu on the page has the keyboard.
+        let in_menu = |context: &KeyContext| context.contains(crate::menu::MENU_CONTEXT);
+        if window.context_stack().iter().any(in_menu) {
+            return;
+        }
         let to = if is_back_key(keys) {
             keys_pop.as_ref()
         } else if is_forward_key(keys) {

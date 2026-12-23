@@ -52,6 +52,9 @@ pub(crate) mod a11y;
 mod prompts;
 #[cfg(test)]
 mod frame_tests;
+pub(crate) mod keyboard;
+#[cfg(test)]
+mod keyboard_tests;
 
 use self::a11y::{A11y, A11yActiveFlag, A11yPrepaintIndex};
 use crate::util::atomic_incr_if_not_zero;
@@ -774,8 +777,14 @@ pub(crate) struct Frame {
 /// glide, to ease a stop the keyboard moved to into view.
 pub(crate) struct ScrollArea {
     pub bounds: Bounds<Pixels>,
-    pub offset: Rc<RefCell<Point<Pixels>>>,
-    pub motion: Option<Rc<RefCell<crate::element::wheel_motion::WheelMotion>>>,
+    pub scroll: keyboard::Scrolling,
+}
+
+impl ScrollArea {
+    /// What tells it from other areas, from frame to frame.
+    pub fn id(&self) -> usize {
+        Rc::as_ptr(&self.scroll.offset) as usize
+    }
 }
 
 /// Where the focused tab stop (an element with a `tab_index`) was painted:
@@ -967,6 +976,16 @@ pub struct Window {
     /// The line arrows keep to across ([`Window::focus_toward`]): the stop
     /// they last moved to, whether they moved up or down, and the line.
     focus_line: Option<(FocusId, bool, Pixels)>,
+    /// Where the focus was drawn last, to go on from when what had it goes.
+    last_stop: Option<(FocusId, crate::StopPlace)>,
+    /// Home or End is scrolling this area to its top or (`true`) its end,
+    /// where its first or last stop takes the focus: a list draws only the
+    /// rows in sight, so it isn't there before.
+    heading_to_end: Option<(usize, bool)>,
+    /// What's open over the page and gives the focus back
+    /// ([`Window::return_focus_after`]), the first opened first.
+    focus_keepers: Vec<keyboard::FocusKeeper>,
+    key_press: Option<keyboard::KeyPress>,
     /// What the key being pressed may move the focus within
     /// ([`Window::keep_arrows_within`]).
     arrow_area: Option<FocusHandle>,
@@ -1431,6 +1450,10 @@ impl Window {
             reveal_focus: false,
             focus_visible: false,
             focus_line: None,
+            last_stop: None,
+            heading_to_end: None,
+            focus_keepers: Vec::new(),
+            key_press: None,
             arrow_area: None,
             rendered_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
             next_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
@@ -1756,6 +1779,7 @@ impl Window {
         }
 
         self.focus = Some(handle.id);
+        self.heading_to_end = None;
         self.clear_pending_keystrokes();
         self.refresh();
     }
@@ -1823,7 +1847,8 @@ impl Window {
         self.remember_section();
         let stops = &self.rendered_frame.tab_stops;
         let remembered = &self.section_focus;
-        if let Some(handle) = stops.next_section(self.focus.as_ref(), back, |section| {
+        let left = self.last_stop.and_then(|(_, place)| place.section);
+        if let Some(handle) = stops.next_section(self.focus.as_ref(), left, back, |section| {
             remembered.get(&section).copied()
         }) {
             self.focus(&handle);
@@ -1889,43 +1914,6 @@ impl Window {
     /// innermost area of several counts.
     pub fn keep_arrows_within(&mut self, area: &FocusHandle) {
         self.arrow_area.get_or_insert_with(|| area.clone());
-    }
-
-    fn step_toward(&mut self, direction: FocusDirection, area: Option<&FocusHandle>) -> bool {
-        if !self.focus_enabled {
-            return false;
-        }
-        let stops = &self.rendered_frame.tab_stops;
-        let line = match self.focus_line {
-            Some((focus, vertical, at))
-                if Some(focus) == self.focus && vertical == direction.vertical() =>
-            {
-                Some(at)
-            }
-            _ => None,
-        };
-        let own = area.map(|area| area.id);
-        let from = self.focus.as_ref().filter(|focus| Some(**focus) != own);
-        let inside = |stop: &FocusHandle| {
-            area.is_none_or(|area| stop.id != area.id && area.contains(stop, self))
-        };
-        let Some(handle) = stops.toward(from, direction, line, inside) else {
-            return false;
-        };
-        self.remember_section();
-        let stops = &self.rendered_frame.tab_stops;
-        let line = line.or_else(|| {
-            let centre = stops.place(self.focus.as_ref()?)?.bounds.center();
-            Some(if direction.vertical() {
-                centre.x
-            } else {
-                centre.y
-            })
-        });
-        self.focus(&handle);
-        self.reveal_focus = true;
-        self.focus_line = line.map(|at| (handle.id, direction.vertical(), at));
-        true
     }
 
     /// Accessor for the text system.
@@ -2801,10 +2789,13 @@ impl Window {
             self.drawn_focus_path = current_focus_path.clone();
         }
 
+        // Before the app hears that it was lost.
+        let settled = self.settle_focus(cx);
+
         if previous_focus_path != current_focus_path
             || previous_window_active != current_window_active
         {
-            if !previous_focus_path.is_empty() && current_focus_path.is_empty() {
+            if !previous_focus_path.is_empty() && current_focus_path.is_empty() && !settled {
                 self.focus_lost_listeners
                     .clone()
                     .retain(&(), |listener| listener(self, cx));
@@ -2833,6 +2824,9 @@ impl Window {
         self.refreshing = false;
         self.finish_recordings(cx);
         self.invalidator.set_phase(DrawPhase::None);
+        if settled {
+            self.refresh();
+        }
         self.needs_present.set(true);
 
         ArenaClearNeeded
@@ -4768,6 +4762,9 @@ impl Window {
         if let PlatformInput::KeyDown(_) = &event {
             self.focus_visible = true;
         }
+        if let PlatformInput::MouseDown(_) | PlatformInput::ScrollWheel(_) = &event {
+            self.heading_to_end = None;
+        }
         // Handlers may set this to false by calling `stop_propagation`.
         cx.propagate_event = true;
         // Handlers may set this to true by calling `prevent_default`.
@@ -4983,6 +4980,7 @@ impl Window {
         } else if let Some(key_down_event) = event.downcast_ref::<KeyDownEvent>() {
             self.pending_modifier.saw_keystroke = true;
             keystroke = Some(key_down_event.keystroke.clone());
+            self.note_key_press(&key_down_event.keystroke, key_down_event.is_held);
         }
 
         let Some(keystroke) = keystroke else {
@@ -5077,12 +5075,11 @@ impl Window {
         if !cx.propagate_event {
             return;
         }
-        // An arrow nothing took moves the focus by where things are. One
-        // kept inside a dialog ends there, whether or not it moved.
+        // A key nothing took moves the focus by where things are
+        // (`keyboard.rs`). An arrow kept inside a dialog ends there, whether
+        // or not it moved.
         if let Some(KeyDownEvent { keystroke, .. }) = event.downcast_ref::<KeyDownEvent>()
-            && !keystroke.modifiers.modified()
-            && let Some(direction) = FocusDirection::from_key(&keystroke.key)
-            && (self.step_toward(direction, area.as_ref()) || area.is_some())
+            && self.move_focus_by_key(keystroke, area.as_ref(), cx)
         {
             cx.propagate_event = false;
             return;

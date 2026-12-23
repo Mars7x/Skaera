@@ -564,6 +564,7 @@ impl MonthView {
                             let opened = CalendarOpened {
                                 at: cursor.clone(),
                                 bounds: drawn.get(),
+                                clicked: false,
                             };
                             on_activate(&opened, window, cx);
                         }
@@ -890,6 +891,7 @@ impl MonthPage {
                     let opened = CalendarOpened {
                         at: to.clone(),
                         bounds: bounds.get(),
+                        clicked: false,
                     };
                     on_activate(&opened, window, cx);
                 }
