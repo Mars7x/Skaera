@@ -409,16 +409,15 @@ least 4.5:1.
 
 ### Surfaces
 
-- Menus, toasts, `ItemStatus` and `ActionBar` are frosted: they float for a
-  moment over content that carries on under them.
-- Popovers and dialogs are solid, and a step lighter than the page in the dark
-  style. They hold fields and longer text.
-- Popovers and dialogs are frosted only over a view that already blurs its
+- Toasts, `ItemStatus` and `ActionBar` are frosted: they float for a moment over
+  content that carries on under them.
+- Menus, popovers and dialogs are solid, and a step lighter than the page in the
+  dark style.
+- Dialogs are frosted only over a view that already blurs its
   background, such as Cubby's game page. The palette decides this
   (`Style::over_blur`), so none has a setting of its own.
 - Lines on frosted glass are see-through, so they take on the colour beneath.
   `Style::on_glass` has them.
-- Menus are solid in high contrast.
 - An app can turn all frosting off with `style::allow_blur(false)`.
 - Only floating things have a shadow.
 - HDR pictures can be brighter than the interface. Don't brighten interface
@@ -553,7 +552,7 @@ Everything can be reached from the keyboard.
   item's corners.
 - The item also shows its hover state.
 - The ring shows only while the keyboard is in use. A press of the pointer hides
-  it.
+  it, and Escape doesn't bring it back.
 - It never slides. It fades in at the new item and out at the old one.
 
 [Set up the focus ring](widgets.md#the-focus-ring) once for each window.
@@ -610,7 +609,6 @@ Look and words:
 
 - [ ] Light, dark, high contrast and large text all work.
 - [ ] Motion stops when the desktop's animations are off.
-- [ ] Menus are frosted. Popovers and dialogs are solid, unless over a view that
-      blurs.
+- [ ] Menus and popovers are solid. So are dialogs, unless over a view that blurs.
 - [ ] Text is in sentence case and plain words, with no middle dots.
 - [ ] About has release notes, system details and credits.

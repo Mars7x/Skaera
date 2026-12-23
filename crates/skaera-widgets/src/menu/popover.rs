@@ -1,7 +1,6 @@
 //! A card opened from a widget: Cubby's account card, a settings popover. It
 //! drops just below what it opens from, with no arrow, on a solid surface a
-//! step above the page (frosted only over a view that already blurs,
-//! [`Style::blurred`]), and holds whatever the app puts in it, in a column.
+//! step above the page, and holds whatever the app puts in it, in a column.
 //!
 //! Open, it takes the keyboard focus, unless something in it has taken it
 //! already; Tab and Shift+Tab go round the controls inside it. Escape, a
@@ -165,10 +164,7 @@ impl RenderOnce for Popover {
             .palette
             .clone()
             .unwrap_or_else(|| cx.global::<Style>().clone());
-        // Frosted only over a view that already blurs ([`Style::blurred`]);
-        // solid everywhere else.
-        let frosted = style.blurred;
-        let style = if frosted { style.on_glass() } else { style.raised() };
+        let style = style.raised();
         let state = window.use_keyed_state(self.id.clone(), cx, |_, cx| {
             super::bind_escape(cx);
             PopoverState {
@@ -287,13 +283,9 @@ impl RenderOnce for Popover {
             .text_size(text::BODY.px())
             .line_height(text::BODY.line_px())
             .shadow(shadows(&style))
-            .map(|card| {
-                if frosted {
-                    card.glass(style.main)
-                } else {
-                    card.bg(style.surface).border_1().border_color(style.edge)
-                }
-            })
+            .bg(style.surface)
+            .border_1()
+            .border_color(style.edge)
             .on_key_down(
                 move |event, window, cx| match event.keystroke.key.as_str() {
                     "tab"

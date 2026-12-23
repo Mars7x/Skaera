@@ -31,8 +31,7 @@ was made: year, month, day.
 
 - A dialog shown as a bottom sheet closes with a swipe down.
 - A dialog too tall for its window scrolls under its header.
-- Menus are frosted glass, and the lines between their sections take on the
-  colour beneath.
+- Menus and popovers are solid everywhere, over a blurred view too.
 - Blur is free of banding under any tint. `Window::paint_backdrop_blur` takes
   how opaque the tint is.
 - In the dark style, popovers and dialogs are dark grey on the black page.
@@ -49,6 +48,8 @@ was made: year, month, day.
   focus along.
 - An arrow scrolls a page when only text is left that way.
 - Tab moves between sections in every window, with no code in the app.
+- Escape no longer lights what the pointer opened: after closing Settings with it,
+  the menu button had the ring and its tooltip.
 - A dialog gives the focus back to what opened it, even through a menu
   (`Window::return_focus_after`).
 - Home and End reach the first and last item of a long list or grid, even if

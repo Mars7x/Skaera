@@ -285,9 +285,9 @@ pub struct Style {
     pub high_contrast: bool,
     /// Whether the view this palette is for already blurs what's behind
     /// it ([`Style::over_blur`]): Cubby's game page over its art.
-    /// Popovers and dialogs opened over it are frosted glass; everywhere else
-    /// they are solid. This is the one place that rule is decided. (Menus
-    /// are frosted everywhere.)
+    /// Dialogs opened over it are frosted glass; everywhere else they are
+    /// solid. This is the one place that rule is decided. (Menus and
+    /// popovers are solid everywhere.)
     pub blurred: bool,
 }
 
@@ -575,7 +575,7 @@ impl Style {
     }
 
     /// This palette for a view that already blurs what's behind it (a
-    /// frosted header over a game's art): the popovers and dialogs opened
+    /// frosted header over a game's art): the dialogs opened
     /// over it are frosted too ([`Style::blurred`]). A view without blur
     /// never sets this, so its dialogs stay solid; nor does anything while
     /// the app has blur turned off ([`allow_blur`]).
