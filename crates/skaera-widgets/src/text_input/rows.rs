@@ -147,6 +147,13 @@ impl Rows {
         }
     }
 
+    /// The room above a row's letters, and below them.
+    pub fn spare(&self) -> Pixels {
+        self.lines.first().map_or(px(0.), |(_, line)| {
+            super::spare_height(self.height, line.ascent(), line.descent())
+        })
+    }
+
     /// The part of each row that `selected` covers: the row, and from where
     /// to where along it. A line break that's selected shows as a little past
     /// its row's end.

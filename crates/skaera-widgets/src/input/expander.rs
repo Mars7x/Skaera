@@ -17,8 +17,7 @@ use crate::focus::Ring;
 use crate::icons::icon;
 use crate::motion::{self, Track};
 use crate::preferences::CARD_PADDING;
-use crate::preferences::rows::{end, frame, title_block};
-use crate::press::hover_fill;
+use crate::preferences::rows::{end, frame, row_fill, title_block};
 use crate::style::Style;
 use crate::switch::Switch;
 use skaera::prelude::*;
@@ -180,13 +179,7 @@ impl ExpanderRow {
                 None => built,
             }
         });
-        let lit = div()
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .left(px(-CARD_PADDING))
-            .right(px(-CARD_PADDING))
-            .child(hover_fill(format!("{header_id}-hover"), style.fill, 0.));
+        let lit = row_fill(format!("{header_id}-hover"), style);
         let chevron = icon(if open { "pan-up" } else { "pan-down" }, 16.).text_color(style.muted);
         let mut header = frame()
             .id(header_id.clone())

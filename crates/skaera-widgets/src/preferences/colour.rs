@@ -13,6 +13,7 @@
 
 use crate::focus::Ring;
 use crate::input::{Adjustment, Scale};
+use crate::press::{Fill, ROUND, rimmed_press_fill};
 use crate::style::Style;
 use crate::{ActionRow, icon};
 use skaera::prelude::*;
@@ -24,6 +25,26 @@ pub const SWATCH: f32 = 24.;
 /// The ring round the chosen swatch: its width, and the gap inside it.
 const RING: f32 = 2.;
 const RING_GAP: f32 = 2.;
+
+/// A swatch's fill: its colour, or a button's for the one that adds one.
+fn swatch_fill(colour: Option<Hsla>, style: &Style) -> Fill {
+    let mix = crate::motion::mix;
+    let (rest, hover, pressed) = match colour {
+        Some(colour) => (
+            colour,
+            mix(colour, skaera::white(), 0.12),
+            mix(colour, skaera::black(), 0.16),
+        ),
+        None => (style.fill, style.window_button_hover, style.window_button_pressed),
+    };
+    Fill {
+        rest,
+        hover,
+        pressed,
+        radius: ROUND,
+        spring: true,
+    }
+}
 
 type Change = Rc<dyn Fn(&Hsla, &mut Window, &mut App)>;
 type Open = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
@@ -160,20 +181,33 @@ impl ColourRow {
                 .flex()
                 .items_center()
                 .justify_center()
-                .when(chosen, |el| el.border(px(RING)).border_color(style.accent))
+                .relative()
+                .child(crate::motion::reveal_still(
+                    SharedString::from(format!("{ring_id}-chosen")),
+                    chosen,
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .rounded_full()
+                        .border(px(RING))
+                        .border_color(style.accent),
+                ))
                 .child(
                     div()
                         .size(px(SWATCH))
+                        .relative()
                         .rounded_full()
                         .flex()
                         .items_center()
                         .justify_center()
-                        .bg(fill.unwrap_or(style.fill))
                         // A light or dark swatch keeps its edge on any page.
-                        .border_1()
-                        .border_color(style.edge)
+                        .child(rimmed_press_fill(
+                            format!("{ring_id}-fill"),
+                            swatch_fill(fill, style),
+                            Some(style.edge),
+                        ))
                         .when(fill.is_none(), |inner| {
-                            inner.child(icon("list-add", 14.).text_color(style.muted))
+                            inner.child(icon("list-add", 14.).relative().text_color(style.muted))
                         }),
                 )
                 .on_click(move |_, window, cx| act(window, cx));

@@ -102,11 +102,6 @@ impl ButtonSize {
         16.
     }
 
-    /// Whether a press springs the fill: the large and medium buttons. The
-    /// small ones on settings rows and icon buttons just change colour.
-    pub fn springs(self) -> bool {
-        matches!(self, ButtonSize::Large | ButtonSize::Medium)
-    }
 }
 
 type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -380,12 +375,14 @@ impl Button {
     fn colours(&self, style: &Style) -> (Fill, Hsla) {
         // A progress fill doesn't shrink with a press, so neither does the
         // button's.
-        let spring = self.size.springs() && self.progress.is_none();
+        // One with a shape at rest springs, at every size; a flat one, whose
+        // shape only shows under the pointer, changes colour.
+        let spring = self.role != ButtonRole::Flat && self.progress.is_none();
         let (rest, hover, pressed, ink) = match self.role {
             ButtonRole::Primary => (
                 style.accent,
                 style.accent_hover,
-                style.accent_hover,
+                style.accent_pressed(),
                 style.on_accent,
             ),
             ButtonRole::Neutral if self.lit() => (

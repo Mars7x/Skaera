@@ -201,13 +201,6 @@ fn blink_at(t: Duration, period: Duration, fade: Duration) -> Blink {
 
 /// How wide the caret is.
 const CARET_WIDTH: f32 = 2.;
-/// A selection's corners.
-const SELECTION_RADIUS: f32 = 4.;
-/// The room a selection leaves past the first and last letters of the text,
-/// so its edge doesn't cut against them. None in the middle of the text: it
-/// starts and ends just where it does.
-const SELECTION_ROOM: f32 = 3.;
-
 /// What a password field shows for each character.
 const DOT: char = '•';
 
@@ -1370,7 +1363,15 @@ impl TextInput {
             let wait = next.saturating_duration_since(now);
             self.blink_timer = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(wait).await;
-                let _ = this.update(cx, |_, cx| cx.notify());
+                // It's due by the timer, whatever motion's clock says: one
+                // held back in slow frames counts little of a still wait,
+                // and would leave the caret still for good.
+                let _ = this.update(cx, |input, cx| {
+                    let from = crate::motion::now().checked_sub(began + until);
+                    input.blink_from = from.unwrap_or(input.blink_from);
+                    input.blink_wake = None;
+                    cx.notify();
+                });
             }));
         }
         (alpha, false)
@@ -1659,10 +1660,6 @@ impl Render for TextInput {
             .flex_1()
             .min_w_0()
             .flex()
-            // Clipped past the room a selection takes at its ends, with the
-            // text where it would be without it.
-            .px(px(SELECTION_ROOM))
-            .mx(px(-SELECTION_ROOM))
             .overflow_hidden()
             .map(|input| match self.lines {
                 // As tall as its rows.
@@ -1733,10 +1730,6 @@ impl TextInput {
             .h_full()
             .flex()
             .items_center()
-            // Clipped past the room a selection takes at its ends, with the
-            // text where it would be without it.
-            .px(px(SELECTION_ROOM))
-            .mx(px(-SELECTION_ROOM))
             .overflow_hidden()
             .child(TextElement {
                 input: field,
@@ -1973,29 +1966,30 @@ impl Element for TextElement {
             }
             let origin = bounds.origin - point(px(0.), scroll_y);
             let scale = window.scale_factor();
-            let quad = |from: Point<Pixels>, width: Pixels, colour: Hsla, radius: f32| {
-                let to = from + point(width, height);
-                fill(pixel_rect(origin + from, origin + to, scale), colour).corner_radii(px(radius))
-            };
-            let last = rows.row_of(selected_range.end);
+            // Square, as tall as the letters, and unbroken from row to row.
+            let covered = rows.covered(&selected_range);
+            let first = covered.first().map(|(row, ..)| *row);
+            let last = covered.last().map(|(row, ..)| *row);
+            let spare = rows.spare();
             let selection = match selected_range.is_empty() {
                 true => Vec::new(),
-                false => rows
-                    .covered(&selected_range)
+                false => covered
                     .into_iter()
                     .map(|(row, from, to)| {
-                        let room = |past: bool| px(if past { SELECTION_ROOM } else { 0. });
-                        let from = from - room(from <= px(0.));
-                        let to = to + room(row == last && selected_range.end == content.len());
-                        let at = point(from, height * row as f32);
-                        quad(at, to - from, selection_colour, SELECTION_RADIUS)
+                        let clear = |end| if end == Some(row) { spare } else { px(0.) };
+                        let top = height * row as f32;
+                        let from = origin + point(from, top + clear(first));
+                        let to = origin + point(to, top + height - clear(last));
+                        fill(pixel_rect(from, to, scale), selection_colour)
                     })
                     .collect(),
             };
             let shows = selected_range.is_empty() && caret_alpha > 0.;
             let cursor = shows.then(|| {
                 let colour = caret_colour.unwrap_or(style.color).opacity(caret_alpha);
-                quad(place, px(CARET_WIDTH), colour, CARET_WIDTH / 2.)
+                let from = origin + place;
+                let to = from + point(px(CARET_WIDTH), height);
+                fill(pixel_rect(from, to, scale), colour).corner_radii(px(CARET_WIDTH / 2.))
             });
             return PrepaintState {
                 line: None,
@@ -2041,25 +2035,11 @@ impl Element for TextElement {
             )
         } else {
             let x = |i| origin_x + line.x_for_index(input.shown(i));
-            let room = |past: bool| px(if past { SELECTION_ROOM } else { 0. });
-            let from = x(selected_range.start) - room(selected_range.start == 0);
-            let to = x(selected_range.end) + room(selected_range.end == content.len());
-            // Rounded, so it holds the words rather than cutting a box out
-            // of the field.
-            (
-                vec![
-                    fill(
-                        pixel_rect(
-                            point(from, bounds.top()),
-                            point(to, bounds.bottom()),
-                            scale,
-                        ),
-                        selection_colour,
-                    )
-                    .corner_radii(px(SELECTION_RADIUS)),
-                ],
-                None,
-            )
+            // Square, and no wider or taller than the letters.
+            let spare = spare_height(bounds.size.height, line.ascent, line.descent);
+            let from = point(x(selected_range.start), bounds.top() + spare);
+            let to = point(x(selected_range.end), bounds.bottom() - spare);
+            (vec![fill(pixel_rect(from, to, scale), selection_colour)], None)
         };
         PrepaintState {
             line: Some(line),
@@ -2089,17 +2069,10 @@ impl Element for TextElement {
             );
         }
         let (line, rows) = (prepaint.line.take(), prepaint.rows.take());
-        let room = px(SELECTION_ROOM);
-        let washed = Bounds::from_corners(
-            bounds.origin - point(room, px(0.)),
-            bounds.bottom_right() + point(room, px(0.)),
-        );
-        window.with_content_mask(Some(skaera::ContentMask::new(washed)), |window| {
+        window.with_content_mask(Some(skaera::ContentMask::new(bounds)), |window| {
             for selection in prepaint.selection.drain(..) {
                 window.paint_quad(selection)
             }
-        });
-        window.with_content_mask(Some(skaera::ContentMask::new(bounds)), |window| {
             let origin = bounds.origin - point(prepaint.scroll_x, prepaint.scroll_y);
             // A line that fails to paint leaves the field blank rather than
             // taking the window down.
@@ -2204,6 +2177,11 @@ fn next_word_end(text: &str, offset: usize) -> usize {
     text.split_word_bound_indices()
         .find(|(start, segment)| start + segment.len() > offset && is_word(segment))
         .map_or(text.len(), |(start, segment)| start + segment.len())
+}
+
+/// The room above a line's letters, and below them, in a row of `height`.
+fn spare_height(height: Pixels, ascent: Pixels, descent: Pixels) -> Pixels {
+    ((height - ascent - descent) / 2.).max(px(0.))
 }
 
 /// A rectangle from `from` to `to` with every edge on whole device pixels,
@@ -2372,6 +2350,32 @@ mod tests {
         assert_eq!(at(600, cx), (1., false, true));
         assert_eq!(at(10_000, cx), (1., false, false));
         crate::motion::freeze_clock(None);
+    }
+
+    /// An app that holds motion's clock back in slow frames counts little of
+    /// a still wait, but the caret still fades when its timer is up.
+    #[skaera::test]
+    fn the_caret_blinks_though_motions_clock_lags(cx: &mut TestAppContext) {
+        crate::motion::freeze_clock(Some(std::time::Instant::now()));
+        let (input, cx) = field("abc", cx);
+        input.update(cx, |input, cx| {
+            input.restart_blink();
+            assert_eq!(input.caret_alpha(cx), (1., false));
+        });
+        crate::motion::advance(Duration::from_millis(34));
+        cx.executor().advance_clock(Duration::from_millis(460));
+        cx.run_until_parked();
+        crate::motion::advance(Duration::from_millis(75));
+        let (alpha, fading) = input.update(cx, |input, cx| input.caret_alpha(cx));
+        assert!(fading && alpha > 0. && alpha < 1., "{alpha}");
+        crate::motion::freeze_clock(None);
+    }
+
+    #[test]
+    fn a_highlight_is_as_tall_as_the_letters() {
+        assert_eq!(spare_height(px(22.), px(14.), px(4.)), px(2.));
+        // Never taller than the line.
+        assert_eq!(spare_height(px(16.), px(14.), px(4.)), px(0.));
     }
 
     /// What an input method composes and commits is one line, and the

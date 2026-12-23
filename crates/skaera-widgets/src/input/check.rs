@@ -26,7 +26,7 @@ use crate::focus::Ring;
 use crate::icons::icon;
 use crate::preferences::rows::{end, frame, title_block};
 use crate::preferences::{CARD_PADDING, INSET_ROW_HEIGHT, INSET_ROW_PADDING, INSET_ROW_RADIUS};
-use crate::press::{Fill, ROUND, hover_fill, press_fill};
+use crate::press::{Drawn, Fill, ROUND, Within, drawn_press_fill, press_fill, within};
 use crate::style::{Style, text};
 use skaera::prelude::*;
 use skaera::{AnyElement, App, Div, FontWeight, SharedString, Stateful, Window, div, px};
@@ -76,14 +76,12 @@ impl CheckState {
 type ToggleHandler = Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
 type ActivateHandler = Rc<dyn Fn(&skaera::ClickEvent, &mut Window, &mut App) + 'static>;
 
-/// What a check shows once ticked, fading in when `state` changes. One
+/// A check's mark, fading in and out with its fill as `state` changes. One
 /// ticked when it's first drawn simply is: in a sidebar sliding out, which
 /// moves as it was first drawn, the ticks were missing until it stopped.
-fn fading_in(id: &SharedString, state: CheckState, ticked: Option<Div>) -> crate::motion::Appear {
+fn fading(id: &SharedString, state: CheckState, mark: impl IntoElement) -> crate::motion::Reveal {
     let id = SharedString::from(format!("{id}-ticked"));
-    crate::motion::appear(id, state.spoken() as u8, ticked.unwrap_or_else(div))
-        .changes_only()
-        .seconds(crate::motion::QUICK)
+    crate::motion::reveal_still(id, state != CheckState::Unchecked, mark)
 }
 
 /// The box (or circle) alone, `id` its fill's: drawn by a check button and
@@ -93,13 +91,15 @@ fn indicator(
     state: CheckState,
     radio: bool,
     disabled: bool,
+    within: Option<Within>,
     style: &Style,
 ) -> Div {
-    indicator_sized(id, state, radio, disabled, false, SIZE, style)
+    indicator_sized(id, state, radio, disabled, false, SIZE, within, style)
 }
 
 /// [`indicator`] `edge` points across, and `over_picture` drawn to read on
 /// a photo.
+#[allow(clippy::too_many_arguments)]
 fn indicator_sized(
     id: &SharedString,
     state: CheckState,
@@ -107,18 +107,20 @@ fn indicator_sized(
     disabled: bool,
     over_picture: bool,
     edge: f32,
+    // Where else a press on it counts: its label, or its row.
+    within: Option<Within>,
     style: &Style,
 ) -> Div {
     let on = state != CheckState::Unchecked;
     if over_picture {
-        return picture_indicator(id, on, edge, style);
+        return picture_indicator(id, on, edge, within, style);
     }
     let radius = if radio { ROUND } else { CHECK_RADIUS };
     let fill = if on {
         Fill {
             rest: style.accent,
             hover: style.accent_hover,
-            pressed: style.accent_hover,
+            pressed: style.accent_pressed(),
             radius,
             spring: !disabled,
         }
@@ -140,28 +142,19 @@ fn indicator_sized(
     } else {
         fill
     };
+    // Unticked, its last mark fades away.
     let mark = match (radio, state) {
-        (_, CheckState::Unchecked) => None,
-        (true, _) => Some(
-            div()
+        (true, _) => div()
                 .relative()
                 .size(px(8.))
                 .rounded_full()
-                .bg(style.on_accent)
-                .into_any_element(),
-        ),
-        (false, CheckState::Checked) => Some(
-            icon("object-select", 16.)
-                .relative()
-                .text_color(style.on_accent)
-                .into_any_element(),
-        ),
-        (false, CheckState::Mixed) => Some(
-            icon("list-remove", 16.)
-                .relative()
-                .text_color(style.on_accent)
-                .into_any_element(),
-        ),
+                .bg(style.on_accent),
+        (false, CheckState::Mixed) => icon("list-remove", 16.)
+            .relative()
+            .text_color(style.on_accent),
+        (false, _) => icon("object-select", 16.)
+            .relative()
+            .text_color(style.on_accent),
     };
     let shape = |indicator: Div| {
         if radio {
@@ -169,23 +162,6 @@ fn indicator_sized(
         } else {
             indicator.rounded(px(CHECK_RADIUS))
         }
-    };
-    // Ticked, the accent and its mark fade in over the empty box.
-    let ticked = on.then(|| {
-        shape(div().absolute().inset_0())
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(press_fill(format!("{id}-fill"), fill))
-            .children(mark)
-    });
-    let ticked = fading_in(id, state, ticked);
-    let empty = Fill {
-        rest: style.fill,
-        hover: style.window_button_hover,
-        pressed: style.window_button_pressed,
-        radius,
-        spring: !disabled,
     };
     let selector = format!("{id}-box");
     shape(div())
@@ -196,15 +172,24 @@ fn indicator_sized(
         .flex()
         .items_center()
         .justify_center()
-        // An edge on the empty box, so it shows on any surface; inside it,
-        // where the box's fill is, so no darker line shows at its edge.
-        .when(!on, |indicator| {
-            indicator.border_1().border_color(style.control_edge)
-        })
-        .when(!on, |indicator| {
-            indicator.child(press_fill(format!("{id}-fill"), if disabled { Fill { hover: empty.rest, pressed: empty.rest, ..empty } } else { empty }))
-        })
-        .child(ticked)
+        // The one fill goes from empty to the accent and back.
+        .child(drawn_press_fill(
+            format!("{id}-fill"),
+            fill,
+            Drawn {
+                within,
+                ..Drawn::default()
+            },
+        ))
+        // An edge on the empty box, so it shows on any surface.
+        .child(crate::motion::reveal_still(
+            SharedString::from(format!("{id}-edge")),
+            !on,
+            shape(div().absolute().inset_0())
+                .border_1()
+                .border_color(style.control_edge),
+        ))
+        .child(fading(id, state, mark))
         .when(disabled, |indicator| indicator.opacity(0.5))
 }
 
@@ -212,7 +197,13 @@ fn indicator_sized(
 /// a soft shadow, so it shows on a light photo and a dark one (filled
 /// dark, Jellyfiche found it read as a hole punched in a folder); checked, the
 /// accent with a white tick, fading in place.
-fn picture_indicator(id: &SharedString, on: bool, edge: f32, style: &Style) -> Div {
+fn picture_indicator(
+    id: &SharedString,
+    on: bool,
+    edge: f32,
+    within: Option<Within>,
+    style: &Style,
+) -> Div {
     let white = skaera::white();
     let fill = Fill {
         rest: if on {
@@ -226,7 +217,7 @@ fn picture_indicator(id: &SharedString, on: bool, edge: f32, style: &Style) -> D
             white.opacity(0.24)
         },
         pressed: if on {
-            style.accent_hover
+            style.accent_pressed()
         } else {
             white.opacity(0.3)
         },
@@ -250,14 +241,21 @@ fn picture_indicator(id: &SharedString, on: bool, edge: f32, style: &Style) -> D
         .when(!on, |circle| {
             circle.border(px(1.5)).border_color(white.opacity(0.9))
         })
-        .child(press_fill(format!("{id}-fill"), fill))
-        .when(on, |circle| {
-            circle.child(
-                icon("object-select", (edge * 0.64).round())
-                    .relative()
-                    .text_color(style.on_accent),
-            )
-        })
+        .child(drawn_press_fill(
+            format!("{id}-fill"),
+            fill,
+            Drawn {
+                within,
+                ..Drawn::default()
+            },
+        ))
+        .child(crate::motion::reveal_still(
+            SharedString::from(format!("{id}-ticked")),
+            on,
+            icon("object-select", (edge * 0.64).round())
+                .relative()
+                .text_color(style.on_accent),
+        ))
 }
 
 /// Moves the keyboard to the next radio in its group (or back) on an arrow
@@ -303,7 +301,8 @@ fn flat_row(
         CheckState::Checked => Some("object-select"),
     };
     // Filled over the ring, fading in as a check's box does.
-    let filled = mark.map(|mark| {
+    let filled = {
+        let mark = mark.unwrap_or("object-select");
         div()
             .absolute()
             .inset_0()
@@ -314,8 +313,8 @@ fn flat_row(
             .justify_center()
             // The page's own colour reads on any seen against the page.
             .child(icon(mark, 14.).text_color(skaera::rgb(crate::style::Colours::of(style.light).main)))
-    });
-    let filled = fading_in(&id, state, filled);
+    };
+    let filled = fading(&id, state, filled);
     let ring = div().absolute().inset_0().rounded_full().border_2().border_color(colour);
     let circle = crate::pixels::snapped(
         div()
@@ -344,7 +343,7 @@ fn flat_row(
             crate::press::Fill {
                 rest: clear,
                 hover: if disabled { clear } else { style.fill },
-                pressed: if disabled { clear } else { style.selected },
+                pressed: if disabled { clear } else { style.pressed() },
                 radius: crate::style::radius::ROW,
                 spring: false,
             },
@@ -491,6 +490,7 @@ impl CheckButton {
         } = self;
         let selector = id.clone();
         let has_label = label.is_some();
+        let place_of = Within::default();
         let boxed = |id: SharedString, selector: SharedString| div()
             .id(id.clone())
             .debug_selector(move || selector.to_string())
@@ -509,8 +509,11 @@ impl CheckButton {
                 disabled,
                 over_picture,
                 size,
+                Some(place_of.clone()),
                 style,
             )))
+            // A press on the label is one on the box.
+            .child(within(place_of))
             .children(label.clone().map(|label| {
                 div()
                     .flex()
@@ -719,8 +722,18 @@ impl CheckRow {
                 .bottom_0()
                 .left(px(-reach))
                 .right(px(-reach))
-                .child(hover_fill(format!("{id}-hover"), style.fill, radius))
+                .child(press_fill(
+                    format!("{id}-hover"),
+                    Fill {
+                        rest: style.fill.opacity(0.),
+                        hover: style.fill,
+                        pressed: style.pressed(),
+                        radius,
+                        spring: false,
+                    },
+                ))
         });
+        let place_of = Within::default();
         let text = if detail.is_empty() {
             title_block(title.clone(), subtitle, style.muted)
         } else {
@@ -743,7 +756,15 @@ impl CheckRow {
             .debug_selector(move || selector.to_string())
             .relative()
             .children(lit)
-            .child(crate::pixels::snapped(indicator(&id, state, radio.is_some(), false, style)))
+            .child(crate::pixels::snapped(indicator(
+                &id,
+                state,
+                radio.is_some(),
+                false,
+                (!disabled).then(|| place_of.clone()),
+                style,
+            )))
+            .child(within(place_of))
             .children(
                 prefix
                     .into_iter()

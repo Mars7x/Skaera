@@ -51,6 +51,28 @@ pub(crate) fn frame() -> Div {
         .gap(px(ROW_GAP))
 }
 
+/// What lights a pressable row, edge to edge across its card: put it first
+/// in the row, which must be `relative`. For an app's own row in a
+/// [`super::PreferencesGroup`].
+pub fn row_fill(id: impl Into<String>, style: &Style) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .left(px(-CARD_PADDING))
+        .right(px(-CARD_PADDING))
+        .child(press_fill(
+            id,
+            Fill {
+                rest: style.fill.opacity(0.),
+                hover: style.fill,
+                pressed: style.pressed(),
+                radius: 0.,
+                spring: false,
+            },
+        ))
+}
+
 /// A row's title, in medium weight, over its subtitle in `colour`. It takes
 /// the room what the row holds at its end leaves, its text wrapping in it.
 pub(crate) fn title_block(
@@ -265,7 +287,7 @@ impl ActionRow {
                             style.fill.opacity(0.)
                         },
                         hover: if selected { style.selected } else { style.fill },
-                        pressed: if selected { style.selected } else { style.fill },
+                        pressed: style.pressed(),
                         radius,
                         spring: false,
                     },
@@ -546,6 +568,7 @@ impl ComboRow {
                 .inset_0(),
             );
         let selector = id.clone();
+        let fill_id = format!("{id}-hover");
         let description = subtitle.clone().filter(|subtitle| !subtitle.is_empty());
         let row = frame()
             .id(id)
@@ -558,8 +581,11 @@ impl ComboRow {
             .when_some(description, |row, description| {
                 row.aria_description(description)
             })
-            .child(title_block(title, subtitle, style.muted))
-            .child(end().child(chooser));
+            // A press anywhere on it opens the menu, so all of it lights.
+            .relative()
+            .children(on_open.is_some().then(|| row_fill(fill_id, style)))
+            .child(title_block(title, subtitle, style.muted).relative())
+            .child(end().relative().child(chooser));
         match on_open {
             None => row,
             Some(open_menu) => {

@@ -33,6 +33,8 @@ pub(crate) struct Spoken {
 /// An item's fill, painted under its content from the view's pointer and
 /// fades: the item's index, and its colours.
 pub(crate) struct CellFill {
+    /// Whether the keyboard is on it.
+    pub keyboard: bool,
     pub state: FillState,
     pub index: usize,
     pub fill: Fill,

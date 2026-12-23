@@ -1039,7 +1039,7 @@ impl WeekPage {
                         style.fill.opacity(0.)
                     },
                     hover: style.fill,
-                    pressed: style.selected,
+                    pressed: style.pressed(),
                     radius: radius::BUTTON,
                     spring: false,
                 },

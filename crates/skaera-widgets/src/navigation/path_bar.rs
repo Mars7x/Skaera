@@ -248,9 +248,8 @@ impl PathBar {
                 } else {
                     FontWeight::MEDIUM
                 })
-                .text_color(ink)
                 .child(press_fill(
-                    segment_id,
+                    segment_id.clone(),
                     Fill {
                         rest: if target {
                             style.accent.opacity(0.18)
@@ -267,23 +266,29 @@ impl PathBar {
                         spring: false,
                     },
                 ))
-                .when(target, |el| {
-                    let accent = style.accent;
-                    el.child(
-                        div()
-                            .absolute()
-                            .inset_0()
-                            .rounded(px(corners))
-                            .border_1()
-                            .border_color(accent),
-                    )
-                })
-                .when(!current && !target, |el| {
-                    let text = style.text;
-                    el.hover(move |el| el.text_color(text))
-                })
-                .children(symbol.map(|name| icon(name, 16.).relative().text_color(ink)))
-                .child(div().relative().whitespace_nowrap().child(label));
+                // Its line and its words fade as its fill does.
+                .child(crate::motion::reveal_still(
+                    SharedString::from(format!("{segment_id}-target")),
+                    target,
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .rounded(px(corners))
+                        .border(px(1.5))
+                        .border_color(style.accent),
+                ))
+                .child(crate::press::ink(
+                    segment_id,
+                    ink,
+                    if target { ink } else { style.text },
+                    div()
+                        .relative()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .children(symbol.map(|name| icon(name, 16.)))
+                        .child(div().whitespace_nowrap().child(label)),
+                ));
             if disabled {
                 el = el.opacity(0.5).aria_disabled(true);
             } else {

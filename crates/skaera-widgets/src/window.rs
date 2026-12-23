@@ -21,11 +21,10 @@
 //! ([`record_actions`]): Skaera's test windows can do none of it.
 
 use crate::icons::icon;
-use crate::motion::{self, ColourFade};
 use crate::style::{Style, size};
 use skaera::prelude::*;
 use skaera::{
-    App, Bounds, BoxShadow, CursorStyle, Decorations, Div, Global, Hsla, IntoElement,
+    App, BoxShadow, CursorStyle, Decorations, Div, Global, Hsla, IntoElement,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ResizeEdge,
     SharedString, Stateful, Window, WindowControls, div, point, px,
 };
@@ -382,8 +381,8 @@ pub struct Look {
 
 /// A round window button: 36 points to press (48 to touch), showing a 24-point
 /// disc with a 16-point glyph. Under the pointer anywhere on the button the
-/// disc lightens at once; pressed, it darkens a step, fading in and out. The
-/// glyph dims while the window isn't active, as the desktop's own buttons do.
+/// disc lightens; pressed, it darkens a step and springs, as any button with
+/// a shape does. The glyph dims while the window isn't active, as the desktop's own buttons do.
 /// A press on it never reaches what's behind it, so it never moves the window
 /// from a header.
 pub fn round_button(
@@ -410,7 +409,7 @@ pub fn round_button(
         .flex()
         .items_center()
         .justify_center()
-        .child(disc(id, Disc::of(style), look.still))
+        .child(disc(id, style, look.still))
         // On whole device pixels wherever the button lands, so the glyph's
         // thin strokes stay sharp rather than spread over two pixels.
         .child(crate::pixels::snapped(Glyph {
@@ -461,117 +460,30 @@ impl RenderOnce for Glyph {
     }
 }
 
-/// A window button's disc (option A, from mockups): a soft tint of the
-/// text colour, as a phone's sheet's close, stronger under the pointer
-/// and pressed, when it also draws in a little. The same over every
-/// surface, art and blur included (a rim over blur was tried, and
-/// dropped).
-#[derive(Clone, Copy)]
-struct Disc {
-    rest: Hsla,
-    hover: Hsla,
-    pressed: Hsla,
-}
-
-impl Disc {
-    fn of(style: &Style) -> Disc {
-        let tint = |amount: f32| style.text.opacity(amount);
-        Disc {
-            rest: tint(0.1),
-            hover: tint(0.17),
-            pressed: tint(0.24),
-        }
-    }
-}
-
-/// How wide a window button's disc is, and pressed.
+/// How wide a window button's disc is.
 const DISC: f32 = 24.;
-const DISC_PRESSED: f32 = 22.;
 
-/// A window button's [`Disc`], [`DISC`] points across in the middle of its
-/// button: stronger under the pointer anywhere on the button, stronger
-/// still and drawn in pressed. Snapped to device pixels, so its edge stays
-/// crisp.
-fn disc(id: SharedString, disc: Disc, still: bool) -> impl IntoElement {
-    let Disc {
-        rest,
-        hover,
-        pressed,
-    } = disc;
-    skaera::canvas(
-        |bounds, window, _| window.insert_hitbox(bounds, skaera::HitboxBehavior::Normal),
-        move |bounds, hitbox, window, cx| {
-            let animate = motion::animate(cx);
-            let hovered = hitbox.is_hovered(window) && !still;
-            let watched = hitbox.clone();
-            window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, _| {
-                if phase.bubble() && watched.is_hovered(window) != hovered {
-                    window.refresh();
-                }
-            });
-            window.with_global_id(id.clone().into(), |global, window| {
-                type State = (ColourFade, Rc<Cell<bool>>);
-                window.with_element_state(global, |state: Option<State>, window| {
-                    let (mut fade, down) =
-                        state.unwrap_or_else(|| (ColourFade::new(rest), Rc::default()));
-                    // Pressed while the button holds the pointer, until it's
-                    // let go anywhere.
-                    let (press, held) = (down.clone(), hitbox.clone());
-                    window.on_mouse_event(move |event: &MouseDownEvent, phase, window, _| {
-                        if phase.bubble()
-                            && event.button == MouseButton::Left
-                            && held.is_hovered(window)
-                        {
-                            press.set(true);
-                            window.refresh();
-                        }
-                    });
-                    let release = down.clone();
-                    window.on_mouse_event(move |_: &MouseUpEvent, phase, window, _| {
-                        if phase.bubble() && release.get() {
-                            release.set(false);
-                            window.refresh();
-                        }
-                    });
-                    let target = if hovered && down.get() {
-                        pressed
-                    } else if hovered {
-                        hover
-                    } else {
-                        rest
-                    };
-                    // Hover comes and goes at once; a press and its release
-                    // fade.
-                    let pressing = target == pressed || fade.target() == pressed;
-                    fade.retarget(target, pressing && animate);
-                    let (colour, moving) = fade.sample();
-                    if moving {
-                        motion::next_frame(window);
-                    }
-                    let scale = window.scale_factor();
-                    let across = if target == pressed { DISC_PRESSED } else { DISC };
-                    let edge = (across * scale).round() / scale;
-                    let snap = |v: Pixels| px((f32::from(v) * scale).round() / scale);
-                    let centre = bounds.center();
-                    let origin = point(
-                        snap(centre.x - px(edge / 2.)),
-                        snap(centre.y - px(edge / 2.)),
-                    );
-                    window.paint_quad(skaera::quad(
-                        Bounds::new(origin, skaera::size(px(edge), px(edge))),
-                        px(edge / 2.),
-                        colour,
-                        px(0.),
-                        skaera::transparent_black(),
-                        skaera::BorderStyle::default(),
-                    ));
-                    ((), (fade, down))
-                })
-            });
+/// A window button's disc (option A, from mockups), [`DISC`] points across
+/// in the middle of its button: a soft tint of the text colour, as a
+/// phone's sheet's close, stronger under the pointer anywhere on the button
+/// and stronger still pressed. The same over every surface, art and blur
+/// included (a rim over blur was tried, and dropped).
+fn disc(id: SharedString, style: &Style, still: bool) -> impl IntoElement {
+    let tint = |amount: f32| style.text.opacity(amount);
+    crate::press::drawn_press_fill(
+        id,
+        crate::press::Fill {
+            rest: tint(0.1),
+            hover: tint(if still { 0.1 } else { 0.17 }),
+            pressed: tint(if still { 0.1 } else { 0.24 }),
+            radius: crate::press::ROUND,
+            spring: !still,
+        },
+        crate::press::Drawn {
+            across: Some(DISC),
+            ..Default::default()
         },
     )
-    .absolute()
-    .inset_0()
 }
 
 /// A drag area's press between frames, kept in Skaera's element state under

@@ -538,7 +538,8 @@ fn event_box(
             Fill {
                 rest: if lit { hover } else { rest },
                 hover,
-                pressed: hover,
+                // A step further from the page than under the pointer.
+                pressed: crate::motion::mix(hover, style.text, 0.1),
                 radius: radius::CONTROL,
                 spring: false,
             },
@@ -585,7 +586,7 @@ fn more_box(date: Date, hidden: usize, narrow: bool, lit: bool, style: &Style) -
                     style.fill.opacity(0.)
                 },
                 hover: style.fill,
-                pressed: style.fill,
+                pressed: style.pressed(),
                 radius: radius::CONTROL,
                 spring: false,
             },
@@ -646,6 +647,7 @@ fn day_colours(today: bool, selected: bool, plain: Hsla, style: &Style) -> (Opti
 
 /// A day's number in a page of them.
 fn day_number(
+    id: String,
     label: impl Into<SharedString>,
     today: bool,
     selected: bool,
@@ -653,12 +655,22 @@ fn day_number(
     style: &Style,
 ) -> Div {
     let (fill, ink) = day_colours(today, selected, plain, style);
+    // Its fill and its ink fade as it's chosen.
+    let filled = crate::motion::reveal_still(
+        SharedString::from(format!("{id}-chosen")),
+        fill.is_some(),
+        div()
+            .absolute()
+            .inset_0()
+            .rounded_full()
+            .bg(fill.unwrap_or(style.text)),
+    );
     div()
+        .relative()
+        .child(filled)
         .min_w(text::SECONDARY.line_px() + px(8.))
         .px(px(5.))
         .py(px(4.))
-        .rounded_full()
-        .when_some(fill, |number, fill| number.bg(fill))
         .text_center()
         .whitespace_nowrap()
         .text_size(text::SECONDARY.px())
@@ -667,8 +679,7 @@ fn day_number(
             true => FontWeight::SEMIBOLD,
             false => FontWeight::MEDIUM,
         })
-        .text_color(ink)
-        .child(label.into())
+        .child(crate::press::ink(id, ink, ink, div().relative().child(label.into())))
 }
 
 /// Keeps in `drawn` the part of its (relative) parent that shows.

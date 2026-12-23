@@ -12,14 +12,14 @@
 //! cancelled before they're decoded (`docs/images.md`).
 
 use super::cell::{Cell, CellFill, Spoken, cell};
-use super::dnd::drop_highlight;
+use super::dnd::drop_highlight_at;
 use super::lazy::{LazyLayout, LazyRows};
 use super::scrollbar::{Scrolled, autoscroll_speed};
 use super::scrolled_window::{REVEAL_ROOM, reveal};
 use super::selection::{KeyAction, SelectionChange, SelectionMode, Shape, TypeAhead, key_action};
 use crate::focus::Ring;
-use crate::motion::{self, ColourFade};
-use crate::press::Fill;
+use crate::motion::{self, ColourFade, Track};
+use crate::press::{self, Fill};
 use crate::style::Style;
 use skaera::collections::FxHashMap;
 use skaera::prelude::*;
@@ -429,11 +429,15 @@ pub(crate) struct ViewState {
     lit: Option<usize>,
     /// The item held pressed, drawn pressed.
     pressed: Option<usize>,
+    /// The last one pressed, and when.
+    pressed_at: Option<(usize, Instant)>,
     /// A press on an item the view answers, waiting for its release: the
     /// item, and which click of several it is.
     press: Option<(usize, usize)>,
     /// Items' fills, by index, fading or at rest.
     fades: FxHashMap<usize, FillFade>,
+    /// Items' marks, coming or going or there.
+    marks: FxHashMap<(usize, Mark), Track>,
     /// Counts frames, so fills not drawn for one are forgotten.
     frame: u64,
     /// Whether the desktop's animations are on, this frame.
@@ -449,6 +453,16 @@ pub(crate) struct DrawnItem {
 }
 
 impl ViewState {
+    /// Whether item `index` is drawn pressed: while it's held, and for a
+    /// moment however quick the press was.
+    fn shows_pressed(&self, index: usize) -> bool {
+        self.pressed == Some(index)
+            || self.animate
+                && self
+                    .pressed_at
+                    .is_some_and(|(at, down)| at == index && press::shows_since(down))
+    }
+
     /// The item under the pointer, if it's over one.
     fn item_under_pointer(&self, window: &Window) -> Option<usize> {
         self.items
@@ -935,12 +949,32 @@ fn item_element(
                 style.fill.opacity(0.)
             },
             hover: if selected { style.selected } else { style.fill },
-            pressed: style.window_button_hover,
+            pressed: style.pressed(),
             radius,
             spring: false,
         },
+        // The keyboard on it lights it as the pointer does.
+        keyboard: config.cursor == Some(index)
+            && window.focus_visible()
+            && config
+                .focus
+                .as_ref()
+                .is_some_and(|focus| focus.is_focused(window)),
     });
     let presses = config.presses();
+    let dropping = mark_strength(state, (index, Mark::Drop), drop_target, window);
+    let playing = mark_strength(state, (index, Mark::Current), current, window);
+    // An app that takes the presses itself sinks its own pictures.
+    let sinking = (matches!(config.kind, Kind::Grid) && presses)
+        .then(|| {
+            let pressed = state.borrow().shows_pressed(index);
+            mark_strength(state, (index, Mark::Press), pressed, window)
+        })
+        .flatten();
+    let content = match sinking {
+        Some(strength) => motion::layer(content).sink(strength).into_any_element(),
+        None => content,
+    };
     let item = cell(item_id(index), role)
         .spoken(Spoken {
             label: Some(label),
@@ -968,12 +1002,12 @@ fn item_element(
             None => item.w_full(),
         })
         .child(content)
-        .when(drop_target, |item| {
-            item.child(drop_highlight(config.fill_radius.unwrap_or(12.), style))
-        })
-        .when(current, |item| {
-            item.child(current_ring(config.fill_radius.unwrap_or(12.), style))
-        });
+        .children(dropping.map(|strength| {
+            drop_highlight_at(strength, config.fill_radius.unwrap_or(12.), style)
+        }))
+        .children(playing.map(|strength| {
+            current_ring(config.fill_radius.unwrap_or(12.), style).opacity(strength)
+        }));
     match (config.ring.as_ref(), config.focus.as_ref()) {
         (Some(ring), Some(focus)) if config.cursor == Some(index) => item.child(ring.marker(
             ElementId::Name(format!("{}-cursor", config.id).into()),
@@ -982,6 +1016,43 @@ fn item_element(
         )),
         _ => item,
     }
+}
+
+/// What marks an item over its content, fading in and out.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Mark {
+    /// Pressed: a grid's picture sinks.
+    Press,
+    Drop,
+    Current,
+}
+
+/// How strongly an item's mark shows, `None` for not at all. Only items with
+/// one, or losing one, are kept track of.
+fn mark_strength(
+    state: &Shared,
+    key: (usize, Mark),
+    shown: bool,
+    window: &Window,
+) -> Option<f32> {
+    let mut state = state.borrow_mut();
+    let animate = state.animate;
+    if !shown && !state.marks.contains_key(&key) {
+        return None;
+    }
+    let track = state
+        .marks
+        .entry(key)
+        .or_insert_with(|| Track::new(motion::HOVER_IN, motion::HOVER_OUT, 0.));
+    track.set(shown, animate);
+    let (t, moving) = track.sample();
+    if moving {
+        motion::next_frame(window);
+    } else if !shown {
+        state.marks.remove(&key);
+        return None;
+    }
+    Some(motion::ease_out(t))
 }
 
 /// How far outside its item the current item's ring sits: clear of its
@@ -1015,16 +1086,23 @@ pub(crate) fn paint_fill(
     hitbox: Option<&Hitbox>,
     window: &mut Window,
 ) {
-    let CellFill { state, index, fill } = cell;
+    let CellFill {
+        state,
+        index,
+        fill,
+        keyboard,
+    } = cell;
     let mut state = state.borrow_mut();
     let animate = state.animate;
     let hovered = hitbox.is_some_and(|hitbox| hitbox.is_hovered(window));
     if hovered {
         state.lit = Some(*index);
     }
-    let target = if state.pressed == Some(*index) {
+    let pressed = state.shows_pressed(*index);
+    let letting_go = pressed && state.pressed != Some(*index);
+    let target = if pressed {
         fill.pressed
-    } else if hovered {
+    } else if hovered || *keyboard {
         fill.hover
     } else {
         fill.rest
@@ -1035,26 +1113,16 @@ pub(crate) fn paint_fill(
         rest: fill.rest,
         frame,
     });
-    // A press and its release fade, as does a choice made or unmade;
-    // hover eases on quickly and off a little slower.
-    let pressing = fill.pressed != fill.hover
-        && (target == fill.pressed || fade.colour.target() == fill.pressed);
-    let choosing = fade.rest != fill.rest;
-    let seconds = if !animate {
-        0.
-    } else if pressing || choosing {
-        motion::QUICK
-    } else if target == fill.hover {
-        motion::HOVER_IN
-    } else {
-        motion::HOVER_OUT
+    let seconds = match animate {
+        true => fill.seconds(target, &fade.colour, fade.rest),
+        false => 0.,
     };
     fade.colour.retarget_over(target, seconds);
     fade.rest = fill.rest;
     fade.frame = frame;
     let (colour, fading) = fade.colour.sample();
     drop(state);
-    if fading {
+    if fading || letting_go {
         motion::next_frame(window);
     }
     if colour.a <= 0. {
@@ -1123,6 +1191,7 @@ fn pointer_events(config: &Rc<Config>, state: &Shared) -> Option<AnyElement> {
                     {
                         let mut state = held.borrow_mut();
                         state.pressed = state.item_under_pointer(window);
+                        state.pressed_at = state.pressed.map(|item| (item, motion::now()));
                         if state.pressed.is_some() {
                             window.refresh();
                         }

@@ -328,6 +328,18 @@ pub fn is_light(appearance: WindowAppearance) -> bool {
 }
 
 impl Style {
+    /// The accent while it's pressed: a step darker than at rest, where
+    /// [`Style::accent_hover`] is a step lighter.
+    pub fn accent_pressed(&self) -> Hsla {
+        crate::motion::mix(self.accent, skaera::black(), 0.16)
+    }
+
+    /// What a press shows on a row or an item, whose hover is
+    /// [`Style::fill`].
+    pub fn pressed(&self) -> Hsla {
+        self.window_button_hover
+    }
+
     /// Makes this the app's palette: sets the [`Style`] global, and from
     /// then on keeps [`Style::current`] in step with it, however the global
     /// is set or changed later (`cx.set_global`, [`Style::follow_window`],

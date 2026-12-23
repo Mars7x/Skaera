@@ -29,7 +29,8 @@ mod tests;
 
 pub use column_view::{Column, ColumnView, ColumnViewHeader, SortOrder};
 pub use dnd::{
-    CardPart, DragCard, DragIcon, DropTarget, DropZone, drop_highlight, drop_highlight_at,
+    CardPart, DragCard, DragIcon, DropTarget, DropZone, drop_glow, drop_highlight,
+    drop_highlight_at,
 };
 pub use grid_view::GridView;
 pub use lazy::{LazyLayout, LazyRows};

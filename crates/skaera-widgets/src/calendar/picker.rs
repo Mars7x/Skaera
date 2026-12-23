@@ -485,7 +485,7 @@ impl Calendar {
                                 true => style.fill.opacity(0.),
                                 false => style.fill,
                             },
-                            pressed: style.selected,
+                            pressed: style.pressed(),
                             radius: self.day_size / 2.,
                             spring: false,
                         },

@@ -100,6 +100,7 @@ pub mod press;
 pub mod progress;
 pub mod scrim;
 pub mod shortcut_label;
+mod slide;
 pub mod style;
 pub mod surface_view;
 pub mod switch;

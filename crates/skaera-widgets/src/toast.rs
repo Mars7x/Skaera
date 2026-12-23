@@ -801,7 +801,7 @@ fn dismiss_button(id: ToastId, toasts: Entity<Toasts>, glass: &Style) -> Statefu
             Fill {
                 rest: skaera::transparent_black(),
                 hover,
-                pressed: hover,
+                pressed: glass.window_button_pressed,
                 radius: 15.,
                 spring: false,
             },

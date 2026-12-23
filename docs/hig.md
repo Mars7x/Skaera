@@ -456,8 +456,8 @@ The typeface is Inter, which Skaera includes.
 
 ## Motion
 
-Something that answers a press moves on a spring, with a little bounce.
-Everything else eases out on one shared curve.
+Things move on a spring or ease out on one shared curve. Which presses bounce
+is under [Presses and highlights](#presses-and-highlights).
 
 | Token | Time | For |
 | --- | --- | --- |
@@ -473,12 +473,45 @@ Everything else eases out on one shared curve.
 - Something fading in may rise 10 points (`RISE`). A dialog grows from 80% of
   its size (`GROW_FROM`), and a pill in a corner from 60%, out of that corner
   (`SPROUT_FROM`).
-- Accent buttons, pills and tabs spring when pressed. Other buttons only change
-  colour.
 - Use the ready-made `motion::appear`, `arrive` and `reveal` rather than timing
   a fade in the app.
 - With the desktop's animations off, everything happens at once. An app that
   animates something itself must check `motion::animate`.
+
+## Presses and highlights
+
+What a control does under a press depends on what it is.
+
+| What it is | Examples | Pressed |
+| --- | --- | --- |
+| It has a shape at rest | Main, plain and red buttons of any size, close and window buttons, tabs, toggles, ticks, colour swatches | It bounces |
+| Its shape shows only under the pointer | Icon buttons, the menu button, + and −, the path bar, links, days in a calendar | It changes colour |
+| It is a row or an item | Menus, the sidebar, settings rows, calendar events | It darkens and never bounces |
+| It is a switch | Switches and switch rows | Only the knob moves |
+| It is a picture | File tiles, game covers | It presses in and comes back, without going past its size |
+
+- Every highlight fades in over 100 ms (`HOVER_IN`) and out over 160 ms
+  (`HOVER_OUT`). That includes menus, switches and drop targets. Never change a
+  colour at once with `.hover()` or `.active()`.
+- Text and icons that brighten do so with the fill behind them.
+- A press shows for at least 70 ms, however quick the tap. Enter and Space show
+  the same press.
+- The keyboard's focus lights a control as the pointer does.
+- If a click anywhere on a row works, the whole row lights.
+- A tick fades in and out. A press on its label or its row presses the box too.
+- In a toggle group and in tabs, the chosen fill slides to the next one. The edge
+  in front goes ahead, the fill thins as it goes, and each label brightens as the
+  fill passes over it.
+- Sliders, scroll bars and text fields have no press of their own.
+
+| Use | For |
+| --- | --- |
+| `press_fill` | A button's or row's fill, with its hover and press |
+| `hover_fill` | A fill that only lights |
+| `preferences::row_fill` | A whole row in a `PreferencesGroup` |
+| `lift` | A picture that rises under the pointer and presses in |
+| `drop_glow` | A row that takes a drop |
+| `motion::reveal_still` | A mark or ring that comes and goes in place |
 
 ## Keyboard and touch
 
