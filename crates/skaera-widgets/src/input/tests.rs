@@ -563,12 +563,46 @@ fn the_search_bar_slides_open(cx: &mut TestAppContext) {
     let scale = window.update(|window, _| window.scale_factor());
     let device = f32::from(partway) * scale;
     assert!((device - device.round()).abs() < 0.001, "{partway:?}");
+    // The page never goes past its place, opening.
+    let mut last = partway;
+    for _ in 0..30 {
+        crate::motion::advance(Duration::from_millis(16));
+        redraw(window);
+        let height = window.debug_bounds("bar").unwrap().size.height;
+        assert!(height >= last && height <= px(search::BAR_HEIGHT), "{height:?}");
+        last = height;
+    }
+    assert_eq!(last, px(search::BAR_HEIGHT));
+    // Closing, it glides back, and then nothing's left.
+    view.update(window, |library, cx| {
+        library.open = false;
+        cx.notify();
+    });
+    window.run_until_parked();
+    crate::motion::advance(Duration::from_millis(60));
+    redraw(window);
+    assert!(window.debug_bounds("bar").unwrap().size.height < last);
     crate::motion::advance(Duration::from_millis(1000));
     redraw(window);
-    assert_eq!(
-        window.debug_bounds("bar").unwrap().size.height,
-        px(search::BAR_HEIGHT)
-    );
+    assert!(window.debug_bounds("bar").is_none());
+    crate::motion::freeze_clock(None);
+}
+
+#[test]
+fn a_held_slide_stays_where_it_was_drawn() {
+    crate::motion::freeze_clock(Some(std::time::Instant::now()));
+    let mut slide = SearchSlide::new(false);
+    slide.head_for(true, true);
+    crate::motion::advance(Duration::from_millis(80));
+    let (drawn, _) = slide.sample();
+    // Time passes between the frame and the press.
+    crate::motion::advance(Duration::from_millis(30));
+    slide.hold();
+    crate::motion::advance(Duration::from_millis(200));
+    assert_eq!(slide.sample().0, drawn);
+    slide.head_for(true, true);
+    crate::motion::advance(Duration::from_millis(1000));
+    assert_eq!(slide.sample(), (1., false));
     crate::motion::freeze_clock(None);
 }
 

@@ -17,10 +17,12 @@
 //! Open, a popover takes the keyboard focus; Escape, a press anywhere
 //! outside it, or the wheel outside it closes it, and the focus goes back
 //! to where it was (the button that opened it). The press that closes it
-//! does nothing else. It fades in, rising a little, and out, at once with
-//! animations off.
+//! does nothing else. It grows out of the pointer or the button it opens from,
+//! and back into it, at once with animations off. An item held by a finger
+//! lifts, its menu beside it ([`Lift`]).
 
 pub mod context;
+pub mod lift;
 pub mod menu_button;
 pub mod model;
 pub mod placement;
@@ -32,6 +34,7 @@ pub mod split_button;
 mod tests;
 
 pub use context::{ContextMenuArea, ContextRequest};
+pub use lift::Lift;
 pub use menu_button::MenuButton;
 pub use model::{Activate, ItemKind, Menu, MenuItem};
 pub use placement::{Align, Placement, place};
@@ -42,8 +45,8 @@ pub use split_button::SplitButton;
 use crate::style::Style;
 use skaera::prelude::*;
 use skaera::{
-    App, Bounds, BoxShadow, DispatchPhase, MouseDownEvent, Pixels, Point, ScrollWheelEvent, TouchPhase, Window,
-    canvas, point, px,
+    App, Bounds, BoxShadow, DispatchPhase, MouseDownEvent, Pixels, Point, ScrollWheelEvent,
+    TouchHold, TouchHoldEvent, TouchPhase, Window, canvas, point, px,
 };
 use std::rc::Rc;
 
@@ -142,6 +145,16 @@ pub(crate) fn outside_closes(dismiss: Rc<dyn Fn(&mut Window, &mut App)>) -> impl
             window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
                 if phase == DispatchPhase::Capture && !bounds.contains(&event.position) {
                     cx.stop_propagation();
+                    close(window, cx);
+                }
+            });
+            // The finger that opened it moved off with the item it's of.
+            let close = dismiss.clone();
+            window.on_mouse_event(move |event: &TouchHoldEvent, phase, window, cx| {
+                if event.phase == TouchHold::Pulled
+                    && phase == DispatchPhase::Capture
+                    && !bounds.contains(&event.position)
+                {
                     close(window, cx);
                 }
             });

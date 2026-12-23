@@ -52,13 +52,8 @@ const DIM_LIGHT: f32 = 0.16;
 /// The page is drawn as it is, under one film of black, which only takes
 /// light away. Faded, or under a film of the window's colour, each shade is
 /// the sum of two that the GPU rounds apart: swiped slowly, a card went a
-/// shade lighter and darker by turns, and the page flickered. Over a
-/// window's art (`Style::blurred`) a film would dim that too, so there the
-/// page fades.
+/// shade lighter and darker by turns, and the page flickered.
 pub(crate) fn dimmed(layer: Div, covered: f32, style: &Style) -> Div {
-    if style.blurred {
-        return layer.opacity(1. - DIM * covered);
-    }
     let dim = if style.light { DIM_LIGHT } else { DIM };
     layer.child(div().absolute().inset_0().bg(skaera::black().opacity(dim * covered)))
 }

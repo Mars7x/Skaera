@@ -3,12 +3,14 @@
 
 use super::*;
 use crate::a11y_tests::{all, find, focused};
+use crate::motion;
 use crate::style::Style;
 use skaera::prelude::*;
 use skaera::{
     Context, Modifiers, MouseButton, Render, Role, ScrollHandle, TestAppContext, VisualTestContext,
-    Window, div, px, size,
+    Window, div, point, px, size,
 };
+use std::time::Duration;
 
 fn style(cx: &mut TestAppContext) {
     cx.update(|cx| {
@@ -171,6 +173,58 @@ fn a_swipe_fills_a_sidebar_row_as_far_as_it_is(cx: &mut TestAppContext) {
     });
     window.run_until_parked();
     assert!(window.debug_bounds("home-swiped").is_none());
+}
+
+/// Landed, the row swiped to stays as filled as the swipe left it: it once
+/// went back to where it was before, and faded in again.
+#[skaera::test]
+fn a_swipe_leaves_a_sidebar_row_filled(cx: &mut TestAppContext) {
+    struct Landing(bool, Option<f32>);
+    impl Render for Landing {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let style = cx.global::<Style>().clone();
+            let row = SidebarItem::new("home", "Home")
+                .selected(self.0)
+                .swiped(self.1);
+            let sidebar = Sidebar::new("places").section(SidebarSection::new().item(row));
+            div().w(px(224.)).h(px(600.)).child(rows(&style, sidebar))
+        }
+    }
+    let start = motion::now();
+    motion::freeze_clock(Some(start));
+    let (view, window) = open(cx, 800., |_, _| Landing(false, None));
+    // Off the row, which the pointer would light.
+    window.simulate_mouse_move(point(px(400.), px(500.)), None, Modifiers::default());
+    window.update(|_, cx| cx.set_animations_enabled(true));
+    let row = window.debug_bounds("row-home").unwrap();
+    let full = window.update(|_, cx| cx.global::<Style>().selected.a);
+    let mut filled = |selected, swiped, at| {
+        motion::freeze_clock(Some(start + Duration::from_millis(at)));
+        view.update(window, |view, cx| {
+            *view = Landing(selected, swiped);
+            cx.notify();
+        });
+        window.run_until_parked();
+        window.update(|window, _| {
+            let scale = window.scale_factor();
+            window
+                .rendered_scene()
+                .fills()
+                .filter(|(bounds, _)| *bounds == row.scale(scale))
+                .fold(0., |most: f32, (_, colour)| most.max(colour.a / full))
+        })
+    };
+    assert_eq!(filled(false, None, 0), 0.);
+    assert!((filled(false, Some(0.5), 16) - 0.5).abs() < 0.01);
+    assert!(filled(false, Some(1.), 32) > 0.99);
+    for at in [33, 48, 64, 400] {
+        assert!(filled(true, None, at) > 0.99, "dimmed after {at} ms");
+    }
+    // Left behind by the next swipe, it stays unfilled too.
+    assert!((filled(true, Some(0.3), 500) - 0.3).abs() < 0.01);
+    assert_eq!(filled(true, Some(0.), 516), 0.);
+    assert_eq!(filled(false, None, 532), 0.);
+    motion::freeze_clock(None);
 }
 
 #[skaera::test]
@@ -1090,7 +1144,7 @@ fn the_ring_follows_a_plain_tab_stop_when_asked(cx: &mut TestAppContext) {
     let plain = window.debug_bounds("plain").unwrap();
     let (_, settled) = ring.trajectory().expect("a ring");
     // Just outside it, all round.
-    assert_eq!(settled, plain.dilate(skaera::px(3.)));
+    assert_eq!(settled, plain.dilate(skaera::px(crate::focus::REACH)));
 }
 
 /// Seven tabs with icons along a phone's foot.

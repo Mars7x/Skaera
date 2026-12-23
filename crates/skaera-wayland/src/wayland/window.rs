@@ -53,6 +53,8 @@ pub(crate) struct Pacing {
     loop_handle: LoopHandle<'static, WaylandClientStatePtr>,
     /// A frame was drawn since the frame began.
     presented: Cell<bool>,
+    /// The times its frames are drawn for.
+    beat: Cell<skaera_core::clock::Beat>,
     /// The first frame waits for the window's colour to be known
     /// (`hold_first_frame`).
     first_frame_held: Cell<bool>,
@@ -671,6 +673,7 @@ impl WaylandWindow {
                 pacer: RefCell::new(Pacer::default()),
                 loop_handle,
                 presented: Cell::new(false),
+                beat: Cell::default(),
                 first_frame_held: Cell::new(false),
             }),
         });
@@ -764,8 +767,11 @@ impl WaylandWindowStatePtr {
             .pacer
             .borrow_mut()
             .begin_frame(Instant::now(), from_callback);
+        let mut beat = self.pacing.beat.get();
+        let at = beat.frame(Instant::now(), self.refresh_interval());
+        self.pacing.beat.set(beat);
         if let Some(fun) = cb.request_frame.as_mut() {
-            fun(Default::default());
+            skaera_core::clock::during_frame(at, || fun(Default::default()));
         }
         drop(cb);
         // The core completes its frames (`completed_frame`); one it didn't

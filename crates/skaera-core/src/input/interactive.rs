@@ -548,6 +548,35 @@ impl InputEvent for FileDropEvent {
 }
 impl MouseEvent for FileDropEvent {}
 
+/// How far a hold on a touchscreen has got.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TouchHold {
+    /// The finger has been still long enough to pick up what's under it.
+    /// What can be dragged says so with [`crate::Window::prevent_default`]:
+    /// the finger then drags it, where it would have scrolled.
+    Held,
+    /// It moved, and is about to drag: a left press where it went down comes
+    /// next. A menu the hold opened closes.
+    Pulled,
+}
+
+/// A finger held still on a touchscreen, at `position`.
+#[derive(Clone, Debug)]
+pub struct TouchHoldEvent {
+    /// Where the finger went down.
+    pub position: Point<Pixels>,
+    /// How far the hold has got.
+    pub phase: TouchHold,
+}
+
+impl Sealed for TouchHoldEvent {}
+impl InputEvent for TouchHoldEvent {
+    fn to_platform_input(self) -> PlatformInput {
+        PlatformInput::TouchHold(self)
+    }
+}
+impl MouseEvent for TouchHoldEvent {}
+
 /// An enum corresponding to all kinds of platform input events.
 #[derive(Clone, Debug)]
 pub enum PlatformInput {
@@ -567,6 +596,8 @@ pub enum PlatformInput {
     MouseExited(MouseExitEvent),
     /// The scroll wheel was used.
     ScrollWheel(ScrollWheelEvent),
+    /// A finger was held still on a touchscreen.
+    TouchHold(TouchHoldEvent),
     /// Files were dragged and dropped onto the window.
     FileDrop(FileDropEvent),
 }
@@ -582,6 +613,7 @@ impl PlatformInput {
             PlatformInput::MouseMove(event) => Some(event),
             PlatformInput::MouseExited(event) => Some(event),
             PlatformInput::ScrollWheel(event) => Some(event),
+            PlatformInput::TouchHold(event) => Some(event),
             PlatformInput::FileDrop(event) => Some(event),
         }
     }
@@ -596,6 +628,7 @@ impl PlatformInput {
             PlatformInput::MouseMove(_) => None,
             PlatformInput::MouseExited(_) => None,
             PlatformInput::ScrollWheel(_) => None,
+            PlatformInput::TouchHold(_) => None,
             PlatformInput::FileDrop(_) => None,
         }
     }

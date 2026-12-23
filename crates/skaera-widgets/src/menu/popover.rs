@@ -319,7 +319,7 @@ impl RenderOnce for Popover {
         skaera::deferred(
             skaera::anchored()
                 .position(placed.bounds.origin)
-                .child(Phase { t, leaving }.popover(card, !placed.above)),
+                .child(Phase { t, leaving }.sprouting(placed.corner(from), card)),
         )
         .with_priority(1)
         .into_any_element()

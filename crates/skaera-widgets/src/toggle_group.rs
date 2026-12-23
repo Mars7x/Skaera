@@ -138,10 +138,13 @@ impl ToggleGroup {
                 element.rounded(px(corners))
             }
         };
+        // Shades of whatever it's on, so its track shows on a card as it does
+        // on the page: a card is the same grey as any track of its own.
+        let style = &style.over_art();
         let count = toggles.len();
         // The active one's fill slides from one to the next.
         let slide = Slide::new(count, active);
-        // On glass it has a rim, drawn with it.
+        // In high contrast it has a rim, drawn with it.
         let filled = slide.fill(format!("{id}-slide"), style.selected, inner, style.rim);
         let toggles = toggles.into_iter().enumerate().map(|(index, toggle)| {
             let Toggle { name, label } = toggle;
@@ -221,8 +224,6 @@ impl ToggleGroup {
             .flex()
             .gap(px(2.))
             .map(|track| rounded(track, outer))
-            // The palette's inset and selected fills: on glass they're
-            // washes, so the blur behind shows through the track.
             .bg(style.inset)
             .map(|track| rim(track, style))
             .child(filled)
@@ -512,5 +513,37 @@ mod tests {
         window.update(|window, _| window.focus_prev());
         window.simulate_keystrokes("space");
         assert_eq!(chosen(window), 1);
+    }
+
+    /// The track shows on whatever the group is on: a dialog's card, whose
+    /// grey it once was, as well as the page.
+    #[skaera::test]
+    fn its_track_shows_on_a_card(cx: &mut TestAppContext) {
+        for light in [false, true] {
+            cx.update(|cx| {
+                cx.set_global(
+                    Style::for_scheme("Inter".into(), light, crate::style::DEFAULT_ACCENT)
+                        .raised(),
+                );
+            });
+            let (_, window) = cx.add_window_view(|_, _| Choice { chosen: 0 });
+            window.run_until_parked();
+            let track = window.debug_bounds("segment-0").unwrap();
+            window.update(|window, cx| {
+                let scale = window.scale_factor();
+                let around = track.scale(scale);
+                let card = cx.global::<Style>().sidebar;
+                let (_, colour) = window
+                    .rendered_scene()
+                    .fills()
+                    .find(|(bounds, _)| {
+                        bounds.origin.x < around.origin.x
+                            && bounds.size.width > around.size.width * 2.
+                    })
+                    .expect("a track");
+                let shown = card.blend(colour);
+                assert!((shown.l - card.l).abs() > 0.02, "{shown:?} on {card:?}");
+            });
+        }
     }
 }

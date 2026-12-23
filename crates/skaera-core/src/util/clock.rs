@@ -17,6 +17,8 @@ thread_local! {
     /// The last reading of the real clock, and motion's, for
     /// [`hold_slow_frames`].
     static CLOCK: Cell<Option<(Instant, Instant)>> = const { Cell::new(None) };
+    /// The time of the frame being drawn ([`during_frame`]).
+    static FRAME: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
 /// Whether a slow frame holds motion back ([`hold_slow_frames`]).
@@ -40,7 +42,7 @@ pub fn now() -> Instant {
     if let Some(pinned) = PINNED.with(Cell::get) {
         return pinned;
     }
-    let real = Instant::now();
+    let real = FRAME.with(Cell::get).unwrap_or_else(Instant::now);
     if cfg!(feature = "frozen-clock") {
         PINNED.with(|pinned| pinned.set(Some(real)));
         return real;
@@ -49,6 +51,57 @@ pub fn now() -> Instant {
         reading(real)
     } else {
         real
+    }
+}
+
+/// Draws a frame by `f`, for which [`now`] is `at` throughout: everything in
+/// it is drawn for the same moment.
+pub fn during_frame<R>(at: Instant, f: impl FnOnce() -> R) -> R {
+    let before = FRAME.with(|frame| frame.replace(Some(at)));
+    let result = f();
+    FRAME.with(|frame| frame.set(before));
+    result
+}
+
+/// The times a window's frames are drawn for ([`during_frame`]).
+///
+/// A frame starts a little sooner or later after the last than the display
+/// takes to show it, as the compositor and the app are busier or less so.
+/// Drawn for the moment it started, what moves took a longer step in one
+/// frame and a shorter in the next, though the display shows them evenly:
+/// it shook. While frames follow one another these are a whole number of
+/// refreshes apart, and are only eased towards the real time.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Beat {
+    /// When the last frame started, and the time it was drawn for.
+    last: Option<(Instant, Instant)>,
+}
+
+impl Beat {
+    /// The time for a frame starting `now`, on a display that takes
+    /// `refresh` to show one.
+    pub fn frame(&mut self, now: Instant, refresh: Duration) -> Instant {
+        let at = self.last.and_then(|(started, drawn)| {
+            let refresh = refresh.as_secs_f64();
+            let gap = now.saturating_duration_since(started).as_secs_f64();
+            let refreshes = (gap / refresh).round().max(1.);
+            // Not following on (it rested), or not on the display's beat (a
+            // variable refresh rate).
+            if refreshes > 4. || (gap - refreshes * refresh).abs() > refresh * 0.4 {
+                return None;
+            }
+            let next = drawn + Duration::from_secs_f64(refreshes * refresh);
+            let ahead = next.saturating_duration_since(now).as_secs_f64();
+            let behind = now.saturating_duration_since(next).as_secs_f64();
+            if ahead.max(behind) > refresh {
+                return None;
+            }
+            Some(next + Duration::from_secs_f64(behind * 0.1) - Duration::from_secs_f64(ahead * 0.1))
+        });
+        // Never back.
+        let at = at.unwrap_or(now).max(self.last.map_or(now, |(_, drawn)| drawn));
+        self.last = Some((now, at));
+        at
     }
 }
 
@@ -67,6 +120,8 @@ fn reading(real: Instant) -> Instant {
             }
             None => real,
         };
+        // Read between frames, it may be ahead of the next one's time.
+        let real = clock.get().map_or(real, |(last, _)| last.max(real));
         clock.set(Some((real, shown)));
         shown
     })
@@ -99,6 +154,47 @@ mod tests {
         // ...and a slow one no further than LONGEST_STEP.
         let slow = reading(real + Duration::from_millis(136));
         assert_eq!(slow - usual, LONGEST_STEP);
+    }
+
+    /// Frames that start unevenly are drawn for even times, without drifting
+    /// from the real one.
+    #[test]
+    fn frames_keep_the_displays_beat() {
+        let refresh = Duration::from_micros(11_111);
+        let started = Instant::now();
+        let mut beat = Beat::default();
+        let late = [0, 1_400, 300, 2_100, 0, 900, 1_800, 200];
+        let mut drawn = Vec::new();
+        for n in 0..80u32 {
+            let now = started + refresh * n + Duration::from_micros(late[n as usize % 8]);
+            drawn.push((now, beat.frame(now, refresh)));
+        }
+        for pair in drawn.windows(2) {
+            let step = pair[1].1 - pair[0].1;
+            assert!(step.abs_diff(refresh) < Duration::from_micros(250), "{step:?}");
+        }
+        for (now, at) in &drawn {
+            assert!(now.max(at).duration_since(*now.min(at)) < Duration::from_millis(3));
+        }
+        // A frame missed is a step of two.
+        let (now, at) = *drawn.last().unwrap();
+        let after = beat.frame(now + refresh * 2, refresh);
+        assert!((after - at).abs_diff(refresh * 2) < Duration::from_micros(400));
+        // After a rest, and off the beat, it's the real time.
+        let rested = now + Duration::from_secs(1);
+        assert_eq!(beat.frame(rested, refresh), rested);
+        let off = rested + refresh * 3 / 2;
+        assert_eq!(beat.frame(off, refresh), off);
+    }
+
+    #[test]
+    fn a_frame_is_drawn_for_one_time() {
+        let at = Instant::now() + Duration::from_millis(5);
+        during_frame(at, || {
+            assert_eq!(now(), at);
+            assert_eq!(now(), at);
+        });
+        assert_eq!(FRAME.with(Cell::get), None);
     }
 
     #[test]

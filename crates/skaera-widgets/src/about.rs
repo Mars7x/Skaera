@@ -1095,14 +1095,13 @@ impl AboutDialog {
                 .into_any_element(),
         };
         // Each page on a layer of its own, `x` of the width along.
-        let layer = |x: f32, opacity: f32| {
+        let layer = |x: f32| {
             div()
                 .absolute()
                 .top_0()
                 .bottom_0()
                 .left(relative(x))
                 .w_full()
-                .opacity(opacity)
                 .flex()
                 .flex_col()
         };
@@ -1158,11 +1157,6 @@ impl AboutDialog {
                     .child(button),
             )
         };
-        // On glass nothing hides the page under: one goes as the other comes.
-        let (under, over) = match style.blurred {
-            true => ((1. - 2. * depth).max(0.), (2. * depth - 1.).max(0.)),
-            false => (1., 1.),
-        };
         let height = self.height.unwrap_or_else(|| {
             let viewport = window.viewport_size();
             let inset = window.client_inset().map_or(0., f32::from);
@@ -1186,14 +1180,11 @@ impl AboutDialog {
                 // The slide and the scroll together put the page between
                 // pixels: it's snapped once, as a whole.
                 .child(crate::pixels::snapped(main));
-            let layer = layer(0., under)
+            let layer = layer(0.)
                 .child(scrolling(None, area, &home_scroll, window, cx))
                 .child(shadow(&home_scroll))
                 .children(close(shown.is_none()));
-            let layer = match style.blurred {
-                true => layer,
-                false => dimmed(layer, depth, style),
-            };
+            let layer = dimmed(layer, depth, style);
             stack = stack.child(crate::pixels::snapped(
                 layer.when(shown.is_some(), |layer| layer.child(shield())),
             ));
@@ -1212,7 +1203,7 @@ impl AboutDialog {
                 .child(crate::pixels::snapped(content));
             stack = stack
                 // What hides the page under it, and its shadow there.
-                .when(moving && !style.blurred, |stack| {
+                .when(moving, |stack| {
                     stack
                         .child(
                             div()
@@ -1226,7 +1217,7 @@ impl AboutDialog {
                         .child(page_edge(depth, style))
                 })
                 .child(crate::pixels::snapped(
-                    layer(1. - depth, over)
+                    layer(1. - depth)
                         .child(head)
                         .child(
                             div()

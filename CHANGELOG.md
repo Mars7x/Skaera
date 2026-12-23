@@ -23,6 +23,12 @@ was made: year, month, day.
 - Pages slide the same way everywhere, on a spring with a soft shadow. The page
   behind stays where it is and dims evenly, without flickering in a slow swipe.
 - `SidebarItem::under` puts something behind a row's icon and title.
+- A search bar opens without shaking the page. The page glides down to make room and
+  the field settles in, its text never past its place (`SearchSlide`, in place of
+  `SearchBar::progress`).
+- A sidebar row swiped to stays lit as its page lands, where it dimmed and faded in
+  again.
+- A `ToggleGroup`'s track shows on a card, where it was the card's own colour.
 - `Pager` turns endless pages with a swipe, making only those in sight.
 - `OverlaySplitView`'s sidebar slides on a wide window too.
 - `ViewSwitcherBar`'s tabs are taller, and a tab with a count keeps its label.
@@ -31,7 +37,18 @@ was made: year, month, day.
 
 - A dialog shown as a bottom sheet closes with a swipe down.
 - A dialog too tall for its window scrolls under its header.
-- Menus and popovers are solid everywhere, over a blurred view too.
+- Everything that floats is solid: menus, popovers, dialogs, toasts, `ItemStatus` and
+  `ActionBar`. Build an `ActionBar`'s buttons in `Style::raised`. `Style::on_glass`,
+  `Style::over_blur`, `Style::blurred` and `style::allow_blur` are gone.
+- Popovers and sheets move smoothly. A popover comes to rest rather than stopping
+  a hair short, and a sheet takes a little longer to rise its whole height.
+- `Toast::drain` empties a ring round the close button, in place of a line along the
+  foot.
+- They grow out of the pointer or the button they open from, and back into it.
+- `Lift` makes an item answer a finger held on it: it presses in and lifts, then
+  the window dims with its menu beside it.
+- On a touchscreen, what has `on_drag` can be dragged after a short hold, before its
+  menu comes or after. Files can be dragged to other apps the same way.
 - Blur is free of banding under any tint. `Window::paint_backdrop_blur` takes
   how opaque the tint is.
 - In the dark style, popovers and dialogs are dark grey on the black page.
@@ -46,6 +63,9 @@ was made: year, month, day.
 
 - Page Up, Page Down, Home and End move by a page or to its ends, and take the
   focus along.
+- The focus ring is a 2.5-point line with a clear gap round its item. It slides
+  from item to item, pulled in tight as it moves, and faster while a key is held.
+- A tooltip shows for the pointer, never for the keyboard's focus.
 - An arrow scrolls a page when only text is left that way.
 - Tab moves between sections in every window, with no code in the app.
 - Escape no longer lights what the pointer opened: after closing Settings with it,
@@ -128,7 +148,6 @@ was made: year, month, day.
 - The shadow beside a sliding page is smooth, with no bands.
   `Background::dithered_over` does the same for any gradient.
 - A `ViewSwitcherBar`'s tabs have more room round them.
-- `ActionBar` is frosted, as toasts are. Build its buttons in `Style::on_glass`.
 - A `PreferencesPage` draws its groups in its own style, so they're no longer too
   dark in a dialog.
 - Scroll bars keep clear of the window's rounded corners.

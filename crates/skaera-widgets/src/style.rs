@@ -186,7 +186,7 @@ impl Colours {
 /// The palette, as a Skaera global (`cx.global::<Style>()`): every colour a
 /// widget draws in, for the desktop's colour scheme and accent.
 ///
-/// Variants for part of a window ([`Style::on_glass`], [`Style::over_art`],
+/// Variants for part of a window ([`Style::raised`], [`Style::over_art`],
 /// [`Style::shop`]) and between two palettes ([`Style::mix`]) are made from
 /// one, for an app to draw a subtree in.
 #[derive(Debug, Clone, PartialEq)]
@@ -249,8 +249,7 @@ pub struct Style {
     pub switch_off: Hsla,
     /// A switch's knob when off.
     pub knob_off: Hsla,
-    /// A thin light edge round controls on frosted glass
-    /// ([`Style::on_glass`]); none elsewhere.
+    /// A thin edge round controls in high contrast; none elsewhere.
     pub rim: Option<Hsla>,
     /// Lines round menus and between their sections.
     pub border: Hsla,
@@ -283,12 +282,6 @@ pub struct Style {
     /// Whether this is the high-contrast palette ([`Style::with_high_contrast`]),
     /// for the desktop's High Contrast setting.
     pub high_contrast: bool,
-    /// Whether the view this palette is for already blurs what's behind
-    /// it ([`Style::over_blur`]): Cubby's game page over its art.
-    /// Dialogs opened over it are frosted glass; everywhere else they are
-    /// solid. This is the one place that rule is decided. (Menus and
-    /// popovers are solid everywhere.)
-    pub blurred: bool,
 }
 
 impl Global for Style {}
@@ -443,7 +436,6 @@ impl Style {
             text_selection: selection(chosen, light),
             selected_text: selected_text(rgb(chosen).into(), light),
             high_contrast: false,
-            blurred: false,
         }
     }
 
@@ -452,7 +444,7 @@ impl Style {
     /// edges are drawn at half the text colour, chosen fills are stronger, and
     /// controls on a fill get an outline ([`Style::rim`]) so their shape shows
     /// without relying on shade alone. Nothing is translucent:
-    /// [`Style::on_glass`] and [`Style::over_art`] keep it as it is.
+    /// [`Style::over_art`] keeps it as it is.
     pub fn with_high_contrast(&self, on: bool) -> Style {
         if on == self.high_contrast {
             return self.clone();
@@ -531,58 +523,6 @@ impl Style {
             button_neutral: hsla(0x232323),
             button_neutral_hover: hsla(0x2c2c2c),
             ..raised
-        }
-    }
-
-    /// The palette on frosted glass (Skaera's `glass`): fills are faint
-    /// washes, so the glass shows through them, each inside a light rim.
-    pub fn on_glass(&self) -> Style {
-        // High contrast keeps its solid fills and outlines.
-        if self.high_contrast {
-            return self.clone();
-        }
-        let wash = skaera::white();
-        let rim = if self.light {
-            skaera::black().opacity(0.07)
-        } else {
-            skaera::white().opacity(0.09)
-        };
-        // Lines and edges let the glass through too, a tint of whatever
-        // colour is under them: a flat grey lay on the glass as if painted.
-        let ink = if self.light { skaera::black() } else { skaera::white() };
-        let line = ink.opacity(if self.light { 0.12 } else { 0.16 });
-        let shade = |amount: f32| wash.opacity(amount);
-        let (fill, selected, inset) = if self.light {
-            (shade(0.45), shade(0.75), shade(0.3))
-        } else {
-            (shade(0.06), shade(0.12), shade(0.04))
-        };
-        Style {
-            sidebar: inset,
-            inset,
-            fill,
-            selected,
-            rule: rim,
-            border: line,
-            divider: line,
-            settings_divider: line,
-            control_edge: ink.opacity(if self.light { 0.22 } else { 0.28 }),
-            window_button_hover: if self.light { shade(0.7) } else { shade(0.1) },
-            window_button_pressed: if self.light { shade(0.9) } else { shade(0.15) },
-            rim: Some(rim),
-            ..self.clone()
-        }
-    }
-
-    /// This palette for a view that already blurs what's behind it (a
-    /// frosted header over a game's art): the dialogs opened
-    /// over it are frosted too ([`Style::blurred`]). A view without blur
-    /// never sets this, so its dialogs stay solid; nor does anything while
-    /// the app has blur turned off ([`allow_blur`]).
-    pub fn over_blur(&self) -> Style {
-        Style {
-            blurred: blur_allowed(),
-            ..self.clone()
         }
     }
 
@@ -676,7 +616,7 @@ impl Style {
             knob_on: mix(self.knob_on, to.knob_on),
             switch_off: mix(self.switch_off, to.switch_off),
             knob_off: mix(self.knob_off, to.knob_off),
-            // A rim comes and goes with frosted glass, fading as it does.
+            // A rim comes and goes with high contrast, fading as it does.
             rim: match (self.rim, to.rim) {
                 (Some(a), Some(b)) => Some(mix(a, b)),
                 (Some(a), None) => Some(a.opacity(1. - t)),
@@ -704,7 +644,6 @@ impl Style {
             } else {
                 to.high_contrast
             },
-            blurred: if t < 0.5 { self.blurred } else { to.blurred },
         }
     }
 
@@ -1032,22 +971,6 @@ pub mod text {
     };
 }
 
-/// Whether anything is frosted glass ([`allow_blur`]).
-static BLUR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-
-/// Lets frosted glass be drawn, or not: off, every frosted surface (a
-/// dialog, menu, sheet or toast over a view that blurs, and toasts
-/// anywhere) is drawn solid instead, as an app's own setting asks. On by
-/// default. Redraw the windows after changing it.
-pub fn allow_blur(on: bool) {
-    BLUR.store(on, std::sync::atomic::Ordering::Relaxed);
-}
-
-/// Whether frosted glass is drawn ([`allow_blur`]).
-pub fn blur_allowed() -> bool {
-    BLUR.load(std::sync::atomic::Ordering::Relaxed)
-}
-
 /// Corner radii, in points.
 pub mod radius {
     /// Small rounded rectangles that aren't controls: settings rows, list
@@ -1111,17 +1034,6 @@ pub mod size {
 
 #[cfg(test)]
 mod tests {
-
-    #[test]
-    fn with_blur_turned_off_nothing_is_frosted() {
-        let style = Style::for_scheme("Inter".into(), false, DEFAULT_ACCENT);
-        assert!(style.over_blur().blurred);
-        allow_blur(false);
-        assert!(!style.over_blur().blurred);
-        allow_blur(true);
-        assert!(style.over_blur().blurred);
-    }
-
     use super::*;
 
     fn hsla(colour: u32) -> Hsla {
@@ -1175,20 +1087,6 @@ mod tests {
         assert_eq!(light.raised().fill, light.fill);
         let high = dark.with_high_contrast(true);
         assert_eq!(high.raised().fill, high.fill);
-    }
-
-    #[test]
-    fn on_glass_fills_are_washes_inside_rims() {
-        for appearance in [WindowAppearance::Dark, WindowAppearance::Light] {
-            let style = Style::new("Inter".into(), appearance, DEFAULT_ACCENT);
-            assert!(style.rim.is_none());
-            let glass = style.on_glass();
-            assert!(glass.rim.is_some());
-            assert!(glass.fill.a < 1. && glass.selected.a < 1. && glass.inset.a < 1.);
-            for line in [glass.border, glass.divider, glass.settings_divider] {
-                assert!(line.a < 1., "the glass's colour shows through a line");
-            }
-        }
     }
 
     #[test]
@@ -1331,10 +1229,10 @@ mod tests {
         );
         assert!(m.r > a.r && m.r < b.r, "{m:?}");
         assert!(halfway.light, "the light palette from halfway");
-        // A rim fades in with the glass.
-        let glass = dark.on_glass();
-        let rim = dark.mix(&glass, 0.25).rim.unwrap();
-        assert!((rim.a - glass.rim.unwrap().a * 0.25).abs() < 0.001);
+        // A rim fades in with high contrast.
+        let high = dark.with_high_contrast(true);
+        let rim = dark.mix(&high, 0.25).rim.unwrap();
+        assert!((rim.a - high.rim.unwrap().a * 0.25).abs() < 0.001);
     }
 
     #[test]
@@ -1382,7 +1280,6 @@ mod tests {
             assert!(contrast(high.text, high.selected) >= 4.5, "{light}");
             // Controls get an outline, and glass and art keep it solid.
             assert!(high.rim.is_some());
-            assert_eq!(high.on_glass(), high);
             assert_eq!(high.over_art(), high);
             // It survives a new accent, and goes back.
             assert!(high.with_accent(0xe01b24).high_contrast);

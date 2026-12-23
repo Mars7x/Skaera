@@ -9,8 +9,7 @@
 //! words, up to the page's width; a longer name fades out, and the fact after
 //! it stays whole.
 //!
-//! It's frosted, as a toast is, the page showing through; solid with blur
-//! turned off (`style::allow_blur`). It's over the page's focus ring.
+//! It's solid, as a tooltip is, and over the page's focus ring.
 //!
 //! It grows out of the page's corner on the spring that opens dialogs, and
 //! shrinks back into it. From one item to the next it stays, gliding to the
@@ -318,9 +317,7 @@ impl State {
     /// The pill: its words, or while they change over or it's on its way to
     /// their length, both, each laid out at its own.
     fn pill(&self, style: &Style, window: &Window) -> Div {
-        let glass = style.on_glass();
-        let pill = tooltip::card(&glass)
-            .when(crate::style::blur_allowed(), |pill| pill.glass(glass.main));
+        let pill = tooltip::card(style);
         let ((length, gliding), change) = (self.length.sample(), self.coming());
         if !gliding && change >= 1. {
             return pill.gap(px(GAP)).children(words(&self.says));

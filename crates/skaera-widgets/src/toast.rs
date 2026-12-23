@@ -1,9 +1,9 @@
-//! Toasts: a short message in a frosted strip at the window's foot, centred,
+//! Toasts: a short message in a strip at the window's foot, centred,
 //! that goes by itself after a while.
 //!
 //! - [`Toast`]: what one says, and what more it carries: a symbol or a
 //!   picture with a tick or an alert on it, a detail, buttons, a progress
-//!   line, a line draining for the time it has left.
+//!   line, a ring round its close button for the time it has left.
 //! - [`Toasts`]: the entity holding the one shown, its timing and its hold
 //!   while the pointer is on it. An app keeps a handle to it and
 //!   [`Toasts::push`]es to it from anywhere.
@@ -38,8 +38,8 @@ use crate::progress::ProgressBar;
 use crate::style::{Style, radius, space, text};
 use skaera::prelude::*;
 use skaera::{
-    AnyElement, App, Context, Div, Entity, FontWeight, Hsla, SharedString, Stateful, Task,
-    Window, div, px, relative,
+    AnyElement, App, Bounds, Context, Div, Entity, FontWeight, Hsla, Path, PathBuilder, Pixels,
+    SharedString, Stateful, Task, Window, canvas, div, point, px,
 };
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -84,7 +84,7 @@ pub struct ToastAction {
     pub action: SharedString,
 }
 
-/// Draws a toast's picture, [`PICTURE`] points square.
+/// Draws a toast's picture, [`PICTURE`] points wide.
 type Picture = Rc<dyn Fn(f32, &mut Window, &mut App) -> AnyElement>;
 
 /// How long a toast stays.
@@ -211,7 +211,7 @@ impl Toast {
         self
     }
 
-    /// A line along its foot drains for the time it has left. Off by
+    /// A ring round its close button empties over the time it has left. Off by
     /// default.
     pub fn drain(mut self, drain: bool) -> Self {
         self.drain = drain;
@@ -368,7 +368,7 @@ impl Toasts {
     }
 
     /// How much of the showing toast's time is left at `now`, 1 to 0, while
-    /// it drains: what its drain line shows, and whether it's moving.
+    /// it drains: what its ring shows, and whether it's moving.
     fn left(&self, now: Instant) -> Option<(f32, bool)> {
         let shown = self.shown.as_ref()?;
         let stay = self.stay(&shown.toast)?;
@@ -418,7 +418,7 @@ type ActionHandler = Rc<dyn Fn(&ToastAction, &mut Window, &mut App)>;
 /// The timed toast's debug selector is `toast`, a live one's
 /// `toast-live`; their parts' are `toast-dismiss`, `toast-picture`,
 /// `toast-success` or `toast-failure` (the badge), `toast-detail`,
-/// `toast-progress` and `toast-drain`, and each button's its id.
+/// `toast-progress` and `toast-ring`, and each button's its id.
 #[derive(IntoElement)]
 pub struct ToastOverlay {
     toasts: Entity<Toasts>,
@@ -463,7 +463,7 @@ impl ToastOverlay {
         self
     }
 
-    /// The colours to draw in (frosted, [`Style::on_glass`], from these);
+    /// The colours to draw in, raised ([`Style::raised`]);
     /// otherwise the [`Style`] global's.
     pub fn palette(mut self, style: &Style) -> Self {
         self.palette = Some(style.clone());
@@ -477,7 +477,7 @@ impl RenderOnce for ToastOverlay {
             Some(style) => style,
             None => cx.global::<Style>().clone(),
         };
-        let glass = style.on_glass();
+        let style = style.raised();
         let animate = motion::animate(cx);
         // Drawn again whenever the toasts change (pushed, timed out,
         // dismissed), wherever that happens.
@@ -528,7 +528,7 @@ impl RenderOnce for ToastOverlay {
                             on_action: self.on_action.clone(),
                             ring: self.ring.clone(),
                         }
-                        .build(&glass, window, cx),
+                        .build(&style, window, cx),
                     )
                     .into_any_element()
             })
@@ -553,7 +553,7 @@ impl RenderOnce for ToastOverlay {
                     on_action: self.on_action.clone(),
                     ring: self.ring.clone(),
                 }
-                .build(&glass, window, cx),
+                .build(&style, window, cx),
             )
         });
         div()
@@ -587,15 +587,15 @@ struct Strip {
     toast: Toast,
     /// The entity it's from, for a timed toast.
     queued: Option<Entity<Toasts>>,
-    /// How much of its drain line is left.
+    /// How much of the ring round its close button is left.
     drain: Option<f32>,
     on_action: Option<ActionHandler>,
     ring: Option<Ring>,
 }
 
 impl Strip {
-    /// The strip in `glass` (a palette for frosted glass).
-    fn build(self, glass: &Style, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+    /// The strip in `style` (the raised palette).
+    fn build(self, style: &Style, window: &mut Window, cx: &mut App) -> Stateful<Div> {
         let Strip {
             id,
             toast,
@@ -610,7 +610,7 @@ impl Strip {
         };
         let live = queued.is_none();
         let selector = if live { "toast-live" } else { "toast" };
-        let leading = leading(&toast, glass, window, cx);
+        let leading = leading(&toast, style, window, cx);
         let words = div()
             .flex_1()
             .min_w_0()
@@ -623,7 +623,7 @@ impl Strip {
                     .debug_selector(|| "toast-detail".into())
                     .truncate()
                     .text_size(text::CAPTION.px())
-                    .text_color(glass.muted)
+                    .text_color(style.muted)
                     .font_weight(FontWeight::NORMAL)
                     .child(detail)
             }))
@@ -631,7 +631,7 @@ impl Strip {
                 div().pt(px(6.)).pb(px(4.)).child(
                     ProgressBar::new(fraction)
                         .glide(("toast-progress", id.0))
-                        .build(glass)
+                        .build(style)
                         .debug_selector(|| "toast-progress".into()),
                 )
             }));
@@ -657,14 +657,14 @@ impl Strip {
                             on_action(&pressed, window, cx);
                         }
                     })
-                    .build(glass)
+                    .build(style)
                     .debug_selector(move || selector.to_string());
                 wrap(button, action.id.clone(), radius::BUTTON, cx)
             })
             .collect::<Vec<_>>();
         let dismiss = queued.clone().filter(|_| toast.closes).map(|toasts| {
             wrap(
-                dismiss_button(id, toasts, glass),
+                dismiss_button(id, toasts, drain, style),
                 "toast-dismiss".into(),
                 15.,
                 cx,
@@ -701,23 +701,16 @@ impl Strip {
             .items_center()
             .gap(px(space::M))
             .rounded(px(radius::SURFACE))
-            // Frosted, as the menus are, the page showing through; solid
-            // with blur turned off (`style::allow_blur`).
-            .map(|strip| {
-                if crate::style::blur_allowed() {
-                    strip.glass(glass.main)
-                } else {
-                    strip.bg(glass.surface).border_1().border_color(glass.edge)
-                }
-            })
-            .shadow(vec![crate::dialog::shadow(glass)])
-            .text_color(glass.text)
+            .bg(style.surface)
+            .border_1()
+            .border_color(style.edge)
+            .shadow(vec![crate::dialog::shadow(style)])
+            .text_color(style.text)
             .text_size(text::SECONDARY.px())
             .children(leading)
             .child(words)
             .children(actions)
             .children(dismiss)
-            .children(drain.map(|left| drain_line(left, glass)))
             // It stays while the pointer is on it, to be read.
             .when_some(hold, |strip, toasts| {
                 strip.on_hover(move |inside, _, cx| {
@@ -729,10 +722,10 @@ impl Strip {
 
 /// What goes before a toast's words: its picture, with a badge for how it
 /// went, or its symbol.
-fn leading(toast: &Toast, glass: &Style, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
+fn leading(toast: &Toast, style: &Style, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
     let colour = |outcome: Outcome| match outcome {
-        Outcome::Success => glass.success,
-        Outcome::Failure => glass.destructive,
+        Outcome::Success => style.success,
+        Outcome::Failure => style.destructive,
     };
     if let Some(picture) = &toast.picture {
         let badge = toast.outcome.map(|outcome| {
@@ -745,22 +738,21 @@ fn leading(toast: &Toast, glass: &Style, window: &mut Window, cx: &mut App) -> O
                 .absolute()
                 .right(px(-5.))
                 .bottom(px(-5.))
-                .size(px(18.))
+                .size(px(16.))
                 .rounded(px(radius::PILL))
-                .border_2()
-                .border_color(glass.surface)
                 .bg(colour(outcome))
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(icon(glyph, 11.).text_color(glass.on_accent))
+                .child(icon(glyph, 10.).text_color(style.on_accent))
         });
         return Some(
             div()
                 .debug_selector(|| "toast-picture".into())
                 .flex_none()
                 .relative()
-                .size(px(PICTURE))
+                // As tall as it's drawn, so the badge sits on its corner.
+                .w(px(PICTURE))
                 .child(picture(PICTURE, window, cx))
                 .children(badge)
                 .into_any_element(),
@@ -775,14 +767,19 @@ fn leading(toast: &Toast, glass: &Style, window: &mut Window, cx: &mut App) -> O
             .into()
         })
     })?;
-    let tint: Hsla = toast.outcome.map_or(glass.muted, colour);
+    let tint: Hsla = toast.outcome.map_or(style.muted, colour);
     Some(icon(name, 20.).text_color(tint).into_any_element())
 }
 
 /// The button closing a toast: a glyph on a disc that shows under the
-/// pointer.
-fn dismiss_button(id: ToastId, toasts: Entity<Toasts>, glass: &Style) -> Stateful<Div> {
-    let hover = glass.selected;
+/// pointer, inside a ring with the time it has `left`, if it says.
+fn dismiss_button(
+    id: ToastId,
+    toasts: Entity<Toasts>,
+    left: Option<f32>,
+    style: &Style,
+) -> Stateful<Div> {
+    let hover = style.selected;
     div()
         .id("toast-dismiss")
         .debug_selector(|| "toast-dismiss".into())
@@ -801,30 +798,64 @@ fn dismiss_button(id: ToastId, toasts: Entity<Toasts>, glass: &Style) -> Statefu
             Fill {
                 rest: skaera::transparent_black(),
                 hover,
-                pressed: glass.window_button_pressed,
+                pressed: style.window_button_pressed,
                 radius: 15.,
                 spring: false,
             },
         ))
-        .child(icon("window-close", 14.).text_color(glass.muted))
+        .children(left.map(|left| ring_left(left, style)))
+        .child(icon("window-close", if left.is_some() { 12. } else { 14. }).text_color(style.muted))
 }
 
-/// The line along a toast's foot, `left` of it still to drain.
-fn drain_line(left: f32, glass: &Style) -> Div {
+/// How wide the ring of the time left is drawn.
+const RING: f32 = 2.;
+
+/// The ring round a toast's close button, `left` of it still to go: from the
+/// top, it empties clockwise, over a faint one that stays.
+fn ring_left(left: f32, style: &Style) -> impl IntoElement {
+    let (track, colour) = (style.text.opacity(0.12), style.text.opacity(0.7));
     div()
+        .debug_selector(|| "toast-ring".into())
         .absolute()
-        .bottom_0()
-        .left(px(space::M))
-        .right(px(space::M))
-        .h(px(2.))
+        .inset(px(1.))
+        .rounded(px(radius::PILL))
+        .border(px(RING))
+        .border_color(track)
         .child(
-            div()
-                .debug_selector(|| "toast-drain".into())
-                .h_full()
-                .w(relative(left))
-                .rounded(px(1.))
-                .bg(glass.accent),
+            canvas(
+                |_, _, _| {},
+                move |bounds, _, window, _| {
+                    if let Some(arc) = arc_left(bounds, left) {
+                        window.paint_path(arc, colour);
+                    }
+                },
+            )
+            // Over the faint one, which its parent's edge is.
+            .absolute()
+            .inset(px(-RING)),
         )
+}
+
+/// The part of a ring just inside `bounds` with `left` of it (0 to 1) still to
+/// go, ending at the top.
+fn arc_left(bounds: Bounds<Pixels>, left: f32) -> Option<Path<Pixels>> {
+    if left <= 0.004 {
+        return None;
+    }
+    let radius = (bounds.size.width - px(RING)) / 2.;
+    let centre = bounds.center();
+    let at = |turn: f32| {
+        let (sin, cos) = (turn * std::f32::consts::TAU).sin_cos();
+        point(centre.x + radius * sin, centre.y - radius * cos)
+    };
+    let mut arc = PathBuilder::stroke(px(RING));
+    let from = 1. - left.min(1.);
+    arc.move_to(at(from));
+    // In two, as one arc can't be a whole ring.
+    for to in [(1. + from) / 2., 1.] {
+        arc.arc_to(point(radius, radius), px(0.), false, true, at(to));
+    }
+    arc.build().ok()
 }
 
 #[cfg(test)]
@@ -894,17 +925,34 @@ mod tests {
         assert!(window.debug_bounds("toast").is_none());
     }
 
-    /// With animations off, a drain line stands still: it asks for no
+    /// With animations off, the ring stands still: it asks for no
     /// frames.
     #[skaera::test]
-    fn a_drain_line_asks_for_no_frames_with_animations_off(cx: &mut TestAppContext) {
+    fn a_toasts_ring_asks_for_no_frames_with_animations_off(cx: &mut TestAppContext) {
         let (toasts, _, window) = open(cx);
         push(window, &toasts, Toast::new("Moved to Trash").drain(true));
         let before = crate::motion::frames_requested();
         window.update(|window, _| window.refresh());
         window.run_until_parked();
-        assert!(window.debug_bounds("toast-drain").is_some());
+        assert!(window.debug_bounds("toast-ring").is_some());
         assert_eq!(crate::motion::frames_requested(), before);
+    }
+
+    /// The ring ends at the top and loses its start, round clockwise.
+    #[test]
+    fn a_ring_empties_clockwise_from_the_top() {
+        let bounds = Bounds::new(point(px(0.), px(0.)), skaera::size(px(28.), px(28.)));
+        let reach = |left| arc_left(bounds, left).map(|arc| *arc.bounds());
+        let whole = reach(1.).unwrap();
+        assert!((f32::from(whole.size.width) - 28.).abs() < 0.6, "{whole:?}");
+        // Half gone: the right half is.
+        let half = reach(0.5).unwrap();
+        assert!(half.right() < px(15.5) && half.left() < px(0.6), "{half:?}");
+        assert!((f32::from(half.size.height) - 28.).abs() < 0.6, "{half:?}");
+        // A quarter left: the upper left one.
+        let quarter = reach(0.25).unwrap();
+        assert!(quarter.bottom() < px(15.5) && quarter.right() < px(15.5), "{quarter:?}");
+        assert!(reach(0.).is_none());
     }
 
     #[skaera::test]
@@ -917,7 +965,7 @@ mod tests {
         window.run_until_parked();
         wait(window, Duration::from_secs(30));
         assert!(showing(window, &toasts), "it went while held");
-        assert!(window.debug_bounds("toast-drain").is_some());
+        assert!(window.debug_bounds("toast-ring").is_some());
         // Let go, it has the four seconds it had left.
         window.simulate_mouse_move(point(px(1.), px(1.)), None, Modifiers::default());
         window.run_until_parked();
