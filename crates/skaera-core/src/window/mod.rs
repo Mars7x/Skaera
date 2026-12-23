@@ -1880,8 +1880,8 @@ impl Window {
             .retain(|section, _| present.contains(section));
     }
 
-    /// Whether the focus is being moved by the keyboard: on with any key, off
-    /// with a press of the pointer. While it's on, the focused control shows
+    /// Whether the focus is being moved by the keyboard: on with any key
+    /// but Escape, off with a press of the pointer. While it's on, the focused control shows
     /// its ring and its hover state.
     pub fn focus_visible(&self) -> bool {
         self.focus_visible
@@ -4761,8 +4761,11 @@ impl Window {
     pub fn dispatch_event(&mut self, event: PlatformInput, cx: &mut App) -> DispatchEventResult {
         // Keys show where the focus is, a press of the pointer hides it.
         // Not drawn again for this alone: what handles the key or the
-        // press draws the window again.
-        if let PlatformInput::KeyDown(_) = &event {
+        // press draws the window again. Escape leaves it as it was: closing
+        // what the pointer opened gives the focus back without lighting it.
+        if let PlatformInput::KeyDown(key) = &event
+            && key.keystroke.key != "escape"
+        {
             self.focus_visible = true;
         }
         if let PlatformInput::MouseDown(_) | PlatformInput::ScrollWheel(_) = &event {

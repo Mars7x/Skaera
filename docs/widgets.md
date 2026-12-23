@@ -654,8 +654,6 @@ Menu::new()
 - `shortcut` only shows the keys. The app's key bindings make them work.
 - `submenu` opens another menu in the same place, with a Back row at its top.
 - `on_activate` runs once the menu has closed.
-- A `PopoverMenu` is frosted, and its separators take on the colour beneath. It
-  is solid with `style::allow_blur(false)`, in high contrast and as a popup.
 - Draw a `PopoverMenu` in every frame, open or not, so that it can fade out.
   `anchor` opens it from a widget, `at` from a point.
 - `open_popup` opens it as a window of its own, which can reach past the app's
@@ -1013,7 +1011,7 @@ take no keyboard focus.
 ### Toast
 
 A short message at the window's foot. Keep a `Toasts` in the app, and draw a
-`ToastOverlay` last in the window.
+`ToastOverlay` last in the window, over any dialog.
 
 ```rust
 let toasts = cx.new(|_| Toasts::new(Duration::from_secs(6)));

@@ -18,8 +18,7 @@
 //! to open a submenu and Left to go back from one, Escape and Tab to close.
 //! The row the keyboard is on has the focus ring.
 //!
-//! In the window it's frosted glass, whatever it's over; in a popup, which
-//! has only the desktop behind it, solid.
+//! It's solid whatever it's over, a step above the page.
 
 use super::model::{Activate, ItemKind, Menu, MenuItem, Row, end, level_rows, step, type_ahead};
 use super::placement::{self, Align};
@@ -1198,10 +1197,7 @@ impl RenderOnce for PopoverMenu {
             .palette
             .clone()
             .unwrap_or_else(|| cx.global::<Style>().clone());
-        // Frosted, the content under it showing through; solid with blur
-        // turned off (`style::allow_blur`) and in high contrast.
-        let frosted = crate::style::blur_allowed() && !style.high_contrast;
-        let style = if frosted { style.on_glass() } else { style.raised() };
+        let style = style.raised();
         let state = window.use_keyed_state(self.config.id.clone(), cx, |_, cx| MenuState::new(cx));
         let animate = motion::animate(cx);
         let focused = window.focused(cx);
@@ -1290,7 +1286,6 @@ impl RenderOnce for PopoverMenu {
         let panel = framed(
             panel(&self.config, &state, &style, finish, window, cx),
             &style,
-            frosted,
         )
         .w(placed.bounds.size.width)
         .h(placed.bounds.size.height)
@@ -1310,23 +1305,13 @@ impl RenderOnce for PopoverMenu {
     }
 }
 
-/// How much of its colour a frosted menu keeps over the blur: enough that its
-/// rows read at 4.5:1 over a white picture in the dark style, and over a black
-/// one in the light.
-fn glass_tint(style: &Style) -> f32 {
-    if style.light { 0.66 } else { 0.58 }
-}
-
-/// A panel on its surface: solid and outlined, or frosted.
-fn framed(panel: Stateful<Div>, style: &Style, frosted: bool) -> Stateful<Div> {
-    let panel = panel.font_family(style.font.clone());
-    if frosted {
-        panel
-            .glass(style.main)
-            .bg(style.main.opacity(glass_tint(style)))
-    } else {
-        panel.bg(style.surface).border_1().border_color(style.edge)
-    }
+/// A panel on its surface, solid and outlined.
+fn framed(panel: Stateful<Div>, style: &Style) -> Stateful<Div> {
+    panel
+        .font_family(style.font.clone())
+        .bg(style.surface)
+        .border_1()
+        .border_color(style.edge)
 }
 
 /// A menu in a native popup ([`PopoverMenu::open_popup`]): the compositor
@@ -1432,7 +1417,6 @@ impl Render for MenuPopup {
         framed(
             panel(&self.config, &self.state, &style, finish, window, cx),
             &style,
-            false,
         )
         .w_full()
         .h(px(height))

@@ -776,6 +776,18 @@ fn the_arrows_move_inside_a_popover_and_never_behind_it(cx: &mut TestAppContext)
     }
 }
 
+/// A menu opened with the pointer and closed with Escape gives its button
+/// the focus back unlit; Tab lights it, and Escape then leaves it lit.
+#[skaera::test]
+fn escape_lights_nothing_the_pointer_opened(cx: &mut TestAppContext) {
+    let (_, _, window) = header(cx, 800., 20.);
+    click(window, "main");
+    window.simulate_keystrokes("escape");
+    window.update(|window, _| assert!(!window.focus_visible()));
+    window.simulate_keystrokes("tab escape");
+    window.update(|window, _| assert!(window.focus_visible()));
+}
+
 /// A menu opening asks for frames through motion, and none once it's
 /// settled.
 #[skaera::test]
