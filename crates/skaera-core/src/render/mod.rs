@@ -8,5 +8,7 @@ pub use path_builder::*;
 // The scene's types apps use; the rest of it, what the renderer reads, is
 // public at `skaera::platform`.
 pub(crate) use scene::*;
-pub use scene::{BorderStyle, DmaBufFrame, Path, TransformationMatrix};
+pub use scene::{
+    BorderStyle, DmaBufFrame, Path, TransformationMatrix, VideoColour, VideoFrame,
+};
 pub use svg_renderer::*;

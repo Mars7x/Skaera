@@ -598,10 +598,12 @@ A row with a title and something at its end.
   adds a button or icon there.
 - `on_click` makes the whole row a button.
 - `selected` marks the row that is open beside a list.
+- `ticked` marks the one picked of a few, such as a sort order.
 - `stacked` puts what is at the end on a line of its own under the title, for a
   narrow window.
 
-Screen readers: a button with `on_click`, otherwise a list item.
+Screen readers: a button with `on_click`, a radio button with `ticked`, otherwise a
+list item.
 
 ### SwitchRow
 
@@ -946,6 +948,31 @@ Keys:
 Screen readers: a list, grid or table, with each item's place and whether it is
 selected. A sorted column says which way.
 
+### PictureCard
+
+A picture on a card, with its name and a line under it, such as a game or a world.
+A press opens it.
+
+```rust
+PictureCard::new("open-pond", "Pond")
+    .picture(img(picture).size_full(), 120.)
+    .line("Played today")
+    .end(play)
+    .focus_ring(&self.ring)
+    .on_click(open)
+    .build(&style, cx)
+```
+
+- `picture` goes across the card, as tall as you say. `picture_beside` goes before the
+  words, for a narrow window. The card rounds its corners.
+- `end` holds one button, for what is most often done without opening it.
+- `fill` is a colour of its own, such as one from its picture.
+- It rises under the pointer and presses in. In a `GridView`, use the grid's `fill(None)`.
+- It is as wide as what it is in. Its picture has `PictureCard::PADDING` round it.
+
+**Screen readers** hear a button with its name and `description`. The button on it is
+heard apart.
+
 ### ScrolledWindow and ScrollBar
 
 An area that scrolls, with a thin bar that takes no room.
@@ -1234,6 +1261,10 @@ them.
 - `opaque` is for frames with no alpha, such as a game's.
 - `Fit::Fit` shows all of it, and `Fit::Fill` covers the view and crops.
 - `rounded` sets its corners, and `backdrop` the colour round it.
+
+A video decoder's own frames (NV12, or P010 with ten bits) are drawn with
+`Shapes::paint_video` inside `Window::paint_live` instead, HDR ones in HDR. The app
+says when there is another (`Window::live_on`), and only the video is drawn again.
 
 Keys: none.
 

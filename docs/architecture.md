@@ -209,7 +209,8 @@ stops or something is pressed. Everything the child shows must be in its key.
 What opens over a page, such as a menu, is painted once and moved as a picture
 (`Window::paint_floating`). What changes only its colour or shape, such as a
 highlight, is painted again alone (`Window::paint_moving`). Neither draws the rest of
-the window again, and the widgets use both.
+the window again, and the widgets use both. A video is painted again when its next
+frame is due (`Window::paint_live` and `Window::live_on`).
 
 ## Contexts
 

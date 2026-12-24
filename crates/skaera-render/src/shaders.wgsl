@@ -327,6 +327,27 @@ fn pick_corner_radius(center_to_point: vec2<f32>, radii: Corners) -> f32 {
 //
 // See comments on similar code using `quad_sdf_impl` in `fs_quad` for
 // explanation.
+// Something turned by an angle, in radians clockwise: the box round it is
+// its bounds. A point in that box turned back to where it was before the
+// turn, and what the bounds were then, from its width over its height.
+struct TurnedBack {
+    point: vec2<f32>,
+    bounds: Bounds,
+}
+fn turned_back(point: vec2<f32>, round: Bounds, ratio: f32, angle: f32) -> TurnedBack {
+    if (angle == 0.0) {
+        return TurnedBack(point, round);
+    }
+    let c = cos(angle);
+    let s = sin(angle);
+    let width = round.size.x / (abs(c) + abs(s) / ratio);
+    let size = vec2<f32>(width, width / ratio);
+    let center = round.origin + round.size / 2.0;
+    let off = point - center;
+    let back = vec2<f32>(off.x * c + off.y * s, off.y * c - off.x * s);
+    return TurnedBack(center + back, Bounds(center - size / 2.0, size));
+}
+
 fn quad_sdf(point: vec2<f32>, bounds: Bounds, corner_radii: Corners) -> f32 {
     let half_size = bounds.size / 2.0;
     let center = bounds.origin + half_size;
@@ -1352,6 +1373,8 @@ struct PolychromeSprite {
     content_mask: ContentMask,
     corner_radii: Corners,
     tile: AtlasTile,
+    angle: f32,
+    pad: u32,
 }
 var<storage, read> b_poly_sprites: array<PolychromeSprite>;
 
@@ -1386,14 +1409,21 @@ fn fs_poly_sprite(input: PolySpriteVarying) -> @location(0) vec4<f32> {
     let atlas_size = vec2<f32>(textureDimensions(t_sprite, 0));
     let uv_min = (vec2<f32>(tile.bounds.origin) + vec2<f32>(0.5)) / atlas_size;
     let uv_max = (vec2<f32>(tile.bounds.origin + tile.bounds.size) - vec2<f32>(0.5)) / atlas_size;
-    let sample = textureSample(t_sprite, s_sprite, clamp(input.tile_position, uv_min, uv_max));
+    let sprite = b_poly_sprites[input.sprite_id];
+    let shape = vec2<f32>(tile.bounds.size);
+    let turned = turned_back(input.position.xy, sprite.bounds, shape.x / shape.y, sprite.angle);
+    var place = input.tile_position;
+    if (sprite.angle != 0.0) {
+        let within = (turned.point - turned.bounds.origin) / turned.bounds.size;
+        place = to_tile_position(within, tile);
+    }
+    let sample = textureSample(t_sprite, s_sprite, clamp(place, uv_min, uv_max));
     // Alpha clip after using the derivatives.
     if (any(input.clip_distances < vec4<f32>(0.0))) {
         return vec4<f32>(0.0);
     }
 
-    let sprite = b_poly_sprites[input.sprite_id];
-    let distance = quad_sdf(input.position.xy, sprite.bounds, sprite.corner_radii);
+    let distance = quad_sdf(turned.point, turned.bounds, sprite.corner_radii);
 
     var color = sample;
     if ((sprite.grayscale & 0xFFu) != 0u) {
@@ -1523,6 +1553,118 @@ fn surface_color(input: SurfaceVarying, sample: vec4<f32>) -> vec4<f32> {
         return clipped;
     }
     return vec4<f32>(clipped.rgb / max(clipped.a, 0.0001), clipped.a);
+}
+
+// --- video --- //
+//
+// A decoder's frame: brightness, and colour at half the size. The numbers
+// are `VideoColour::conversion`'s.
+
+struct VideoParams {
+    // Brightness: offset and scale. Colour: scale and centre.
+    levels: vec4<f32>,
+    // Cr to red, Cb and Cr from green, Cb to blue.
+    matrix: vec4<f32>,
+    // 0 as the interface is, 1 PQ, 2 HLG.
+    curve: u32,
+    // 0 BT.709, 1 BT.2020, 2 Display P3.
+    primaries: u32,
+    // Quarter turns clockwise.
+    turn: u32,
+    angle: f32,
+}
+var<uniform> video: VideoParams;
+var t_luma: texture_2d<f32>;
+var t_chroma: texture_2d<f32>;
+
+const P3_TO_BT709: mat3x3<f32> = mat3x3<f32>(
+    vec3<f32>(1.2249402, -0.0420570, -0.0196376),
+    vec3<f32>(-0.2249402, 1.0420570, -0.0786360),
+    vec3<f32>(0.0, 0.0, 1.0982736),
+);
+
+// PQ (SMPTE ST 2084), 1.0 at reference white.
+fn pq_to_linear(code: vec3<f32>) -> vec3<f32> {
+    let p = pow(saturate(code), vec3<f32>(1.0 / 78.84375));
+    let up = max(p - vec3<f32>(0.8359375), vec3<f32>(0.0));
+    let down = vec3<f32>(18.8515625) - 18.6875 * p;
+    return pow(up / down, vec3<f32>(1.0 / 0.1593017578125)) * (10000.0 / 203.0);
+}
+// HLG (BT.2100) as a display of 1000 cd/m² shows it.
+fn hlg_to_linear(code: vec3<f32>) -> vec3<f32> {
+    let c = saturate(code);
+    let low = c * c / 3.0;
+    let high = (exp((c - vec3<f32>(0.55991073)) / 0.17883277) + vec3<f32>(0.28466892)) / 12.0;
+    let scene = select(high, low, c <= vec3<f32>(0.5));
+    let bright = dot(scene, vec3<f32>(0.2627, 0.6780, 0.0593));
+    return scene * pow(max(bright, 1e-6), 0.2) * (1000.0 / 203.0);
+}
+
+// Where in the picture a place in its turned bounds is.
+fn video_place(place: vec2<f32>) -> vec2<f32> {
+    switch (video.turn) {
+        case 1u: { return vec2<f32>(place.y, 1.0 - place.x); }
+        case 2u: { return vec2<f32>(1.0) - place; }
+        case 3u: { return vec2<f32>(1.0 - place.y, place.x); }
+        default: { return place; }
+    }
+}
+
+@fragment
+fn fs_video(input: SurfaceVarying) -> @location(0) vec4<f32> {
+    if (any(input.clip_distances < vec4<f32>(0.0))) {
+        return vec4<f32>(0.0);
+    }
+    let size = vec2<f32>(textureDimensions(t_luma));
+    let sideways = (video.turn & 1u) == 1u;
+    let upright = select(size, size.yx, sideways);
+    let turned = turned_back(input.position.xy, surface_locals.bounds, upright.x / upright.y, video.angle);
+    var within = input.texture_position;
+    if (video.angle != 0.0) {
+        within = (turned.point - turned.bounds.origin) / turned.bounds.size;
+    }
+    let place = video_place(within);
+    let shown = select(turned.bounds.size, turned.bounds.size.yx, sideways);
+    // Drawn smaller than it is, each pixel is an average of those it covers:
+    // one sample alone would shimmer as it moves.
+    let ratio = size / max(shown, vec2<f32>(1.0));
+    let n = vec2<u32>(clamp(ceil(ratio - vec2<f32>(0.01)), vec2<f32>(1.0), vec2<f32>(4.0)));
+    var y = 0.0;
+    for (var j = 0u; j < n.y; j++) {
+        for (var i = 0u; i < n.x; i++) {
+            let off = (vec2<f32>(f32(i), f32(j)) + 0.5) / vec2<f32>(n) - 0.5;
+            y += textureSampleLevel(t_luma, s_surface, place + off * ratio / size, 0.0).r;
+        }
+    }
+    y /= f32(n.x * n.y);
+    // Colour sits on even columns, a quarter of its own pixel to the left.
+    let half_size = vec2<f32>(textureDimensions(t_chroma));
+    let c = textureSampleLevel(t_chroma, s_surface, place + vec2<f32>(0.25 / half_size.x, 0.0), 0.0).rg
+        - vec2<f32>(video.levels.w);
+    let bright = (y - video.levels.x) * video.levels.y;
+    let cb = c.x * video.levels.z;
+    let cr = c.y * video.levels.z;
+    let rgb = vec3<f32>(
+        bright + video.matrix.x * cr,
+        bright - video.matrix.y * cb - video.matrix.z * cr,
+        bright + video.matrix.w * cb,
+    );
+    let distance = quad_sdf(turned.point, turned.bounds, surface_locals.corner_radii);
+    let clip = content_mask_coverage(input.position.xy, surface_locals.content_mask);
+    let coverage = surface_locals.opacity * saturate(0.5 - distance) * clip;
+    if (video.curve == 1u) {
+        return blend_hdr_color(vec4<f32>(pq_to_linear(rgb), 1.0), surface_locals.hdr_peak, coverage);
+    }
+    if (video.curve == 2u) {
+        return blend_hdr_color(vec4<f32>(hlg_to_linear(rgb), 1.0), surface_locals.hdr_peak, coverage);
+    }
+    var color = saturate(rgb);
+    if (video.primaries == 1u) {
+        color = linear_to_srgb(saturate(BT2020_TO_BT709 * srgb_to_linear(color)));
+    } else if (video.primaries == 2u) {
+        color = linear_to_srgb(saturate(P3_TO_BT709 * srgb_to_linear(color)));
+    }
+    return blend_color(vec4<f32>(color, 1.0), coverage);
 }
 
 // --- backdrop blur --- //

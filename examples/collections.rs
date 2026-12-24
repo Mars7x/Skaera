@@ -21,8 +21,8 @@
 use skaera::widgets::navigation::breakpoints::{self, Layout};
 use skaera::widgets::{
     Column, ColumnView, DragIcon, DropZone, GridLayout, GridView, Item, LazyRows, ListView,
-    ScrollBar, ScrolledWindow, Selection, SelectionChange, SelectionMode, SortOrder, Style, Toggle,
-    ToggleGroup, Windowing, collections::lift, focus::Ring,
+    PictureCard, ScrollBar, ScrolledWindow, Selection, SelectionChange, SelectionMode, SortOrder, Style, Toggle,
+    ToggleGroup, Windowing, focus::Ring,
 };
 use skaera::{
     App, Application, Bounds, Context, DragMoveEvent, FocusHandle, FontWeight, Hsla, Render,
@@ -421,29 +421,21 @@ impl Render for Gallery {
             }
             Shown::Library => {
                 let layout = GridLayout::spread_gaps(width - 48., 150., 230., 20., 24.);
+                let card_style = style.clone();
                 let covers = GridView::new(
                     "library",
                     Windowing::in_page(&self.lazy, &self.page),
                     GAMES,
                     layout,
-                    move |index, _, _| {
+                    move |index, _, cx| {
                         let hue = (index as f32 * 0.071) % 1.;
                         let title: SharedString = format!("Game {index}").into();
                         Item::new(
                             title.clone(),
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap(px(10.))
-                                .child(lift(
-                                    ("lift", index),
-                                    div()
-                                        .w(px(150.))
-                                        .h(px(200.))
-                                        .rounded(px(14.))
-                                        .bg(picture(hue)),
-                                ))
-                                .child(div().truncate().child(title)),
+                            PictureCard::new(format!("game-{index}"), title)
+                                .picture(div().size_full().bg(picture(hue)), 180.)
+                                .line("Installed")
+                                .build(&card_style, cx),
                         )
                     },
                 )

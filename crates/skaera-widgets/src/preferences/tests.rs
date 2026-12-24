@@ -144,6 +144,41 @@ fn an_action_row_clicks(cx: &mut TestAppContext) {
     assert_eq!(heard.borrow().clicks, 1);
 }
 
+/// Three rows of one card, the second ticked.
+struct Ticked;
+
+impl Render for Ticked {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        let row = |title: &'static str| ActionRow::new(title).on_click(|_, _, _| {});
+        div().w(px(600.)).child(
+            PreferencesGroup::new()
+                .row(row("Name").ticked(false).build(&style).id("name"))
+                .row(row("Date").ticked(true).build(&style).id("date"))
+                .row(row("More").build(&style).id("more"))
+                .build(&style),
+        )
+    }
+}
+
+/// The one picked is told from the others, and none of them seem to lead
+/// anywhere.
+#[skaera::test]
+fn a_ticked_row_is_a_radio_button(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        let accent = crate::style::DEFAULT_ACCENT;
+        cx.set_global(Style::for_scheme("Inter".into(), false, accent));
+    });
+    let (_, window) = cx.add_window_view(|_, _| Ticked);
+    window.run_until_parked();
+    let nodes = window.a11y_tree();
+    use skaera::{Role, Toggled};
+    let ticked = |name| crate::a11y_tests::find(&nodes, Role::RadioButton, name).toggled();
+    assert_eq!(ticked("Name"), Some(Toggled::False));
+    assert_eq!(ticked("Date"), Some(Toggled::True));
+    crate::a11y_tests::find(&nodes, Role::Button, "More");
+}
+
 #[skaera::test]
 fn an_entry_rows_field_takes_the_focus_on_a_press(cx: &mut TestAppContext) {
     let (_, page, window) = open(cx);

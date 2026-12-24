@@ -231,6 +231,8 @@ A form for adding something quickly starts small and grows:
   print.
 - Use `ListView`, `GridView` or `ColumnView` for many items. A selected item is
   filled grey, in place.
+- Show things known by their pictures, such as games and worlds, on `PictureCard`s. A
+  card has at most one button, and a press anywhere else opens it.
 - Mark what is in use, such as the current wallpaper, with `Item::current`, and
   say it in words too.
 - Always use the shared scroll bar. It has no track and takes no room: a line 3 points

@@ -1172,6 +1172,12 @@ pub struct WindowOptions {
     /// Without one, a popup opens down and right of its bounds' origin.
     /// Wayland only.
     pub popup_anchor: Option<Bounds<Pixels>>,
+
+    /// Another app's window this one is a dialog of, as that app exported it
+    /// over `xdg_foreign`: what follows `wayland:` in the parent window a
+    /// portal is given. It stays above that window. A handle that's no longer
+    /// good leaves it a window of its own. Wayland only.
+    pub foreign_parent: Option<String>,
 }
 
 /// A window to open, as the core passes it to [`Platform::open_window`]
@@ -1213,6 +1219,10 @@ pub struct WindowParams {
 
     /// The rectangle a popup opens from; see [`WindowOptions::popup_anchor`].
     pub popup_anchor: Option<Bounds<Pixels>>,
+
+    /// The other app's window it's a dialog of; see
+    /// [`WindowOptions::foreign_parent`].
+    pub foreign_parent: Option<String>,
 }
 
 /// Represents the status of how a window should be opened.
@@ -1269,6 +1279,7 @@ impl Default for WindowOptions {
             window_min_size: None,
             window_decorations: None,
             popup_anchor: None,
+            foreign_parent: None,
         }
     }
 }

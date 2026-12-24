@@ -128,6 +128,7 @@ impl Assets {
             "presentation",
             "process-working",
             "repeat",
+            "rotate",
             "scissors",
             "sd-card",
             "server",
@@ -154,6 +155,8 @@ impl Assets {
             "view-refresh",
             "view-reveal",
             "view-week",
+            "volume",
+            "volume-off",
             "window-close",
             "window-maximize",
             "window-minimize",
@@ -216,7 +219,7 @@ mod tests {
                 checked += 1;
             }
         }
-        assert_eq!(checked, 99);
+        assert_eq!(checked, 102);
         assert!(Assets.load("no-such-icon").unwrap().is_none());
     }
 

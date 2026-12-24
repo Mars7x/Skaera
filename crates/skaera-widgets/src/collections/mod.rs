@@ -1,9 +1,9 @@
 //! Collections, the widgets for showing many things: [`ScrolledWindow`] with
 //! its overlay [`ScrollBar`], [`ListView`], [`GridView`] and [`ColumnView`]
 //! (with [`ColumnViewHeader`]), the [`selection`] they share, [`LazyRows`] for
-//! long lists in a page that scrolls as a whole, a cover's [`lift`], and what
-//! a drag looks like ([`dnd`]: [`DragIcon`], [`drop_highlight`],
-//! [`DropZone`]), and a folder opening while a drag rests on it
+//! long lists in a page that scrolls as a whole, a [`PictureCard`], a cover's
+//! [`lift`], and what a drag looks like ([`dnd`]: [`DragIcon`],
+//! [`drop_highlight`], [`DropZone`]), and a folder opening while a drag rests on it
 //! ([`spring_fill`]).
 //!
 //! Each works at a phone's width: a grid fits as many items across as the
@@ -18,6 +18,7 @@ pub mod grid_view;
 pub mod lazy;
 pub mod lift;
 pub mod list_view;
+pub mod picture_card;
 pub mod scrollbar;
 pub mod scrolled_window;
 pub mod selection;
@@ -36,6 +37,7 @@ pub use grid_view::GridView;
 pub use lazy::{LazyLayout, LazyRows};
 pub use lift::{Lift, lift};
 pub use list_view::ListView;
+pub use picture_card::PictureCard;
 pub use scrollbar::{ScrollBar, Scrolled, autoscroll_speed};
 pub use scrolled_window::{REVEAL_ROOM, ScrolledWindow, reveal, reveal_offset};
 pub use selection::{

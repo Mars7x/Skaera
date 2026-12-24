@@ -165,6 +165,7 @@ pub struct ActionRow {
     on_click: Option<ClickHandler>,
     inset: bool,
     selected: bool,
+    ticked: Option<bool>,
     stacked: bool,
 }
 
@@ -183,6 +184,7 @@ impl ActionRow {
             on_click: None,
             inset: false,
             selected: false,
+            ticked: None,
             stacked: false,
         }
     }
@@ -193,6 +195,14 @@ impl ActionRow {
     /// chats).
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
+        self
+    }
+
+    /// Whether it's the one picked of a few in its card: a tick at its end,
+    /// where the others have none, and heard as a radio button. A click picks
+    /// it, so it has no chevron.
+    pub fn ticked(mut self, ticked: bool) -> Self {
+        self.ticked = Some(ticked);
         self
     }
 
@@ -275,6 +285,7 @@ impl ActionRow {
             on_click,
             inset,
             selected,
+            ticked,
             stacked,
         } = self;
         let selector = id.clone();
@@ -286,8 +297,14 @@ impl ActionRow {
             .into_iter()
             .chain(suffix)
             .collect();
-        if activatable {
-            ends.push(icon("go-next", 16.).text_color(style.muted).into_any_element());
+        match ticked {
+            Some(true) => {
+                ends.push(icon("object-select", 16.).text_color(style.accent).into_any_element())
+            }
+            None if activatable => {
+                ends.push(icon("go-next", 16.).text_color(style.muted).into_any_element())
+            }
+            _ => {}
         }
         // Clickable, the whole row lights under the pointer, rounded and a
         // little clear of the card's edges; an inset row is its own size.
@@ -348,7 +365,16 @@ impl ActionRow {
             None => row.role(skaera::Role::ListItem),
             Some(click) => row
                 .tab_index(0)
-                .role(skaera::Role::Button)
+                .role(match ticked {
+                    Some(_) => skaera::Role::RadioButton,
+                    None => skaera::Role::Button,
+                })
+                .when_some(ticked, |row, ticked| {
+                    row.aria_toggled(match ticked {
+                        true => skaera::Toggled::True,
+                        false => skaera::Toggled::False,
+                    })
+                })
                 .on_click(move |event, window, cx| click(event, window, cx)),
         }
     }

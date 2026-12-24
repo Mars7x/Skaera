@@ -535,6 +535,8 @@ fn map_texture_format(format: crate::TextureFormat) -> vk::Format {
         Tf::Bgra8Unorm => vk::Format::B8G8R8A8_UNORM,
         Tf::Bgra8UnormSrgb => vk::Format::B8G8R8A8_SRGB,
         Tf::Rgba8Snorm => vk::Format::R8G8B8A8_SNORM,
+        Tf::R16Unorm => vk::Format::R16_UNORM,
+        Tf::Rg16Unorm => vk::Format::R16G16_UNORM,
         Tf::R16Float => vk::Format::R16_SFLOAT,
         Tf::Rg16Float => vk::Format::R16G16_SFLOAT,
         Tf::Rgba16Float => vk::Format::R16G16B16A16_SFLOAT,

@@ -1184,6 +1184,7 @@ impl Window {
             window_min_size,
             window_decorations,
             popup_anchor,
+            foreign_parent,
         } = options;
 
         let bounds = window_bounds
@@ -1204,6 +1205,7 @@ impl Window {
                 window_min_size,
                 app_id: app_id.clone(),
                 popup_anchor,
+                foreign_parent,
             },
         )?;
 
@@ -4299,6 +4301,8 @@ impl Window {
                     content_mask,
                     tile: tile.clone(),
                     opacity: opacity * part,
+                    angle: 0.,
+                    pad: 0,
                 });
             }
         }
@@ -4380,6 +4384,23 @@ impl Window {
         frame_index: usize,
         grayscale: bool,
     ) -> Result<()> {
+        self.paint_turned_image(bounds, 0., corner_radii, data, frame_index, grayscale)
+    }
+
+    /// As [`Self::paint_image`], turned about its middle by `angle`, in
+    /// radians clockwise: a picture on its way round to another side up.
+    /// One in shared memory ([`RenderImage::from_shared_frame`]) isn't.
+    ///
+    /// This method should only be called as part of the paint phase of element drawing.
+    pub fn paint_turned_image(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        angle: f32,
+        corner_radii: Corners<Pixels>,
+        data: Arc<RenderImage>,
+        frame_index: usize,
+        grayscale: bool,
+    ) -> Result<()> {
         self.invalidator.debug_assert_paint();
 
         let scale_factor = self.scale_factor();
@@ -4431,6 +4452,7 @@ impl Window {
         let content_mask = self.content_mask().scale(scale_factor);
         let corner_radii = corner_radii.scale(scale_factor);
         let opacity = self.element_opacity();
+        let bounds = crate::render::scene::box_round(bounds, angle);
 
         self.insert_zoomed(PolychromeSprite {
             order: 0,
@@ -4445,6 +4467,8 @@ impl Window {
             corner_radii,
             tile,
             opacity,
+            angle,
+            pad: 0,
         });
         Ok(())
     }
@@ -4472,6 +4496,15 @@ impl Window {
         frame: crate::DmaBufFrame,
         opaque: bool,
     ) {
+        self.paint_frame(bounds, crate::platform::SurfaceSource::DmaBuf(frame), opaque);
+    }
+
+    fn paint_frame(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        source: crate::platform::SurfaceSource,
+        opaque: bool,
+    ) {
         use crate::PaintSurface;
 
         self.invalidator.debug_assert_paint();
@@ -4483,7 +4516,7 @@ impl Window {
             order: 0,
             bounds,
             content_mask,
-            source: crate::platform::SurfaceSource::DmaBuf(frame),
+            source,
             corner_radii: Corners::default(),
             opacity: 1.0,
             grayscale: false,

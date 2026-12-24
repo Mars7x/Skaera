@@ -74,6 +74,8 @@ git log upstream/gpui-0.2.2..main
 - `Window::paint_dma_buf` draws another program's GPU frames, and
   `paint_opaque_dma_buf` those with no alpha. `SharedImage` and `MappedImagePool` draw
   the app's own.
+- `Shapes::paint_video` draws a video decoder's frames without copying them. They and
+  pictures can be at an angle (`VideoFrame::angle`, `Window::paint_turned_image`).
 - HDR pictures are shown in HDR ([HDR](hdr.md)).
 
 ## Text
@@ -102,7 +104,8 @@ git log upstream/gpui-0.2.2..main
 - `kept` paints something that only moves from a recording.
 - `Window::paint_floating` moves a picture of what opens over a page, and
   `Window::paint_moving` paints shapes that change by themselves. Neither draws the
-  rest of the window again, and both work inside a recording.
+  rest of the window again, and both work inside a recording. `Window::paint_live`
+  does the same for what changes when the app says, such as a video.
 
 ## Input and focus
 

@@ -86,6 +86,9 @@ UI framework Skaera began as a copy of.
   `Popover::initial_focus` opens it on a field.
 - Escape in a popover's field closes the popover.
 - The main menu ends with Keyboard shortcuts, About, then Settings.
+- `WindowOptions::foreign_parent` makes a window a dialog of another app's, by the
+  handle that app exported, as a portal is given.
+- A toast's words stay inside it when they wrap or have a detail.
 
 ### Keyboard
 
@@ -156,6 +159,9 @@ UI framework Skaera began as a copy of.
 - `CheckButton::flat` is a row with a plain tick at its end.
 - `ActionRow::stacked` and `ColourRow::stacked` put a row's control under its
   title, for narrow windows.
+- `ActionRow::ticked` marks the row chosen among several.
+- `PictureCard` is a picture on a card with a name, a line and a button. It rises
+  under the pointer.
 - `ItemStatus` gives a selected or focused item's full name in a pill at the
   foot of a page, growing out of its corner.
 - Selected text is easier to read.
@@ -204,7 +210,7 @@ UI framework Skaera began as a copy of.
 
 ### Icons and text
 
-- The shared icon set grows from 27 to 99 icons, all redrawn at one weight.
+- The shared icon set grows from 27 to 102 icons, all redrawn at one weight.
 - Icons in buttons are 16 points, as they are everywhere else.
 - `text_fade` fades out text too long for its line.
 - `line_clamp` with `text_ellipsis` fills every line it's allowed, and cuts the last
@@ -242,6 +248,12 @@ UI framework Skaera began as a copy of.
 - The caret fades as it blinks.
 - `SharedImage` and `MappedImagePool` draw pictures an app makes itself, in SDR
   or HDR ([Images](docs/images.md#pictures-an-app-makes)).
+- Video frames are drawn as a decoder leaves them, in eight bits or ten, HDR
+  included, without being copied (`VideoFrame`, `Shapes::paint_video`).
+- Pictures and video frames can be drawn at any angle (`Window::paint_turned_image`,
+  `VideoFrame::angle`).
+- `Window::paint_live` paints what changes when the app says, such as a video, and
+  nothing else of the window with it.
 - An animated picture coming back on screen no longer races through the frames
   it missed.
 - `fade_after` sets how long a picture must take to load before it fades in.

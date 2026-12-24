@@ -95,6 +95,10 @@ the GPU or the CPU (`skaera::SharedImage`, `skaera::MappedImagePool`;
 - `mod.rs` exports both. `command.rs`, `init.rs` and `pipeline.rs` only
   take newer Rust's lints: elided lifetimes written as `'_`, and `u64::MAX`.
 
+**`TextureFormat::R16Unorm` and `Rg16Unorm`** (`src/lib.rs`, `src/util.rs`,
+`src/vulkan/mod.rs`): the planes of a ten-bit video frame, imported to be
+sampled.
+
 **Taken from newer Blade**, adapted by hand and cut to what Skaera needs:
 - `ContextDesc::ray_tracing` (upstream `c7edf7b`): off unless asked for.
   Before, every device that had ray tracing was opened with it.

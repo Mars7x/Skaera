@@ -71,7 +71,9 @@ use wayland_protocols::xdg::activation::v1::client::{xdg_activation_token_v1, xd
 use wayland_protocols::xdg::decoration::zv1::client::{
     zxdg_decoration_manager_v1, zxdg_toplevel_decoration_v1,
 };
-use wayland_protocols::xdg::foreign::zv2::client::{zxdg_exported_v2, zxdg_exporter_v2};
+use wayland_protocols::xdg::foreign::zv2::client::{
+    zxdg_exported_v2, zxdg_exporter_v2, zxdg_imported_v2, zxdg_importer_v2,
+};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 use wayland_protocols_plasma::blur::client::{org_kde_kwin_blur, org_kde_kwin_blur_manager};
 
@@ -152,6 +154,8 @@ pub struct Globals {
     pub colour_support: Rc<RefCell<super::colour::ColourSupport>>,
     /// For exporting a window's handle to portal dialogs.
     pub exporter: Option<zxdg_exporter_v2::ZxdgExporterV2>,
+    /// For making a window a dialog of another app's.
+    pub importer: Option<zxdg_importer_v2::ZxdgImporterV2>,
     pub executor: ForegroundExecutor,
 }
 
@@ -212,6 +216,7 @@ impl Globals {
             colour_manager: globals.bind(&qh, 1..=2, ()).ok(),
             colour_support: Default::default(),
             exporter: globals.bind(&qh, 1..=1, ()).ok(),
+            importer: globals.bind(&qh, 1..=1, ()).ok(),
             executor,
             qh,
         }
@@ -1518,6 +1523,9 @@ impl Dispatch<zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1, ()> for WaylandClientStateP
 }
 delegate_noop!(WaylandClientStatePtr: ignore zwp_linux_buffer_params_v1::ZwpLinuxBufferParamsV1);
 delegate_noop!(WaylandClientStatePtr: ignore zxdg_exporter_v2::ZxdgExporterV2);
+delegate_noop!(WaylandClientStatePtr: ignore zxdg_importer_v2::ZxdgImporterV2);
+// Its one event says the other window has gone, which leaves this one its own.
+delegate_noop!(WaylandClientStatePtr: ignore zxdg_imported_v2::ZxdgImportedV2);
 
 /// A window's frame let go by the compositor, free to draw into again.
 impl Dispatch<wl_buffer::WlBuffer, super::window::FrameBuffer> for WaylandClientStatePtr {

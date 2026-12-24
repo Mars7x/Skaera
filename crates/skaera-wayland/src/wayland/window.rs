@@ -26,6 +26,7 @@ use wayland_protocols::wp::linux_dmabuf::zv1::client::zwp_linux_buffer_params_v1
 use wayland_protocols::wp::fractional_scale::v1::client::wp_fractional_scale_v1;
 use wayland_protocols::wp::viewporter::client::wp_viewport;
 use wayland_protocols::xdg::decoration::zv1::client::zxdg_toplevel_decoration_v1;
+use wayland_protocols::xdg::foreign::zv2::client::zxdg_imported_v2;
 use wayland_protocols::xdg::shell::client::xdg_toplevel::{self};
 use wayland_protocols::xdg::shell::client::{xdg_popup, xdg_positioner, xdg_surface};
 use wayland_protocols_plasma::blur::client::org_kde_kwin_blur;
@@ -109,6 +110,8 @@ pub struct WaylandWindowState {
     blur_panels: Vec<skaera_core::platform::BlurShape>,
     toplevel: Option<xdg_toplevel::XdgToplevel>,
     popup: Option<xdg_popup::XdgPopup>,
+    /// The other app's window this is a dialog of, for as long as it's held.
+    foreign_parent: Option<zxdg_imported_v2::ZxdgImportedV2>,
     /// Where a popup is placed against its parent, to place it again at a
     /// new size ([`PopupPlacement`]).
     popup_placement: Option<PopupPlacement>,
@@ -411,6 +414,7 @@ impl WaylandWindowState {
 
         Ok(Self {
             popup_placement: None,
+            foreign_parent: None,
             xdg_surface,
             acknowledged_first_configure: false,
             surface,
@@ -526,6 +530,9 @@ impl Drop for WaylandWindow {
         }
         // Before the surface it's of.
         client.unlock_pointer(&surface_id, None);
+        if let Some(parent) = &state.foreign_parent {
+            parent.destroy();
+        }
         if let Some(popup) = &state.popup {
             popup.destroy();
         }
@@ -585,6 +592,7 @@ impl WaylandWindow {
             .wm_base
             .get_xdg_surface(&surface, &globals.qh, surface.id());
         let mut popup_placement = None;
+        let mut foreign_parent = None;
         let (toplevel, popup) = if params.kind == WindowKind::PopUp {
             let parent = parent
                 .as_ref()
@@ -644,6 +652,16 @@ impl WaylandWindow {
             if let Some(title) = params.titlebar.as_ref().and_then(|t| t.title.as_ref()) {
                 toplevel.set_title(title.to_string());
             }
+            // Before it's mapped, so it opens where a dialog does, focused.
+            foreign_parent = params
+                .foreign_parent
+                .as_ref()
+                .zip(globals.importer.as_ref())
+                .map(|(handle, importer)| {
+                    let imported = importer.import_toplevel(handle.clone(), &globals.qh, ());
+                    imported.set_parent_of(&surface);
+                    imported
+                });
             (Some(toplevel), None)
         };
 
@@ -694,6 +712,7 @@ impl WaylandWindow {
         {
             let mut state = this.borrow_mut();
             state.popup_placement = popup_placement;
+            state.foreign_parent = foreign_parent;
             state.fractional_scale = fractional_scale;
         }
 
