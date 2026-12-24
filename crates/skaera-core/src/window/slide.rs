@@ -217,7 +217,8 @@ impl Window {
         let slide = &mut self.next_frame.slides[ix];
         slide.ready &= !within;
         let unseen = picture.scene.unseen + self.next_frame.scene.unseen;
-        slide.whole = unseen == slide.unseen;
+        // What moves by itself doesn't say what of it was cut off.
+        slide.whole = unseen == slide.unseen && picture.moving.is_empty();
         let slide = slide.ready.then_some(ix);
         self.painted_recording();
         self.paint_kept(&picture, Point::default(), slide);
@@ -364,6 +365,7 @@ mod tests {
         plain: bool,
         lights: bool,
         within: bool,
+        turns: bool,
     }
 
     impl Render for Page {
@@ -379,6 +381,7 @@ mod tests {
                     .offset_as(|at| (f32::from(at.y) / 100.).round() as i32);
             }
             let (scroll, lights) = (self.scroll.clone(), self.lights);
+            let turns = self.turns;
             let rows = kept("rows", half, move |_, _| {
                 let row = move |ix: u32| {
                     let row = div().id(ix as usize).h(px(20.)).w_full().bg(rgb(ix));
@@ -388,7 +391,19 @@ mod tests {
                         row
                     }
                 };
-                div().children((0..50).map(row)).into_any_element()
+                let spinner = turns.then(|| {
+                    let turn = |bounds: Bounds<Pixels>, _: (), window: &mut Window, _: &mut App| {
+                        window.paint_moving(move |shapes| {
+                            shapes.paint_quad(fill(bounds, rgb(0x0000ff)));
+                            true
+                        });
+                    };
+                    canvas(|_, _, _| {}, turn).absolute().size(px(5.))
+                });
+                div()
+                    .children(spinner)
+                    .children((0..50).map(row))
+                    .into_any_element()
             });
             let plain = self
                 .plain
@@ -509,6 +524,30 @@ mod tests {
             ..Page::default()
         };
         assert_eq!(slid, scrolled(cx, asks, 20).0);
+    }
+
+    /// A spinner in a list, say: what's past the edge comes all the same.
+    #[skaera::test]
+    fn one_with_something_moving_in_it_has_no_end_before_its_own(cx: &mut TestAppContext) {
+        cx.disable_accessibility();
+        let page = Page {
+            turns: true,
+            ..Page::default()
+        };
+        let (page, cx) = cx.add_window_view(|_, _| page);
+        for step in 1..60 {
+            wheel(cx, -7.);
+            let foot = cx.update(|window, _| {
+                let quads = window.rendered_frame.scene.quads.iter();
+                let ends = quads.map(|quad| {
+                    let shown = quad.bounds.intersect(&quad.content_mask.bounds);
+                    shown.bottom().0 / window.scale_factor()
+                });
+                ends.fold(0., f32::max)
+            });
+            assert_eq!(foot, 100., "after {step}");
+        }
+        assert!(page.read_with(cx, |page, _| page.drawn) < 12);
     }
 
     /// As a list in a dialog is, which scrolls itself when it's too tall.
