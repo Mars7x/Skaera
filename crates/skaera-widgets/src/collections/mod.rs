@@ -2,7 +2,7 @@
 //! its overlay [`ScrollBar`], [`ListView`], [`GridView`] and [`ColumnView`]
 //! (with [`ColumnViewHeader`]), the [`selection`] they share, [`LazyRows`] for
 //! long lists in a page that scrolls as a whole, a [`PictureCard`], a cover's
-//! [`lift`], and what a drag looks like ([`dnd`]: [`DragIcon`],
+//! [`press_in`], and what a drag looks like ([`dnd`]: [`DragIcon`],
 //! [`drop_highlight`], [`DropZone`]), and a folder opening while a drag rests on it
 //! ([`spring_fill`]).
 //!
@@ -16,9 +16,9 @@ pub mod column_view;
 pub mod dnd;
 pub mod grid_view;
 pub mod lazy;
-pub mod lift;
 pub mod list_view;
 pub mod picture_card;
+pub mod press_in;
 pub mod scrollbar;
 pub mod scrolled_window;
 pub mod selection;
@@ -35,7 +35,7 @@ pub use dnd::{
 };
 pub use grid_view::GridView;
 pub use lazy::{LazyLayout, LazyRows};
-pub use lift::{Lift, lift};
+pub use press_in::{PressIn, press_in};
 pub use list_view::ListView;
 pub use picture_card::PictureCard;
 pub use scrollbar::{ScrollBar, Scrolled, autoscroll_speed};

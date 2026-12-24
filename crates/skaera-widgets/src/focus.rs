@@ -29,9 +29,9 @@ use skaera::{
 use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Instant};
 
 /// Whether the keyboard's focus is on the control at `bounds`: the focused
-/// tab stop, while focus is visible ([`Window::focus_visible`]). A fill or
-/// a lift inside a control (or a fill reaching past a row's edges) shows
-/// its hover state then, so a focused control looks as one under the
+/// tab stop, while focus is visible ([`Window::focus_visible`]). A fill
+/// inside a control (or one reaching past a row's edges) shows its hover
+/// state then, so a focused control looks as one under the
 /// pointer does, its ring round it. Each one's centre in the other counts.
 pub fn keyboard_on(bounds: Bounds<Pixels>, window: &Window) -> bool {
     window.focus_visible()

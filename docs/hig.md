@@ -481,8 +481,8 @@ is under [Presses and highlights](#presses-and-highlights).
 | `HOVER_IN` | 40 ms | Lighting up under the pointer |
 | `FOCUS_IN` | 150 ms | Lighting up under the keyboard's focus, with its ring |
 | `HOVER_OUT` | 120 ms | Either light fading |
-| `RISE_IN` | 100 ms | A cover rising under the pointer |
-| `RISE_OUT`, `QUICK` | 160 ms | A cover going back, a press, a selection |
+| `RISE_IN` | 100 ms | A picture sinking in, a name coming in |
+| `RISE_OUT`, `QUICK` | 160 ms | Either going back, a press, a selection |
 | `MOVE` | 240 ms | Changing size or place |
 | `LOAD` | 240 ms | Loaded content fading in |
 | `ENTER` | 200 ms | A page, tab or dialog fading in |
@@ -529,6 +529,7 @@ What a control does under a press depends on what it is.
 | It is a switch | Switches and switch rows | Only the knob moves |
 | It is a picture | File tiles, game covers | It presses in and comes back, without going past its size |
 
+- Nothing rises or grows under the pointer or the keyboard's focus.
 - Every highlight fades in over 40 ms (`HOVER_IN`) and out over 120 ms
   (`HOVER_OUT`). Under the keyboard's focus it comes in over 150 ms
   (`FOCUS_IN`), as the focus ring opens. That includes menus, switches and drop
@@ -564,7 +565,7 @@ What a control does under a press depends on what it is.
 | `press_fill` | A button's or row's fill, with its hover and press |
 | `hover_fill` | A fill that only lights |
 | `preferences::row_fill` | A whole row in a `PreferencesGroup` |
-| `lift` | A picture that rises under the pointer and presses in |
+| `press_in` | A picture that sinks in under a press. It stays still under the pointer |
 | `drop_glow` | A row that takes a drop |
 | `motion::reveal_still` | A mark or ring that comes and goes in place |
 
