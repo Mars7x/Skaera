@@ -1,6 +1,6 @@
 [package]
 name = "skaera-core"
-version = "2026.12.22"
+version = "2026.12.24"
 edition = "2024"
 rust-version.workspace = true
 description = "Skaera's core: app, windows, elements, layout, text, the scene a frame paints into, and the platform and renderer seam (skaera::platform)"

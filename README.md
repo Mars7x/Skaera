@@ -43,17 +43,22 @@ You need:
 - [Rust](https://rustup.rs) 1.98 or later
 - `pkg-config` and the XKB keyboard data, which most desktops have
 
-Add Skaera to your app's `Cargo.toml`:
+Add the [latest release](https://github.com/Mars7x/Skaera/releases/latest) to your
+app's `Cargo.toml`:
 
 ```toml
 [dependencies]
-skaera = { git = "https://github.com/Mars7x/Skaera" }
+skaera = { git = "https://github.com/Mars7x/Skaera", tag = "v2026.12.24" }
 ```
 
-Or use a copy beside your app, as the apps above do:
+A release's number is the day it was made. Your app stays on the one you name until
+you change it. What changed in each is in [CHANGELOG.md](CHANGELOG.md).
+
+To try your own changes to Skaera in an app, add this to the end of the app's
+`Cargo.toml`, with Skaera checked out beside it:
 
 ```toml
-[dependencies]
+[patch."https://github.com/Mars7x/Skaera"]
 skaera = { path = "../skaera/crates/skaera" }
 ```
 
