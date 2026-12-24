@@ -169,6 +169,11 @@ pub trait Scrolled: Clone + 'static {
     fn stretch(&self) -> f32 {
         0.
     }
+    /// What scrolls it, where that slides by itself: the bar goes with it
+    /// ([`skaera::Window::follow_scroll`]).
+    fn handle(&self) -> Option<ScrollHandle> {
+        None
+    }
     /// Whether its offset comes in reports, late and sometimes in steps
     /// (Cubby's store page, scrolled in Chromium): the thumb glides to
     /// each.
@@ -188,14 +193,17 @@ impl Scrolled for ScrollHandle {
         f32::from(self.max_offset().height)
     }
     fn offset(&self) -> f32 {
-        f32::from(ScrollHandle::offset(self).y)
+        f32::from(self.offset_now().y)
     }
     fn set_offset(&self, offset: f32) {
-        let at = ScrollHandle::offset(self);
+        let at = self.offset_now();
         ScrollHandle::set_offset(self, point(at.x, px(offset)));
     }
     fn stretch(&self) -> f32 {
         f32::from(ScrollHandle::stretch(self).y)
+    }
+    fn handle(&self) -> Option<ScrollHandle> {
+        Some(self.clone())
     }
 }
 
@@ -272,6 +280,30 @@ impl Default for Bar {
 }
 
 impl Bar {
+    /// Shows for a while if the area was scrolled since it was last drawn.
+    fn notice(&mut self, scrolled: &impl Scrolled, now: Instant) {
+        let reported = scrolled.offset();
+        let last = *self.offset.get_or_insert(reported);
+        // Pulled past its end, it shows, though the offset stays where it is.
+        if (last - reported).abs() > 0.01 || scrolled.stretch() != 0. {
+            self.offset = Some(reported);
+            self.active_until = Some(now + ACTIVE);
+        }
+    }
+
+    /// Heads for how it should show now.
+    fn show(&mut self, now: Instant, animate: bool) {
+        let wide = self.hovered || self.drag.is_some();
+        let active = self.active_until.is_some_and(|until| until > now);
+        let target = match (wide, active) {
+            (true, _) => HOVER_OPACITY,
+            (_, true) => ACTIVE_OPACITY,
+            _ => 0.,
+        };
+        self.fade.head_for(target, animate);
+        self.width.retarget(wide, animate);
+    }
+
     /// The range to draw the thumb with: `now`, eased to from the last,
     /// unless either is nothing (a new page, or nothing to scroll), which
     /// shows at once. Whether it's still moving.
@@ -482,32 +514,11 @@ fn paint_bar<S: Scrolled>(
             bar.glide = None;
         }
     }
-    let reported = scrolled.offset();
-    match bar.offset {
-        Some(last) if (last - reported).abs() > 0.01 => {
-            bar.offset = Some(reported);
-            bar.active_until = Some(now + ACTIVE);
-        }
-        Some(_) => {}
-        None => bar.offset = Some(reported),
-    }
-    // Pulled past its end, it shows, though the offset stays where it is.
-    if scrolled.stretch() != 0. {
-        bar.active_until = Some(now + ACTIVE);
-    }
+    bar.notice(scrolled, now);
     let viewport = scrolled.viewport();
     let late = scrolled.reported();
     let active = bar.active_until.is_some_and(|until| until > now);
-    let wide = bar.hovered || bar.drag.is_some();
-    let target = if wide {
-        HOVER_OPACITY
-    } else if active {
-        ACTIVE_OPACITY
-    } else {
-        0.
-    };
-    bar.fade.head_for(target, animate);
-    bar.width.retarget(wide, animate);
+    bar.show(now, animate);
     if let Some(until) = bar.active_until.filter(|_| active)
         && bar.wake.is_none()
     {
@@ -526,9 +537,12 @@ fn paint_bar<S: Scrolled>(
     drop(bar);
     let (shared, whole_range) = (state.clone(), scrolled.range());
     let pulled = scrolled.clone();
-    motion::paint_moving(window, move |shapes| {
+    let paint = move |shapes: &mut skaera::Shapes| {
         let mut bar = shared.borrow_mut();
-        let (offset, gliding) = bar.shown_offset(reported, late, viewport, motion::now());
+        let now = motion::now();
+        bar.notice(&pulled, now);
+        bar.show(now, animate);
+        let (offset, gliding) = bar.shown_offset(pulled.offset(), late, viewport, now);
         let (opacity, fading) = bar.fade.sample();
         let (widened, widening) = bar.width.sample(motion::now());
         // Read as it's drawn: the content bounces with nothing else drawn.
@@ -555,7 +569,11 @@ fn paint_bar<S: Scrolled>(
             ));
         }
         fading || widening || growing || gliding || stretch != 0.
-    });
+    };
+    match scrolled.handle() {
+        Some(handle) => motion::follow_scroll(window, &handle, paint),
+        None => motion::paint_moving(window, paint),
+    };
     let (moved, released, handle) = (state.clone(), state.clone(), scrolled.clone());
     window.on_mouse_event(move |event: &MouseMoveEvent, _, window, _| {
         let mut bar = moved.borrow_mut();

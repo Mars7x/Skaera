@@ -900,7 +900,33 @@ impl crate::traits::RenderEncoder for super::RenderCommandEncoder<'_> {
 #[hidden_trait::expose]
 impl crate::traits::PipelineEncoder for super::PipelineEncoder<'_, '_> {
     fn bind<D: crate::ShaderData>(&mut self, group: u32, data: &D) {
+        let vk_set = self.make_group(group, data);
+        self.bind_group(group, vk_set);
+    }
+}
+
+impl super::PipelineEncoder<'_, '_> {
+    /// Binds `data`, or `kept` if it has been bound: for draws that share all
+    /// of it. It's good until the command encoder starts again, for pipelines
+    /// with this data's layout.
+    pub fn bind_kept<D: crate::ShaderData>(
+        &mut self,
+        group: u32,
+        kept: &mut Option<super::KeptGroup>,
+        data: impl FnOnce() -> D,
+    ) {
+        let super::KeptGroup(vk_set) = match *kept {
+            Some(kept) => kept,
+            None => *kept.insert(super::KeptGroup(self.make_group(group, &data()))),
+        };
+        self.bind_group(group, vk_set);
+    }
+
+    fn make_group<D: crate::ShaderData>(&mut self, group: u32, data: &D) -> vk::DescriptorSet {
         let dsl = &self.layout.descriptor_set_layouts[group as usize];
+        let vk_set = self
+            .device
+            .allocate_descriptor_set(&mut self.cmd_buf.descriptor_pool, dsl);
         if !dsl.is_empty() {
             self.update_data.clear();
             self.update_data.resize(dsl.template_size as usize, 0);
@@ -908,19 +934,19 @@ impl crate::traits::PipelineEncoder for super::PipelineEncoder<'_, '_> {
                 update_data: self.update_data.as_mut_slice(),
                 template_offsets: &dsl.template_offsets,
             });
-        }
-
-        let vk_set = self
-            .device
-            .allocate_descriptor_set(&mut self.cmd_buf.descriptor_pool, dsl);
-        unsafe {
-            if !dsl.is_empty() {
+            unsafe {
                 self.device.core.update_descriptor_set_with_template(
                     vk_set,
                     dsl.update_template,
                     self.update_data.as_ptr() as *const _,
                 );
             }
+        }
+        vk_set
+    }
+
+    fn bind_group(&mut self, group: u32, vk_set: vk::DescriptorSet) {
+        unsafe {
             self.device.core.cmd_bind_descriptor_sets(
                 self.cmd_buf.raw,
                 self.bind_point,

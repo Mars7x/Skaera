@@ -118,6 +118,8 @@ struct ButtonState {
     lit: Rc<Cell<bool>>,
     /// Its ink's fade, and the ink's resting colour last frame.
     ink: Rc<Cell<Option<(ColourFade, Hsla)>>>,
+    /// Whether its ink is a line under its text.
+    underlined: Rc<Cell<bool>>,
 }
 
 /// The state of the button called `id`, inside the element being drawn.
@@ -161,8 +163,9 @@ pub(crate) struct Drawn {
     /// A disc this far across in the middle of its button: a window's.
     pub across: Option<f32>,
     /// Told how far a press has shrunk it, for what's drawn elsewhere to
-    /// shrink with it.
-    pub scale: Option<Rc<Cell<f32>>>,
+    /// shrink with it. Says whether that has only now begun, and needs a
+    /// frame to.
+    pub scale: Option<Rc<dyn Fn(f32) -> bool>>,
     /// Something else moves its colours, such as a swipe, over this page: it
     /// keeps close behind ([`FOLLOW`]) rather than fading to each one in its
     /// own time. It fades on from there once that's over.
@@ -378,8 +381,9 @@ pub(crate) fn drawn_press_fill(
 
             let device = window.scale_factor();
             let lights = Rc::new(Cell::new(false));
-            let (lit_now, tells) = (lights.clone(), told.is_some());
-            let moving = motion::paint_moving(window, move |shapes| {
+            let begun = Rc::new(Cell::new(false));
+            let (lit_now, begins) = (lights.clone(), begun.clone());
+            motion::paint_moving(window, move |shapes| {
                 let now = motion::now();
                 let held = state.get().is_some_and(|press| match animate {
                     true => press.holds(now),
@@ -406,7 +410,7 @@ pub(crate) fn drawn_press_fill(
                     (1., letting_go)
                 };
                 if let Some(told) = &told {
-                    told.set(scale);
+                    begins.set(told(scale));
                 }
                 let target = if held {
                     fill.pressed
@@ -483,11 +487,11 @@ pub(crate) fn drawn_press_fill(
                 ));
                 moving
             });
-            // Its ink, drawn before it's known, follows in the next frame, and
-            // so does what shrinks with it.
+            // A line under its text, laid out before it's known, follows in
+            // the next frame, and so does what shrinks with it.
             let lit = lit_now.get();
-            let lit_changed = button.lit.replace(lit) != lit && button.ink.get().is_some();
-            if lit_changed || moving && tells {
+            let lit_changed = button.lit.replace(lit) != lit && button.underlined.get();
+            if lit_changed || begun.get() {
                 motion::next_frame(window);
             }
         },
@@ -522,8 +526,9 @@ pub(crate) struct Ink {
     rest: Hsla,
     hover: Hsla,
     underline: bool,
-    /// How far something sliding over it lights it, 0 to 1.
-    covered: Option<Box<dyn Fn() -> f32>>,
+    /// How far something sliding over it lights it, 0 to 1, and whether that's
+    /// still changing.
+    covered: Option<Rc<dyn Fn() -> (f32, bool)>>,
     child: AnyElement,
 }
 
@@ -534,10 +539,43 @@ impl Ink {
         self
     }
 
-    /// Lit too as far as `covered` says, 0 to 1.
-    pub fn covered(mut self, covered: impl Fn() -> f32 + 'static) -> Self {
-        self.covered = Some(Box::new(covered));
+    /// Lit too as far as `covered` says, 0 to 1, while it says it's still
+    /// changing. It's asked as this is painted.
+    pub fn covered(mut self, covered: impl Fn() -> (f32, bool) + 'static) -> Self {
+        self.covered = Some(Rc::new(covered));
         self
+    }
+
+    /// Its colour now and whether it's still changing, asked for each frame.
+    fn now(&self, window: &mut Window, cx: &App) -> impl Fn() -> (Hsla, bool) + 'static {
+        let state = button_state(&self.id, window);
+        state.underlined.set(self.underline);
+        let (own_rest, hover, animate) = (self.rest, self.hover, motion::animate(cx));
+        let covered = self.covered.clone();
+        move || {
+            let lit = state.lit.get();
+            let target = if lit { hover } else { own_rest };
+            let (mut fade, rest) = state.ink.get().unwrap_or((ColourFade::new(target), own_rest));
+            let seconds = if !animate {
+                0.
+            } else if rest != own_rest {
+                motion::QUICK
+            } else if lit {
+                motion::HOVER_IN
+            } else {
+                motion::HOVER_OUT
+            };
+            fade.retarget_over(target, seconds);
+            let (colour, fading) = fade.sample();
+            state.ink.set(Some((fade, own_rest)));
+            match &covered {
+                Some(covered) => {
+                    let (over, moving) = covered();
+                    (motion::mix(colour, hover, over), fading || moving)
+                }
+                None => (colour, fading),
+            }
+        }
     }
 
     fn style(&self, colour: Hsla) -> Option<TextStyleRefinement> {
@@ -568,7 +606,8 @@ impl IntoElement for Ink {
 }
 
 impl Element for Ink {
-    /// Its colour this frame.
+    /// The colour it's laid out in: a line's is this frame's. Words are given
+    /// theirs as they're painted, so a change of it lays nothing out again.
     type RequestLayoutState = Hsla;
     type PrepaintState = ();
 
@@ -582,31 +621,16 @@ impl Element for Ink {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Hsla) {
-        let state = button_state(&self.id, window);
-        let lit = state.lit.get();
-        let target = if lit { self.hover } else { self.rest };
-        let (mut fade, rest) = state
-            .ink
-            .get()
-            .unwrap_or((ColourFade::new(target), self.rest));
-        let seconds = if !motion::animate(cx) {
-            0.
-        } else if rest != self.rest {
-            motion::QUICK
-        } else if lit {
-            motion::HOVER_IN
+        let colour = if self.underline {
+            let (colour, fading) = self.now(window, cx)();
+            if fading {
+                motion::next_frame(window);
+            }
+            colour
+        } else if self.rest.a > 0. {
+            self.rest
         } else {
-            motion::HOVER_OUT
-        };
-        fade.retarget_over(target, seconds);
-        let (colour, fading) = fade.sample();
-        state.ink.set(Some((fade, self.rest)));
-        if fading {
-            motion::next_frame(window);
-        }
-        let colour = match &self.covered {
-            Some(covered) => motion::mix(colour, self.hover, covered()),
-            None => colour,
+            self.hover
         };
         let style = self.style(colour);
         let child = &mut self.child;
@@ -637,8 +661,15 @@ impl Element for Ink {
         cx: &mut App,
     ) {
         let style = self.style(*colour);
+        if self.underline {
+            let child = &mut self.child;
+            return window.with_text_style(style, |window| child.paint(window, cx));
+        }
+        let now = motion::counted_colour(self.now(window, cx));
         let child = &mut self.child;
-        window.with_text_style(style, |window| child.paint(window, cx));
+        window.paint_coloured(*colour, now, |window| {
+            window.with_text_style(style, |window| child.paint(window, cx));
+        });
     }
 }
 

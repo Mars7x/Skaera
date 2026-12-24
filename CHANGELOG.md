@@ -3,6 +3,35 @@
 What changed in each release, newest first. A release's number is the day it
 was made: year, month, day.
 
+## Unreleased
+
+### Speed
+
+- A scrolled page slides by itself, without the window being drawn for each
+  frame. What follows it, such as its scroll bar, is painted by
+  `Window::follow_scroll`. It's drawn each frame as before while something asks
+  where it's scrolled to with `ScrollHandle::offset`: use `offset_as` for what
+  changes only now and then, and `offset_now` for a listener.
+- Going to another page, choosing in a `ToggleGroup` and buttons lighting up
+  don't draw the window for each frame either.
+- Words and icons change colour by themselves (`Window::paint_coloured`).
+- A path can have several colours (`Path::fill`, `Path::push_quad` and
+  `Shapes::paint_filled_path`). `Path::fills` replaces `Path::color`.
+- Shapes of one kind are sent to the graphics card together.
+
+### Changed
+
+- What the pointer passes over while a page scrolls no longer lights up. What's
+  under it lights once the page stops.
+
+### Fixed
+
+- A list in a dialog scrolls smoothly: an area with nowhere to scroll no longer
+  glides along with the one inside it.
+- A picture that covers its box (`ObjectFit::Cover`) is cut to the box and its
+  corners.
+- Pressing the chosen toggle of a `ToggleGroup` presses it in.
+
 ## 2026.12.24
 
 The first release. With 0.1.0 below, this is everything changed since GPUI 0.2.2, the

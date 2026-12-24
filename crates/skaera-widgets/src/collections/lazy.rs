@@ -152,13 +152,12 @@ impl LazyRows {
         // Half a screen's height either side, so a fling shows rows, not
         // space.
         let margin = (bottom - top) / 2.;
-        let offset_now = f32::from(scroll.offset().y);
         let rows_in = |chunk: usize| chunk_rows.min(count - chunk * chunk_rows);
         let (width, heights, near) = {
             let mut lists = self.0.borrow_mut();
             let list = lists.drawn(&key);
             list.heights.resize(chunks, None);
-            let heights: Vec<f32> = (0..chunks)
+            let heights: Rc<[f32]> = (0..chunks)
                 .map(|chunk| {
                     list.heights[chunk].unwrap_or(estimate * rows_in(chunk) as f32 - gap)
                 })
@@ -167,22 +166,26 @@ impl LazyRows {
                 // Moved since by however far the page scrolled; each chunk
                 // the heights (and gaps) before it below.
                 Some((was, offset_then)) => {
-                    let list_top = was + (offset_now - offset_then);
-                    let (from, to) = (top - margin - list_top, bottom + margin - list_top);
-                    let mut start = 0.;
-                    let mut first = chunks;
-                    let mut last = 0;
-                    for (chunk, height) in heights.iter().enumerate() {
-                        if start >= to {
-                            break;
+                    let heights = heights.clone();
+                    // Drawn again as it's scrolled only once that's others.
+                    scroll.offset_as(move |offset| {
+                        let list_top = was + (f32::from(offset.y) - offset_then);
+                        let (from, to) = (top - margin - list_top, bottom + margin - list_top);
+                        let mut start = 0.;
+                        let mut first = chunks;
+                        let mut last = 0;
+                        for (chunk, height) in heights.iter().enumerate() {
+                            if start >= to {
+                                break;
+                            }
+                            if start + height > from {
+                                first = first.min(chunk);
+                                last = chunk + 1;
+                            }
+                            start += height + gap;
                         }
-                        if start + height > from {
-                            first = first.min(chunk);
-                            last = chunk + 1;
-                        }
-                        start += height + gap;
-                    }
-                    first..last.max(first)
+                        first..last.max(first)
+                    })
                 }
                 // Not laid out yet (the list just appeared): the chunks it
                 // opens on.
@@ -331,7 +334,7 @@ impl Place {
             list.heights.iter_mut().for_each(|height| *height = None);
         }
         if self.chunk == 0 {
-            let offset = f32::from(self.scroll.offset().y);
+            let offset = f32::from(self.scroll.offset_now().y);
             list.top = Some((f32::from(bounds.top()), offset));
         }
         // Only a built chunk's height is its own.
@@ -350,7 +353,7 @@ impl Place {
             // Above the screen, it moved what's on screen by as much: the
             // scroll follows.
             if bounds.top() + px(measured) <= self.scroll.bounds().top() {
-                let mut at = self.scroll.offset();
+                let mut at = self.scroll.offset_now();
                 at.y -= px(moved);
                 self.scroll.set_offset(at);
             }
