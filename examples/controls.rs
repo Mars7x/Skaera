@@ -22,7 +22,6 @@ struct Controls {
     clicked: SharedString,
     /// The window's focus ring, shown while the keyboard is in use.
     ring: Ring,
-    keyboard: bool,
 }
 
 impl Controls {
@@ -45,7 +44,7 @@ fn row() -> skaera::Div {
 }
 
 impl Render for Controls {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ring.begin();
         let ring = self.ring.clone();
         let style = cx.global::<Style>().clone();
@@ -223,7 +222,7 @@ impl Render for Controls {
             .child(div().text_color(style.muted).child(self.clicked.clone()))
             // Tab and Shift+Tab move the focus, and show the ring; a press
             // hides it.
-            .on_key_down(cx.listener(|this, event: &skaera::KeyDownEvent, window, cx| {
+            .on_key_down(cx.listener(|_, event: &skaera::KeyDownEvent, window, cx| {
                 let stroke = &event.keystroke;
                 if stroke.key == "tab" && !stroke.modifiers.control && !stroke.modifiers.alt {
                     if stroke.modifiers.shift {
@@ -232,19 +231,13 @@ impl Render for Controls {
                         window.focus_next();
                     }
                 }
-                if !this.keyboard {
-                    this.keyboard = true;
-                    cx.notify();
-                }
+                cx.notify();
             }))
             .on_mouse_down(
                 skaera::MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    this.keyboard = false;
-                    cx.notify();
-                }),
+                cx.listener(|_, _, _, cx| cx.notify()),
             )
-            .child(self.ring.overlay(self.keyboard, cx.animations_enabled()))
+            .child(self.ring.overlay(window.focus_visible(), cx.animations_enabled()))
     }
 }
 
@@ -273,7 +266,6 @@ fn main() {
                             progress: 0.3,
                             clicked: "Nothing clicked yet".into(),
                             ring: Ring::default(),
-                            keyboard: false,
                         }
                     })
                 },

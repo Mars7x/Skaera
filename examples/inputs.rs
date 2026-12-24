@@ -47,7 +47,6 @@ struct Gallery {
     most: f64,
     said: SharedString,
     ring: Ring,
-    keyboard: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -96,7 +95,6 @@ impl Gallery {
             most: 20.,
             said: "nothing yet".into(),
             ring: Ring::default(),
-            keyboard: false,
             _subscriptions: subscriptions,
         }
     }
@@ -505,20 +503,14 @@ impl Render for Gallery {
                         window.focus(&this.search.read(cx).focus_handle(cx));
                         cx.stop_propagation();
                     }
-                    if !this.keyboard {
-                        this.keyboard = true;
-                        cx.notify();
-                    }
+                    cx.notify();
                 }),
             )
             .on_mouse_down(
                 skaera::MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    this.keyboard = false;
-                    cx.notify();
-                }),
+                cx.listener(|_, _, _, cx| cx.notify()),
             )
-            .child(self.ring.overlay(self.keyboard, cx.animations_enabled()))
+            .child(self.ring.overlay(window.focus_visible(), cx.animations_enabled()))
     }
 }
 

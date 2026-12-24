@@ -430,3 +430,43 @@ fn an_arrow_with_nowhere_to_go_says_so_once(cx: &mut TestAppContext) {
     });
     assert_eq!(stopped(cx), None);
 }
+
+/// Three seconds with no key hide the ring. The focus stays where it is, and
+/// the next key carries on from there.
+#[skaera::test]
+fn an_idle_keyboard_hides_the_ring_and_keeps_the_focus(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx, 4, 0.);
+    let seen = |cx: &mut VisualTestContext| cx.update(|window, _| window.focus_visible());
+    let wait = |cx: &mut VisualTestContext, ms| {
+        cx.executor().advance_clock(std::time::Duration::from_millis(ms));
+        cx.run_until_parked();
+    };
+    focus_row(&page, 0, cx);
+    cx.simulate_keystrokes("down");
+    wait(cx, 2900);
+    assert!(seen(cx));
+    // Each key starts the wait again.
+    cx.simulate_keystrokes("down");
+    wait(cx, 2900);
+    assert!(seen(cx));
+    wait(cx, 200);
+    assert!(!seen(cx));
+    assert_eq!(focused(&page, cx), "row 2");
+    // A control that goes still hands its focus to the one in its place.
+    page.update(cx, |page, cx| {
+        page.shown[2] = false;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert_eq!(focused(&page, cx), "row 3");
+    cx.simulate_keystrokes("up");
+    assert!(seen(cx));
+    assert!(cx.update(|window, _| window.focus_was_visible()));
+    // A controller's input counts as a key does.
+    wait(cx, 2900);
+    cx.update(|window, _| window.set_focus_visible(true));
+    wait(cx, 2900);
+    assert!(seen(cx));
+    wait(cx, 200);
+    assert!(!seen(cx));
+}

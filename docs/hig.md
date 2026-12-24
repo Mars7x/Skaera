@@ -613,7 +613,9 @@ Everything can be reached from the keyboard.
 - A finger that holds an item for 300 ms can drag it. At 500 ms the item's menu
   opens, and moving still drags the item and closes the menu. A finger that moves
   sooner scrolls.
-- A swipe is never the only way to do something. Give it a button too.
+- What zooms does so with a pinch, on a touchpad or a touchscreen, about the point
+  between the fingers or under the pointer.
+- A swipe or a pinch is never the only way to do something. Give it a button too.
 
 ### The focus ring
 
@@ -623,8 +625,9 @@ Everything can be reached from the keyboard.
 - A search field shows its caret and no ring. Every other control has the ring.
 - On a card, the ring goes round the whole row that lights, following the card's
   corners at its ends.
-- The ring shows only while the keyboard is in use. A press of the pointer hides
-  it, and Escape doesn't bring it back.
+- The ring shows only while the keyboard is in use. It hides after 3 seconds with
+  no key pressed, and at a press of the pointer. The focus stays where it was, and
+  the next key shows the ring again. Escape doesn't bring it back.
 - It doesn't travel. It is on the new item at once, at full strength, and its gap
   opens from the side it came in by over 150 ms. The old one fades in 70 ms.
 - A long jump starts with a thicker line, up to 4.5 points. A key held down makes

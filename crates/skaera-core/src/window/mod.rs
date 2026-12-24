@@ -939,6 +939,9 @@ impl Frame {
 /// The scrolling of something fingers pull past its end.
 type PulledScroll = std::rc::Weak<RefCell<crate::element::wheel_motion::WheelMotion>>;
 
+/// How long the focus stays visible with no key pressed, as in GNOME.
+const FOCUS_IDLE: Duration = Duration::from_secs(3);
+
 /// Holds the state for a specific window.
 pub struct Window {
     pub(crate) handle: AnyWindowHandle,
@@ -968,6 +971,8 @@ pub struct Window {
     pub(crate) element_opacity: f32,
     /// Where glyphs fade out ([`Window::with_text_fade`]).
     text_fade: Option<Bounds<Pixels>>,
+    /// Where the pinch under way began.
+    pinched_at: Point<Pixels>,
     /// A finger's hold has just turned into a drag ([`crate::TouchHold::Pulled`]).
     pulled: bool,
     /// What what's painted now is scaled by ([`Window::with_element_zoom`]).
@@ -997,8 +1002,14 @@ pub struct Window {
     pub(crate) reveal_focus: bool,
     /// Whether the focus is being moved by the keyboard ([`Window::focus_visible`]).
     focus_visible: bool,
+    /// Hides it once no key has come for a while. None until the next draw
+    /// where it was only just shown.
+    focus_idle: Option<Task<()>>,
+    /// Whether the keyboard moved the focus last, not the pointer: still so
+    /// once it's hidden.
+    pub(crate) focus_by_keys: bool,
     /// Whether it was before the key now being pressed.
-    focus_was_visible: bool,
+    focus_was_by_keys: bool,
     /// The line arrows keep to across ([`Window::focus_toward`]): the stop
     /// they last moved to, whether they moved up or down, and the line.
     focus_line: Option<(FocusId, bool, Pixels)>,
@@ -1492,6 +1503,7 @@ impl Window {
             content_mask_stack: Vec::new(),
             element_opacity: 1.0,
             text_fade: None,
+            pinched_at: Point::default(),
             pulled: false,
             element_zoom: None,
             scenes_aside: 0,
@@ -1504,7 +1516,9 @@ impl Window {
             section_focus: FxHashMap::default(),
             reveal_focus: false,
             focus_visible: false,
-            focus_was_visible: false,
+            focus_idle: None,
+            focus_by_keys: false,
+            focus_was_by_keys: false,
             focus_line: None,
             focus_back: None,
             focus_stopped: None,
@@ -1968,27 +1982,45 @@ impl Window {
     }
 
     /// Whether the focus is being moved by the keyboard: on with any key
-    /// but Escape, off with a press of the pointer. While it's on, the focused control shows
-    /// its ring and its hover state.
+    /// but Escape, off with a press of the pointer, or once no key has come
+    /// for three seconds. While it's on, the focused control shows its ring
+    /// and its hover state. The focus itself stays where it is.
     pub fn focus_visible(&self) -> bool {
         self.focus_visible
     }
 
-    /// Whether the focus was visible before the key now being pressed. What a
+    /// Whether the keyboard had moved the focus before the key now being
+    /// pressed, hidden since or not. What a
     /// shortcut opens (a search) keeps this, and gives it back to
     /// [`Window::set_focus_visible`] as it closes: a control nobody had moved
     /// to isn't lit for it.
     pub fn focus_was_visible(&self) -> bool {
-        self.focus_was_visible
+        self.focus_was_by_keys
     }
 
     /// Sets [`Window::focus_visible`], drawing again when it changes: for a
-    /// controller's input, which turns it on as keys do.
+    /// controller's input, which turns it on as keys do. Each call that turns
+    /// it on keeps it for three seconds more.
     pub fn set_focus_visible(&mut self, visible: bool) {
-        if self.focus_visible != visible {
+        self.focus_by_keys = visible;
+        // The next draw starts the wait.
+        self.focus_idle = None;
+        if visible || self.focus_visible {
             self.focus_visible = visible;
             self.refresh();
         }
+    }
+
+    /// Hides the focus once no key has come for [`FOCUS_IDLE`] from now.
+    fn hide_idle_focus(&mut self, cx: &App) {
+        self.focus_idle = Some(self.spawn(cx, async move |cx| {
+            cx.background_executor().timer(FOCUS_IDLE).await;
+            cx.update(|window, _| {
+                window.focus_visible = false;
+                window.refresh();
+            })
+            .ok();
+        }));
     }
 
     /// Moves focus to the nearest tab stop toward `direction` on screen,
@@ -2886,6 +2918,9 @@ impl Window {
         debug_assert!(self.rendered_entity_stack.is_empty());
         self.invalidator.set_dirty(false);
         self.requested_autoscroll = None;
+        if self.focus_visible && self.focus_idle.is_none() {
+            self.hide_idle_focus(cx);
+        }
         if self.listeners_out {
             // Drawn from a listener: the rendered frame's listeners
             // aren't there to reuse, so no view is drawn from its cache.
@@ -4948,10 +4983,15 @@ impl Window {
         if let PlatformInput::KeyDown(key) = &event
             && key.keystroke.key != "escape"
         {
-            self.focus_was_visible = self.focus_visible;
+            self.focus_was_by_keys = self.focus_by_keys;
+            self.focus_by_keys = true;
             self.focus_visible = true;
+            self.hide_idle_focus(cx);
         }
-        if let PlatformInput::MouseDown(_) | PlatformInput::ScrollWheel(_) = &event {
+        if let PlatformInput::MouseDown(_)
+        | PlatformInput::ScrollWheel(_)
+        | PlatformInput::Pinch(_) = &event
+        {
             self.heading_to_end = None;
         }
         // Handlers may set this to false by calling `stop_propagation`.
@@ -4973,7 +5013,9 @@ impl Window {
                 self.modifiers = mouse_down.modifiers;
                 self.press_moved_window.set(false);
                 self.focus_visible = false;
-                self.focus_was_visible = false;
+                self.focus_idle = None;
+                self.focus_by_keys = false;
+                self.focus_was_by_keys = false;
                 PlatformInput::MouseDown(mouse_down)
             }
             PlatformInput::MouseUp(mouse_up) => {
@@ -4999,6 +5041,15 @@ impl Window {
                 self.mouse_position = hold.position;
                 self.pulled = hold.phase == crate::TouchHold::Pulled;
                 PlatformInput::TouchHold(hold)
+            }
+            PlatformInput::Pinch(pinch) => {
+                // What it began on has it, wherever the fingers go.
+                if pinch.phase == crate::TouchPhase::Started {
+                    self.pinched_at = pinch.position;
+                }
+                self.mouse_position = self.pinched_at;
+                self.modifiers = pinch.modifiers;
+                PlatformInput::Pinch(pinch)
             }
             // Translate dragging and dropping of external files from the operating system
             // to internal drag and drop events.
@@ -5055,7 +5106,8 @@ impl Window {
             | PlatformInput::MouseDown(_)
             | PlatformInput::MouseUp(_)
             | PlatformInput::ScrollWheel(_)
-            | PlatformInput::TouchHold(_) => self.pointer_outside = false,
+            | PlatformInput::TouchHold(_)
+            | PlatformInput::Pinch(_) => self.pointer_outside = false,
             _ => {}
         }
         // The menu a hold opened closed as its finger moved. Drawn without

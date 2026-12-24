@@ -43,7 +43,6 @@ struct Gallery {
     location: Option<Entity<TextInput>>,
     scroll: ScrollHandle,
     ring: Ring,
-    keyboard: bool,
 }
 
 impl Gallery {
@@ -337,7 +336,7 @@ impl Render for Gallery {
                     .on_show_sidebar(update(cx, |this| this.show_content = false)),
             )
             .on_key_down(
-                cx.listener(|this, event: &skaera::KeyDownEvent, window, cx| {
+                cx.listener(|_, event: &skaera::KeyDownEvent, window, cx| {
                     let stroke = &event.keystroke;
                     if stroke.key == "tab" && !stroke.modifiers.control && !stroke.modifiers.alt {
                         if stroke.modifiers.shift {
@@ -346,20 +345,14 @@ impl Render for Gallery {
                             window.focus_next();
                         }
                     }
-                    if !this.keyboard {
-                        this.keyboard = true;
-                        cx.notify();
-                    }
+                    cx.notify();
                 }),
             )
             .on_mouse_down(
                 skaera::MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    this.keyboard = false;
-                    cx.notify();
-                }),
+                cx.listener(|_, _, _, cx| cx.notify()),
             )
-            .child(self.ring.overlay(self.keyboard, cx.animations_enabled()))
+            .child(self.ring.overlay(window.focus_visible(), cx.animations_enabled()))
     }
 }
 
@@ -404,7 +397,6 @@ fn main() {
                             location: None,
                             scroll: ScrollHandle::new(),
                             ring: Ring::default(),
-                            keyboard: false,
                         }
                     })
                 },

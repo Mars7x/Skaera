@@ -577,6 +577,34 @@ impl InputEvent for TouchHoldEvent {
 }
 impl MouseEvent for TouchHoldEvent {}
 
+/// Two fingers spreading or closing, on a touchpad or a touchscreen: what's
+/// under them zooms ([`crate::InteractiveElement::on_pinch`]).
+#[derive(Clone, Debug)]
+pub struct PinchEvent {
+    /// The point to zoom about: midway between fingers on a touchscreen, the
+    /// pointer's place on a touchpad.
+    pub position: Point<Pixels>,
+    /// How much larger to draw it than before this event: 1 for no change.
+    pub scale: f32,
+    /// How far the fingers have moved together since the last event.
+    pub delta: Point<Pixels>,
+    /// Whether they've just come, moved or gone. On a touchscreen, two fingers
+    /// pinch only where what's under them took the `Started` event, with
+    /// [`crate::Window::prevent_default`]: elsewhere the first one goes on
+    /// scrolling.
+    pub phase: TouchPhase,
+    /// Which keys were held.
+    pub modifiers: Modifiers,
+}
+
+impl Sealed for PinchEvent {}
+impl InputEvent for PinchEvent {
+    fn to_platform_input(self) -> PlatformInput {
+        PlatformInput::Pinch(self)
+    }
+}
+impl MouseEvent for PinchEvent {}
+
 /// An enum corresponding to all kinds of platform input events.
 #[derive(Clone, Debug)]
 pub enum PlatformInput {
@@ -598,6 +626,8 @@ pub enum PlatformInput {
     ScrollWheel(ScrollWheelEvent),
     /// A finger was held still on a touchscreen.
     TouchHold(TouchHoldEvent),
+    /// Two fingers spread or closed.
+    Pinch(PinchEvent),
     /// Files were dragged and dropped onto the window.
     FileDrop(FileDropEvent),
 }
@@ -614,6 +644,7 @@ impl PlatformInput {
             PlatformInput::MouseExited(event) => Some(event),
             PlatformInput::ScrollWheel(event) => Some(event),
             PlatformInput::TouchHold(event) => Some(event),
+            PlatformInput::Pinch(event) => Some(event),
             PlatformInput::FileDrop(event) => Some(event),
         }
     }
@@ -629,6 +660,7 @@ impl PlatformInput {
             PlatformInput::MouseExited(_) => None,
             PlatformInput::ScrollWheel(_) => None,
             PlatformInput::TouchHold(_) => None,
+            PlatformInput::Pinch(_) => None,
             PlatformInput::FileDrop(_) => None,
         }
     }
