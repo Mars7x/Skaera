@@ -97,8 +97,8 @@ impl MenuButton {
         }
     }
 
-    /// Round, as [`Button::circular`], at `size`: an icon menu button among
-    /// other circular buttons (a game's More beside its favourite).
+    /// Square, as [`Button::circular`], at `size`: an icon menu button among
+    /// other such buttons (a game's More beside its favourite).
     pub fn circular(mut self, size: ButtonSize) -> Self {
         self.circular = Some(size);
         self

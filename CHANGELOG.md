@@ -10,6 +10,7 @@ was made: year, month, day.
 - `on_pinch` hears two fingers spread or close on a touchpad or a touchscreen, to zoom
   what's under them (`PinchEvent`). On a touchscreen, two fingers over anything without it
   scroll as before.
+- `motion::Layer::scaled` draws something at any scale without moving what's round it.
 
 ### Speed
 

@@ -832,6 +832,14 @@ impl Layer {
         self
     }
 
+    /// Drawn at `scale` of its size about its centre, such as a name that
+    /// shrinks as it's swiped away. Its layout and pointer area stay at full
+    /// size.
+    pub fn scaled(mut self, scale: f32) -> Self {
+        self.scale_to(scale);
+        self
+    }
+
     /// Drawn as `now` says, and moved by itself while that says it's moving
     /// ([`Phase::along`]). Where it's laid out, and takes the pointer, is its
     /// place at rest meanwhile.
@@ -1308,6 +1316,13 @@ mod tests {
 
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn a_layer_is_drawn_at_the_scale_its_given() {
+        assert_eq!(layer(skaera::div()).scaled(0.8).scale, 0.8);
+        let sunk = layer(skaera::div()).sink(1.).scale;
+        assert_eq!(layer(skaera::div()).scaled(1. - SINK).scale, sunk);
+    }
 
     #[test]
     fn switches_bounce_past_their_end_and_settle() {
