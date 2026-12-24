@@ -77,7 +77,7 @@ fn source_key(source: &str) -> u64 {
 enum Lost {
     /// The worker is fine; the picture isn't.
     Picture(DecodeError),
-    /// The worker had gone before it was given the picture (killed while
+    /// The worker had gone before it read the picture (killed while
     /// idle, say): why. The picture is tried on another.
     Idle(String),
     /// The worker is gone or unusable: why.
@@ -482,8 +482,15 @@ impl Worker {
                 Err(error) => return Err(Lost::Worker(format!("poll: {error}"))),
             }
         }
-        let received = protocol::receive(self.socket.as_fd(), buffer)
-            .map_err(|error| Lost::Worker(format!("its reply was unreadable: {error}")))?;
+        let received = protocol::receive(self.socket.as_fd(), buffer).map_err(|error| {
+            let why = format!("its reply was unreadable: {error}");
+            match error {
+                // It went with the picture still unread, so it's not the
+                // picture's doing.
+                rustix::io::Errno::CONNRESET => Lost::Idle(why),
+                _ => Lost::Worker(why),
+            }
+        })?;
         if received.len == 0 {
             return Err(Lost::Worker("it stopped".into()));
         }
@@ -529,5 +536,37 @@ mod tests {
         assert_eq!(backoff(3), Duration::from_millis(200));
         assert_eq!(backoff(9), Duration::from_secs(10));
         assert_eq!(backoff(100), Duration::from_secs(10));
+    }
+
+    /// A worker that dies as it's sent a picture. Whether another gets the
+    /// picture depends on whether this one had read it.
+    #[test]
+    fn a_picture_the_worker_never_read_goes_to_another() {
+        let lost = |reads: bool| {
+            let (socket, theirs) = rustix::net::socketpair(
+                AddressFamily::UNIX,
+                SocketType::SEQPACKET,
+                SocketFlags::CLOEXEC,
+                None,
+            )
+            .unwrap();
+            let mut worker = Worker {
+                child: Command::new("true").spawn().unwrap(),
+                socket,
+                source: None,
+            };
+            let dies = std::thread::spawn(move || {
+                let mut fds = [PollFd::new(&theirs, PollFlags::IN)];
+                rustix::event::poll(&mut fds, None).unwrap();
+                if reads {
+                    protocol::receive(theirs.as_fd(), &mut [0; HEADER + MESSAGE_MAX]).unwrap();
+                }
+            });
+            let lost = worker.exchange(Kind::Probe, b"picture", START_TIMEOUT);
+            dies.join().unwrap();
+            lost.err().unwrap()
+        };
+        assert!(matches!(lost(false), Lost::Idle(_)));
+        assert!(matches!(lost(true), Lost::Worker(_)));
     }
 }

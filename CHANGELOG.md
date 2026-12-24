@@ -45,6 +45,8 @@ was made: year, month, day.
 - A picture that covers its box (`ObjectFit::Cover`) is cut to the box and its
   corners.
 - Pressing the chosen toggle of a `ToggleGroup` presses it in.
+- A picture no longer fails to load when the process about to decode it dies before
+  reading it. Another one decodes it.
 
 ## 2026.12.24
 
