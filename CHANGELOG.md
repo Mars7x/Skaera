@@ -11,6 +11,8 @@ was made: year, month, day.
   what's under them (`PinchEvent`). On a touchscreen, two fingers over anything without it
   scroll as before.
 - `motion::Layer::scaled` draws something at any scale without moving what's round it.
+- `loading_after` sets how long a picture must take to load before `with_loading`'s
+  element shows. With none, it shows from the first frame.
 
 ### Speed
 
@@ -19,6 +21,8 @@ was made: year, month, day.
   `Window::follow_scroll`. It's drawn each frame as before while something asks
   where it's scrolled to with `ScrollHandle::offset`: use `offset_as` for what
   changes only now and then, and `offset_now` for a listener.
+- A long list slides too (`uniform_list`). It builds half a view more of its rows the way
+  it's going, and is drawn again only when those run out.
 - Going to another page, choosing in a `ToggleGroup` and buttons lighting up
   don't draw the window for each frame either.
 - Words and icons change colour by themselves (`Window::paint_coloured`).

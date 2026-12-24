@@ -1788,6 +1788,8 @@ pub struct Interactivity {
     /// (`super::wheel_motion`): for one that asks, as a uniform list does to
     /// place its rows.
     pub(crate) stretch: Option<Rc<Cell<Point<Pixels>>>>,
+    /// What's in it is drawn by where it's scrolled to.
+    pub(crate) never_slides: bool,
     /// How far it scrolls, each way, once laid out.
     pub(crate) scroll_max: Cell<Size<Pixels>>,
     pub(crate) group: Option<SharedString>,
@@ -2239,8 +2241,7 @@ impl Interactivity {
             if let Some(told) = self.stretch.as_ref() {
                 told.set(stretch);
             }
-            // What's told of its stretch is drawn by it.
-            let slides = self.stretch.is_none() && scrolling.motion.is_some();
+            let slides = !self.never_slides && scrolling.motion.is_some();
             let glides = asked != Point::default() && cx.animations_enabled() && scrolling.motion.is_some();
             if more || glides {
                 window.note_sliding(&scrolling.offset);

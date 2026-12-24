@@ -217,6 +217,7 @@ seen. What follows it is painted by `Window::follow_scroll`. Asking for
 `ScrollHandle::offset` while drawing has the window drawn for every frame of the
 scroll, so a list that builds only what's near asks with `offset_as`, which draws it
 again only when its answer changes.
+`uniform_list` slides as far as the rows it built reach, half a view more than is seen.
 
 ## Contexts
 
