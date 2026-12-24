@@ -48,7 +48,7 @@ use wayland_protocols::wp::idle_inhibit::zv1::client::zwp_idle_inhibit_manager_v
 use wayland_protocols::wp::pointer_constraints::zv1::client::zwp_pointer_constraints_v1;
 use wayland_protocols::wp::relative_pointer::zv1::client::zwp_relative_pointer_manager_v1;
 use wayland_protocols::wp::pointer_gestures::zv1::client::{
-    zwp_pointer_gesture_swipe_v1, zwp_pointer_gestures_v1,
+    zwp_pointer_gesture_pinch_v1, zwp_pointer_gesture_swipe_v1, zwp_pointer_gestures_v1,
 };
 use wayland_protocols::wp::fractional_scale::v1::client::{
     wp_fractional_scale_manager_v1, wp_fractional_scale_v1,
@@ -101,7 +101,7 @@ use skaera_core::{
     AnyWindowHandle, Bounds, Capslock, CursorStyle, DevicePixels, FileDropEvent,
     ForegroundExecutor, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent,
     MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection,
-    Pixels, PlatformDisplay, PlatformInput, PlatformKeyboardLayout, Point, ScrollDelta,
+    PinchEvent, Pixels, PlatformDisplay, PlatformInput, PlatformKeyboardLayout, Point, ScrollDelta,
     ScrollWheelEvent, Size, TouchHold, TouchHoldEvent, TouchPhase, point, px, size,
 };
 use skaera_render::BladeContext;
@@ -329,6 +329,10 @@ pub(crate) struct WaylandClientState {
     pub(super) pointer_lock: Option<super::pointer_lock::PointerLock>,
     /// The pointer's touchpad swipes (`zwp_pointer_gestures_v1`).
     swipe_gesture: Option<zwp_pointer_gesture_swipe_v1::ZwpPointerGestureSwipeV1>,
+    /// Its pinches, and the one under way: the window and place it began on,
+    /// and how far it has got.
+    pinch_gesture: Option<zwp_pointer_gesture_pinch_v1::ZwpPointerGesturePinchV1>,
+    pinching: Option<(WaylandWindowStatePtr, Point<Pixels>, f32)>,
     /// The touchscreen, its finger, and the window it's on.
     wl_touch: Option<wl_touch::WlTouch>,
     touch: Touch,
@@ -996,6 +1000,8 @@ impl WaylandClient {
             wl_pointer: None,
             pointer_lock: None,
             swipe_gesture: None,
+            pinch_gesture: None,
+            pinching: None,
             wl_touch: None,
             touch: Touch::default(),
             touch_window: None,
@@ -1585,6 +1591,59 @@ impl Dispatch<zwp_pointer_gesture_swipe_v1::ZwpPointerGestureSwipeV1, ()>
         }
     }
 }
+
+/// A pinch on the touchpad, over whatever the pointer was on as it began. That
+/// has it to its end, even if the pointer leaves the window.
+impl Dispatch<zwp_pointer_gesture_pinch_v1::ZwpPointerGesturePinchV1, ()>
+    for WaylandClientStatePtr
+{
+    fn event(
+        this: &mut Self,
+        _: &zwp_pointer_gesture_pinch_v1::ZwpPointerGesturePinchV1,
+        event: zwp_pointer_gesture_pinch_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use zwp_pointer_gesture_pinch_v1::Event;
+        let client = this.get_client();
+        let mut state = client.borrow_mut();
+        if let Event::Begin { .. } = event {
+            state.pinching = state
+                .mouse_focused_window
+                .clone()
+                .zip(state.mouse_location)
+                .map(|(window, position)| (window, position, 1.));
+        }
+        let Some((window, position, so_far)) = state.pinching.clone() else {
+            return;
+        };
+        let (scale, delta, phase) = match event {
+            Event::Begin { .. } => (1., Point::default(), TouchPhase::Started),
+            // Its scale is from where the pinch began.
+            Event::Update { dx, dy, scale, .. } => {
+                let scale = (scale as f32).max(0.01);
+                state.pinching = Some((window.clone(), position, scale));
+                let delta = point(px(dx as f32), px(dy as f32));
+                (scale / so_far, delta, TouchPhase::Moved)
+            }
+            Event::End { .. } => {
+                state.pinching = None;
+                (1., Point::default(), TouchPhase::Ended)
+            }
+            _ => return,
+        };
+        let modifiers = state.modifiers;
+        drop(state);
+        window.handle_input(PlatformInput::Pinch(PinchEvent {
+            position,
+            scale,
+            delta,
+            phase,
+            modifiers,
+        }));
+    }
+}
 delegate_noop!(WaylandClientStatePtr: ignore zxdg_decoration_manager_v1::ZxdgDecorationManagerV1);
 delegate_noop!(WaylandClientStatePtr: ignore org_kde_kwin_blur_manager::OrgKdeKwinBlurManager);
 delegate_noop!(WaylandClientStatePtr: ignore zwp_text_input_manager_v3::ZwpTextInputManagerV3);
@@ -1902,6 +1961,14 @@ impl Dispatch<wl_seat::WlSeat, ()> for WaylandClientStatePtr {
                     .pointer_gestures
                     .as_ref()
                     .map(|gestures| gestures.get_swipe_gesture(&pointer, qh, ()));
+                if let Some(pinch) = state.pinch_gesture.take() {
+                    pinch.destroy();
+                }
+                state.pinch_gesture = state
+                    .globals
+                    .pointer_gestures
+                    .as_ref()
+                    .map(|gestures| gestures.get_pinch_gesture(&pointer, qh, ()));
 
                 pointer_lost(&mut state);
                 if let Some(wl_pointer) = &state.wl_pointer {
@@ -2297,6 +2364,10 @@ fn touch_act(
     match gesture {
         Gesture::Hold { .. } if taken => client.borrow_mut().touch.grab(),
         Gesture::Pull { .. } if !taken => client.borrow_mut().touch.let_go(),
+        Gesture::Pinch {
+            phase: TouchPhase::Started,
+            ..
+        } if !taken => client.borrow_mut().touch.unpinch(),
         _ => {}
     }
 }
@@ -2384,6 +2455,27 @@ fn touch_gesture(
             window.handle_input(at(position));
         }
         Gesture::Leave => leave(),
+        Gesture::Pinch {
+            position,
+            delta,
+            scale,
+            phase,
+        } => {
+            let taken = window.handle_input(PlatformInput::Pinch(PinchEvent {
+                position,
+                scale,
+                delta,
+                phase,
+                modifiers,
+            }));
+            // Nor does what's under a pinch.
+            window.handle_input(PlatformInput::MouseExited(MouseExitEvent {
+                position,
+                pressed_button: None,
+                modifiers,
+            }));
+            return taken;
+        }
         Gesture::Hold { position } => {
             return window.handle_input(hold(position, TouchHold::Held));
         }
@@ -2448,6 +2540,25 @@ impl Dispatch<wl_touch::WlTouch, ()> for WaylandClientStatePtr {
             } => {
                 let position = point(px(x as f32), px(y as f32));
                 if !state.touch.down(id, position, now) {
+                    let gesture = state.touch.second(id, position);
+                    let window = state.touch_window.clone();
+                    let modifiers = state.modifiers;
+                    drop(state);
+                    if let (Some(gesture), Some(window)) = (gesture, window) {
+                        touch_act(&client, &window, gesture, modifiers);
+                        // What the first was scrolling is let go, and stops.
+                        let from = client.borrow().touch.scrolled_from();
+                        if let Some(position) = from {
+                            for touch_phase in [TouchPhase::Ended, TouchPhase::Started] {
+                                window.handle_input(PlatformInput::ScrollWheel(ScrollWheelEvent {
+                                    position,
+                                    delta: ScrollDelta::Pixels(Point::default()),
+                                    modifiers,
+                                    touch_phase,
+                                }));
+                            }
+                        }
+                    }
                     return;
                 }
                 // Popups and window moves take the touch as a press.

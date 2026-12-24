@@ -3,6 +3,15 @@
 What changed in each release, newest first. A release's number is the day it
 was made: year, month, day.
 
+## Unreleased
+
+- The focus ring hides after three seconds with no key pressed, in every app that
+  passes `Window::focus_visible` to it. The focus stays where it was, and the next key
+  shows it again. An app with a timer of its own for this can drop it.
+- `on_pinch` hears two fingers spread or close on a touchpad or a touchscreen, to zoom
+  what's under them (`PinchEvent`). On a touchscreen, two fingers over anything without it
+  scroll as before.
+
 ## 2026.12.24
 
 The first release. With 0.1.0 below, this is everything changed since GPUI 0.2.2, the

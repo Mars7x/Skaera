@@ -99,7 +99,6 @@ struct Gallery {
     lazy: LazyRows,
     focus: FocusHandle,
     ring: Ring,
-    keyboard: bool,
     drop_target: Option<usize>,
     said: SharedString,
 }
@@ -141,7 +140,6 @@ impl Gallery {
             lazy: LazyRows::default(),
             focus,
             ring: Ring::default(),
-            keyboard: false,
             drop_target: None,
             said: "Nothing yet".into(),
         }
@@ -530,20 +528,14 @@ impl Render for Gallery {
                     ))),
             )
             .child(div().flex_1().min_h_0().relative().child(body))
-            .on_key_down(cx.listener(|this, _: &skaera::KeyDownEvent, _, cx| {
-                if !this.keyboard {
-                    this.keyboard = true;
-                    cx.notify();
-                }
+            .on_key_down(cx.listener(|_, _: &skaera::KeyDownEvent, _, cx| {
+                cx.notify();
             }))
             .on_mouse_down(
                 skaera::MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    this.keyboard = false;
-                    cx.notify();
-                }),
+                cx.listener(|_, _, _, cx| cx.notify()),
             )
-            .child(self.ring.overlay(self.keyboard, cx.animations_enabled()))
+            .child(self.ring.overlay(window.focus_visible(), cx.animations_enabled()))
     }
 }
 

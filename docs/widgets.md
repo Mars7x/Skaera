@@ -1303,7 +1303,7 @@ Each window keeps one `focus::Ring`, which shows where the keyboard is.
 2. Give the ring to each control, in one of the ways below.
 3. Add `ring.overlay(keyboard, cx.animations_enabled())` as the window's last
    child. For `keyboard`, pass `window.focus_visible()`, which is true while the
-   keyboard is in use.
+   keyboard is in use, and turns false after 3 seconds with no key pressed.
 
 | Way | For |
 | --- | --- |

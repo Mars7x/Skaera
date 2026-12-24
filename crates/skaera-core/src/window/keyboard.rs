@@ -179,7 +179,7 @@ impl Window {
         }
         // A control that went from under the keyboard: Play that became
         // Stop, a row that was removed.
-        if self.focus_visible
+        if self.focus_by_keys
             && let Some((id, place)) = self.last_stop
             && self.focus == Some(id)
             && let Some(next) = self.stop_instead_of(place, false)

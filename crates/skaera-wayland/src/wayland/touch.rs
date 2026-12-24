@@ -13,9 +13,11 @@
 //! - held still for `LONG_PRESS`: a right click, for the context menu. Moving
 //!   still drags what was picked up, and the menu closes.
 //!
-//! Only the first finger down is followed; others are ignored until it lifts.
+//! A second finger pinches with the first where what's under them zooms. The
+//! one left when the other lifts goes on scrolling. Anywhere else, and past
+//! two, more fingers are ignored until the first lifts.
 
-use skaera_core::{Pixels, Point, point, px};
+use skaera_core::{Pixels, Point, TouchPhase, point, px};
 use std::time::{Duration, Instant};
 
 /// How far a finger may move and still tap, in logical pixels.
@@ -31,6 +33,10 @@ pub(crate) const LONG_PRESS: Duration = Duration::from_millis(500);
 const DOUBLE_TAP: Duration = Duration::from_millis(400);
 /// How near a second tap must land for a double click.
 const DOUBLE_TAP_DISTANCE: f32 = 24.;
+
+/// The nearest two fingers pinching are taken to be: closer, the smallest
+/// movement would zoom a long way.
+const CLOSEST: f32 = 24.;
 
 /// What a gesture means, as pointer input.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -66,6 +72,15 @@ pub(crate) enum Gesture {
     Lift { position: Point<Pixels> },
     /// The finger went with nothing more to do.
     Leave,
+    /// Two fingers, `position` midway between them, moved by `delta` together
+    /// and `scale` times as far apart. As they begin, [`Touch::unpinch`] if
+    /// nothing there zooms.
+    Pinch {
+        position: Point<Pixels>,
+        delta: Point<Pixels>,
+        scale: f32,
+        phase: TouchPhase,
+    },
 }
 
 #[derive(Debug)]
@@ -85,10 +100,41 @@ struct Finger {
     dragging: bool,
 }
 
+/// The second finger of a pinch, and where the first has got to in it.
+#[derive(Debug)]
+struct Pinch {
+    id: i32,
+    first: Point<Pixels>,
+    second: Point<Pixels>,
+}
+
+impl Pinch {
+    fn middle(&self) -> Point<Pixels> {
+        point(
+            (self.first.x + self.second.x) / 2.,
+            (self.first.y + self.second.y) / 2.,
+        )
+    }
+
+    fn apart(&self) -> f32 {
+        distance(self.first, self.second).max(CLOSEST)
+    }
+
+    fn still(&self, phase: TouchPhase) -> Gesture {
+        Gesture::Pinch {
+            position: self.middle(),
+            delta: Point::default(),
+            scale: 1.,
+            phase,
+        }
+    }
+}
+
 /// The finger being followed, and the last tap, for double taps.
 #[derive(Debug, Default)]
 pub(crate) struct Touch {
     finger: Option<Finger>,
+    pinch: Option<Pinch>,
     last_tap: Option<(Instant, Point<Pixels>)>,
 }
 
@@ -115,6 +161,35 @@ impl Touch {
             dragging: false,
         });
         true
+    }
+
+    /// A second finger touched down beside the one followed: they may pinch,
+    /// unless that one has something in hand.
+    pub(crate) fn second(&mut self, id: i32, position: Point<Pixels>) -> Option<Gesture> {
+        let finger = self.finger.as_ref()?;
+        if self.pinch.is_some() || finger.done || finger.grabbed || finger.dragging {
+            return None;
+        }
+        let pinch = Pinch {
+            id,
+            first: finger.last,
+            second: position,
+        };
+        let gesture = pinch.still(TouchPhase::Started);
+        self.pinch = Some(pinch);
+        Some(gesture)
+    }
+
+    /// Nothing under the two fingers zooms: the first goes on alone.
+    pub(crate) fn unpinch(&mut self) {
+        self.pinch = None;
+    }
+
+    /// Where the finger that was scrolling went down, once it pinches.
+    pub(crate) fn scrolled_from(&self) -> Option<Point<Pixels>> {
+        self.pinch.as_ref()?;
+        let finger = self.finger.as_ref()?;
+        finger.panning.then_some(finger.start)
     }
 
     /// The finger that just went down stopped something moving.
@@ -158,6 +233,22 @@ impl Touch {
 
     /// A finger moved.
     pub(crate) fn motion(&mut self, id: i32, position: Point<Pixels>) -> Option<Gesture> {
+        if let (Some(pinch), Some(finger)) = (self.pinch.as_mut(), self.finger.as_ref()) {
+            let (middle, apart) = (pinch.middle(), pinch.apart());
+            if id == finger.id {
+                pinch.first = position;
+            } else if id == pinch.id {
+                pinch.second = position;
+            } else {
+                return None;
+            }
+            return Some(Gesture::Pinch {
+                position: pinch.middle(),
+                delta: pinch.middle() - middle,
+                scale: pinch.apart() / apart,
+                phase: TouchPhase::Moved,
+            });
+        }
         let finger = self.finger.as_mut().filter(|f| f.id == id)?;
         if finger.dragging {
             finger.last = position;
@@ -187,6 +278,20 @@ impl Touch {
 
     /// A finger lifted.
     pub(crate) fn up(&mut self, id: i32, now: Instant) -> Option<Gesture> {
+        if let (Some(pinch), Some(finger)) = (self.pinch.as_ref(), self.finger.as_mut()) {
+            if id != finger.id && id != pinch.id {
+                return None;
+            }
+            // The other one scrolls on from where it is.
+            (finger.id, finger.last) = match id == finger.id {
+                true => (pinch.id, pinch.second),
+                false => (finger.id, pinch.first),
+            };
+            (finger.start, finger.panning) = (finger.last, true);
+            let gesture = pinch.still(TouchPhase::Ended);
+            (self.pinch, self.last_tap) = (None, None);
+            return Some(gesture);
+        }
         let finger = self.finger.take_if(|f| f.id == id)?;
         let position = finger.start;
         if finger.dragging {
@@ -221,6 +326,7 @@ impl Touch {
     pub(crate) fn rest(&mut self, now: Instant) -> Option<Gesture> {
         let finger = self.finger.as_ref()?;
         let resting = !finger.panning
+            && self.pinch.is_none()
             && !finger.done
             && !finger.caught
             && now.saturating_duration_since(finger.down) >= REST;
@@ -234,6 +340,7 @@ impl Touch {
     pub(crate) fn hold(&mut self, now: Instant) -> Option<Gesture> {
         let finger = self.finger.as_ref()?;
         let held = !finger.panning
+            && self.pinch.is_none()
             && !finger.done
             && !finger.caught
             && now.saturating_duration_since(finger.down) >= HOLD;
@@ -250,6 +357,7 @@ impl Touch {
             || finger.done
             || finger.caught
             || finger.dragging
+            || self.pinch.is_some()
             || now.saturating_duration_since(finger.down) < LONG_PRESS
         {
             return None;
@@ -266,6 +374,9 @@ impl Touch {
     pub(crate) fn cancel(&mut self) -> Option<Gesture> {
         let finger = self.finger.take()?;
         self.last_tap = None;
+        if let Some(pinch) = self.pinch.take() {
+            return Some(pinch.still(TouchPhase::Ended));
+        }
         if finger.dragging {
             return Some(Gesture::Abandon);
         }
@@ -281,7 +392,7 @@ impl Touch {
 #[cfg(test)]
 mod tests {
     use super::{Gesture, HOLD, LONG_PRESS, REST, Touch};
-    use skaera_core::{point, px};
+    use skaera_core::{TouchPhase, point, px};
     use std::time::{Duration, Instant};
 
     #[test]
@@ -455,6 +566,72 @@ mod tests {
         t.down(5, p, now);
         t.motion(5, point(px(10.), px(60.)));
         assert_eq!(t.cancel(), Some(Gesture::Lift { position: p }));
+    }
+
+    #[test]
+    fn two_fingers_pinch_and_the_one_left_scrolls_on() {
+        let at = |x, y| point(px(x), px(y));
+        let now = Instant::now();
+        let pinch = |position, delta, scale, phase| {
+            Some(Gesture::Pinch {
+                position,
+                delta,
+                scale,
+                phase,
+            })
+        };
+        let still = at(0., 0.);
+        let mut t = Touch::default();
+        t.down(0, at(100., 100.), now);
+        assert!(!t.down(1, at(200., 100.), now));
+        assert_eq!(
+            t.second(1, at(200., 100.)),
+            pinch(at(150., 100.), still, 1., TouchPhase::Started)
+        );
+        // Neither lights, picks up nor opens anything.
+        assert_eq!(t.rest(now + REST), None);
+        assert_eq!(t.hold(now + HOLD), None);
+        assert_eq!(t.long_press(now + LONG_PRESS), None);
+        assert_eq!(
+            t.motion(1, at(300., 100.)),
+            pinch(at(200., 100.), at(50., 0.), 2., TouchPhase::Moved)
+        );
+        assert_eq!(t.motion(2, at(0., 0.)), None, "a third finger");
+        // The first lifts; the second goes on from where it is.
+        assert_eq!(
+            t.up(0, now),
+            pinch(at(200., 100.), still, 1., TouchPhase::Ended)
+        );
+        assert_eq!(
+            t.motion(1, at(300., 90.)),
+            Some(Gesture::Scroll {
+                position: at(300., 100.),
+                delta: at(0., -10.)
+            })
+        );
+        assert!(matches!(t.up(1, now), Some(Gesture::Lift { .. })));
+        // Where nothing zooms, the first scrolls as if it were alone.
+        t.down(0, at(100., 100.), now);
+        t.second(1, at(200., 100.));
+        t.unpinch();
+        assert_eq!(t.motion(1, at(300., 100.)), None);
+        assert!(matches!(t.motion(0, at(100., 50.)), Some(Gesture::Scroll { .. })));
+        // Taken away by the compositor.
+        assert!(t.second(1, at(200., 100.)).is_some());
+        assert!(matches!(
+            t.cancel(),
+            Some(Gesture::Pinch {
+                phase: TouchPhase::Ended,
+                ..
+            })
+        ));
+        assert!(!t.following());
+        // One that holds something has it, and a second finger does nothing.
+        t.down(0, at(100., 100.), now);
+        assert!(t.hold(now + HOLD).is_some());
+        t.grab();
+        assert_eq!(t.second(1, at(200., 100.)), None);
+        assert!(matches!(t.motion(0, at(100., 50.)), Some(Gesture::Pull { .. })));
     }
 
     #[test]

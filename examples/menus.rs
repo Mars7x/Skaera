@@ -42,7 +42,6 @@ struct Gallery {
     context: Option<ContextRequest>,
     said: SharedString,
     ring: Ring,
-    keyboard: bool,
 }
 
 impl Gallery {
@@ -236,7 +235,7 @@ impl Gallery {
 }
 
 impl Render for Gallery {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ring.begin();
         self.ring.follow_focus(true);
         let style = cx.global::<Style>().clone();
@@ -382,7 +381,7 @@ impl Render for Gallery {
             )
             .child(context_menu)
             .on_key_down(
-                cx.listener(|this, event: &skaera::KeyDownEvent, window, cx| {
+                cx.listener(|_, event: &skaera::KeyDownEvent, window, cx| {
                     let stroke = &event.keystroke;
                     if stroke.key == "tab" && !stroke.modifiers.control && !stroke.modifiers.alt {
                         if stroke.modifiers.shift {
@@ -391,20 +390,14 @@ impl Render for Gallery {
                             window.focus_next();
                         }
                     }
-                    if !this.keyboard {
-                        this.keyboard = true;
-                        cx.notify();
-                    }
+                    cx.notify();
                 }),
             )
             .on_mouse_down(
                 skaera::MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    this.keyboard = false;
-                    cx.notify();
-                }),
+                cx.listener(|_, _, _, cx| cx.notify()),
             )
-            .child(self.ring.overlay(self.keyboard, cx.animations_enabled()))
+            .child(self.ring.overlay(window.focus_visible(), cx.animations_enabled()))
     }
 }
 
@@ -438,7 +431,6 @@ fn main() {
                             context: None,
                             said: "nothing yet".into(),
                             ring: Ring::default(),
-                            keyboard: false,
                         }
                     })
                 },

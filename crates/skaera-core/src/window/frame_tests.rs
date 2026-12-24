@@ -4,9 +4,9 @@
 use crate::{
     self as skaera, AnyElement, AnyView, App, AppContext as _, AvailableSpace, Bounds, Context,
     Element, ElementId, Entity, FocusHandle, GlobalElementId, InteractiveElement, IntoElement,
-    LayoutId, Modifiers, MouseButton, ParentElement, Pixels, Render, Role,
-    StatefulInteractiveElement, StyleRefinement, Styled, TestAppContext, VisualTestContext,
-    Window, div, px, size,
+    LayoutId, Modifiers, MouseButton, ParentElement, PinchEvent, Pixels, Point, Render, Role,
+    StatefulInteractiveElement, StyleRefinement, Styled, TestAppContext, TouchPhase,
+    VisualTestContext, Window, div, point, px, size,
 };
 use std::{cell::RefCell, rc::Rc};
 
@@ -343,4 +343,68 @@ fn a_box_is_drawn_on_whole_pixels() {
         at(4., 0., 1., 8.)
     );
     assert_eq!(super::snap_to_pixels(at(3., 3., 0., 0.)), at(3., 3., 0., 0.));
+}
+
+/// Two boxes side by side, the left one zoomed by pinches.
+struct Zooms {
+    heard: Rc<RefCell<Vec<(TouchPhase, f32)>>>,
+    behind: Rc<RefCell<u32>>,
+}
+
+impl Render for Zooms {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let (heard, behind) = (self.heard.clone(), self.behind.clone());
+        div()
+            .size_full()
+            .flex()
+            .child(
+                div()
+                    .size(px(40.))
+                    .on_pinch(move |_, _, _| *behind.borrow_mut() += 1)
+                    .child(div().size_full().on_pinch(move |event, _, _| {
+                        heard.borrow_mut().push((event.phase, event.scale));
+                    })),
+            )
+            .child(div().size(px(40.)))
+    }
+}
+
+#[skaera::test]
+fn a_pinch_stays_with_what_it_began_on(cx: &mut TestAppContext) {
+    let heard = Rc::new(RefCell::new(Vec::new()));
+    let behind = Rc::new(RefCell::new(0));
+    let (_, cx) = cx.add_window_view(|_, _| Zooms {
+        heard: heard.clone(),
+        behind: behind.clone(),
+    });
+    // Whether it was taken, which is what lets two fingers on a touchscreen pinch.
+    let mut pinch = |x, scale, phase| {
+        let event = PinchEvent {
+            position: point(px(x), px(20.)),
+            scale,
+            delta: Point::default(),
+            phase,
+            modifiers: Modifiers::default(),
+        };
+        cx.update(|window, cx| {
+            let event = crate::PlatformInput::Pinch(event);
+            window.dispatch_event(event, cx).default_prevented
+        })
+    };
+    assert!(pinch(20., 1., TouchPhase::Started));
+    // The fingers go over the other box.
+    assert!(pinch(60., 1.5, TouchPhase::Moved));
+    assert!(pinch(60., 1., TouchPhase::Ended));
+    let whole = [
+        (TouchPhase::Started, 1.),
+        (TouchPhase::Moved, 1.5),
+        (TouchPhase::Ended, 1.),
+    ];
+    assert_eq!(*heard.borrow(), whole);
+    // Begun on the other, it's nobody's, wherever it goes.
+    assert!(!pinch(60., 1., TouchPhase::Started));
+    assert!(!pinch(20., 1.5, TouchPhase::Moved));
+    assert_eq!(*heard.borrow(), whole);
+    // What's in front has it alone.
+    assert_eq!(*behind.borrow(), 0);
 }

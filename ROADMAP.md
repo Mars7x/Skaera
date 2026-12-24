@@ -19,7 +19,7 @@ promise.
 
 - Dragging sliders, scroll bars, text selections and windows with a finger. A
   finger's drag only scrolls.
-- Pinching, rotating and pen input.
+- Rotating with two fingers, and pen input.
 - Dropping text and links from other apps. Only files can be dropped.
 - Changing a window's smallest and largest size after it opens.
 - Pasting without making the window wait for the other app.
