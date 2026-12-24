@@ -1,0 +1,324 @@
+//! A picture on a card, with a name and a line under it: a game, a world, an
+//! album. Pressing the card opens what it's of, and it lifts under the
+//! pointer ([`lift`]). It can hold one button of its own, for the thing most
+//! often done without opening it (Play).
+//!
+//! From Cubby's library and Frogspawn's first page.
+
+use super::lift;
+use crate::focus::Ring;
+use crate::style::{Style, radius, space, text};
+use skaera::prelude::*;
+use skaera::{
+    AnyElement, App, ClickEvent, ElementId, FocusHandle, FontWeight, Hsla, SharedString, Stateful,
+    Window, div, px,
+};
+use std::rc::Rc;
+
+type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
+
+/// Where the picture is.
+enum Place {
+    /// Across the card, this tall, over the words.
+    Above(f32),
+    /// Before the words, this wide and tall: for a narrow window, or a small
+    /// picture.
+    Beside(f32, f32),
+}
+
+/// A picture on a card that opens something.
+pub struct PictureCard {
+    id: SharedString,
+    name: SharedString,
+    description: Option<SharedString>,
+    picture: Option<(AnyElement, Place)>,
+    line: Option<AnyElement>,
+    end: Option<AnyElement>,
+    fill: Option<Hsla>,
+    ring: Option<Ring>,
+    focus: Option<FocusHandle>,
+    on_click: Option<ClickHandler>,
+}
+
+impl PictureCard {
+    /// The room round the picture. The picture's corners are the card's less
+    /// this, so that the two curves run side by side.
+    pub const PADDING: f32 = 8.;
+    /// Between the picture and the words.
+    const GAP: f32 = 10.;
+    /// A little more room under the words than round the picture.
+    const FOOT: f32 = 4.;
+
+    pub fn new(id: impl Into<SharedString>, name: impl Into<SharedString>) -> Self {
+        PictureCard {
+            id: id.into(),
+            name: name.into(),
+            description: None,
+            picture: None,
+            line: None,
+            end: None,
+            fill: None,
+            ring: None,
+            focus: None,
+            on_click: None,
+        }
+    }
+
+    /// Its picture, across the card and `height` tall. It's held to the
+    /// card's inner corners.
+    pub fn picture(mut self, picture: impl IntoElement, height: f32) -> Self {
+        self.picture = Some((picture.into_any_element(), Place::Above(height)));
+        self
+    }
+
+    /// Its picture before the words rather than over them.
+    pub fn picture_beside(
+        mut self,
+        picture: impl IntoElement,
+        (width, height): (f32, f32),
+    ) -> Self {
+        let place = Place::Beside(width, height);
+        self.picture = Some((picture.into_any_element(), place));
+        self
+    }
+
+    /// What's under the name, small and muted.
+    pub fn line(mut self, line: impl IntoElement) -> Self {
+        self.line = Some(line.into_any_element());
+        self
+    }
+
+    /// A button at the end of the words. Under the pointer it lights itself,
+    /// and the card stays down.
+    pub fn end(mut self, end: impl IntoElement) -> Self {
+        self.end = Some(end.into_any_element());
+        self
+    }
+
+    /// The card's own colour, such as one from its picture.
+    pub fn fill(mut self, fill: impl Into<Hsla>) -> Self {
+        self.fill = Some(fill.into());
+        self
+    }
+
+    /// What a screen reader says after the name.
+    pub fn description(mut self, description: impl Into<SharedString>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// The window's focus ring, round the card while it has the keyboard.
+    pub fn focus_ring(mut self, ring: &Ring) -> Self {
+        self.ring = Some(ring.clone());
+        self
+    }
+
+    /// The app's own handle for its focus.
+    pub fn focus(mut self, focus: &FocusHandle) -> Self {
+        self.focus = Some(focus.clone());
+        self
+    }
+
+    /// Opens what it's of.
+    pub fn on_click(
+        mut self,
+        on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_click = Some(Rc::new(on_click));
+        self
+    }
+
+    /// As wide as what it's in.
+    pub fn build(self, style: &Style, cx: &App) -> Stateful<skaera::Div> {
+        let part = |part: &str| ElementId::Name(format!("{}-{part}", self.id).into());
+        let id = ElementId::Name(self.id.clone());
+        let selector = self.id.clone();
+        // What's pressed lies under the rest, not round it: a button within a
+        // button is one that a screen reader can't reach.
+        let press = div()
+            .id(id.clone())
+            .debug_selector(move || selector.to_string())
+            .absolute()
+            .inset_0()
+            .rounded(px(radius::SURFACE))
+            .role(skaera::Role::Button)
+            .aria_label(self.name.clone())
+            .when_some(self.description, |press, said| press.aria_description(said))
+            .when_some(self.on_click, |press, click| {
+                press
+                    .tab_index(0)
+                    .on_click(move |event, window, cx| click(event, window, cx))
+            });
+        let press = match (self.ring, self.focus) {
+            (Some(ring), Some(focus)) => {
+                let marker = ring.marker(id, radius::SURFACE, Some(focus.clone()));
+                press.track_focus(&focus).child(marker)
+            }
+            // `control` makes what it's given `relative`, so it has a place
+            // of its own to fill.
+            (Some(ring), None) => {
+                let press = press.relative().size_full();
+                let press = ring.control(press, id, radius::SURFACE, cx);
+                div().id(part("press")).absolute().inset_0().child(press)
+            }
+            (None, Some(focus)) => press.track_focus(&focus),
+            (None, None) => press,
+        };
+        let beside = matches!(self.picture, Some((_, Place::Beside(..))));
+        let picture = self.picture.map(|(picture, place)| {
+            let shown = div()
+                .relative()
+                .flex_none()
+                .overflow_hidden()
+                .rounded(px(radius::SURFACE - Self::PADDING))
+                .child(picture);
+            match place {
+                Place::Above(height) => shown.w_full().h(px(height)),
+                Place::Beside(width, height) => shown.w(px(width)).h(px(height)),
+            }
+        });
+        let words = div()
+            .flex_1()
+            .min_w_0()
+            .child(
+                div()
+                    .truncate()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(self.name),
+            )
+            .children(self.line.map(|line| {
+                div()
+                    .text_size(text::SECONDARY.px())
+                    .line_height(text::SECONDARY.line_px())
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(style.muted)
+                    .child(line)
+            }));
+        let foot = div()
+            .flex()
+            .items_center()
+            .gap(px(space::S))
+            .min_w_0()
+            .px(px(2.))
+            .when(beside, |foot| foot.flex_1())
+            .child(words)
+            .children(self.end.map(|end| div().flex_none().occlude().child(end)));
+        let card = div()
+            .relative()
+            .w_full()
+            .rounded(px(radius::SURFACE))
+            .bg(self.fill.unwrap_or(style.inset))
+            .child(press)
+            .child(
+                div()
+                    .flex()
+                    .gap(px(Self::GAP))
+                    .p(px(Self::PADDING))
+                    .map(|inside| match beside {
+                        true => inside.items_center(),
+                        false => inside.flex_col().pb(px(Self::PADDING + Self::FOOT)),
+                    })
+                    .children(picture)
+                    .child(foot),
+            );
+        div()
+            .id(part("card"))
+            .w_full()
+            .child(lift(part("lift"), card))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Button, init};
+    use skaera::{Context, Modifiers, Render, Role, TestAppContext};
+    use std::cell::Cell;
+
+    #[derive(Default)]
+    struct Shelf {
+        ring: Ring,
+        opened: Rc<Cell<usize>>,
+        played: Rc<Cell<usize>>,
+        beside: bool,
+    }
+
+    impl Render for Shelf {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            self.ring.begin();
+            let style = cx.global::<Style>().clone();
+            let (opened, played) = (self.opened.clone(), self.played.clone());
+            let play = Button::new("play")
+                .label("Play")
+                .on_click(move |_, _, _| played.set(played.get() + 1))
+                .build(&style);
+            let picture = || div().debug_selector(|| "picture".into()).size_full();
+            let card = PictureCard::new("pond", "Pond");
+            let card = match self.beside {
+                true => card.picture_beside(picture(), (64., 48.)),
+                false => card.picture(picture(), 100.),
+            };
+            let card = card
+                .line("Played today")
+                .description("A world")
+                .end(div().debug_selector(|| "end".into()).child(play))
+                .focus_ring(&self.ring)
+                .on_click(move |_, _, _| opened.set(opened.get() + 1));
+            div()
+                .size_full()
+                .child(div().w(px(216.)).child(card.build(&style, cx)))
+        }
+    }
+
+    fn shelf(
+        beside: bool,
+        cx: &mut TestAppContext,
+    ) -> (skaera::Entity<Shelf>, &mut skaera::VisualTestContext) {
+        cx.update(|cx| {
+            init(cx, crate::Desktop::default());
+            cx.set_animations_enabled(false);
+        });
+        cx.add_window_view(move |_, _| Shelf {
+            beside,
+            ..Shelf::default()
+        })
+    }
+
+    #[skaera::test]
+    fn the_card_opens_and_its_button_does_not(cx: &mut TestAppContext) {
+        let (shelf, window) = shelf(false, cx);
+        let counts = |window: &mut skaera::VisualTestContext| {
+            window.update(|_, cx| {
+                let shelf = shelf.read(cx);
+                (shelf.opened.get(), shelf.played.get())
+            })
+        };
+        let picture = window.debug_bounds("picture").unwrap();
+        window.simulate_click(picture.center(), Modifiers::default());
+        assert_eq!(counts(window), (1, 0));
+        let end = window.debug_bounds("end").unwrap();
+        window.simulate_click(end.center(), Modifiers::default());
+        assert_eq!(counts(window), (1, 1));
+        window.update(|window, _| window.focus_next());
+        window.run_until_parked();
+        let node = window.a11y_focused().unwrap();
+        assert_eq!((node.role(), node.label()), (Role::Button, Some("Pond")));
+        window.simulate_keystrokes("enter");
+        assert_eq!(counts(window), (2, 1));
+    }
+
+    #[skaera::test]
+    fn the_picture_fills_the_card_or_is_beside_the_words(cx: &mut TestAppContext) {
+        let (_, window) = shelf(false, cx);
+        let card = window.debug_bounds("pond").unwrap();
+        let picture = window.debug_bounds("picture").unwrap();
+        assert_eq!(card.size.width, px(216.));
+        assert_eq!(picture.size, skaera::size(px(200.), px(100.)));
+        let (_, window) = self::shelf(true, window);
+        let picture = window.debug_bounds("picture").unwrap();
+        assert_eq!(picture.size, skaera::size(px(64.), px(48.)));
+        let end = window.debug_bounds("end").unwrap();
+        assert!(end.right() <= px(216. - PictureCard::PADDING));
+        assert!(end.left() > picture.right());
+    }
+}

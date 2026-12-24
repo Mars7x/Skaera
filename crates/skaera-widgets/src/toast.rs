@@ -603,7 +603,8 @@ impl Strip {
         let selector = if live { "toast-live" } else { "toast" };
         let leading = leading(&toast, style, window, cx);
         let words = div()
-            .flex_1()
+            .debug_selector(|| "toast-words".into())
+            .flex_auto()
             .min_w_0()
             .flex()
             .flex_col()
@@ -688,7 +689,6 @@ impl Strip {
             .pl(px(if leading.is_some() { 10. } else { 18. }))
             .pr(px(6.))
             .py(px(6.))
-            .min_h(px(42.))
             .flex()
             .items_center()
             .gap(px(space::M))
@@ -699,6 +699,10 @@ impl Strip {
             .shadow(vec![crate::dialog::shadow(style)])
             .text_color(style.text)
             .text_size(text::SECONDARY.px())
+            // At least as tall as one with a button, held up from inside: a
+            // least height of its own is measured before words wrap, and then
+            // two lines of them stood out of it.
+            .child(div().flex_none().w_0().h(px(28.)).mr(px(-space::M)))
             .children(leading)
             .child(words)
             .children(actions)
@@ -1053,6 +1057,35 @@ mod tests {
         // It stays, so the keyboard can close it.
         window.update(|window, _| window.focus_next());
         assert_eq!(focused(window), Some((Role::Button, "Dismiss".into())));
+    }
+
+    /// Whatever its words' lengths, they're all inside it.
+    #[skaera::test]
+    fn a_toast_is_as_tall_as_its_words(cx: &mut TestAppContext) {
+        let (toasts, _, window) = open(cx);
+        window.simulate_resize(skaera::size(px(1120.), px(760.)));
+        let words = |letters: usize| "abcd ".repeat(letters / 5 + 1)[..letters].to_owned();
+        for (title, detail) in [(11, 20), (27, 60), (90, 9), (90, 60), (90, 120), (5, 0), (90, 0)] {
+            toasts.update(window, |toasts, cx| {
+                toasts.dismiss_all(cx);
+                let toast = Toast::new(words(title));
+                toasts.push(
+                    match detail {
+                        0 => toast,
+                        letters => toast.detail(words(letters)),
+                    },
+                    cx,
+                );
+            });
+            window.run_until_parked();
+            let toast = window.debug_bounds("toast").unwrap();
+            let words = window.debug_bounds("toast-words").unwrap();
+            assert!(
+                words.top() >= toast.top() + px(5.) && words.bottom() <= toast.bottom() - px(5.),
+                "{title} and {detail}: {words:?} in {toast:?}"
+            );
+            assert!(toast.size.height >= px(41.), "{toast:?}");
+        }
     }
 
     #[skaera::test]

@@ -172,6 +172,50 @@ struct ShaderRgbaSurfaceData {
     s_surface: gpu::Sampler,
 }
 
+/// How a video frame's samples become colours (`fs_video`).
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct VideoParams {
+    levels: [f32; 4],
+    matrix: [f32; 4],
+    curve: u32,
+    primaries: u32,
+    turn: u32,
+    angle: f32,
+}
+impl VideoParams {
+    fn of(frame: &skaera_core::VideoFrame) -> Self {
+        let colour = &frame.colour;
+        let [levels, matrix] = colour.conversion(frame.deep, frame.height);
+        VideoParams {
+            levels,
+            matrix,
+            curve: match colour.transfer {
+                16 => 1,
+                18 => 2,
+                _ => 0,
+            },
+            primaries: match colour.primaries {
+                9 => 1,
+                11 | 12 => 2,
+                _ => 0,
+            },
+            turn: u32::from(frame.turn % 4),
+            angle: frame.angle,
+        }
+    }
+}
+
+#[derive(blade_macros::ShaderData)]
+struct ShaderVideoData {
+    globals: GlobalParams,
+    surface_locals: SurfaceParams,
+    video: VideoParams,
+    t_luma: gpu::TextureView,
+    t_chroma: gpu::TextureView,
+    s_surface: gpu::Sampler,
+}
+
 /// CPU-composed RGBA, sampled from the renderer's coherent buffer.
 #[derive(blade_macros::ShaderData)]
 struct ShaderMappedSurfaceData {
@@ -186,6 +230,15 @@ struct ShaderMappedSurfaceData {
 struct DmaBufImport {
     texture: gpu::Texture,
     view: gpu::TextureView,
+    /// The frame it was last drawn in.
+    used: u64,
+}
+
+/// A video frame's two planes, kept while its decoder may use the buffer
+/// again: that is, while it has the descriptor open too.
+struct VideoImport {
+    planes: [(gpu::Texture, gpu::TextureView); 2],
+    fd: std::sync::Arc<std::os::fd::OwnedFd>,
     /// The frame it was last drawn in.
     used: u64,
 }
@@ -331,6 +384,7 @@ struct BladePipelines {
     poly_sprites: gpu::RenderPipeline,
     rgba_surfaces: gpu::RenderPipeline,
     mapped_surfaces: gpu::RenderPipeline,
+    video: gpu::RenderPipeline,
     blur_down: gpu::RenderPipeline,
     blur_gaussian: gpu::RenderPipeline,
     backdrops: gpu::RenderPipeline,
@@ -350,6 +404,7 @@ impl BladePipelines {
         });
         shader.check_struct_size::<GlobalParams>();
         shader.check_struct_size::<SurfaceParams>();
+        shader.check_struct_size::<VideoParams>();
         shader.check_struct_size::<Quad>();
         shader.check_struct_size::<Shadow>();
         shader.check_struct_size::<PathRasterizationVertex>();
@@ -547,6 +602,20 @@ impl BladePipelines {
                 color_targets,
                 multisample_state: gpu::MultisampleState::default(),
             }),
+            video: gpu.create_render_pipeline(gpu::RenderPipelineDesc {
+                name: "video",
+                data_layouts: &[&ShaderVideoData::layout()],
+                vertex: shader.at("vs_surface"),
+                vertex_fetches: &[],
+                primitive: gpu::PrimitiveState {
+                    topology: gpu::PrimitiveTopology::TriangleStrip,
+                    ..Default::default()
+                },
+                depth_stencil: None,
+                fragment: Some(shader.at("fs_video")),
+                color_targets,
+                multisample_state: gpu::MultisampleState::default(),
+            }),
             blur_down: blur_pipeline("fs_blur_down"),
             blur_gaussian: blur_pipeline("fs_blur_gaussian"),
             // The shader mixes the blurred and unblurred copies itself (by
@@ -601,6 +670,7 @@ impl BladePipelines {
         gpu.destroy_render_pipeline(&mut self.poly_sprites);
         gpu.destroy_render_pipeline(&mut self.rgba_surfaces);
         gpu.destroy_render_pipeline(&mut self.mapped_surfaces);
+        gpu.destroy_render_pipeline(&mut self.video);
         gpu.destroy_render_pipeline(&mut self.blur_down);
         gpu.destroy_render_pipeline(&mut self.blur_gaussian);
         gpu.destroy_render_pipeline(&mut self.backdrops);
@@ -645,6 +715,7 @@ pub struct BladeRenderer {
     rendering_parameters: RenderingParameters,
     /// Dma-bufs imported, by their key, and the frame count.
     dma_bufs: std::collections::HashMap<u64, DmaBufImport>,
+    videos: std::collections::HashMap<u64, VideoImport>,
     frame_count: u64,
     /// What the frames hold: SDR, or HDR (`set_output`).
     output: OutputColour,
@@ -748,6 +819,7 @@ impl BladeRenderer {
             backdrop_textures,
             rendering_parameters,
             dma_bufs: std::collections::HashMap::new(),
+            videos: std::collections::HashMap::new(),
             frame_count: 0,
             output: OutputColour::Sdr,
             hdr_scene: None,
@@ -1090,13 +1162,40 @@ impl BladeRenderer {
         frame_count: u64,
         frame: &skaera_core::DmaBufFrame,
     ) -> Option<gpu::Texture> {
-        use std::os::fd::{AsFd as _, IntoRawFd as _};
+        let (texture, view) = Self::import_plane(
+            gpu,
+            &frame.fd,
+            "dma-buf frame",
+            (gpu::TextureFormat::Bgra8Unorm, frame.width, frame.height),
+            (frame.modifier, frame.offset, frame.stride),
+        )?;
+        imports.insert(
+            frame.key,
+            DmaBufImport {
+                texture,
+                view,
+                used: frame_count,
+            },
+        );
+        Some(texture)
+    }
+
+    /// One plane of a shared buffer as a texture: its format and size, and
+    /// its modifier, offset and bytes a row.
+    fn import_plane(
+        gpu: &gpu::Context,
+        fd: &std::os::fd::OwnedFd,
+        name: &'static str,
+        (format, width, height): (gpu::TextureFormat, u32, u32),
+        (modifier, offset, stride): (u64, u32, u32),
+    ) -> Option<(gpu::Texture, gpu::TextureView)> {
+        use std::os::fd::IntoRawFd as _;
         let desc = gpu::TextureDesc {
-            name: "dma-buf frame",
-            format: gpu::TextureFormat::Bgra8Unorm,
+            name,
+            format,
             size: gpu::Extent {
-                width: frame.width,
-                height: frame.height,
+                width,
+                height,
                 depth: 1,
             },
             array_layer_count: 1,
@@ -1107,13 +1206,13 @@ impl BladeRenderer {
             external: None,
         };
         // The texture's memory takes the duplicate; the frame keeps its own.
-        let fd = frame.fd.as_fd().try_clone_to_owned().ok()?.into_raw_fd();
+        let fd = fd.try_clone().ok()?.into_raw_fd();
         let Some(texture) = gpu.import_dma_buf_texture(
             desc,
             fd,
-            frame.modifier,
-            u64::from(frame.offset),
-            u64::from(frame.stride),
+            modifier,
+            u64::from(offset),
+            u64::from(stride),
         ) else {
             // Not taken: close it.
             drop(unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fd) });
@@ -1122,21 +1221,47 @@ impl BladeRenderer {
         let view = gpu.create_texture_view(
             texture,
             gpu::TextureViewDesc {
-                name: "dma-buf frame",
-                format: gpu::TextureFormat::Bgra8Unorm,
+                name,
+                format,
                 dimension: gpu::ViewDimension::D2,
                 subresources: &Default::default(),
             },
         );
-        imports.insert(
-            frame.key,
-            DmaBufImport {
-                texture,
-                view,
-                used: frame_count,
-            },
-        );
-        Some(texture)
+        Some((texture, view))
+    }
+
+    /// Imports a video frame's planes, each a texture of its own: not every
+    /// GPU samples both of a format's planes together.
+    fn import_video(
+        gpu: &gpu::Context,
+        frame: &skaera_core::VideoFrame,
+        used: u64,
+    ) -> Option<VideoImport> {
+        let (one, two) = match frame.deep {
+            true => (gpu::TextureFormat::R16Unorm, gpu::TextureFormat::Rg16Unorm),
+            false => (gpu::TextureFormat::R8Unorm, gpu::TextureFormat::Rg8Unorm),
+        };
+        let half = (frame.width.div_ceil(2), frame.height.div_ceil(2));
+        let plane = |format, (width, height): (u32, u32), (offset, stride)| {
+            Self::import_plane(
+                gpu,
+                &frame.fd,
+                "video frame",
+                (format, width, height),
+                (frame.modifier, offset, stride),
+            )
+        };
+        let bright = plane(one, (frame.width, frame.height), frame.planes[0])?;
+        let Some(colour) = plane(two, half, frame.planes[1]) else {
+            gpu.destroy_texture_view(bright.1);
+            gpu.destroy_texture(bright.0);
+            return None;
+        };
+        Some(VideoImport {
+            planes: [bright, colour],
+            fd: frame.fd.clone(),
+            used,
+        })
     }
 
     pub fn destroy(&mut self) {
@@ -1157,6 +1282,12 @@ impl BladeRenderer {
         if let Some((texture, view)) = self.hdr_scene.take() {
             self.gpu.destroy_texture_view(view);
             self.gpu.destroy_texture(texture);
+        }
+        for (_, import) in self.videos.drain() {
+            for (texture, view) in import.planes {
+                self.gpu.destroy_texture_view(view);
+                self.gpu.destroy_texture(texture);
+            }
         }
         for (_, import) in self.dma_bufs.drain() {
             self.gpu.destroy_texture_view(import.view);
@@ -1345,6 +1476,19 @@ impl BladeRenderer {
                     self.gpu.destroy_texture(import.texture);
                 }
             }
+            // A video's go as soon as its decoder has let go of the buffer:
+            // going through a film leaves many behind, and each is large.
+            let gpu = &self.gpu;
+            self.videos.retain(|_, import| {
+                let kept = now - import.used <= 2 || std::sync::Arc::strong_count(&import.fd) > 1;
+                if !kept {
+                    for (texture, view) in import.planes {
+                        gpu.destroy_texture_view(view);
+                        gpu.destroy_texture(texture);
+                    }
+                }
+                kept
+            });
         }
         self.command_encoder.start();
         if let Some(times) = self.frame_times.as_mut() {
@@ -1361,6 +1505,15 @@ impl BladeRenderer {
                     Self::import_dma_buf(&self.gpu, &mut self.dma_bufs, self.frame_count, frame)
             {
                 self.command_encoder.init_texture(texture);
+            }
+            if let SurfaceSource::Video(frame) = &surface.source
+                && !self.videos.contains_key(&frame.key)
+                && let Some(import) = Self::import_video(&self.gpu, frame, self.frame_count)
+            {
+                for (texture, _) in import.planes {
+                    self.command_encoder.init_texture(texture);
+                }
+                self.videos.insert(frame.key, import);
             }
         }
 
@@ -1561,7 +1714,8 @@ impl BladeRenderer {
                             hdr_peak: match &surface.source {
                                 SurfaceSource::Mapped(frame) => frame.hdr_peak().unwrap_or(0.0),
                                 SurfaceSource::Shared(frame) => frame.descriptor().hdr_peak.unwrap_or(0.0),
-                                _ => 0.0,
+                                SurfaceSource::Video(frame) => frame.colour.hdr_peak().unwrap_or(0.0),
+                                SurfaceSource::DmaBuf(_) => 0.0,
                             },
                         };
                         let view = match &surface.source {
@@ -1576,6 +1730,24 @@ impl BladeRenderer {
                                     surface_locals,
                                     mapped_extent: [width, height],
                                     b_mapped_pixels: pixels,
+                                });
+                                encoder.draw(0, 4, 0, 1);
+                                continue;
+                            }
+                            SurfaceSource::Video(frame) => {
+                                let Some(import) = self.videos.get_mut(&frame.key) else {
+                                    continue;
+                                };
+                                import.used = self.frame_count;
+                                let [(_, luma), (_, chroma)] = import.planes;
+                                let mut encoder = pass.with(&pipelines.video);
+                                encoder.bind(0, &ShaderVideoData {
+                                    globals,
+                                    surface_locals,
+                                    video: VideoParams::of(frame),
+                                    t_luma: luma,
+                                    t_chroma: chroma,
+                                    s_surface: self.atlas_sampler,
                                 });
                                 encoder.draw(0, 4, 0, 1);
                                 continue;
@@ -2159,6 +2331,237 @@ mod tests {
             modifier: gpu.dma_buf_modifier(texture),
         };
         Some((frame, texture))
+    }
+
+    /// A 64×64 video frame in shared memory, as a decoder leaves one: each
+    /// pixel's brightness and colour by its place. None where it can't be
+    /// made.
+    fn video_of(
+        deep: bool,
+        colour: skaera_core::VideoColour,
+        codes: impl Fn(usize, usize) -> [u16; 3],
+    ) -> Option<skaera_core::VideoFrame> {
+        use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
+        use std::os::unix::fs::FileExt as _;
+        #[repr(C)]
+        struct Create {
+            memfd: u32,
+            flags: u32,
+            offset: u64,
+            size: u64,
+        }
+        const STRIDE: usize = 256;
+        const SIZE: u64 = 64 * 1024;
+        let device = std::fs::File::options().write(true).open("/dev/udmabuf").ok()?;
+        let memory = unsafe {
+            let fd = libc::memfd_create(c"video".as_ptr(), libc::MFD_ALLOW_SEALING);
+            (fd >= 0).then(|| std::fs::File::from_raw_fd(fd))?
+        };
+        memory.set_len(SIZE).ok()?;
+        let put = |offset: usize, code: u16| {
+            // Ten bits are the top of sixteen.
+            let bytes = (code << 6).to_le_bytes();
+            let done = match deep {
+                true => memory.write_all_at(&bytes, offset as u64),
+                false => memory.write_all_at(&[code as u8], offset as u64),
+            };
+            done.unwrap();
+        };
+        let bytes = 1 + usize::from(deep);
+        let chroma = STRIDE * 64;
+        for y in 0..64 {
+            for x in 0..64 {
+                let [bright, cb, cr] = codes(x, y);
+                put(y * STRIDE + x * bytes, bright);
+                if x % 2 == 0 && y % 2 == 0 {
+                    put(chroma + y / 2 * STRIDE + x * bytes, cb);
+                    put(chroma + y / 2 * STRIDE + (x + 1) * bytes, cr);
+                }
+            }
+        }
+        let buffer = unsafe {
+            libc::fcntl(memory.as_raw_fd(), libc::F_ADD_SEALS, libc::F_SEAL_SHRINK);
+            let create = Create {
+                memfd: memory.as_raw_fd() as u32,
+                flags: 1,
+                offset: 0,
+                size: SIZE,
+            };
+            // UDMABUF_CREATE
+            let fd = libc::ioctl(device.as_raw_fd(), 0x4018_7542, &create);
+            (fd >= 0).then(|| OwnedFd::from_raw_fd(fd))?
+        };
+        Some(skaera_core::VideoFrame {
+            fd: std::sync::Arc::new(buffer),
+            key: 7,
+            width: 64,
+            height: 64,
+            planes: [(0, STRIDE as u32), (chroma as u32, STRIDE as u32)],
+            deep,
+            modifier: 0,
+            colour,
+            turn: 0,
+            angle: 0.,
+        })
+    }
+
+    /// Draws a video frame at its own size; its pixels, as RGB.
+    fn drawn_video(
+        renderer: &mut BladeRenderer,
+        frame: &skaera_core::VideoFrame,
+    ) -> impl Fn(usize, usize) -> [u8; 3] + use<> {
+        let bounds = Bounds {
+            origin: point(ScaledPixels(0.), ScaledPixels(0.)),
+            size: size(ScaledPixels(64.), ScaledPixels(64.)),
+        };
+        renderer.draw(&Scene::of_surfaces([PaintSurface {
+            order: 0,
+            bounds,
+            content_mask: ContentMask {
+                bounds,
+                ..Default::default()
+            },
+            source: SurfaceSource::Video(frame.clone()),
+            corner_radii: Default::default(),
+            opacity: 1.,
+            grayscale: false,
+            opaque: true,
+        }]));
+        let drawn = renderer.take_drawn().unwrap();
+        renderer.wait_for_gpu();
+        let pixels = renderer.frames().pixels(drawn.index).unwrap().to_vec();
+        renderer.release(drawn);
+        move |x, y| {
+            let start = (y * 300 + x) * 4;
+            [pixels[start + 2], pixels[start + 1], pixels[start]]
+        }
+    }
+
+    const SAID: skaera_core::VideoColour = skaera_core::VideoColour {
+        primaries: 1,
+        transfer: 1,
+        matrix: 1,
+        full: false,
+        peak: None,
+    };
+
+    /// A decoder's codes come out as the colours they stand for, in eight
+    /// bits and in ten, and turned with the picture.
+    #[test]
+    fn a_video_frame_shows_its_colours_the_right_way_up() {
+        let Some(mut renderer) = renderer() else {
+            eprintln!("no GPU: skipped");
+            return;
+        };
+        // Red at the top left, white at the top right, blue at the bottom
+        // left, black at the bottom right, in BT.709's codes.
+        let codes = |x: usize, y: usize| match (x < 32, y < 32) {
+            (true, true) => [63, 102, 240],
+            (false, true) => [235, 128, 128],
+            (true, false) => [32, 240, 118],
+            (false, false) => [16, 128, 128],
+        };
+        let (red, white, blue, black) = ([255, 0, 0], [255; 3], [0, 0, 255], [0; 3]);
+        for deep in [false, true] {
+            let up = if deep { 4 } else { 1 };
+            let made = video_of(deep, SAID, |x, y| codes(x, y).map(|code| code * up));
+            let Some(mut frame) = made else {
+                eprintln!("no shared memory: skipped");
+                return;
+            };
+            for (turn, corners) in [
+                (0, [red, white, blue, black]),
+                (1, [blue, red, black, white]),
+                (2, [black, blue, white, red]),
+                (3, [white, black, red, blue]),
+            ] {
+                (frame.turn, frame.key) = (turn, 10 + u64::from(turn));
+                let at = drawn_video(&mut renderer, &frame);
+                let places = [(8, 8), (55, 8), (8, 55), (55, 55)];
+                for ((x, y), wanted) in places.into_iter().zip(corners) {
+                    let got = at(x, y);
+                    let near = got.iter().zip(wanted).all(|(a, b)| a.abs_diff(b) <= 3);
+                    assert!(near, "deep {deep} turn {turn} at {x},{y}: {got:?}, not {wanted:?}");
+                }
+            }
+            // Turned by an angle: a quarter's is the same, and at an eighth
+            // the corners are outside it.
+            (frame.turn, frame.key) = (0, 20);
+            frame.angle = std::f32::consts::FRAC_PI_2;
+            let at = drawn_video(&mut renderer, &frame);
+            for ((x, y), wanted) in [((8, 8), blue), ((55, 8), red), ((8, 55), black)] {
+                let near = at(x, y).iter().zip(wanted).all(|(a, b)| a.abs_diff(b) <= 3);
+                assert!(near, "at an angle, {x},{y}: {:?}, not {wanted:?}", at(x, y));
+            }
+            frame.angle = std::f32::consts::FRAC_PI_4;
+            let at = drawn_video(&mut renderer, &frame);
+            let empty = at(1, 1);
+            for ((x, y), wanted) in [((32, 14), red), ((50, 32), white), ((14, 32), blue)] {
+                let near = at(x, y).iter().zip(wanted).all(|(a, b)| a.abs_diff(b) <= 3);
+                assert!(near, "at an eighth, {x},{y}: {:?}, not {wanted:?}", at(x, y));
+            }
+            assert_eq!([at(62, 1), at(1, 62), at(62, 62)], [empty; 3]);
+        }
+        renderer.destroy();
+    }
+
+    /// HDR's grey stays grey, its white is near the interface's, and what's
+    /// brighter still is told from it, in a window that isn't HDR.
+    #[test]
+    fn an_hdr_video_is_eased_into_an_ordinary_window() {
+        let Some(mut renderer) = renderer() else {
+            eprintln!("no GPU: skipped");
+            return;
+        };
+        let colour = skaera_core::VideoColour {
+            primaries: 9,
+            transfer: 16,
+            matrix: 9,
+            ..SAID
+        };
+        // PQ's codes for 0, 20, 203 and 1000 cd/m², in ten bits.
+        let codes = [64, 382, 573, 723];
+        let made = video_of(true, colour, |x, _| [codes[x / 16], 512, 512]);
+        let Some(frame) = made else {
+            eprintln!("no shared memory: skipped");
+            return;
+        };
+        let at = drawn_video(&mut renderer, &frame);
+        let seen = [8, 24, 40, 56].map(|x| at(x, 32));
+        for grey in seen {
+            assert!(grey[0].abs_diff(grey[1]) <= 2 && grey[1].abs_diff(grey[2]) <= 2, "{seen:?}");
+        }
+        let [black, dim, white, bright] = seen.map(|grey| grey[1]);
+        assert!(black <= 2 && (75..110).contains(&dim), "{seen:?}");
+        assert!((200..250).contains(&white) && bright > white && bright >= 250, "{seen:?}");
+        renderer.destroy();
+    }
+
+    /// What a decoder has let go of isn't held on to.
+    #[test]
+    fn a_video_buffer_goes_once_its_decoder_lets_go() {
+        let Some(mut renderer) = renderer() else {
+            eprintln!("no GPU: skipped");
+            return;
+        };
+        let Some(frame) = video_of(false, SAID, |_, _| [128; 3]) else {
+            eprintln!("no shared memory: skipped");
+            return;
+        };
+        let _ = drawn_video(&mut renderer, &frame);
+        let empty = |renderer: &mut BladeRenderer| {
+            for _ in 0..5 {
+                renderer.draw(&Scene::default());
+                let drawn = renderer.take_drawn().unwrap();
+                renderer.release(drawn);
+            }
+        };
+        empty(&mut renderer);
+        assert_eq!(renderer.videos.len(), 1, "its decoder has it still");
+        drop(frame);
+        empty(&mut renderer);
+        assert!(renderer.videos.is_empty());
+        renderer.destroy();
     }
 
     /// A game leaves anything in the fourth byte of a frame with no alpha:

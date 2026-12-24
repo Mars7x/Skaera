@@ -334,6 +334,7 @@ fn poly_hash(sprite: &PolychromeSprite) -> u64 {
     hasher.write_u32(sprite.order);
     hasher.write_u32(sprite.hdr_peak.to_bits());
     hasher.write_u8(sprite.grayscale as u8);
+    hasher.write_u32(sprite.angle.to_bits());
     hasher.write_u32(sprite.opacity.to_bits());
     write_bounds(&mut hasher, &sprite.bounds);
     write_mask(&mut hasher, &sprite.content_mask);

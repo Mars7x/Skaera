@@ -64,6 +64,8 @@ impl super::TextureFormat {
             Self::Bgra8Unorm => uncompressed(4),
             Self::Bgra8UnormSrgb => uncompressed(4),
             Self::Rgba8Snorm => uncompressed(4),
+            Self::R16Unorm => uncompressed(2),
+            Self::Rg16Unorm => uncompressed(4),
             Self::R16Float => uncompressed(2),
             Self::Rg16Float => uncompressed(4),
             Self::Rgba16Float => uncompressed(8),

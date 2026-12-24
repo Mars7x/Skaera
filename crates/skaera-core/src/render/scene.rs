@@ -279,6 +279,7 @@ impl Scene {
             || self.surfaces.iter().any(|surface| {
                 matches!(&surface.source, SurfaceSource::Mapped(frame) if frame.hdr_peak().is_some())
                     || matches!(&surface.source, SurfaceSource::Shared(frame) if frame.descriptor().hdr_peak.is_some())
+                    || matches!(&surface.source, SurfaceSource::Video(frame) if frame.colour.is_hdr())
             })
     }
 
@@ -1185,6 +1186,10 @@ pub struct PolychromeSprite {
     pub corner_radii: Corners<ScaledPixels>,
     /// Where it is in the atlas.
     pub tile: AtlasTile,
+    /// Radians clockwise it's turned by. `bounds` is then the box round it.
+    pub angle: f32,
+    /// Aligns to 8 bytes.
+    pub pad: u32,
 }
 
 impl From<PolychromeSprite> for Primitive {
@@ -1198,6 +1203,8 @@ impl From<PolychromeSprite> for Primitive {
 pub enum SurfaceSource {
     /// A premultiplied BGRA dma-buf plane from an external producer.
     DmaBuf(DmaBufFrame),
+    /// A decoder's frame, brightness and colour apart.
+    Video(VideoFrame),
     /// A leased Vulkan RGBA texture in straight alpha.
     Shared(crate::SharedImage),
     /// A CPU-composed straight-alpha RGBA buffer on this renderer's device.
@@ -1208,6 +1215,7 @@ impl SurfaceSource {
     pub(crate) fn dimensions(&self) -> (u32, u32) {
         match self {
             Self::DmaBuf(frame) => (frame.width, frame.height),
+            Self::Video(frame) => frame.upright(),
             Self::Shared(frame) => (frame.descriptor().width, frame.descriptor().height),
             Self::Mapped(frame) => frame.dimensions(),
         }
@@ -1258,6 +1266,129 @@ pub struct DmaBufFrame {
     pub offset: u32,
     /// Its DRM format modifier.
     pub modifier: u64,
+}
+
+/// A frame a video decoder left in memory of its own, shared as a dma-buf:
+/// brightness, then colour at half the size, as decoders give them (NV12, or
+/// P010 with ten bits). The GPU turns it into colours as it's drawn, so a
+/// frame is never copied ([`crate::Window::paint_video`]).
+#[derive(Clone, Debug)]
+pub struct VideoFrame {
+    /// The buffer. It's let go of once nothing else holds this `Arc`, so a
+    /// producer keeps its own while the buffer may be used again.
+    pub fd: std::sync::Arc<std::os::fd::OwnedFd>,
+    /// As [`DmaBufFrame::key`].
+    pub key: u64,
+    /// The picture's size in pixels, before it's turned.
+    pub width: u32,
+    /// The picture's size in pixels, before it's turned.
+    pub height: u32,
+    /// Where the brightness and the colour planes start, and their bytes a row.
+    pub planes: [(u32, u32); 2],
+    /// Ten bits in the top of sixteen (P010), rather than eight (NV12).
+    pub deep: bool,
+    /// Its DRM format modifier: 0 for plain rows.
+    pub modifier: u64,
+    /// How its colours are written.
+    pub colour: VideoColour,
+    /// Quarter turns clockwise to draw it by.
+    pub turn: u8,
+    /// Radians clockwise to turn it by after that, as when a quarter turn
+    /// is shown as it happens.
+    pub angle: f32,
+}
+
+/// The box round `bounds` turned about their middle by `angle`, in radians.
+pub(crate) fn box_round(bounds: Bounds<ScaledPixels>, angle: f32) -> Bounds<ScaledPixels> {
+    if angle == 0. {
+        return bounds;
+    }
+    let (sin, cos) = (angle.sin().abs(), angle.cos().abs());
+    let Size { width, height } = bounds.size;
+    let round = crate::size(width * cos + height * sin, width * sin + height * cos);
+    Bounds::centered_at(bounds.center(), round)
+}
+
+impl VideoFrame {
+    /// Its size once turned.
+    pub fn upright(&self) -> (u32, u32) {
+        match self.turn % 2 {
+            0 => (self.width, self.height),
+            _ => (self.height, self.width),
+        }
+    }
+}
+
+/// How a video's colours are written: the numbers of ITU-T H.273, which video
+/// files use. 2 is unsaid, and guessed as players do.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VideoColour {
+    /// Which red, green and blue: 1 BT.709, 9 BT.2020, 12 Display P3.
+    pub primaries: u8,
+    /// Its curve: 16 is PQ and 18 HLG, the two of HDR.
+    pub transfer: u8,
+    /// How brightness and colour come from red, green and blue.
+    pub matrix: u8,
+    /// Whether every code is used, or black starts at 16 of 255.
+    pub full: bool,
+    /// The brightest it gets, in cd/m², for an HDR video that says.
+    pub peak: Option<f32>,
+}
+
+impl VideoColour {
+    /// Whether it goes brighter than ordinary white.
+    pub fn is_hdr(&self) -> bool {
+        matches!(self.transfer, 16 | 18)
+    }
+
+    /// The brightest it gets, as a multiple of white (203 cd/m²).
+    pub fn hdr_peak(&self) -> Option<f32> {
+        // Films are mostly finished for 1000 cd/m², and HLG always is.
+        let said = self.peak.filter(|peak| self.transfer == 16 && *peak >= 203.);
+        self.is_hdr().then(|| said.unwrap_or(1000.) / 203.)
+    }
+
+    /// What turns samples into red, green and blue: the brightness's offset
+    /// and scale, the colours' scale and centre; then how much of Cr goes to
+    /// red, of Cb and Cr is taken from green, and of Cb goes to blue.
+    /// `height` is the picture's, to guess by: large ones are BT.709.
+    pub fn conversion(&self, deep: bool, height: u32) -> [[f32; 4]; 2] {
+        // The shares of red and of blue in brightness.
+        let (red, blue) = match self.matrix {
+            1 => (0.2126, 0.0722),
+            4 => (0.30, 0.11),
+            5 | 6 => (0.299, 0.114),
+            7 => (0.212, 0.087),
+            9 | 10 => (0.2627, 0.0593),
+            _ if self.is_hdr() => (0.2627, 0.0593),
+            _ if height >= 720 => (0.2126, 0.0722),
+            _ => (0.299, 0.114),
+        };
+        let green = 1. - red - blue;
+        let (to_red, to_blue) = (2. * (1. - red), 2. * (1. - blue));
+        // A sample reads as its code over `top`.
+        let (unit, codes, top) = match deep {
+            true => (4., 1023., 65535. / 64.),
+            false => (1., 255., 255.),
+        };
+        let (offset, bright, colour) = match self.full {
+            true => (0., top / codes, top / codes),
+            false => (
+                16. * unit / top,
+                top / (219. * unit),
+                top / (224. * unit),
+            ),
+        };
+        [
+            [offset, bright, colour, 128. * unit / top],
+            [
+                to_red,
+                to_blue * blue / green,
+                to_red * red / green,
+                to_blue,
+            ],
+        ]
+    }
 }
 
 impl From<PaintSurface> for Primitive {

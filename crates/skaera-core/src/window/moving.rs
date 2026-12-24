@@ -12,16 +12,18 @@
 //!   ([`Window::paint_floating`]).
 //! - Shapes that change where they are (a highlight fading, the focus ring, a
 //!   caret, a bar filling) are painted afresh ([`Window::paint_moving`]).
+//! - A video's frame is painted when there's another ([`Window::paint_live`]).
 //! - What [`crate::kept`] recorded of a page that slides goes on with either
 //!   that's in it.
 //!
 //! Anything else that changes draws the window as ever, which paints what
 //! moves again where it is by then.
 
+use crate::{platform::SurfaceSource, render::scene::box_round};
 use crate::render::scene::{PaintOperation, Primitive, Scene, Zoom};
 use crate::{
-    App, Bounds, BoxShadow, ContentMask, Corners, EntityId, PaintQuad, Pixels, Point, ScaledPixels,
-    Window,
+    App, Bounds, BoxShadow, ContentMask, Corners, EntityId, PaintQuad, PaintSurface, Pixels, Point,
+    ScaledPixels, Window,
 };
 use std::mem;
 use std::ops::Range;
@@ -89,6 +91,8 @@ enum What {
     },
     /// Shapes painted afresh.
     Shapes(Rc<dyn Fn(&mut Shapes) -> bool>),
+    /// Shapes painted afresh when the app says ([`Window::live_on`]).
+    Live(Rc<dyn Fn(&mut Shapes)>),
     /// What [`crate::kept`] recorded, this much further on.
     Kept(Picture, Point<ScaledPixels>),
 }
@@ -136,6 +140,17 @@ impl Picture {
 }
 
 impl Moving {
+    /// Whether it, or something in it, is painted when the app says.
+    fn is_live(&self) -> bool {
+        match &self.what {
+            What::Live(_) => true,
+            What::Shapes(_) => false,
+            What::Floats { picture, .. } | What::Kept(picture, _) => {
+                picture.moving.iter().any(Moving::is_live)
+            }
+        }
+    }
+
     /// Paints it into `scene` as it is now, inside what's drawn by `outer`
     /// (its zoom and what clips it) and `opacity`. Whether it, or anything in
     /// it, is still moving.
@@ -177,12 +192,12 @@ impl Moving {
                 };
                 picture.paint(scene, within(zoom), &mask, opacity)
             }
-            What::Shapes(paint) => {
+            What::Shapes(_) | What::Live(_) => {
                 let zoom = match self.zoom {
                     Some(zoom) => Some(within(zoom)),
                     None => outer.map(|(outer, _)| outer),
                 };
-                paint(&mut Shapes {
+                let mut shapes = Shapes {
                     scene,
                     // Zoomed as it's painted, it's mid-animation; one that's
                     // in a picture was painted at rest, as that was.
@@ -191,7 +206,15 @@ impl Moving {
                     mask,
                     opacity,
                     scale_factor: self.scale_factor,
-                })
+                };
+                match &self.what {
+                    What::Shapes(paint) => paint(&mut shapes),
+                    What::Live(paint) => {
+                        paint(&mut shapes);
+                        false
+                    }
+                    _ => unreachable!(),
+                }
             }
         }
     }
@@ -238,6 +261,27 @@ impl Shapes<'_> {
             let shadow = shadow.scaled(bounds, corner_radii, scale, snaps, opacity);
             self.insert(Primitive::Shadow(shadow), self.mask.clone());
         }
+    }
+
+    /// A decoded video frame ([`crate::VideoFrame`]), stretched to fill
+    /// `bounds`, without copying it. An HDR one is drawn as an HDR picture is.
+    pub fn paint_video(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        frame: crate::VideoFrame,
+    ) {
+        let surface = PaintSurface {
+            order: 0,
+            bounds: box_round(bounds.scale(self.scale_factor), frame.angle),
+            content_mask: self.mask.clone(),
+            source: SurfaceSource::Video(frame),
+            corner_radii: corner_radii.scale(self.scale_factor),
+            opacity: self.opacity,
+            grayscale: false,
+            opaque: true,
+        };
+        self.insert(surface.into(), self.mask.clone());
     }
 
     /// `primitive`, clipped by nothing until it's where it's drawn.
@@ -309,6 +353,23 @@ impl Window {
         self.paint_moving_thing(What::Shapes(Rc::new(paint)))
     }
 
+    /// Paints shapes that change when the app says, as a video does each time
+    /// a frame of it is due: `paint` is called again after each
+    /// [`Window::live_on`], and nothing else is drawn again. As with
+    /// [`Self::paint_moving`], it follows only what it shares with the app.
+    pub fn paint_live(&mut self, paint: impl Fn(&mut Shapes) + 'static) {
+        self.invalidator.debug_assert_paint();
+        self.paint_moving_thing(What::Live(Rc::new(paint)));
+    }
+
+    /// There's something new for what [`Self::paint_live`] painted: it's
+    /// painted again for the display's next frame.
+    pub fn live_on(&mut self) {
+        if self.rendered_frame.moving.iter().any(Moving::is_live) {
+            self.ask_to_move();
+        }
+    }
+
     /// Paints `picture`, `by` further on, and goes on with what moves in it.
     pub(crate) fn paint_kept(&mut self, picture: &Picture, by: Point<ScaledPixels>) {
         self.paint_moving_thing(What::Kept(picture.clone(), by));
@@ -328,7 +389,7 @@ impl Window {
     }
 
     fn paint_moving_thing(&mut self, what: What) -> bool {
-        let shapes = matches!(what, What::Shapes(_));
+        let shapes = matches!(what, What::Shapes(_) | What::Live(_));
         let start = self.next_frame.scene.len();
         let mut thing = Moving {
             range: start..start,
@@ -350,11 +411,11 @@ impl Window {
             thing.paint(&mut self.next_frame.scene, None, 1.)
         };
         thing.range.end = self.next_frame.scene.len();
-        if moving {
+        if moving || thing.is_live() {
             self.next_frame.moving.push(thing);
-            if !inside {
-                self.ask_to_move();
-            }
+        }
+        if moving && !inside {
+            self.ask_to_move();
         }
         moving
     }
@@ -378,16 +439,20 @@ impl Window {
         let last = mem::take(&mut self.rendered_frame.scene);
         let mut scene = Scene::default();
         let mut done = 0;
+        let mut still_moving = false;
         for mut thing in all {
             scene.replay(done..thing.range.start, &last);
             done = thing.range.end;
             let start = scene.len();
             let moving = thing.paint(&mut scene, None, 1.);
             thing.range = start..scene.len();
-            if moving {
-                self.rendered_frame.moving.push(thing);
-            } else if let What::Floats { view, .. } = thing.what {
+            still_moving |= moving;
+            if let What::Floats { view, .. } = thing.what
+                && !moving
+            {
                 cx.notify(view);
+            } else if moving || thing.is_live() {
+                self.rendered_frame.moving.push(thing);
             }
         }
         scene.replay(done..last.len(), &last);
@@ -395,7 +460,7 @@ impl Window {
         self.rendered_frame.scene = scene;
         self.rendered_frame.moved = true;
         self.needs_present.set(true);
-        if !self.rendered_frame.moving.is_empty() {
+        if still_moving {
             self.ask_to_move();
         }
     }
@@ -463,6 +528,63 @@ mod tests {
         fills
             .map(|(bounds, colour): (_, Hsla)| (bounds.size.width / window.scale_factor(), colour.a))
             .collect()
+    }
+
+    /// A square as wide as it's told, painted when the app says.
+    struct Live {
+        drawn: usize,
+        painted: Rc<Cell<usize>>,
+        wide: Rc<Cell<f32>>,
+    }
+
+    impl Render for Live {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            self.drawn += 1;
+            let (painted, wide) = (self.painted.clone(), self.wide.clone());
+            div().size_full().bg(rgb(0x111111)).child(canvas(
+                |_, _, _| {},
+                move |_, _, window, _| {
+                    window.paint_live(move |shapes| {
+                        painted.set(painted.get() + 1);
+                        let square = crate::Bounds {
+                            origin: point(px(0.), px(0.)),
+                            size: size(px(wide.get()), px(wide.get())),
+                        };
+                        shapes.paint_quad(fill(square, rgb(0xff0000)));
+                    });
+                },
+            ))
+        }
+    }
+
+    /// It's painted for each thing new, and for no other frame.
+    #[skaera::test]
+    fn what_is_live_is_painted_only_when_the_app_says(cx: &mut TestAppContext) {
+        let (painted, wide) = (Rc::<Cell<usize>>::default(), Rc::new(Cell::new(20.)));
+        let page = Live {
+            drawn: 0,
+            painted: painted.clone(),
+            wide: wide.clone(),
+        };
+        let (page, cx) = cx.add_window_view(|_, _| page);
+        cx.run_until_parked();
+        let drawn = page.update(cx, |page, _| page.drawn);
+        let before = painted.get();
+        cx.update(|window, cx| window.run_next_frame(cx));
+        assert_eq!(painted.get(), before, "nothing's new");
+        for by in 1..=3 {
+            wide.set(20. + by as f32);
+            // Said twice before the display's next frame, it's painted once.
+            cx.update(|window, _| {
+                window.live_on();
+                window.live_on();
+            });
+            cx.update(|window, cx| window.run_next_frame(cx));
+            assert_eq!(painted.get(), before + by);
+            let seen = cx.update(|window, _| seen(window));
+            assert_eq!(seen, [(ScaledPixels(wide.get()), 1.)]);
+        }
+        assert_eq!(page.update(cx, |page, _| page.drawn), drawn);
     }
 
     #[skaera::test]

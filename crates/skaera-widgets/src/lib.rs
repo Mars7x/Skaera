@@ -118,7 +118,7 @@ pub use calendar::{
 pub use collections::{
     CardPart, Column, ColumnView, ColumnViewHeader, DragCard, DragIcon, DropTarget, DropZone,
     GridLayout, GridView,
-    Item, LazyLayout, LazyRows, ListView, ScrollBar, Scrolled, ScrolledWindow, Selection,
+    Item, LazyLayout, LazyRows, ListView, PictureCard, ScrollBar, Scrolled, ScrolledWindow, Selection,
     SelectionChange, SelectionMode, SortOrder, Windowing, drop_highlight,
 };
 pub use desktop::Desktop;

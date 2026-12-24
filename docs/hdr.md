@@ -104,8 +104,8 @@ interface colour comes out as it does in SDR.
   highlights are cut off.
 - Only the first frame of an animated HDR PNG is decoded.
 - Wide-colour SDR pictures, such as Display P3, show only sRGB's colours.
-- Frames from other programs (`paint_dma_buf`) are drawn as 8-bit sRGB, so HDR
-  video isn't supported.
+- Frames from other programs (`paint_dma_buf`) are drawn as 8-bit sRGB. A video
+  decoder's own (`Shapes::paint_video`) are shown in HDR, PQ or HLG.
 
 ## Workarounds
 
