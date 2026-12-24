@@ -136,6 +136,7 @@ pub struct ImageStyle {
     grayscale: bool,
     object_fit: ObjectFit,
     loading: Option<Box<dyn Fn() -> AnyElement>>,
+    loading_after: Duration,
     fallback: Option<Box<dyn Fn() -> AnyElement>>,
     fade_in: Option<crate::Animation>,
     fade_after: Duration,
@@ -148,6 +149,7 @@ impl Default for ImageStyle {
             grayscale: false,
             object_fit: ObjectFit::Contain,
             loading: None,
+            loading_after: LOADING_DELAY,
             fallback: None,
             fade_in: None,
             fade_after: LOADING_DELAY,
@@ -182,6 +184,15 @@ pub trait StyledImage: Sized {
     /// Set the object fit for the image.
     fn with_loading(mut self, loading: impl Fn() -> AnyElement + 'static) -> Self {
         self.image_style().loading = Some(Box::new(loading));
+        self
+    }
+
+    /// How long the picture has to take to load for what
+    /// [`Self::with_loading`] gives to show: [`LOADING_DELAY`] unless said.
+    /// With none at all it shows till there's a picture to draw, for one
+    /// that takes the place of a symbol, say, with nothing between them.
+    fn loading_after(mut self, wait: Duration) -> Self {
+        self.image_style().loading_after = wait;
         self
     }
 
@@ -363,7 +374,7 @@ impl DerefMut for Stateful<Img> {
 struct ImgState {
     frame_index: usize,
     last_frame_time: Option<Instant>,
-    started_loading: Option<(Instant, Task<()>)>,
+    started_loading: Option<(Instant, Option<Task<()>>)>,
     /// When it arrived after loading, while it fades in.
     revealed_at: Option<Instant>,
     /// An animation's next frame: when it's due, and the timer that redraws
@@ -582,26 +593,29 @@ impl Element for Img {
                             }
                         }
                         None => {
+                            let wait = self.style.loading_after;
+                            let mut waited = wait.is_zero();
                             if let Some(state) = &mut state {
                                 if let Some((started_loading, _)) = state.started_loading {
-                                    if started_loading.elapsed() > LOADING_DELAY
-                                        && let Some(loading) = self.style.loading.as_ref()
-                                    {
-                                        let mut element = loading();
-                                        replacement_id = Some(element.request_layout(window, cx));
-                                        layout_state.replacement = Some(element);
-                                    }
+                                    waited |= started_loading.elapsed() > wait;
                                 } else {
                                     let current_view = window.current_view();
-                                    let task = window.spawn(cx, async move |cx| {
-                                        cx.background_executor().timer(LOADING_DELAY).await;
-                                        cx.update(move |_, cx| {
-                                            cx.notify(current_view);
+                                    let task = (!waited).then(|| {
+                                        window.spawn(cx, async move |cx| {
+                                            cx.background_executor().timer(wait).await;
+                                            cx.update(move |_, cx| {
+                                                cx.notify(current_view);
+                                            })
+                                            .ok();
                                         })
-                                        .ok();
                                     });
                                     state.started_loading = Some((Instant::now(), task));
                                 }
+                            }
+                            if waited && let Some(loading) = self.style.loading.as_ref() {
+                                let mut element = loading();
+                                replacement_id = Some(element.request_layout(window, cx));
+                                layout_state.replacement = Some(element);
                             }
                         }
                     }
@@ -898,8 +912,8 @@ impl From<image::ImageError> for ImageCacheError {
 #[cfg(test)]
 mod tests {
     use crate::{
-        self as skaera, Context, InteractiveElement, IntoElement, ParentElement, Render,
-        RenderImage, Styled, TestAppContext, Window, div, img, px,
+        self as skaera, App, Context, InteractiveElement, IntoElement, ParentElement, Render,
+        RenderImage, Styled, StyledImage, TestAppContext, Window, div, img, px, rgb,
     };
     use image::{Delay, Frame, RgbaImage};
     use std::{cell::Cell, rc::Rc, sync::Arc, time::Duration};
@@ -960,6 +974,28 @@ mod tests {
         assert!(super::fades_in(Duration::from_millis(600), usual));
         // One of a page of pictures: it fades in however soon it comes.
         assert!(super::fades_in(Duration::from_millis(5), Duration::ZERO));
+    }
+
+    #[skaera::test]
+    fn what_shows_while_loading_can_show_at_once(cx: &mut TestAppContext) {
+        struct Slow(Option<Duration>);
+        impl Render for Slow {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let never = |_: &mut Window, _: &mut App| None;
+                let symbol = || div().size_full().bg(rgb(0x00ff00)).into_any_element();
+                let slow = img(never).size(px(50.)).with_loading(symbol);
+                match self.0 {
+                    Some(wait) => slow.loading_after(wait),
+                    None => slow,
+                }
+            }
+        }
+        let mut shown = |wait| {
+            let (_, cx) = cx.add_window_view(|_, _| Slow(wait));
+            cx.update(|window, _| window.rendered_frame.scene.quads.len())
+        };
+        assert_eq!(shown(None), 0);
+        assert_eq!(shown(Some(Duration::ZERO)), 1);
     }
 
     #[skaera::test]
