@@ -19,9 +19,9 @@ pub(crate) struct Scrolling {
 
 impl Scrolling {
     /// Where to draw its content now, on whole device pixels, its glide or
-    /// its spring taken on to this frame: and whether they go on with the
-    /// next. `to_end` puts it at its foot.
-    pub fn place(&self, to_end: bool, scale: f32, cx: &App) -> (Point<Pixels>, bool) {
+    /// its spring taken on to this frame, how much of that is past its end,
+    /// and whether they go on with the next. `to_end` puts it at its foot.
+    pub fn place(&self, to_end: bool, scale: f32, cx: &App) -> (Point<Pixels>, Point<Pixels>, bool) {
         let animates = cx.animations_enabled();
         let mut more = false;
         let mut offset = self.offset.borrow_mut();
@@ -80,6 +80,7 @@ impl Scrolling {
         }
         // The content is drawn on whole device pixels; the offset
         // kept stays exact (`super::wheel_motion::on_device_pixels`).
-        (on_device_pixels(*offset, scale, self.max) + stretch, more)
+        let at = on_device_pixels(*offset, scale, self.max) + stretch;
+        (at, stretch, more)
     }
 }

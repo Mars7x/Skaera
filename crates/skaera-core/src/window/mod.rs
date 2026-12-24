@@ -3055,7 +3055,6 @@ impl Window {
 
         // Layout all root elements.
         let mut root_element = self.root.as_ref().unwrap().clone().into_any();
-        root_element.layout_as_root(root_size.into(), self, cx);
         root_element.prepaint_as_root(Point::default(), root_size.into(), self, cx);
 
         let mut sorted_deferred_draws =

@@ -301,7 +301,7 @@ impl Window {
 
     fn slide_one(&mut self, ix: usize, slide: &mut Slide, things: &mut [Moving], cx: &App) -> bool {
         let scale = self.scale_factor;
-        let (to, more) = slide.scrolling.place(false, scale, cx);
+        let (to, _, more) = slide.scrolling.place(false, scale, cx);
         let offset = *slide.scrolling.offset.borrow();
         let handle = slide.scrolling.handle.as_ref();
         let drawing = self.drawn_as;
@@ -544,6 +544,40 @@ mod tests {
         crate::clock::freeze_clock(None);
         assert!(at < px(-20.), "{at:?}");
         assert!(drawn <= 1, "drawn {drawn} times");
+    }
+
+    /// A list nobody follows with a handle, drawn past its foot.
+    #[skaera::test]
+    fn a_list_with_no_handle_is_pulled_past_its_foot(cx: &mut TestAppContext) {
+        struct List;
+        impl Render for List {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let row = |at: usize| div().h(px(20.)).w_full().bg(rgb(at as u32 + 1));
+                let rows = move |range: std::ops::Range<usize>, _: &mut Window, _: &mut App| {
+                    range.map(row).collect()
+                };
+                div()
+                    .size(px(100.))
+                    .child(crate::uniform_list("rows", 10, rows).size_full())
+            }
+        }
+        cx.disable_accessibility();
+        crate::clock::freeze_clock(Some(crate::clock::now()));
+        let (_, cx) = cx.add_window_view(|_, _| List);
+        let foot = |cx: &mut VisualTestContext| {
+            cx.update(|window, _| {
+                let quads = window.rendered_frame.scene.quads.iter();
+                let ends = quads.map(|quad| quad.bounds.bottom().0 / window.scale_factor());
+                ends.fold(0., f32::max)
+            })
+        };
+        // To its foot, 100 down, then further.
+        wheel(cx, -100.);
+        assert_eq!(foot(cx), 100.);
+        wheel(cx, -40.);
+        let pulled = foot(cx);
+        crate::clock::freeze_clock(None);
+        assert!(pulled < 99., "{pulled}");
     }
 
     #[skaera::test]
