@@ -1415,7 +1415,8 @@ struct SurfaceParams {
     content_mask: ContentMask,
     corner_radii: Corners,
     opacity: f32,
-    straight_alpha: u32,
+    // 0 premultiplied, 1 straight, 2 none: the fourth channel means nothing.
+    alpha: u32,
     grayscale: u32,
     hdr_peak: f32,
 }
@@ -1489,7 +1490,7 @@ fn surface_color(input: SurfaceVarying, sample: vec4<f32>) -> vec4<f32> {
     if (any(input.clip_distances < vec4<f32>(0.0))) {
         return vec4<f32>(0.0);
     }
-    if (surface_locals.straight_alpha != 0u) {
+    if (surface_locals.alpha == 1u) {
         var color = sample;
         if (surface_locals.grayscale != 0u) {
             color = vec4<f32>(vec3<f32>(dot(color.rgb, GRAYSCALE_FACTORS)), color.a);
@@ -1513,7 +1514,11 @@ fn surface_color(input: SurfaceVarying, sample: vec4<f32>) -> vec4<f32> {
         return blend_color(color, coverage);
     }
     // Premultiplied, so coverage scales every channel.
-    let clipped = sample * content_mask_coverage(input.position.xy, surface_locals.content_mask);
+    var color = sample;
+    if (surface_locals.alpha == 2u) {
+        color.a = 1.0;
+    }
+    let clipped = color * content_mask_coverage(input.position.xy, surface_locals.content_mask);
     if (globals.premultiplied_alpha != 0u) {
         return clipped;
     }

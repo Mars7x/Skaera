@@ -236,6 +236,37 @@ Enter or Space shows the one the keyboard is on.
 Screen readers: a list of tabs, each with its place, its count and whether it is
 shown.
 
+### TabBar
+
+A strip of tabs that come and go, each a folder or document kept open.
+
+```rust
+TabBar::new("folder-tabs", &self.tab_bar, width)
+    .tab(Tab::new("tab-1", "Documents").icon("folder"))
+    .tab(Tab::new("tab-2", "Pictures").icon("folder"))
+    .active(0)
+    .on_activate(show_tab)
+    .on_close(close_tab)
+    .on_move(move_tab)
+    .on_new(new_tab)
+    .on_list(list_tabs)
+    .build(&style)
+```
+
+- The view keeps a `TabBarState`, and gives the strip its width.
+- A tab's name stays its own as it moves.
+- The tabs share the width down to `TabBar::least`. Past that their icons go, the strip
+  scrolls, and a button counts them. `on_list` opens a menu of them all from it.
+- `on_adopt` takes a tab dragged from another strip. Anything else can take one with
+  `on_drop::<DraggedTab>`.
+- Show it only with more than one tab.
+
+Keys: Left and Right move along the tabs, Home and End to the first and last. Enter or
+Space shows the one the keyboard is on, and Delete closes it.
+
+Screen readers: a list of tabs, each with its place and whether it is shown, and a
+button that closes it.
+
 ### Sidebar
 
 Places to go, in sections under headings.
@@ -661,6 +692,8 @@ Menu::new()
 - An item is plain, a `check` or a `radio`. It can be `disabled`, `destructive`
   (red) or the `default` (bold).
 - `detail` adds a few words beside the label, and `subtitle` a second line.
+- `picture` puts a small square picture where the icon goes, such as an account's
+  face. The tick or dot of a choice that's on takes its place, as it does an icon's.
 - `shortcut` only shows the keys. The app's key bindings make them work.
 - `submenu` opens another menu in the same place, with a Back row at its top.
 - `on_activate` runs once the menu has closed.
@@ -925,6 +958,7 @@ ScrolledWindow::new("area", &self.scroll, &self.bar)
   as a page of text.
 - `ScrollHandle::glide_by` and `glide_to` scroll smoothly from code.
   `collections::reveal` brings something into view.
+- `ScrollHandle::stretch` is how far past its end the content is bouncing.
 
 Keys: with `keyboard`, the arrows, Page Up, Page Down, Space, Home and End
 scroll.
@@ -1190,6 +1224,7 @@ Live frames from another program, such as a video decoder, drawn without copying
 them.
 
 - `frame` is the newest frame.
+- `opaque` is for frames with no alpha, such as a game's.
 - `Fit::Fit` shows all of it, and `Fit::Fill` covers the view and crops.
 - `rounded` sets its corners, and `backdrop` the colour round it.
 
@@ -1217,7 +1252,8 @@ Each window keeps one `focus::Ring`, which shows where the keyboard is.
 | Way | For |
 | --- | --- |
 | `.focus_ring(&ring)` | Widgets that have this option |
-| `ring.control(element, id, radius, cx)` | A button or row that `build` returned |
+| `ring.control(element, id, radius, cx)` | A button that `build` returned |
+| `ring.card_row(row, id, cx)` | A row on a card, such as a `SwitchRow` or `ComboRow` |
 | `build_with` | Widgets with several parts, such as `ToggleGroup` and `Sidebar` |
 | `ring.follow_focus(true)` | A window whose controls don't take the ring themselves |
 

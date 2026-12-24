@@ -31,10 +31,9 @@
 //! reaches an end runs into the same spring at the speed it had. The offset
 //! itself never leaves its range: the pull is kept beside it and only moves
 //! where the content is drawn, so nothing that reads the offset (a scroll
-//! bar, a header's shadow) has to know of it. What has nothing to scroll down
-//! to bounces too, when nothing else under the fingers moves
-//! ([`WheelMotion::pull_down`]), but for a menu (`still_when_whole`). A wheel's
-//! notches never pull: they have no fingers to lift.
+//! bar, a header's shadow) has to know of it. What fits
+//! its container stays still. A wheel's notches never pull: they have no
+//! fingers to lift.
 //!
 //! Whatever moves it, the offset the content is drawn at is on whole device
 //! pixels ([`on_device_pixels`]); the offset kept is exact. A glide passes
@@ -268,19 +267,6 @@ impl WheelMotion {
             (self.pull.x.speed, self.pull.y.speed) = (0., 0.);
         }
         point(px(x), px(y))
-    }
-
-    /// Whether a pull by `delta` down is for [`WheelMotion::pull_down`]: it
-    /// has nowhere to scroll, and isn't being brought back.
-    pub(crate) fn only_pulls(&self, delta: Pixels) -> bool {
-        self.max.height <= px(0.) && self.pull.y.by * f32::from(delta) >= 0.
-    }
-
-    /// Pulls it down by `delta`, or up, where there's nowhere to scroll.
-    pub(crate) fn pull_down(&mut self, delta: Pixels, now: Instant) {
-        self.pull.y.by += f32::from(delta);
-        self.pull.y.speed = 0.;
-        (self.held, self.sprung) = (Some(now), None);
     }
 
     /// Whether it's drawn past an end, or on its way back.

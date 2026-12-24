@@ -35,6 +35,10 @@ pub const PAGE: f32 = 0.5;
 pub const ENTER: f32 = 0.2;
 /// How long a dialog takes to go: quicker than it came.
 pub const EXIT: f32 = 0.14;
+/// How long the keyboard's focus takes to light something: as long as the
+/// focus ring takes to open round it, on the same curve, so the two come as
+/// one.
+pub const FOCUS_IN: f32 = 0.15;
 /// How long hover takes to light something that eases its hover.
 pub const HOVER_IN: f32 = 0.04;
 /// How long such hover takes to fade back.
@@ -459,7 +463,9 @@ pub fn mix(from: Hsla, to: Hsla, t: f32) -> Hsla {
     let (a, b) = (from.to_rgb(), to.to_rgb());
     let alpha = a.a + (b.a - a.a) * t;
     if alpha <= 0. {
-        return to;
+        // Not `to` as it is: a fade from nothing began with a frame of all of
+        // it, a flash.
+        return Hsla { a: 0., ..to };
     }
     let (wa, wb) = (a.a * (1. - t), b.a * t);
     let channel = |x: f32, y: f32| (x * wa + y * wb) / alpha;
@@ -1238,6 +1244,23 @@ impl Element for Reveal {
 
 #[cfg(test)]
 mod tests {
+    /// The first frame of a fade from nothing is nothing, not all of it.
+    #[test]
+    fn a_fade_from_nothing_begins_with_nothing() {
+        skaera::clock::freeze_clock(Some(Instant::now()));
+        let grey = skaera::hsla(0., 0., 0.2, 1.);
+        let mut fade = ColourFade::new(skaera::white().opacity(0.));
+        fade.retarget_over(grey, QUICK);
+        let mut shown = Vec::new();
+        for _ in 0..16 {
+            shown.push(fade.sample().0.a);
+            advance(Duration::from_millis(11));
+        }
+        assert_eq!(shown[0], 0.);
+        assert!(shown.is_sorted(), "only ever brighter: {shown:?}");
+        assert_eq!(fade.sample().0, grey);
+        skaera::clock::freeze_clock(None);
+    }
 
     #[test]
     fn things_snap_in_a_little_past_their_place_and_settle() {

@@ -13,6 +13,8 @@
 //! - `feedback`: feedback and identity: a banner,
 //!   tooltips on icon buttons, avatars with status dots, badges and tags,
 //!   progress rows in each state, and a status page.
+//! - `game`: what a game's window asks for: the pointer held, the screen kept on,
+//!   files of one type, and faces in a menu.
 //! - `hdr`: HDR: the interface at SDR reference white, a PQ gradient and an
 //!   HDR JPEG XL, to look at on an HDR display (`docs/hdr.md`).
 //! - `header_bar`: a window with the widgets' frame and header bar.

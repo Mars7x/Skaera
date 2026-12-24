@@ -420,7 +420,6 @@ impl PreferencesPage {
             .debug_selector(move || id.to_string())
             .size_full()
             .overflow_y_scroll()
-            .still_when_whole()
             .when_some(self.scroll, |page, handle| page.track_scroll(&handle))
             .flex()
             .flex_col()

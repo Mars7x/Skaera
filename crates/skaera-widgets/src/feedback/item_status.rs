@@ -14,7 +14,9 @@
 //! It grows out of the page's corner on the spring that opens dialogs, and
 //! shrinks back into it. From one item to the next it stays, gliding to the
 //! new name's length as the words change over; where the next is on its side
-//! of the page, it grows again from the other.
+//! of the page, it grows again from the other. All of that goes on by itself,
+//! drawing nothing else of the window again: it changes with every arrow key,
+//! while the focus ring and the page have motion of their own.
 //!
 //! It keeps a tooltip's time: it shows once an item has been chosen for
 //! [`super::tooltip::DELAY`], follows from one to the next while it's up, and
@@ -27,8 +29,8 @@ use crate::style::text;
 use crate::style::Style;
 use skaera::prelude::*;
 use skaera::{
-    App, Bounds, Context, Div, FontWeight, Pixels, SharedString, Task, Window, canvas, deferred,
-    div, point, px, relative,
+    App, BorderStyle, Bounds, Context, Corners, Div, Float, FontWeight, Pixels, SharedString, Task,
+    Window, canvas, deferred, div, point, px, quad, relative, transparent_black,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -264,7 +266,7 @@ impl RenderOnce for ItemStatus {
         let style = cx.global::<Style>().clone();
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| State::new());
         let wanted = self.about.map(|name| (name, self.detail));
-        let (track, moving) = state.update(cx, |state, cx| {
+        let track = state.update(cx, |state, cx| {
             match self.away {
                 true => state.go(cx),
                 false => state.tell(wanted, self.coming, cx),
@@ -281,19 +283,15 @@ impl RenderOnce for ItemStatus {
                     state.move_to(place, cx);
                 }
             }
-            let changing = state.length.sample().1 || state.coming() < 1.;
-            (state.track, state.track.sample().0 > 0. && changing)
+            state.track
         });
         let t = track.sample().0;
-        if moving {
-            motion::next_frame(window);
-        }
         let state = state.read(cx);
         let (shown, place, page) = (state.shown, state.place, state.page.clone());
         let selector = self.id;
         let pill = (shown || t > 0.).then(|| {
             let pill = state
-                .pill(&style, window)
+                .pill(&style)
                 .debug_selector(move || selector.to_string());
             let phase = Phase::new(t, !shown).along(track);
             let corner = match place {
@@ -333,15 +331,21 @@ impl RenderOnce for ItemStatus {
 
 impl State {
     /// The pill: its words, or while they change over or it's on its way to
-    /// their length, both, each laid out at its own.
-    fn pill(&self, style: &Style, window: &Window) -> Div {
+    /// their length, both, each laid out at its own length. It's laid out as
+    /// long as it will be, and drawn as long as it is by then.
+    fn pill(&self, style: &Style) -> Div {
         let pill = tooltip::card(style);
-        let ((length, gliding), change) = (self.length.sample(), self.coming());
-        if !gliding && change >= 1. {
+        let change = Change {
+            length: self.length,
+            came: self.came,
+            start: self.place == Place::Start,
+            whole: Rc::default(),
+        };
+        if !change.moving() {
             return pill.gap(px(GAP)).children(words(&self.says));
         }
         // From the pill's still side, so the words don't slide as it glides.
-        let set = |said: &Words, length: f32, opacity: f32| {
+        let set = |said: &Words, length: f32, opacity: fn(f32) -> f32| {
             let set = div()
                 .absolute()
                 .top_0()
@@ -350,29 +354,28 @@ impl State {
                 .flex()
                 .items_center()
                 .gap(px(GAP))
-                .opacity(opacity)
                 .children(words(said));
-            match self.place {
+            let set = match self.place {
                 Place::Start => set.left(px(tooltip::PAD)),
                 Place::End | Place::Above(_) => set.right(px(tooltip::PAD)),
-            }
+            };
+            let change = change.clone();
+            motion::layer(set).carried(Rc::new(move || Float {
+                opacity: opacity(change.coming()),
+                clip: Some(change.bounds().dilate(px(-EDGE))),
+                moving: change.moving(),
+                ..Float::REST
+            }))
         };
-        let before = self.before.as_ref().filter(|_| change < GONE_BY);
-        let before = before.map(|(said, length)| set(said, *length, 1. - motion::ease_in_out(change / GONE_BY)));
-        pill.w(crate::pixels::whole(px(length), window)).child(
-            div()
-                .absolute()
-                .inset_0()
-                .overflow_hidden()
-                .children(before)
-                .child(set(&self.says, self.length.to(), arrival(change))),
-        )
-    }
-
-    /// How far through coming the words are, 0 to 1, in time.
-    fn coming(&self) -> f32 {
-        self.came
-            .map_or(1., |came| (motion::elapsed(came).as_secs_f32() / CHANGE).min(1.))
+        let before = self.before.as_ref().filter(|_| change.coming() < GONE_BY);
+        let before = before.map(|(said, length)| set(said, *length, departure));
+        pill.w(px(self.length.to()))
+            .bg(transparent_black())
+            .border_color(transparent_black())
+            .shadow(Vec::new())
+            .child(change.clone().card(style))
+            .children(before)
+            .child(set(&self.says, self.length.to(), arrival))
     }
 
     /// `length`, or the page's if that's shorter.
@@ -382,6 +385,75 @@ impl State {
     }
 }
 
+/// The pill on its way from one item's words to the next's.
+#[derive(Clone)]
+struct Change {
+    length: Fade,
+    came: Option<Instant>,
+    /// Its start stays put, not its end.
+    start: bool,
+    /// Where it will be, once laid out.
+    whole: Rc<Cell<Bounds<Pixels>>>,
+}
+
+impl Change {
+    /// How far through coming the words are, 0 to 1, in time.
+    fn coming(&self) -> f32 {
+        self.came
+            .map_or(1., |came| (motion::elapsed(came).as_secs_f32() / CHANGE).min(1.))
+    }
+
+    fn moving(&self) -> bool {
+        self.length.sample().1 || self.coming() < 1.
+    }
+
+    /// Where the pill is now.
+    fn bounds(&self) -> Bounds<Pixels> {
+        let mut bounds = self.whole.get();
+        let length = px(self.length.sample().0);
+        if !self.start {
+            bounds.origin.x = bounds.right() - length;
+        }
+        bounds.size.width = length;
+        bounds
+    }
+
+    /// What the words are on: [`tooltip::card`]'s, as long as it is by now.
+    fn card(self, style: &Style) -> impl IntoElement + use<> {
+        let (fill, edge) = (style.surface, style.edge);
+        let shadows = crate::menu::shadows(style);
+        let laid_out = self.whole.clone();
+        canvas(
+            // Inside the pill's edge.
+            move |bounds, _, _| laid_out.set(bounds.dilate(px(EDGE))),
+            move |_, _, window, _| {
+                let scale = window.scale_factor();
+                motion::paint_moving(window, move |shapes| {
+                    let mut bounds = self.bounds();
+                    let right = bounds.right();
+                    bounds.size.width = crate::pixels::whole_at(bounds.size.width, scale);
+                    if !self.start {
+                        bounds.origin.x = right - bounds.size.width;
+                    }
+                    let corners = Corners::all(px(tooltip::HEIGHT / 2.));
+                    shapes.paint_shadows(bounds, corners, &shadows);
+                    let edges = px(EDGE);
+                    shapes.paint_quad(quad(bounds, corners, fill, edges, edge, BorderStyle::Solid));
+                    self.moving()
+                });
+            },
+        )
+        .absolute()
+        .inset_0()
+    }
+}
+
+/// How much of itself the name before shows, `change` of the way through the
+/// next one's coming.
+fn departure(change: f32) -> f32 {
+    1. - motion::ease_in_out((change / GONE_BY).min(1.))
+}
+
 /// How much of itself a name shows, `change` of the way through coming.
 fn arrival(change: f32) -> f32 {
     motion::ease_in_out((change - COMES_FROM) / (1. - COMES_FROM))
@@ -389,7 +461,9 @@ fn arrival(change: f32) -> f32 {
 
 /// What the pill is longer than its words by: the room round them and its
 /// edge.
-const AROUND: f32 = 2. * (tooltip::PAD + 1.);
+const AROUND: f32 = 2. * (tooltip::PAD + EDGE);
+/// How thick its edge is.
+const EDGE: f32 = 1.;
 
 /// How long the pill is with these words whole.
 fn length((name, detail): &Words, style: &Style, window: &Window) -> f32 {

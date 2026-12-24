@@ -831,6 +831,33 @@ fn a_scale_is_set_by_a_press_a_drag_and_the_keys(cx: &mut TestAppContext) {
     view.read_with(window, |form, _| assert_eq!(form.volume, 0.25));
 }
 
+/// An arrow at a scale's or a number's end changes nothing, and the focus
+/// ring is told, to move a little that way.
+#[skaera::test]
+fn an_arrow_at_a_values_end_says_so(cx: &mut TestAppContext) {
+    let (view, window) = form(cx, 600., false);
+    let press = |window: &mut VisualTestContext, keys: &str| {
+        window.update(|window, _| window.take_focus_stopped());
+        window.simulate_keystrokes(keys);
+        window.update(|window, _| window.take_focus_stopped())
+    };
+    let track = window.debug_bounds("volume").unwrap();
+    let start = point(track.left(), track.top() + px(scale::HEIGHT / 2.));
+    window.simulate_click(start, Modifiers::default());
+    window.simulate_keystrokes("home");
+    assert_eq!(press(window, "right"), None, "it moved");
+    window.simulate_keystrokes("end");
+    assert_eq!(press(window, "right"), Some(skaera::FocusDirection::Right));
+    view.read_with(window, |form, _| assert_eq!(form.volume, 1.));
+    let spin = window.debug_bounds("downloads-spin").unwrap();
+    window.simulate_click(spin.center(), Modifiers::default());
+    window.simulate_keystrokes("end");
+    assert_eq!(press(window, "down"), None, "it moved");
+    window.simulate_keystrokes("end");
+    assert_eq!(press(window, "up"), Some(skaera::FocusDirection::Up));
+    view.read_with(window, |form, _| assert_eq!(form.downloads, 8.));
+}
+
 #[skaera::test]
 fn only_a_link_shows_the_hand(cx: &mut TestAppContext) {
     let (_, window) = form(cx, 600., false);

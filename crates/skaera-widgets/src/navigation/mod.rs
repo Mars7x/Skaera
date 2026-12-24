@@ -1,7 +1,7 @@
 //! Structure and navigation, the widgets for laying out a window and moving
 //! about it: [`ToolbarView`], the split views ([`NavigationSplitView`],
 //! [`OverlaySplitView`]), [`NavigationView`], the view switchers
-//! ([`ViewSwitcher`], [`ViewSwitcherBar`], [`InlineViewSwitcher`]), [`Pager`],
+//! ([`ViewSwitcher`], [`ViewSwitcherBar`], [`InlineViewSwitcher`]), [`TabBar`], [`Pager`],
 //! [`Sidebar`], [`Clamp`], [`PathBar`] and [`ActionBar`], with [`breakpoints`]
 //! for the widths a window changes its layout at.
 //!
@@ -18,6 +18,7 @@ pub mod path_bar;
 pub mod sidebar;
 pub mod split_view;
 pub mod swipe;
+pub mod tab_bar;
 pub mod toolbar_view;
 pub mod view_switcher;
 
@@ -36,6 +37,7 @@ pub use path_bar::{PathBar, PathSegment};
 pub use sidebar::{Sidebar, SidebarItem, SidebarSection};
 pub use split_view::{NavigationSplitView, OverlaySplitView, SidebarPosition};
 pub use swipe::SwipeState;
+pub use tab_bar::{DraggedTab, Tab, TabBar, TabBarState, TabPart};
 pub use toolbar_view::{EdgeShadow, ToolbarView};
 pub use view_switcher::{InlineViewSwitcher, ViewSwitcher, ViewSwitcherBar, ViewSwitcherItem};
 

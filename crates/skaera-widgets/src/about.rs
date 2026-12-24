@@ -1174,7 +1174,6 @@ impl AboutDialog {
             let main = self.main(height - 2. * space::L, style, &go, &mut wrap, cx);
             let area = div()
                 .id(SharedString::from(format!("{id}-home-scroll")))
-                .still_when_whole()
                 .size_full()
                 .px(px(space::L))
                 .py(px(space::L))
@@ -1198,7 +1197,6 @@ impl AboutDialog {
             let content = self.page(page, style, &mut wrap, cx);
             let area = div()
                 .id(SharedString::from(format!("{id}-page-scroll")))
-                .still_when_whole()
                 .size_full()
                 .px(px(space::L))
                 .pb(px(space::L))

@@ -414,8 +414,9 @@ impl Calendar {
 
     /// How tall a week is.
     fn row_height(&self) -> f32 {
-        // The dots are under the days.
-        self.day_size + if self.has_events.is_some() { 10. } else { 4. }
+        // The dots are under the days. Without them, the focus ring round one
+        // day still stands clear of the days over and under it.
+        self.day_size + if self.has_events.is_some() { 10. } else { crate::focus::REACH + 1.5 }
     }
 
     fn day(&self, date: Date, column: usize, keyboard: bool, style: &Style) -> Stateful<Div> {
@@ -579,5 +580,17 @@ impl RenderOnce for Calendar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let style = cx.global::<Style>().clone();
         self.build(&style, window, cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_ring_round_a_day_is_clear_of_the_days_over_and_under_it() {
+        let calendar = Calendar::new("calendar", Date::constant(2026, 12, 12));
+        let apart = calendar.row_height() - calendar.day_size;
+        assert!(apart > crate::focus::REACH + 1., "{apart}");
     }
 }

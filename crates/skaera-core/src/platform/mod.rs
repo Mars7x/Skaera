@@ -133,6 +133,7 @@ pub trait Platform: 'static {
     fn prompt_for_paths(
         &self,
         options: PathPromptOptions,
+        types: Vec<FileType>,
     ) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>>;
     /// Asks the user where to save a file.
     fn prompt_for_new_path(
@@ -495,6 +496,20 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn on_active_status_change(&self, callback: Box<dyn FnMut(bool)>);
     /// Called when the pointer enters or leaves it.
     fn on_hover_status_change(&self, callback: Box<dyn FnMut(bool)>);
+    /// Called as the pointer it holds is held, moves, and is let go by the
+    /// desktop.
+    fn on_pointer_lock(&self, _callback: Box<dyn FnMut(PointerLockEvent)>) {}
+    /// Asks for the pointer to be held where it is; whether it can be.
+    fn lock_pointer(&self) -> bool {
+        false
+    }
+    /// Lets the pointer go, at `to` in the window or where it was held.
+    fn unlock_pointer(&self, _to: Option<Point<Pixels>>) {}
+    /// Keeps the screen from blanking while the window shows, or stops;
+    /// whether it can.
+    fn keep_screen_on(&self, _on: bool) -> bool {
+        false
+    }
     /// Called with its new content size and scale factor.
     fn on_resize(&self, callback: Box<dyn FnMut(Size<Pixels>, f32)>);
     /// Called when it moves.
@@ -1365,6 +1380,75 @@ pub struct PathPromptOptions {
     pub multiple: bool,
     /// The prompt to show to a user when selecting a path
     pub prompt: Option<SharedString>,
+}
+
+/// A kind of file a file dialog offers to show alone: `.jar` for mods, say.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileType {
+    /// What the dialog calls it: "Mods".
+    pub name: SharedString,
+    /// The extensions it takes, without their dots; none takes every file.
+    pub extensions: Vec<SharedString>,
+}
+
+impl FileType {
+    /// Files called `name` in the dialog, ending in one of `extensions`
+    /// (`["zip"]`), in capitals or not.
+    pub fn new<E: Into<SharedString>>(
+        name: impl Into<SharedString>,
+        extensions: impl IntoIterator<Item = E>,
+    ) -> Self {
+        FileType {
+            name: name.into(),
+            extensions: extensions.into_iter().map(Into::into).collect(),
+        }
+    }
+
+    /// Every file, for a last choice after the others: "All files".
+    pub fn any(name: impl Into<SharedString>) -> Self {
+        FileType {
+            name: name.into(),
+            extensions: Vec::new(),
+        }
+    }
+
+    /// The glob patterns it matches. Dialogs match them by case, so a
+    /// letter is given both ways: `*.[jJ][aA][rR]`.
+    pub fn patterns(&self) -> Vec<String> {
+        if self.extensions.is_empty() {
+            return vec!["*".into()];
+        }
+        let either = |c: char| match c.is_ascii_alphabetic() {
+            true => format!("[{}{}]", c.to_ascii_lowercase(), c.to_ascii_uppercase()),
+            false => c.to_string(),
+        };
+        self.extensions
+            .iter()
+            .map(|extension| {
+                let extension = extension.trim_start_matches('.');
+                format!("*.{}", extension.chars().map(either).collect::<String>())
+            })
+            .collect()
+    }
+}
+
+/// What the window hears of the pointer it asked to hold
+/// ([`crate::Window::lock_pointer`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PointerLockEvent {
+    /// It's held, and hidden.
+    Locked,
+    /// It moved, while it's held.
+    Moved {
+        /// How far, as the pointer would have gone: faster for a quicker
+        /// movement, as the desktop's pointer speed is set.
+        by: Point<Pixels>,
+        /// How far the mouse itself says it went, for raw input.
+        raw: Point<Pixels>,
+    },
+    /// The desktop let it go: the window lost the keyboard, say. It isn't
+    /// held again until the window asks.
+    Unlocked,
 }
 
 /// What kind of prompt styling to show

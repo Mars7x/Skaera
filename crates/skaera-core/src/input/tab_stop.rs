@@ -343,8 +343,22 @@ impl TabStopMap {
         let from = focused.and_then(|focus| Some((*focus, self.origin(focus)?)));
         let chosen = match from {
             Some((focus, place)) => {
+                // What's scrolled out of a pane's sight is up or down only
+                // from in that pane, or where the pane itself is that way:
+                // what's hidden above a list isn't above the list's header.
+                let that_way = |stop: &StopPlace| {
+                    let Some((pane, view)) = stop.area.filter(|_| direction.vertical()) else {
+                        return true;
+                    };
+                    let (pane_at, at) = (view.center().y, place.bounds.center().y);
+                    let toward_pane = match direction {
+                        FocusDirection::Up => pane_at < at,
+                        _ => pane_at > at,
+                    };
+                    toward_pane || stop.bounds.intersects(&view) || self.in_pane(&place, pane)
+                };
                 let stops: Vec<_> = reachable
-                    .filter(|(handle, _)| handle.id != focus)
+                    .filter(|(handle, stop)| handle.id != focus && that_way(stop))
                     .collect();
                 spatial::toward(place, direction, line, &stops)
             }

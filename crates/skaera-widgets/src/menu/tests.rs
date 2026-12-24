@@ -7,11 +7,13 @@ use crate::TextInput;
 use crate::style::Style;
 use skaera::prelude::*;
 use skaera::{
-    Bounds, Context, Entity, FocusHandle, Focusable, HasPopup, Modifiers, MouseButton, Pixels, Point, Render, Role,
+    Bounds, Context, Entity, FocusHandle, Focusable, HasPopup, Image, ImageFormat, Modifiers, MouseButton, Pixels, Point,
+    Render, Role,
     ScrollWheelEvent, TestAppContext, Toggled, TouchPhase, VisualTestContext, Window, div, point, px, size,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 fn style(cx: &mut TestAppContext) {
     cx.update(|cx| {
@@ -387,6 +389,48 @@ fn a_submenu_slides_in_in_place_with_a_back_row(cx: &mut TestAppContext) {
 }
 
 #[skaera::test]
+fn a_menu_taller_than_the_window_scrolls_to_its_edges(cx: &mut TestAppContext) {
+    let (_, _, window) = header(cx, 800., 20.);
+    window.update(|_, cx| cx.set_animations_enabled(false));
+    click(window, "main");
+    // All of it fits: no bar.
+    assert!(window.debug_bounds("main-menu-scrollbar").is_none());
+    let whole = window.debug_bounds("main-menu").unwrap().size.height;
+    window.simulate_resize(size(px(800.), px(180.)));
+    window.run_until_parked();
+    let menu = window.debug_bounds("main-menu").unwrap();
+    assert!(menu.size.height < whole, "{menu:?}");
+    // The frame that finds it too tall asks for the one with the bar.
+    window.update(|window, _| window.refresh());
+    window.run_until_parked();
+    assert!(window.debug_bounds("main-menu-scrollbar").is_some());
+    let row = |window: &mut VisualTestContext, name| window.debug_bounds(name).unwrap();
+    // The room round the rows and the outline: whole at either end, for
+    // the keyboard and the wheel, and scrolled away with them between.
+    let room = px(super::PADDING + 1.);
+    assert_eq!(row(window, "main-menu-new-window").top(), menu.top() + room);
+    window.simulate_keystrokes("end");
+    window.run_until_parked();
+    // A disabled item is last: the keyboard passes it, but it's in view.
+    let last = row(window, "main-menu-undo");
+    assert!((last.bottom() - (menu.bottom() - room)).abs() < px(0.6), "{last:?} {menu:?}");
+    assert!(row(window, "main-menu-new-window").top() < menu.top());
+    // A submenu opens at its top, and back is onto its item, in view.
+    window.simulate_keystrokes("right");
+    window.run_until_parked();
+    let menu = window.debug_bounds("main-menu").unwrap();
+    assert_eq!(row(window, "main-menu-back").top(), menu.top() + room);
+    window.simulate_keystrokes("left");
+    window.run_until_parked();
+    let menu = window.debug_bounds("main-menu").unwrap();
+    let opener = row(window, "main-menu-icon-size");
+    assert!(opener.top() > menu.top() && opener.bottom() < menu.bottom(), "{opener:?} {menu:?}");
+    window.simulate_keystrokes("home");
+    window.run_until_parked();
+    assert_eq!(row(window, "main-menu-new-window").top(), menu.top() + room);
+}
+
+#[skaera::test]
 fn rows_light_only_once_the_pointer_moves(cx: &mut TestAppContext) {
     let (_, _, window) = header(cx, 800., 20.);
     click(window, "main");
@@ -614,6 +658,43 @@ fn a_split_buttons_halves_act_and_open_its_menu(cx: &mut TestAppContext) {
         focused(window),
         Some((Role::Button, "Install options".into()))
     );
+}
+
+// Pictures.
+
+struct Players(Arc<Image>);
+
+impl Render for Players {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let menu = Menu::new()
+            .item(MenuItem::new("alex", "Alex").picture(self.0.clone()))
+            .item(MenuItem::new("add", "Add an account").icon("list-add"))
+            .item(MenuItem::new("help", "Help"));
+        div()
+            .size_full()
+            .child(MenuButton::new("players").label("Players").menu(menu))
+    }
+}
+
+/// A picture takes the icon's place and room, so labels line up, and the
+/// item is chosen and heard as any other.
+#[skaera::test]
+fn an_items_picture_goes_where_its_icon_would(cx: &mut TestAppContext) {
+    let face = Arc::new(Image::from_bytes(ImageFormat::Png, Vec::new()));
+    let (_, window) = open(cx, 800., 600., |_, _| Players(face));
+    click(window, "players");
+    let picture = window.debug_bounds("menu-picture").expect("drawn");
+    assert_eq!(picture.size, size(px(16.), px(16.)));
+    let row = |window: &mut VisualTestContext, id: &'static str| {
+        window.debug_bounds(id).expect("a row")
+    };
+    let (with, without) = (
+        row(window, "players-menu-alex"),
+        row(window, "players-menu-help"),
+    );
+    assert_eq!(with.size, without.size);
+    assert_eq!(picture.center().y, with.center().y);
+    find(&window.a11y_tree(), Role::MenuItem, "Alex");
 }
 
 // The popover card.

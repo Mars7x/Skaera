@@ -216,8 +216,8 @@ A form for adding something quickly starts small and grows:
   filled grey, in place.
 - Mark what is in use, such as the current wallpaper, with `Item::current`, and
   say it in words too.
-- Always use the shared scroll bar. It takes no room and widens under the
-  pointer.
+- Always use the shared scroll bar. It takes no room, widens a little under the
+  pointer, and squashes against its end as the page bounces.
 - Don't write scrolling or swiping code in an app.
 
 ## Menus and popovers
@@ -234,6 +234,8 @@ A form for adding something quickly starts small and grows:
   happens, such as "Steam deletes its files".
 - Shortcuts in a menu match those in the Keyboard shortcuts dialog.
 - A click or scroll outside closes the menu and does nothing else.
+- A menu too tall for the screen scrolls, its rows running to its edges. They fade at an
+  edge with more past it, and the shared scroll bar shows.
 - A card about something in the page opens beside it, so that it stays in sight.
   A card to read and the form that edits it open in the same place.
 
@@ -457,7 +459,8 @@ is under [Presses and highlights](#presses-and-highlights).
 | Token | Time | For |
 | --- | --- | --- |
 | `HOVER_IN` | 40 ms | Lighting up under the pointer |
-| `HOVER_OUT` | 120 ms | That light fading |
+| `FOCUS_IN` | 150 ms | Lighting up under the keyboard's focus, with its ring |
+| `HOVER_OUT` | 120 ms | Either light fading |
 | `RISE_IN` | 100 ms | A cover rising under the pointer |
 | `RISE_OUT`, `QUICK` | 160 ms | A cover going back, a press, a selection |
 | `MOVE` | 240 ms | Changing size or place |
@@ -485,9 +488,8 @@ is under [Presses and highlights](#presses-and-highlights).
   from where it was last drawn. This is built in too.
 - What scrolls bounces at its ends. Pulled past one by fingers it follows them less
   and less, and springs back when they lift. A fling runs into the same spring. A
-  mouse wheel stops at the end. A page or sidebar that fits its window bounces too. A
-  menu or a dialog that fits doesn't, and a short one gives less. This is built in, so
-  an app adds nothing.
+  mouse wheel stops at the end. What fits stays still, and a short area gives less.
+  This is built in, so an app adds nothing.
 - An item held by a finger presses in, then lifts off the page. Held on, the window
   dims and its menu comes beside it (`Lift`). A mouse's right click lifts nothing.
 - Use the ready-made `motion::appear`, `arrive` and `reveal` rather than timing
@@ -508,8 +510,9 @@ What a control does under a press depends on what it is.
 | It is a picture | File tiles, game covers | It presses in and comes back, without going past its size |
 
 - Every highlight fades in over 40 ms (`HOVER_IN`) and out over 120 ms
-  (`HOVER_OUT`). That includes menus, switches and drop targets. Never change a
-  colour at once with `.hover()` or `.active()`.
+  (`HOVER_OUT`). Under the keyboard's focus it comes in over 150 ms
+  (`FOCUS_IN`), as the focus ring opens. That includes menus, switches and drop
+  targets. Never change a colour at once with `.hover()` or `.active()`.
 - A highlight is as clear on every surface. It is a set step lighter than what is
   behind it, or darker in the light style, measured by eye (CIE L*):
 
@@ -572,8 +575,9 @@ Everything can be reached from the keyboard.
   focus is on the next one.
 - Escape undoes one thing at a time, the last one first.
 - Shortcuts do nothing to the page behind an open dialog.
-- An arrow goes to what is level with the item it leaves. Left from a file goes to
-  the place beside that file, and Right goes back to it.
+- An arrow goes to what is level with the item it leaves, even past something
+  nearer. Right from a sidebar's header goes on along the page's header. Left
+  from a file goes to the place beside that file, and Right goes back to it.
 - At phone width, Down goes from the page to the tabs and Up goes back into the
   page, which stays where it was scrolled.
 - Left and Right go along a header bar to its far end before leaving it. Going
@@ -581,7 +585,7 @@ Everything can be reached from the keyboard.
 - The arrows move along tabs without opening them. Enter or Space opens one, and
   each tab keeps its place.
 - An arrow scrolls a page when only text is left that way, so nothing is out of
-  reach.
+  reach. In a sidebar it never scrolls the page beside it.
 - The pointer stays an arrow over buttons, rows and sliders. Only links show a
   hand, and only text fields the text beam.
 - On a touchscreen, controls grow to the touch sizes above.
@@ -604,7 +608,8 @@ Everything can be reached from the keyboard.
   opens from the side it came in by over 150 ms. The old one fades in 70 ms.
 - A long jump starts with a thicker line, up to 4.5 points. A key held down makes
   all of it smaller and quicker.
-- An arrow with nowhere to go moves the ring 5 points that way and back. The item
+- An arrow with nowhere to go moves the ring 5 points that way and back, on every
+  control. What takes the arrows itself calls `Window::stop_focus` at its end. The item
   stays still.
 - With animations off, it moves at once, with no bump.
 - It stays on its item as the page scrolls.

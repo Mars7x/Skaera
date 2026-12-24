@@ -444,7 +444,6 @@ impl RenderOnce for ShortcutsDialog {
             .child(
                 div().flex_1().min_h_0().child(
                     ScrolledWindow::new(format!("{id}-scroll"), &scroll, &bar)
-                        .still_when_whole()
                         .child(div().pb(px(space::S)).child(content))
                         .build(&style),
                 ),

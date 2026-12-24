@@ -20,6 +20,7 @@ use wayland_client::{
     Proxy,
     protocol::{wl_buffer, wl_shm, wl_surface},
 };
+use wayland_protocols::wp::idle_inhibit::zv1::client::zwp_idle_inhibitor_v1;
 use wayland_protocols::ext::background_effect::v1::client::ext_background_effect_surface_v1;
 use wayland_protocols::wp::linux_dmabuf::zv1::client::zwp_linux_buffer_params_v1;
 use wayland_protocols::wp::fractional_scale::v1::client::wp_fractional_scale_v1;
@@ -70,6 +71,7 @@ pub(crate) struct Callbacks {
     input: Option<Box<dyn FnMut(skaera_core::PlatformInput) -> skaera_core::DispatchEventResult>>,
     active_status_change: Option<Box<dyn FnMut(bool)>>,
     hover_status_change: Option<Box<dyn FnMut(bool)>>,
+    pointer_lock: Option<Box<dyn FnMut(skaera_core::PointerLockEvent)>>,
     resize: Option<Box<dyn FnMut(Size<Pixels>, f32)>>,
     moved: Option<Box<dyn FnMut()>>,
     should_close: Option<Box<dyn FnMut() -> bool>>,
@@ -96,6 +98,8 @@ pub struct WaylandWindowState {
     app_id: Option<String>,
     appearance: WindowAppearance,
     blur: Option<org_kde_kwin_blur::OrgKdeKwinBlur>,
+    /// Keeps the screen on while there is one.
+    idle_inhibitor: Option<zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1>,
     /// The standard background blur; the corner radius the app gave
     /// a blurred background, else its background's own corners; and the
     /// elements painted with a backdrop blur.
@@ -413,6 +417,7 @@ impl WaylandWindowState {
             decoration,
             app_id: options.app_id.clone(),
             blur: None,
+            idle_inhibitor: None,
             background_effect: None,
             background_radius: None,
             background_corners: None,
@@ -516,6 +521,11 @@ impl Drop for WaylandWindow {
         if let Some(effect) = &state.background_effect {
             effect.destroy();
         }
+        if let Some(inhibitor) = &state.idle_inhibitor {
+            inhibitor.destroy();
+        }
+        // Before the surface it's of.
+        client.unlock_pointer(&surface_id, None);
         if let Some(popup) = &state.popup {
             popup.destroy();
         }
@@ -1421,6 +1431,12 @@ impl WaylandWindowStatePtr {
         }
     }
 
+    pub fn pointer_lock(&self, event: skaera_core::PointerLockEvent) {
+        if let Some(ref mut fun) = self.callbacks.borrow_mut().pointer_lock {
+            fun(event);
+        }
+    }
+
     pub fn set_appearance(&mut self, appearance: WindowAppearance) {
         self.state.borrow_mut().appearance = appearance;
 
@@ -1718,6 +1734,40 @@ impl PlatformWindow for WaylandWindow {
 
     fn on_hover_status_change(&self, callback: Box<dyn FnMut(bool)>) {
         self.0.callbacks.borrow_mut().hover_status_change = Some(callback);
+    }
+
+    fn on_pointer_lock(&self, callback: Box<dyn FnMut(skaera_core::PointerLockEvent)>) {
+        self.0.callbacks.borrow_mut().pointer_lock = Some(callback);
+    }
+
+    fn lock_pointer(&self) -> bool {
+        let state = self.borrow();
+        let (client, surface) = (state.client.clone(), state.surface.clone());
+        drop(state);
+        client.lock_pointer(&self.0, &surface)
+    }
+
+    fn unlock_pointer(&self, to: Option<Point<Pixels>>) {
+        let state = self.borrow();
+        let (client, surface) = (state.client.clone(), state.surface.id());
+        drop(state);
+        client.unlock_pointer(&surface, to);
+    }
+
+    fn keep_screen_on(&self, on: bool) -> bool {
+        let mut state = self.borrow_mut();
+        if !on {
+            if let Some(inhibitor) = state.idle_inhibitor.take() {
+                inhibitor.destroy();
+            }
+            return true;
+        }
+        if state.idle_inhibitor.is_none() {
+            state.idle_inhibitor = state.globals.idle_inhibit_manager.as_ref().map(|manager| {
+                manager.create_inhibitor(&state.surface, &state.globals.qh, ())
+            });
+        }
+        state.idle_inhibitor.is_some()
     }
 
     fn on_resize(&self, callback: Box<dyn FnMut(Size<Pixels>, f32)>) {

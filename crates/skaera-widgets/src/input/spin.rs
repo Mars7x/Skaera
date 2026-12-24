@@ -21,8 +21,8 @@ use crate::preferences::rows::{end, frame, title_block};
 use crate::style::{Style, text};
 use skaera::prelude::*;
 use skaera::{
-    App, Div, FocusHandle, FontWeight, KeyDownEvent, Pixels, ScrollDelta, ScrollWheelEvent,
-    SharedString, Stateful, Window, div, px,
+    App, Div, FocusDirection, FocusHandle, FontWeight, KeyDownEvent, Pixels, ScrollDelta,
+    ScrollWheelEvent, SharedString, Stateful, Window, div, px,
 };
 use std::rc::Rc;
 
@@ -113,6 +113,16 @@ impl Adjustment {
             "home" => Some(self.lower),
             "end" => Some(self.upper),
             _ => None,
+        }
+    }
+
+    /// The arrow `key` leading to `to`, the value it has already: at its
+    /// end, which the focus ring shows.
+    pub(crate) fn stop_at_end(&self, key: &str, to: f64, window: &mut Window) {
+        if let Some(direction) = FocusDirection::from_key(key)
+            && (to - self.value).abs() < f64::EPSILON
+        {
+            window.stop_focus(direction);
         }
     }
 
@@ -456,6 +466,9 @@ fn spin_key(
         _ => {
             if let Some(to) = adjustment.for_key(key, false) {
                 set(None, cx);
+                if !event.is_held {
+                    adjustment.stop_at_end(key, to, window);
+                }
                 change(&to, window, cx);
                 return true;
             }

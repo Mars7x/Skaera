@@ -1,9 +1,10 @@
 use crate::collections::HashMap;
 use crate::{
-    AnyWindowHandle, AtlasKey, AtlasTextureId, AtlasTile, Bounds, DispatchEventResult, GpuSpecs,
-    Pixels, PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow,
-    Point, PromptButton, RequestFrameOptions, Size, TestPlatform, TileId, WindowAppearance,
-    WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowParams,
+    AnyWindowHandle, AtlasKey, AtlasTextureId, AtlasTile, Bounds, Decorations,
+    DispatchEventResult, GpuSpecs, Pixels, PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow,
+    Point, PromptButton, RequestFrameOptions, Size, TestPlatform, TileId, Tiling,
+    WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowControlArea,
+    WindowDecorations, WindowParams,
 };
 use parking_lot::Mutex;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
@@ -24,12 +25,19 @@ pub(crate) struct TestWindowState {
     input_callback: Option<Box<dyn FnMut(PlatformInput) -> DispatchEventResult>>,
     active_status_change_callback: Option<Box<dyn FnMut(bool)>>,
     hover_status_change_callback: Option<Box<dyn FnMut(bool)>>,
+    pointer_lock_callback: Option<Box<dyn FnMut(crate::PointerLockEvent)>>,
+    /// It asked for the pointer to be held, and where it last let it go.
+    pub(crate) pointer_lock: bool,
+    pub(crate) pointer_let_go: Option<Point<Pixels>>,
+    pub(crate) keeps_screen_on: bool,
     resize_callback: Option<Box<dyn FnMut(Size<Pixels>, f32)>>,
     moved_callback: Option<Box<dyn FnMut()>>,
     display_colour: crate::DisplayColour,
     display_colour_callback: Option<Box<dyn FnMut()>>,
     input_handler: Option<PlatformInputHandler>,
     is_fullscreen: bool,
+    /// It draws its own title bar, as it asked to.
+    own_decorations: bool,
     /// The accessibility tree, as a screen reader would have it:
     /// accessibility is switched on for test windows.
     pub(crate) a11y_nodes: std::collections::HashMap<accesskit::NodeId, accesskit::Node>,
@@ -75,12 +83,17 @@ impl TestWindow {
             input_callback: None,
             active_status_change_callback: None,
             hover_status_change_callback: None,
+            pointer_lock_callback: None,
+            pointer_lock: false,
+            pointer_let_go: None,
+            keeps_screen_on: false,
             resize_callback: None,
             moved_callback: None,
             display_colour: crate::DisplayColour::SDR,
             display_colour_callback: None,
             input_handler: None,
             is_fullscreen: false,
+            own_decorations: false,
             a11y_nodes: Default::default(),
             a11y_focus: None,
         })))
@@ -105,6 +118,18 @@ impl TestWindow {
         };
         callback(hovered);
         self.0.lock().hover_status_change_callback = Some(callback);
+    }
+
+    /// The compositor holding the pointer, moving it, or letting it go.
+    pub(crate) fn simulate_pointer_lock(&self, event: crate::PointerLockEvent) {
+        let Some(mut callback) = self.0.lock().pointer_lock_callback.take() else {
+            return;
+        };
+        if event == crate::PointerLockEvent::Unlocked {
+            self.0.lock().pointer_lock = false;
+        }
+        callback(event);
+        self.0.lock().pointer_lock_callback = Some(callback);
     }
 
     /// The window moving to a display that shows `colour`, as the
@@ -286,6 +311,19 @@ impl PlatformWindow for TestWindow {
         lock.is_fullscreen = !lock.is_fullscreen;
     }
 
+    fn request_decorations(&self, decorations: WindowDecorations) {
+        self.0.lock().own_decorations = matches!(decorations, WindowDecorations::Client);
+    }
+
+    fn window_decorations(&self) -> Decorations {
+        match self.0.lock().own_decorations {
+            true => Decorations::Client {
+                tiling: Tiling::default(),
+            },
+            false => Decorations::Server,
+        }
+    }
+
     fn is_fullscreen(&self) -> bool {
         self.0.lock().is_fullscreen
     }
@@ -302,6 +340,26 @@ impl PlatformWindow for TestWindow {
 
     fn on_hover_status_change(&self, callback: Box<dyn FnMut(bool)>) {
         self.0.lock().hover_status_change_callback = Some(callback)
+    }
+
+    fn on_pointer_lock(&self, callback: Box<dyn FnMut(crate::PointerLockEvent)>) {
+        self.0.lock().pointer_lock_callback = Some(callback)
+    }
+
+    fn lock_pointer(&self) -> bool {
+        self.0.lock().pointer_lock = true;
+        true
+    }
+
+    fn unlock_pointer(&self, to: Option<Point<Pixels>>) {
+        let mut lock = self.0.lock();
+        lock.pointer_lock = false;
+        lock.pointer_let_go = to;
+    }
+
+    fn keep_screen_on(&self, on: bool) -> bool {
+        self.0.lock().keeps_screen_on = on;
+        true
     }
 
     fn on_resize(&self, callback: Box<dyn FnMut(Size<Pixels>, f32)>) {

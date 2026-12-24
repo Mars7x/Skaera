@@ -1170,6 +1170,10 @@ impl Render for Rows {
         self.ring.begin();
         self.ring.follow_focus(true);
         let row = |id: &'static str| crate::ActionRow::new(id).id(id).on_click(|_, _, _| {});
+        let toggle = |id: &'static str| {
+            let row = crate::SwitchRow::new(id, id, true).subtitle("What it does");
+            row.on_toggle(|_, _, _| {}).build(&style)
+        };
         div()
             .size_full()
             .p(px(40.))
@@ -1178,6 +1182,9 @@ impl Render for Rows {
                     .heading("Card")
                     .row(row("first").build(&style))
                     .row(row("middle").build(&style))
+                    // The ring given to it, or following the focus.
+                    .row(toggle("switch"))
+                    .row(self.ring.card_row(toggle("ringed"), "ringed".into(), cx))
                     .row(row("last").build(&style))
                     .build(&style),
             )
@@ -1186,12 +1193,12 @@ impl Render for Rows {
 }
 
 #[skaera::test]
-fn the_ring_goes_round_all_a_row_lights(cx: &mut TestAppContext) {
+fn the_ring_goes_round_the_whole_of_a_row(cx: &mut TestAppContext) {
     let ring = crate::focus::Ring::default();
     let held = ring.clone();
     let (_, window) = open(cx, 600., move |_, _| Rows { ring: held });
     let card = window.debug_bounds("group-Card").unwrap();
-    for row in ["first", "middle", "last"] {
+    for row in ["first", "middle", "switch", "ringed", "last"] {
         window.update(|window, _| match row {
             "first" => window.focus_next(),
             _ => {
@@ -1368,4 +1375,182 @@ fn a_logo_is_larger_than_an_icon_and_centred_with_it(cx: &mut TestAppContext) {
     let logo = window.debug_bounds("steam-icon").unwrap();
     assert_eq!((icon.size.width, logo.size.width), (px(16.), px(20.)));
     assert_eq!(icon.center().x, logo.center().x);
+}
+
+// A strip of tabs.
+
+/// Two strips over each other, as split view's sides have them, and what
+/// was asked of them.
+struct Strips {
+    tabs: [Vec<&'static str>; 2],
+    active: [usize; 2],
+    states: [TabBarState; 2],
+    width: f32,
+    heard: Vec<String>,
+}
+
+impl Render for Strips {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        let bar = |side: usize, cx: &mut Context<Self>| {
+            let id = ["first", "second"][side];
+            let mut bar = TabBar::new(id, &self.states[side], self.width)
+                .active(self.active[side])
+                .on_activate(cx.listener(move |s, index: &usize, _, cx| {
+                    s.active[side] = *index;
+                    cx.notify();
+                }))
+                .on_close(cx.listener(move |s, index: &usize, _, cx| {
+                    let gone = s.tabs[side].remove(*index);
+                    s.heard.push(format!("close {gone}"));
+                    cx.notify();
+                }))
+                .on_move(cx.listener(move |s, (from, to): &(usize, usize), _, cx| {
+                    let tab = s.tabs[side].remove(*from);
+                    s.tabs[side].insert(*to, tab);
+                    cx.notify();
+                }))
+                .on_adopt(
+                    cx.listener(move |s, (tab, index): &(DraggedTab, usize), _, _| {
+                        s.heard.push(format!("{} to {id} at {index}", tab.tab.label));
+                    }),
+                );
+            let view = cx.entity().downgrade();
+            bar = bar.on_list(move |_, cx| {
+                view.update(cx, |s, _| s.heard.push("list".into())).ok();
+            });
+            let view = cx.entity().downgrade();
+            bar = bar.on_new(move |_, cx| {
+                view.update(cx, |s, _| s.heard.push("new".into())).ok();
+            });
+            for name in &self.tabs[side] {
+                bar = bar.tab(Tab::new(*name, *name).icon("folder"));
+            }
+            bar.build(&style)
+        };
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap(px(40.))
+            .child(bar(0, cx))
+            .child(bar(1, cx))
+    }
+}
+
+const MANY: [&str; 12] = [
+    "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l",
+];
+
+fn strips<'a>(
+    cx: &'a mut TestAppContext,
+    first: &[&'static str],
+) -> (skaera::Entity<Strips>, &'a mut VisualTestContext) {
+    let tabs = [first.to_vec(), vec!["other"]];
+    open(cx, 700., |_, _| Strips {
+        tabs,
+        active: [0, 0],
+        states: Default::default(),
+        width: 500.,
+        heard: Vec::new(),
+    })
+}
+
+#[skaera::test]
+fn a_strips_tabs_share_it_and_are_chosen_and_closed(cx: &mut TestAppContext) {
+    let (view, window) = strips(cx, &["one", "two", "three"]);
+    let at = |window: &mut VisualTestContext, name| window.debug_bounds(name).expect("a tab");
+    let (one, three) = (at(window, "one"), at(window, "three"));
+    assert_eq!(one.size, three.size);
+    assert!(three.right() <= at(window, "first-new").left());
+    assert!(window.debug_bounds("first-list").is_none(), "they all show");
+    click(window, "two");
+    view.read_with(window, |s, _| assert_eq!(s.active[0], 1));
+    // Its × closes it, without choosing it; so does the middle button.
+    click(window, "two-close");
+    let middle = at(window, "three").center();
+    window.simulate_mouse_down(middle, MouseButton::Middle, Modifiers::default());
+    window.simulate_mouse_up(middle, MouseButton::Middle, Modifiers::default());
+    click(window, "first-new");
+    view.read_with(window, |s, _| {
+        assert_eq!(s.heard, ["close two", "close three", "new"]);
+        assert_eq!(s.active[0], 1);
+    });
+}
+
+#[skaera::test]
+fn many_tabs_scroll_with_the_one_shown_in_sight(cx: &mut TestAppContext) {
+    let (view, window) = strips(cx, &MANY);
+    let track = window.debug_bounds("first").expect("the strip");
+    let list = window.debug_bounds("first-list").expect("they're counted");
+    let shown = |window: &mut VisualTestContext, name: &'static str| {
+        let tab = window.debug_bounds(name).expect("a tab");
+        tab.left() >= track.left() && tab.right() <= list.left()
+    };
+    assert!(shown(window, "a") && !shown(window, "l"));
+    assert_eq!(
+        window.debug_bounds("a").unwrap().size.width,
+        px(TabBar::least(false))
+    );
+    view.update(window, |s, cx| {
+        s.active[0] = 11;
+        cx.notify();
+    });
+    window.run_until_parked();
+    window.update(|window, _| window.refresh());
+    window.run_until_parked();
+    assert!(shown(window, "l") && !shown(window, "a"));
+    // From the keyboard, the tab it goes to comes into sight.
+    focus_on(window, Role::Tab, "l");
+    window.simulate_keystrokes("home");
+    window.run_until_parked();
+    window.update(|window, _| window.refresh());
+    window.run_until_parked();
+    assert_eq!(focused(window), Some((Role::Tab, "a".to_owned())));
+    assert!(shown(window, "a"));
+    window.simulate_keystrokes("right delete");
+    click(window, "first-list");
+    view.read_with(window, |s, _| assert_eq!(s.heard, ["close b", "list"]));
+}
+
+#[skaera::test]
+fn a_tab_is_dragged_along_its_strip_and_to_another(cx: &mut TestAppContext) {
+    let (view, window) = strips(cx, &["one", "two", "three"]);
+    let centre = |window: &mut VisualTestContext, name| {
+        window.debug_bounds(name).expect("a tab").center()
+    };
+    let (from, to) = (centre(window, "one"), centre(window, "three"));
+    let left = Some(MouseButton::Left);
+    window.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+    window.simulate_mouse_move(from + point(px(9.), px(0.)), left, Modifiers::default());
+    window.run_until_parked();
+    window.simulate_mouse_move(to, left, Modifiers::default());
+    window.run_until_parked();
+    assert!(window.debug_bounds("dragged-tab").is_some());
+    view.read_with(window, |s, _| assert_eq!(s.tabs[0], ["two", "three", "one"]));
+    // It stays there under the pointer.
+    window.simulate_mouse_move(to + point(px(2.), px(0.)), left, Modifiers::default());
+    window.run_until_parked();
+    view.read_with(window, |s, _| assert_eq!(s.tabs[0], ["two", "three", "one"]));
+    let end = window.debug_bounds("other").unwrap().right() - px(8.);
+    let other = point(end, centre(window, "other").y);
+    window.simulate_mouse_move(other, left, Modifiers::default());
+    window.simulate_mouse_up(other, MouseButton::Left, Modifiers::default());
+    window.run_until_parked();
+    view.read_with(window, |s, _| {
+        assert_eq!(s.heard, ["one to second at 1"]);
+        assert_eq!(s.active[0], 0, "a drag isn't a click");
+    });
+}
+
+#[skaera::test]
+fn screen_readers_hear_a_strips_tabs(cx: &mut TestAppContext) {
+    let (_, window) = strips(cx, &["one", "two"]);
+    let tree = window.a11y_tree();
+    let tab = find(&tree, Role::Tab, "one");
+    assert_eq!(tab.is_selected(), Some(true));
+    assert_eq!(find(&tree, Role::Tab, "two").is_selected(), Some(false));
+    find(&tree, Role::Button, "New tab");
+    find(&tree, Role::Button, "Close one");
+    assert_eq!(all(&tree, Role::TabList).len(), 2);
 }

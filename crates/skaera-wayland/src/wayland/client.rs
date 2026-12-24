@@ -44,6 +44,9 @@ use wayland_protocols::wp::linux_dmabuf::zv1::client::{
 use wayland_protocols::wp::cursor_shape::v1::client::{
     wp_cursor_shape_device_v1, wp_cursor_shape_manager_v1,
 };
+use wayland_protocols::wp::idle_inhibit::zv1::client::zwp_idle_inhibit_manager_v1;
+use wayland_protocols::wp::pointer_constraints::zv1::client::zwp_pointer_constraints_v1;
+use wayland_protocols::wp::relative_pointer::zv1::client::zwp_relative_pointer_manager_v1;
 use wayland_protocols::wp::pointer_gestures::zv1::client::{
     zwp_pointer_gesture_swipe_v1, zwp_pointer_gestures_v1,
 };
@@ -123,6 +126,12 @@ pub struct Globals {
         Option<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1>,
     /// Touchpad gestures, to close menus when a workspace swipe starts.
     pub pointer_gestures: Option<zwp_pointer_gestures_v1::ZwpPointerGesturesV1>,
+    /// Holding the pointer for a game, and its movement while it's held.
+    pub pointer_constraints: Option<zwp_pointer_constraints_v1::ZwpPointerConstraintsV1>,
+    pub relative_pointer_manager:
+        Option<zwp_relative_pointer_manager_v1::ZwpRelativePointerManagerV1>,
+    /// Keeping the screen on.
+    pub idle_inhibit_manager: Option<zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1>,
     pub decoration_manager: Option<zxdg_decoration_manager_v1::ZxdgDecorationManagerV1>,
     pub blur_manager: Option<org_kde_kwin_blur_manager::OrgKdeKwinBlurManager>,
     /// The standard background blur (GNOME 51, Plasma 6.7).
@@ -187,6 +196,9 @@ impl Globals {
             viewporter: globals.bind(&qh, 1..=1, ()).ok(),
             fractional_scale_manager: globals.bind(&qh, 1..=1, ()).ok(),
             pointer_gestures: globals.bind(&qh, 1..=3, ()).ok(),
+            pointer_constraints: globals.bind(&qh, 1..=1, ()).ok(),
+            relative_pointer_manager: globals.bind(&qh, 1..=1, ()).ok(),
+            idle_inhibit_manager: globals.bind(&qh, 1..=1, ()).ok(),
             decoration_manager: globals.bind(&qh, 1..=1, ()).ok(),
             blur_manager: globals.bind(&qh, 1..=1, ()).ok(),
             background_effect_manager: globals.bind(&qh, 1..=1, ()).ok(),
@@ -307,7 +319,9 @@ pub(crate) struct WaylandClientState {
     pub(super) globals: Globals,
     gpu_context: BladeContext,
     wl_seat: wl_seat::WlSeat, // TODO: Multi seat support
-    wl_pointer: Option<wl_pointer::WlPointer>,
+    pub(super) wl_pointer: Option<wl_pointer::WlPointer>,
+    /// The pointer held in a window (`pointer_lock.rs`).
+    pub(super) pointer_lock: Option<super::pointer_lock::PointerLock>,
     /// The pointer's touchpad swipes (`zwp_pointer_gestures_v1`).
     swipe_gesture: Option<zwp_pointer_gesture_swipe_v1::ZwpPointerGestureSwipeV1>,
     /// The touchscreen, its finger, and the window it's on.
@@ -434,6 +448,19 @@ fn set_drop_acceptance(state: &mut WaylandClientState, data_offer: &wl_data_offe
     } else {
         data_offer.accept(state.drag.serial, None);
         data_offer.set_actions(DndAction::empty(), DndAction::empty());
+    }
+}
+
+/// The pointer is about to go, and a lock of it with it: its window is told
+/// once what's being heard now is dealt with.
+fn pointer_lost(state: &mut WaylandClientState) {
+    if let Some(lock) = state.pointer_lock.take() {
+        let window = lock.lost();
+        state
+            .globals
+            .executor
+            .spawn(async move { window.pointer_lock(skaera_core::PointerLockEvent::Unlocked) })
+            .detach();
     }
 }
 
@@ -736,6 +763,9 @@ impl WaylandClientStatePtr {
         let client = self.get_client();
         let mut state = client.borrow_mut();
         let closed_window = state.windows.remove(surface_id).unwrap();
+        if let Some(lock) = state.pointer_lock.take_if(|lock| lock.is_of(surface_id)) {
+            lock.lost();
+        }
         if let Some(window) = state.mouse_focused_window.take()
             && !window.ptr_eq(&closed_window)
         {
@@ -959,6 +989,7 @@ impl WaylandClient {
             gpu_context,
             wl_seat: seat,
             wl_pointer: None,
+            pointer_lock: None,
             swipe_gesture: None,
             wl_touch: None,
             touch: Touch::default(),
@@ -1346,6 +1377,7 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for WaylandClientStat
                     // pointer (with its cursor shape device), keyboard (with
                     // its text input) and touchscreen back; the clipboards'
                     // devices are made for it here.
+                    pointer_lost(&mut state);
                     if let Some(wl_pointer) = state.wl_pointer.take() {
                         wl_pointer.release();
                     }
@@ -1863,6 +1895,7 @@ impl Dispatch<wl_seat::WlSeat, ()> for WaylandClientStatePtr {
                     .as_ref()
                     .map(|gestures| gestures.get_swipe_gesture(&pointer, qh, ()));
 
+                pointer_lost(&mut state);
                 if let Some(wl_pointer) = &state.wl_pointer {
                     wl_pointer.release();
                 }

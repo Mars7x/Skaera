@@ -406,7 +406,13 @@ fn a_months_arrows_move_by_day_and_enter_goes_into_one(cx: &mut TestAppContext) 
     assert_eq!(press(&diary, window, "pageup"), day(11, 15));
     press(&diary, window, "pagedown down");
     assert_eq!(press(&diary, window, "enter"), on(22, "Visit"));
+    // Up from the day's first event stays, and the focus ring is told.
+    window.update(|window, _| window.take_focus_stopped());
+    assert_eq!(press(&diary, window, "up"), on(22, "Visit"));
+    let stopped = window.update(|window, _| window.take_focus_stopped());
+    assert_eq!(stopped, Some(skaera::FocusDirection::Up));
     assert_eq!(press(&diary, window, "down"), on(22, "Critique"));
+    assert_eq!(window.update(|window, _| window.take_focus_stopped()), None);
     assert_eq!(press(&diary, window, "escape"), day(12, 22));
     let nodes = window.a11y_tree();
     find(&nodes, Role::Grid, "December 2026");

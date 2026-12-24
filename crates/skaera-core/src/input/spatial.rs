@@ -11,7 +11,9 @@
 //!
 //! Up and down keep to the pane they're in: the stops in the same scroll
 //! area first, then anything over that area's column (a header bar over a
-//! page), never a pane beside it (a sidebar). Left and right go anywhere.
+//! page), never a pane beside it (a sidebar). Left and right go anywhere, to
+//! what's level first: along a window's header, into the page only once it
+//! ends.
 
 use crate::{Bounds, Pixels, point, px, size};
 
@@ -217,6 +219,14 @@ pub fn toward<T: Copy>(
                 && place.bounds.top() < from.bounds.bottom()
                 && place.bounds.bottom() > from.bounds.top()
         })
+        // What it's level with, before something nearer that it isn't: from a
+        // sidebar's header on into the page's header, not down into the page.
+        .or_else(|| {
+            let middle = line.unwrap_or(from.bounds.center().y);
+            best(from.bounds, &|place| {
+                place.bounds.top() <= middle && place.bounds.bottom() >= middle
+            })
+        })
         .or_else(|| best(from.bounds, &|_| true))
     }?;
     Some(stops[chosen].0)
@@ -414,6 +424,22 @@ mod tests {
             area,
             section: None,
         }
+    }
+
+    /// From a sidebar's header past two greyed out buttons to the page's
+    /// header, though the page itself starts nearer.
+    #[test]
+    fn right_goes_on_along_the_header() {
+        let menu = placed(at(160., 8., 36., 36.), None);
+        let stops = [
+            ("page", placed(at(210., 50., 800., 600.), Some((1, at(210., 50., 800., 600.))))),
+            ("location", placed(at(300., 8., 500., 36.), None)),
+            ("search", placed(at(860., 8., 36., 36.), None)),
+        ];
+        let right = |stops: &[_]| toward(menu, FocusDirection::Right, None, stops);
+        assert_eq!(right(&stops), Some("location"));
+        assert_eq!(right(&[stops[0], stops[2]]), Some("search"));
+        assert_eq!(right(&stops[..1]), Some("page"), "nothing's level with it");
     }
 
     #[test]

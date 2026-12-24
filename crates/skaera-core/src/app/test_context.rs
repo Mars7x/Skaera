@@ -649,6 +649,26 @@ impl VisualTestContext {
         self.run_until_parked();
     }
 
+    /// The compositor holding the pointer the window asked for, moving it,
+    /// or letting it go.
+    pub fn simulate_pointer_lock(&mut self, event: crate::PointerLockEvent) {
+        self.cx.test_window(self.window).simulate_pointer_lock(event);
+        self.run_until_parked();
+    }
+
+    /// Whether the window asks for the pointer to be held, and where it last
+    /// asked for it back.
+    pub fn pointer_lock(&mut self) -> (bool, Option<Point<Pixels>>) {
+        let window = self.cx.test_window(self.window);
+        let state = window.0.lock();
+        (state.pointer_lock, state.pointer_let_go)
+    }
+
+    /// Whether the window keeps the screen on.
+    pub fn keeps_screen_on(&mut self) -> bool {
+        self.cx.test_window(self.window).0.lock().keeps_screen_on
+    }
+
     /// The window moving to a display that shows `colour` (an HDR one, say),
     /// as the compositor would tell it.
     pub fn simulate_display_colour(&mut self, colour: crate::DisplayColour) {

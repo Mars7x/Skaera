@@ -16,6 +16,8 @@ was made: year, month, day.
 
 ### Navigation
 
+- `TabBar` is a strip of tabs that open, close, move and scroll, such as folders. A tab
+  can be dragged to another strip.
 - A swipe on a touchpad or touchscreen goes back and forward between pages,
   the page following the fingers (`NavigationView::swipe`,
   `NavigationSplitView::swipe`).
@@ -42,11 +44,12 @@ was made: year, month, day.
   without drawing the rest of the window (`motion::paint_moving`).
 - `Presence::sync` returns nothing. `Presence::moving` says whether to draw another
   frame, for something that isn't given its `Phase`.
-- What fits in a dialog no longer bounces, and a short area gives less.
+- What fits its window or dialog stays still, and a short area gives less. It hitched
+  under fingers as it bounced.
 - A toast's close button takes no keyboard focus, unless the toast stays until it's
   closed.
 - `ItemStatus::away` takes the name pill away at once as something opens over it.
-- Everything that scrolls bounces at its ends under fingers, on a touchpad or a
+- What has more to scroll to bounces at its ends under fingers, on a touchpad or a
   touchscreen.
 - `Pager` turns endless pages with a swipe, making only those in sight.
 - `OverlaySplitView`'s sidebar slides on a wide window too.
@@ -54,6 +57,8 @@ was made: year, month, day.
 
 ### Dialogs, menus and popovers
 
+- A menu too tall for the screen scrolls to its edges, where its padding cut the rows
+  short. Rows fade where there are more, and the scroll bar shows.
 - A dialog shown as a bottom sheet closes with a swipe down.
 - A dialog too tall for its window scrolls under its header.
 - Everything that floats is solid: menus, popovers, dialogs, toasts, `ItemStatus` and
@@ -87,9 +92,19 @@ was made: year, month, day.
   on the next item at once, its gap opening from the side it came in by, and the
   line starts thicker the longer the jump.
 - An arrow with nowhere to go moves the ring a little that way and back
-  (`Window::take_focus_stopped`).
+  (`Window::take_focus_stopped`), on every control: over files or a page that scrolls,
+  and at the end of a scale, a number, a day's events or an alert's only answer
+  (`Window::stop_focus`).
+- `Calendar`'s weeks are a little further apart, so the focus ring is clear of the days
+  over and under it.
+- A highlight that fades in no longer begins with one frame at full strength
+  (`motion::mix`).
+- What the keyboard lights fades in with the focus ring (`motion::FOCUS_IN`), not
+  ahead of it.
+- Left and Right go to what is level before something nearer.
 - A tooltip shows for the pointer, never for the keyboard's focus.
-- An arrow scrolls a page when only text is left that way.
+- An arrow scrolls a page when only text is left that way, and never the page beside
+  the one the focus is in.
 - Arrows leave a list or grid from the item the keyboard is on, and enter it level
   with where they came from. They used to go by the middle of the whole view.
 - Up from tabs along the foot goes into the page, where it jumped to the header or
@@ -97,7 +112,8 @@ was made: year, month, day.
 - Up from a page reaches all of its header, even a Back button outside the page's
   column. Left and Right go along the header, and an arrow straight back returns to
   the control just left.
-- On a card, the focus ring goes round the whole row that lights.
+- On a card, the focus ring goes round the whole row, one with a switch too. An app
+  that rings its own rows uses `Ring::card_row`.
 - A search field has no focus ring and no Clear button. Its caret shows it has the
   keyboard, and Escape empties it. `SearchEntry::focus_ring` is gone.
 - `Window::focus_was_visible` says whether the ring showed before the key being
@@ -141,6 +157,13 @@ was made: year, month, day.
   foot of a page, growing out of its corner.
 - Selected text is easier to read.
 
+### Scroll bars
+
+- The scroll bar is a hairline: 3 points wide, 5 under the pointer, lighter, and with
+  no track behind it. It's as easy to catch as before.
+- It slides in from the edge, springs wider, and squashes against its end as the page
+  bounces (`ScrollHandle::stretch`).
+
 ### Presses and highlights
 
 - One set of rules for every press and highlight, in the guidelines. A control
@@ -163,6 +186,18 @@ was made: year, month, day.
   along.
 - For an app's own parts: `preferences::row_fill`, `drop_glow`,
   `motion::reveal_still` and `App::is_dragging`.
+
+### For games
+
+- `Window::lock_pointer` holds the pointer where it is, hidden, and says how far it
+  moves: at the desktop's pointer speed, and raw. The app hears when the desktop lets
+  it go, and `Window::unlock_pointer` says where it comes back.
+- `Window::keep_screen_on` keeps the screen from blanking.
+- `App::prompt_for_paths_of` offers files of one type (`FileType`).
+- `MenuItem::picture` puts an account's face where the icon goes.
+- `Window::paint_opaque_dma_buf` draws frames that have no alpha, whatever is in their
+  fourth byte. `SurfaceView::opaque` does too.
+- The `game` example shows the first four.
 
 ### Icons and text
 
