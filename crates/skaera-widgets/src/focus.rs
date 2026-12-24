@@ -371,9 +371,10 @@ impl Ring {
             .child(self.marker(id, radius, Some(handle)))
     }
 
-    /// [`Ring::control`] for a row on a card, round what it lights
-    /// ([`crate::preferences::row_fill`]).
-    pub(crate) fn card_row(&self, el: Stateful<Div>, id: ElementId, cx: &App) -> Stateful<Div> {
+    /// [`Ring::control`] for a row on a card ([`crate::SwitchRow`],
+    /// [`crate::ComboRow`]): round the whole row, clear of the card's edges
+    /// and the lines between rows, not close round its words.
+    pub fn card_row(&self, el: Stateful<Div>, id: ElementId, cx: &App) -> Stateful<Div> {
         let handle = self.handle(id.clone(), cx);
         let marker = self.marker(id, crate::preferences::LIT_RADIUS, Some(handle.clone()));
         el.track_focus(&handle)

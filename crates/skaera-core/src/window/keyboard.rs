@@ -379,6 +379,14 @@ impl Window {
         self.focus_stopped.take()
     }
 
+    /// Says an arrow toward `direction` had nowhere to go, for what takes
+    /// the arrows itself and stops at an end: the ring moves a little that
+    /// way, as it does for an arrow nothing takes. Not for one held down.
+    pub fn stop_focus(&mut self, direction: FocusDirection) {
+        self.focus_stopped = Some(direction);
+        self.refresh();
+    }
+
     /// Takes a key nothing on the page did, moving the focus or scrolling;
     /// inside `area` only, if there's one. Whether it was one of ours.
     pub(super) fn move_focus_by_key(
@@ -404,8 +412,7 @@ impl Window {
                 || self.step_toward(direction, area)
                 || self.scroll_page_toward(direction, area, cx);
             if !went && !held {
-                self.focus_stopped = Some(direction);
-                self.refresh();
+                self.stop_focus(direction);
             }
             return went || area.is_some();
         }
@@ -500,8 +507,11 @@ impl Window {
         true
     }
 
-    /// Scrolls the page when nothing on it takes the focus that way: one
-    /// only to read.
+    /// Scrolls a page only to read, from the header over it. Not from beside
+    /// it (a sidebar), nor one with anything on it to go to, or that's what
+    /// one stop goes through (a grid of files, with one focus for them all):
+    /// the arrows go through that, and at the end of their way stop. Nor one
+    /// already at its end that way.
     fn scroll_page_toward(
         &mut self,
         direction: FocusDirection,
@@ -514,12 +524,24 @@ impl Window {
         let Some(pane) = self.main_pane(area) else {
             return false;
         };
-        let by = TEXT_STEP.min(pane.bounds.size.height / 2.);
-        if direction == FocusDirection::Down {
-            self.glide(&pane, -by.min(pane.room_down()), cx);
-        } else {
-            self.glide(&pane, by.min(pane.room_up()), cx);
+        let stops = &self.rendered_frame.tab_stops;
+        let place = self.focus.and_then(|focus| stops.place(&focus));
+        let beside = place.is_some_and(|place| {
+            place.bounds.right() <= pane.bounds.left() || place.bounds.left() >= pane.bounds.right()
+        });
+        let middle = pane.bounds.intersect(&pane.clip).center();
+        let goes_through =
+            |stop: &StopPlace| stops.in_pane(stop, pane.id) || stop.bounds.contains(&middle);
+        if beside || stops.reachable().any(|(_, stop)| goes_through(&stop)) {
+            return false;
         }
+        let down = direction == FocusDirection::Down;
+        let room = if down { pane.room_down() } else { pane.room_up() };
+        if room <= px(0.) {
+            return false;
+        }
+        let by = TEXT_STEP.min(pane.bounds.size.height / 2.).min(room);
+        self.glide(&pane, if down { -by } else { by }, cx);
         true
     }
 

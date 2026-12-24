@@ -22,7 +22,7 @@ use crate::LinuxDispatcher;
 use skaera_core::platform::{Platform, PlatformTextSystem, PlatformWindow, WindowParams};
 use skaera_core::{
     AnyWindowHandle, BackgroundExecutor, Capslock, ClipboardItem, CursorStyle, ForegroundExecutor,
-    Keystroke, Modifiers, PathPromptOptions, Pixels, PlatformDisplay, PlatformKeyboardLayout,
+    FileType, Keystroke, Modifiers, PathPromptOptions, Pixels, PlatformDisplay, PlatformKeyboardLayout,
     PlatformKeyboardMapper, Point, Result, WindowAppearance, px,
 };
 
@@ -217,6 +217,7 @@ impl<C: LinuxClient + 'static> Platform for LinuxPlatform<C> {
     fn prompt_for_paths(
         &self,
         options: PathPromptOptions,
+        types: Vec<FileType>,
     ) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>> {
         let (done_tx, done_rx) = oneshot::channel();
 
@@ -242,6 +243,12 @@ impl<C: LinuxClient + 'static> Platform for LinuxPlatform<C> {
                     )
                     .multiple(options.multiple)
                     .directory(options.directories)
+                    .filters(types.iter().map(|kind| {
+                        kind.patterns().iter().fold(
+                            ashpd::desktop::file_chooser::FileFilter::new(&kind.name),
+                            |filter, pattern| filter.glob(pattern),
+                        )
+                    }))
                     .send()
                     .await
                 {

@@ -71,8 +71,8 @@ pub fn row_fill(id: impl Into<String>, style: &Style) -> Div {
         .child(ring_fills())
 }
 
-/// In what lights a row edge to edge: the focus ring goes round that, not
-/// round the row's words.
+/// In what lights a row edge to edge, or would ([`lit_place`]): the focus
+/// ring goes round that, not round the row's words.
 pub(crate) fn ring_fills() -> impl IntoElement {
     canvas(
         |_, _, _| {},
@@ -427,6 +427,8 @@ impl SwitchRow {
             // First, so it paints before the switch: the row lights the
             // switch, not itself.
             .child(hover_probe(hover))
+            // It has nothing that lights across it to say so.
+            .child(lit_place().child(ring_fills()))
             .role(skaera::Role::Switch)
             .aria_label(title.clone())
             .aria_toggled(if on {

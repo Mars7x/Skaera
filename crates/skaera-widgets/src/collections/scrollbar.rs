@@ -1,9 +1,11 @@
 //! The overlay scrollbar a [`crate::ScrolledWindow`] lays over its content: it
 //! takes no room.
 //!
-//! A thin thumb shows while its area scrolls and fades after a moment's
-//! stillness. Under the pointer, or while dragged, it widens and a faint track
-//! shows behind it; when the pointer leaves, it lingers before it fades.
+//! A hairline of a thumb slides in from the edge while its area scrolls, and
+//! goes after a moment's stillness. Under the pointer, or while dragged, it
+//! springs a little wider; when the pointer leaves, it lingers before it goes.
+//! Where the content is pulled past its end, the thumb squashes against its
+//! own and comes back with it.
 //! Dragging the thumb scrolls; a press on the track glides the thumb to where
 //! it was made, and drags on from there while the button is down. Nothing
 //! shows when everything fits. With animations off, it comes, widens and goes
@@ -18,7 +20,7 @@
 //! The scrollbar is drawn, not spoken: screen readers scroll the area
 //! itself, and the keyboard scrolls by moving through what's in it.
 
-use crate::motion::{self, Fade};
+use crate::motion::{self, Fade, SwitchSpring};
 use crate::style::{Style, radius};
 use skaera::prelude::*;
 use skaera::{
@@ -35,27 +37,27 @@ pub const ACTIVE: Duration = Duration::from_millis(800);
 pub const LINGER: Duration = Duration::from_millis(1500);
 /// The thumb's opacity (of the text colour) while scrolling, and while
 /// pointed at or dragged.
-pub const ACTIVE_OPACITY: f32 = 0.38;
-pub const HOVER_OPACITY: f32 = 0.55;
-/// The track behind a wide thumb (of the text colour).
-pub const TRACK_OPACITY: f32 = 0.08;
-/// The thumb while it's thin: 4 points wide, 4 in from the area's edge.
-pub const THIN: f32 = 4.;
-pub const THIN_INSET: f32 = 4.;
-/// The thumb under the pointer: 8 points wide, as far in from the edge as
+pub const ACTIVE_OPACITY: f32 = 0.28;
+pub const HOVER_OPACITY: f32 = 0.5;
+/// The thumb while it's thin: 3 points wide, 3 in from the area's edge.
+pub const THIN: f32 = 3.;
+pub const THIN_INSET: f32 = 3.;
+/// The thumb under the pointer: 5 points wide, as far in from the edge as
 /// the thin one.
-pub const WIDE: f32 = 8.;
+pub const WIDE: f32 = 5.;
 pub const WIDE_INSET: f32 = THIN_INSET;
-/// The strip along the edge that takes the pointer: the thin thumb with
-/// its inset either side, so a press just beside it reaches what's
-/// beneath (wider, it covered the edge of Jellyfiche's tiles).
-pub const HIT_WIDTH: f32 = THIN + 2. * THIN_INSET;
+/// How far it slides in from the edge as it shows: from just past it.
+const SLIDE: f32 = THIN + THIN_INSET;
+/// The strip along the edge that takes the pointer: easy to catch, however
+/// thin the thumb (wider, it covered the edge of Jellyfiche's tiles).
+pub const HIT_WIDTH: f32 = 12.;
 /// The track stops this far short of the area's top and bottom: where a
 /// window's corner starts to curve, so scrolled to the end, the thumb's round
 /// foot sits the same distance in from the corner as from the edge.
-pub const TRACK_INSET: f32 = radius::SURFACE - WIDE_INSET;
-/// The shortest the thumb gets.
+pub const TRACK_INSET: f32 = radius::SURFACE - WIDE / 2.;
+/// The shortest the thumb gets, and squashed against its end.
 pub const MIN_THUMB: f32 = 40.;
+const SQUASHED: f32 = 12.;
 
 /// Where the thumb is and how long, for an area `viewport` points tall that
 /// scrolls `range` points, at `offset` (0 at the top, negative scrolled).
@@ -93,6 +95,19 @@ impl Geometry {
             top: (-offset / range).clamp(0., 1.) * travel,
             range,
         })
+    }
+
+    /// The thumb's top and length with the content drawn `stretch` past its
+    /// end (positive past the start): shorter by as much, against the end
+    /// it's at.
+    fn squashed(self, stretch: f32) -> (f32, f32) {
+        let thumb = (self.thumb - stretch.abs()).max(SQUASHED.min(self.thumb));
+        let top = if stretch < 0. {
+            self.top + self.thumb - thumb
+        } else {
+            self.top
+        };
+        (top, thumb)
     }
 
     /// The offset after dragging the thumb `delta` points from where it
@@ -149,6 +164,11 @@ pub trait Scrolled: Clone + 'static {
     fn offset(&self) -> f32;
     /// Scrolls it there at once.
     fn set_offset(&self, offset: f32);
+    /// How far past its end it's drawn, bouncing there: positive past the
+    /// top.
+    fn stretch(&self) -> f32 {
+        0.
+    }
     /// Whether its offset comes in reports, late and sometimes in steps
     /// (Cubby's store page, scrolled in Chromium): the thumb glides to
     /// each.
@@ -174,6 +194,9 @@ impl Scrolled for ScrollHandle {
         let at = ScrollHandle::offset(self);
         ScrollHandle::set_offset(self, point(at.x, px(offset)));
     }
+    fn stretch(&self) -> f32 {
+        f32::from(ScrollHandle::stretch(self).y)
+    }
 }
 
 impl Scrolled for skaera::UniformListScrollHandle {
@@ -192,14 +215,17 @@ impl Scrolled for skaera::UniformListScrollHandle {
     fn set_offset(&self, offset: f32) {
         Scrolled::set_offset(&self.0.borrow().base_handle, offset)
     }
+    fn stretch(&self) -> f32 {
+        Scrolled::stretch(&self.0.borrow().base_handle)
+    }
 }
 
 /// A bar's state between frames.
 struct Bar {
     /// How strongly the thumb shows, 0 to its opacity.
     fade: Fade,
-    /// How wide it is: 0 thin, 1 wide.
-    width: Fade,
+    /// How wide it is: 0 thin, 1 wide, springing a little past either.
+    width: SwitchSpring,
     /// The offset last drawn, to notice scrolling: none before the first
     /// draw, when where the area starts (a folder put back where it was
     /// scrolled to) isn't scrolling, and showed the bar for nothing.
@@ -231,7 +257,7 @@ impl Default for Bar {
     fn default() -> Self {
         Bar {
             fade: Fade::new(motion::QUICK, 0.),
-            width: Fade::new(motion::QUICK, 0.),
+            width: SwitchSpring::new(false),
             offset: None,
             active_until: None,
             hovered: false,
@@ -325,7 +351,8 @@ impl ScrollBar {
     }
 
     /// The bar for the area `scrolled` scrolls, to lay over the right edge
-    /// of a `relative` container holding it; `None` when everything fits.
+    /// of a `relative` container holding it; an empty element when everything
+    /// fits.
     /// `selector` is its element id and debug selector. It's an element of
     /// its own, to be moved (`.right(..)`) where the app wants it.
     pub fn overlay(
@@ -335,7 +362,22 @@ impl ScrollBar {
         style: &Style,
     ) -> Option<Stateful<Div>> {
         let selector: SharedString = selector.into();
-        let geometry = Geometry::new(scrolled.viewport(), scrolled.range(), scrolled.offset())?;
+        let Some(geometry) =
+            Geometry::new(scrolled.viewport(), scrolled.range(), scrolled.offset())
+        else {
+            // As the area was last laid out, everything fits. Laid out now
+            // it may not (it's new, or grew shorter): then the bar comes
+            // with the next frame, not whenever something else draws one.
+            return Some(div().id(selector).absolute().child(canvas(
+                |_, _, _| {},
+                move |_, _, window, _| {
+                    let (viewport, range) = (scrolled.viewport(), scrolled.range());
+                    if Geometry::new(viewport, range, scrolled.offset()).is_some() {
+                        motion::next_frame(window);
+                    }
+                },
+            )));
+        };
         let (hover, press, paint) = (self.0.clone(), self.0.clone(), self.0.clone());
         let (pager, painted) = (scrolled.clone(), scrolled);
         let ink = style.text;
@@ -449,6 +491,10 @@ fn paint_bar<S: Scrolled>(
         Some(_) => {}
         None => bar.offset = Some(reported),
     }
+    // Pulled past its end, it shows, though the offset stays where it is.
+    if scrolled.stretch() != 0. {
+        bar.active_until = Some(now + ACTIVE);
+    }
     let viewport = scrolled.viewport();
     let late = scrolled.reported();
     let active = bar.active_until.is_some_and(|until| until > now);
@@ -461,7 +507,7 @@ fn paint_bar<S: Scrolled>(
         0.
     };
     bar.fade.head_for(target, animate);
-    bar.width.head_for(if wide { 1. } else { 0. }, animate);
+    bar.width.retarget(wide, animate);
     if let Some(until) = bar.active_until.filter(|_| active)
         && bar.wake.is_none()
     {
@@ -479,36 +525,27 @@ fn paint_bar<S: Scrolled>(
     }
     drop(bar);
     let (shared, whole_range) = (state.clone(), scrolled.range());
+    let pulled = scrolled.clone();
     motion::paint_moving(window, move |shapes| {
         let mut bar = shared.borrow_mut();
         let (offset, gliding) = bar.shown_offset(reported, late, viewport, motion::now());
         let (opacity, fading) = bar.fade.sample();
-        let (widened, widening) = bar.width.sample();
+        let (widened, widening) = bar.width.sample(motion::now());
+        // Read as it's drawn: the content bounces with nothing else drawn.
+        let stretch = pulled.stretch();
         let (range, growing) = bar.shown_range(whole_range, animate);
         if opacity > 0.
             && let Some(shown) = Geometry::new(viewport, range, offset)
         {
             let width = THIN + (WIDE - THIN) * widened;
             let inset = THIN_INSET + (WIDE_INSET - THIN_INSET) * widened;
-            let left = bounds.right() - px(inset + width);
-            let track = TRACK_OPACITY * widened * (opacity / HOVER_OPACITY).min(1.);
-            if track > 0.001 {
-                shapes.paint_quad(quad(
-                    Bounds::new(
-                        point(left, bounds.top()),
-                        size(px(width), bounds.size.height),
-                    ),
-                    px(width / 2.),
-                    ink.opacity(track),
-                    px(0.),
-                    transparent_black(),
-                    BorderStyle::default(),
-                ));
-            }
+            let away = SLIDE * (1. - (opacity / ACTIVE_OPACITY).min(1.));
+            let left = bounds.right() - px(inset + width - away);
+            let (top, thumb) = shown.squashed(stretch);
             shapes.paint_quad(quad(
                 Bounds::new(
-                    point(left, bounds.top() + px(shown.top)),
-                    size(px(width), px(shown.thumb)),
+                    point(left, bounds.top() + px(top)),
+                    size(px(width), px(thumb)),
                 ),
                 px(width / 2.),
                 ink.opacity(opacity),
@@ -517,7 +554,7 @@ fn paint_bar<S: Scrolled>(
                 BorderStyle::default(),
             ));
         }
-        fading || widening || growing || gliding
+        fading || widening || growing || gliding || stretch != 0.
     });
     let (moved, released, handle) = (state.clone(), state.clone(), scrolled.clone());
     window.on_mouse_event(move |event: &MouseMoveEvent, _, window, _| {
@@ -569,12 +606,26 @@ mod tests {
     }
 
     #[test]
+    fn a_pull_past_an_end_squashes_the_thumb_against_it() {
+        let top = Geometry::new(500., 1500., 0.).unwrap();
+        assert_eq!(top.squashed(0.), (top.top, top.thumb));
+        assert_eq!(top.squashed(30.), (0., top.thumb - 30.));
+        // At the foot it's the foot that stays.
+        let foot = Geometry::new(500., 1500., -1500.).unwrap();
+        let (at, thumb) = foot.squashed(-30.);
+        assert_eq!(thumb, foot.thumb - 30.);
+        assert!((at + thumb - (foot.top + foot.thumb)).abs() < 0.01);
+        // Never to nothing.
+        assert_eq!(foot.squashed(-900.).1, SQUASHED);
+    }
+
+    #[test]
     fn geometry_handles_short_content_and_endpoints() {
         assert!(Geometry::new(500., 0., 0.).is_none());
         assert!(Geometry::new(30., 100., 0.).is_none());
         let g = Geometry::new(500., 1500., -1500.).unwrap();
         assert_eq!(g.top, g.travel);
-        assert_eq!(g.thumb, 117.);
+        assert_eq!(g.thumb, 116.25);
         assert_eq!(g.dragged_offset(0., g.travel), -1500.);
         assert_eq!(g.dragged_offset(-1500., -g.travel), 0.);
         assert_eq!(g.dragged_offset(0., -500.), 0.);

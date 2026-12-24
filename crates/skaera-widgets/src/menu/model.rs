@@ -1,7 +1,7 @@
 //! What a menu holds: items, sections (drawn between separators, under an
 //! optional heading) and submenus.
 
-use skaera::{App, SharedString, Window};
+use skaera::{App, ImageSource, SharedString, Window};
 use std::rc::Rc;
 
 /// What choosing an item does. Called after the menu has closed, in the
@@ -33,6 +33,7 @@ pub struct MenuItem {
     pub(crate) id: SharedString,
     pub(crate) label: SharedString,
     pub(crate) icon: Option<SharedString>,
+    pub(crate) picture: Option<ImageSource>,
     pub(crate) shortcut: Option<SharedString>,
     pub(crate) detail: Option<SharedString>,
     pub(crate) subtitle: Option<SharedString>,
@@ -51,6 +52,7 @@ impl MenuItem {
             id: id.into(),
             label: label.into(),
             icon: None,
+            picture: None,
             shortcut: None,
             detail: None,
             subtitle: None,
@@ -80,6 +82,14 @@ impl MenuItem {
     /// The icon before its label.
     pub fn icon(mut self, name: impl Into<SharedString>) -> Self {
         self.icon = Some(name.into());
+        self
+    }
+
+    /// A small square picture where its icon goes, its corners a little
+    /// round: an account's face. As with an icon, the tick or dot of a choice
+    /// that's on takes its place.
+    pub fn picture(mut self, picture: impl Into<ImageSource>) -> Self {
+        self.picture = Some(picture.into());
         self
     }
 

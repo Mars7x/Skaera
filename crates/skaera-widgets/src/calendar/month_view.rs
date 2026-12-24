@@ -586,6 +586,13 @@ impl MonthView {
             };
             if let Some(on_cursor) = &on_cursor {
                 cx.stop_propagation();
+                // At the first or last of the day's events.
+                if to == cursor
+                    && !event.is_held
+                    && let Some(direction) = skaera::FocusDirection::from_key(key)
+                {
+                    window.stop_focus(direction);
+                }
                 on_cursor(&to, window, cx);
             }
         })

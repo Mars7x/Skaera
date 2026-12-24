@@ -1142,6 +1142,7 @@ pub(crate) fn paint_fill(
     if hovered {
         state.borrow_mut().lit = Some(index);
     }
+    let by_keyboard = *keyboard && !hovered;
     let hovered = hovered || *keyboard;
     let radius = px(fill.radius)
         .min(bounds.size.width / 2.)
@@ -1164,7 +1165,7 @@ pub(crate) fn paint_fill(
             frame,
         });
         let seconds = match animate {
-            true => fill.seconds(target, &fade.colour, fade.rest),
+            true => fill.seconds(target, &fade.colour, fade.rest, by_keyboard),
             false => 0.,
         };
         fade.colour.retarget_over(target, seconds);

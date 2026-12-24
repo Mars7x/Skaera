@@ -19,7 +19,10 @@
 //! moves again where it is by then.
 
 use crate::render::scene::{PaintOperation, Primitive, Scene, Zoom};
-use crate::{App, ContentMask, EntityId, PaintQuad, Pixels, Point, ScaledPixels, Window};
+use crate::{
+    App, Bounds, BoxShadow, ContentMask, Corners, EntityId, PaintQuad, Pixels, Point, ScaledPixels,
+    Window,
+};
 use std::mem;
 use std::ops::Range;
 use std::rc::Rc;
@@ -33,6 +36,9 @@ pub struct Float {
     pub opacity: f32,
     /// How far from its place, which stays where it takes the pointer.
     pub offset: Point<Pixels>,
+    /// Seen only inside this, which its offset and scale leave be: words in a
+    /// box that changes its size.
+    pub clip: Option<Bounds<Pixels>>,
     /// Whether it's still on its way.
     pub moving: bool,
 }
@@ -46,6 +52,7 @@ impl Float {
             x: Pixels::ZERO,
             y: Pixels::ZERO,
         },
+        clip: None,
         moving: false,
     };
 
@@ -153,6 +160,14 @@ impl Moving {
             } => {
                 let now = now();
                 let zoom = within(now.zoom(*centre, self.scale_factor));
+                let mask = match now.clip {
+                    Some(clip) => {
+                        let clip = ContentMask::new(clip).scale(self.scale_factor);
+                        let clip = outer.map_or(clip.clone(), |(outer, _)| outer.mask(&clip));
+                        clip.intersect(&mask)
+                    }
+                    None => mask,
+                };
                 picture.paint(scene, zoom, &mask, opacity * now.opacity) | now.moving
             }
             What::Kept(picture, by) => {
@@ -207,13 +222,31 @@ impl Shapes<'_> {
     }
 
     fn paint_masked(&mut self, quad: PaintQuad, mask: ContentMask<ScaledPixels>) {
-        // Clipped by nothing until it's where it's drawn.
-        let mut quad = Primitive::Quad(quad.scaled(self.scale_factor, self.snaps, self.opacity));
-        if let Some(zoom) = self.zoom {
-            quad.zoom(zoom);
+        let quad = quad.scaled(self.scale_factor, self.snaps, self.opacity);
+        self.insert(Primitive::Quad(quad), mask);
+    }
+
+    /// As [`Window::paint_shadows`].
+    pub fn paint_shadows(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        shadows: &[BoxShadow],
+    ) {
+        for shadow in shadows {
+            let (scale, snaps, opacity) = (self.scale_factor, self.snaps, self.opacity);
+            let shadow = shadow.scaled(bounds, corner_radii, scale, snaps, opacity);
+            self.insert(Primitive::Shadow(shadow), self.mask.clone());
         }
-        quad.set_mask(mask);
-        self.scene.insert_primitive(quad);
+    }
+
+    /// `primitive`, clipped by nothing until it's where it's drawn.
+    fn insert(&mut self, mut primitive: Primitive, mask: ContentMask<ScaledPixels>) {
+        if let Some(zoom) = self.zoom {
+            primitive.zoom(zoom);
+        }
+        primitive.set_mask(mask);
+        self.scene.insert_primitive(primitive);
     }
 }
 
@@ -241,11 +274,13 @@ impl Window {
             }
             let scale_factor = self.scale_factor();
             let zoom = float.zoom(centre.scale(scale_factor), scale_factor);
-            return self.with_element_opacity(Some(float.opacity), |window| {
-                match (float.scale, float.offset) == (1., Point::default()) {
-                    true => f(window, cx),
-                    false => window.zoomed(zoom, |window| f(window, cx)),
-                }
+            return self.with_content_mask(float.clip.map(ContentMask::new), |window| {
+                window.with_element_opacity(Some(float.opacity), |window| {
+                    match (float.scale, float.offset) == (1., Point::default()) {
+                        true => f(window, cx),
+                        false => window.zoomed(zoom, |window| f(window, cx)),
+                    }
+                })
             });
         }
         let opacity = mem::replace(&mut self.element_opacity, 1.);

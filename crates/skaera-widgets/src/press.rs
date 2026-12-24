@@ -53,13 +53,21 @@ impl Fill {
     /// How long it takes to fade to `target` from where `fade` was heading,
     /// having rested at `rested`. A press and its release fade, as does a
     /// choice made or unmade; hover eases on quickly and off a little
-    /// slower. A fill that's only a hover (pressed as it's hovered) has no
-    /// press of its own.
-    pub(crate) fn seconds(&self, target: Hsla, fade: &ColourFade, rested: Hsla) -> f32 {
+    /// slower. What the `keyboard` lights comes with the focus ring. A fill
+    /// that's only a hover (pressed as it's hovered) has no press of its own.
+    pub(crate) fn seconds(
+        &self,
+        target: Hsla,
+        fade: &ColourFade,
+        rested: Hsla,
+        keyboard: bool,
+    ) -> f32 {
         let pressing = self.pressed != self.hover
             && (target == self.pressed || fade.target() == self.pressed);
         if pressing || rested != self.rest {
             motion::QUICK
+        } else if target == self.hover && keyboard {
+            motion::FOCUS_IN
         } else if target == self.hover {
             motion::HOVER_IN
         } else {
@@ -306,6 +314,7 @@ pub(crate) fn drawn_press_fill(
             // The keyboard on it lights it as the pointer does.
             let keyboard = crate::focus::keyboard_on(hitbox.bounds, window);
             let hovered = lit.unwrap_or(pointer || keyboard);
+            let by_keyboard = keyboard && !pointer;
             // And its keys press it, as briefly as a tap.
             if keyboard && fill.pressed != fill.rest {
                 let down = state.clone();
@@ -416,7 +425,9 @@ pub(crate) fn drawn_press_fill(
                     fill_fade.follow(target, now)
                 } else {
                     let seconds = match animate {
-                        true => fill.seconds(target, &fill_fade.colour, fill_fade.rest),
+                        true => {
+                            fill.seconds(target, &fill_fade.colour, fill_fade.rest, by_keyboard)
+                        }
                         false => 0.,
                     };
                     fill_fade.colour.retarget_over(target, seconds);
@@ -634,6 +645,23 @@ impl Element for Ink {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_the_keyboard_lights_comes_in_with_the_focus_ring() {
+        let [rest, hover, pressed] = [0.1, 0.2, 0.3].map(|l| skaera::hsla(0., 0., l, 1.));
+        let fill = Fill {
+            rest,
+            hover,
+            pressed,
+            radius: 6.,
+            spring: false,
+        };
+        let fade = ColourFade::new(rest);
+        assert_eq!(fill.seconds(hover, &fade, rest, true), motion::FOCUS_IN);
+        assert_eq!(fill.seconds(hover, &fade, rest, false), motion::HOVER_IN);
+        // A press is as quick either way.
+        assert_eq!(fill.seconds(pressed, &fade, rest, true), motion::QUICK);
+    }
 
     #[test]
     fn a_quick_press_shows_for_a_moment() {

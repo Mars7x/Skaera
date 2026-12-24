@@ -60,6 +60,7 @@ pub struct SurfaceView {
     id: SharedString,
     label: SharedString,
     frame: Option<DmaBufFrame>,
+    opaque: bool,
     fit: Fit,
     radius: f32,
     backdrop: Option<Hsla>,
@@ -73,6 +74,7 @@ impl SurfaceView {
             id: id.into(),
             label: label.into(),
             frame: None,
+            opaque: false,
             fit: Fit::Fit,
             radius: crate::style::radius::ROW,
             backdrop: None,
@@ -82,6 +84,13 @@ impl SurfaceView {
     /// The newest frame, or none yet (the backdrop alone).
     pub fn frame(mut self, frame: Option<DmaBufFrame>) -> Self {
         self.frame = frame;
+        self
+    }
+
+    /// The frames have no alpha, only a byte that means nothing
+    /// (`XRGB8888`, as a game's are).
+    pub fn opaque(mut self) -> Self {
+        self.opaque = true;
         self
     }
 
@@ -110,6 +119,7 @@ impl SurfaceView {
             id,
             label,
             frame,
+            opaque,
             fit,
             radius,
             backdrop,
@@ -137,7 +147,11 @@ impl SurfaceView {
                             let at =
                                 placed(size(frame.width as f32, frame.height as f32), bounds, fit);
                             // The view's own clip keeps a filled frame inside it.
-                            window.paint_dma_buf(at, frame);
+                            if opaque {
+                                window.paint_opaque_dma_buf(at, frame);
+                            } else {
+                                window.paint_dma_buf(at, frame);
+                            }
                         }
                     },
                 )

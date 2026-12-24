@@ -24,6 +24,8 @@ enum Showing {
     Destructive,
     /// An alert that suggests its action.
     Suggested,
+    /// An alert with one answer.
+    Told,
     /// A form dialog with Cancel and an action in its header.
     Form { enabled: bool },
     /// A form taller than the window.
@@ -89,6 +91,11 @@ impl Render for Asking {
                 .default_response("start")
                 .on_response(move |id, _, _| answer.borrow_mut().responses.push(id.clone()))
                 .on_close(move |_, _| close.borrow_mut().closes += 1)
+                .into_any_element(),
+            Showing::Told => AlertDialog::new("confirm", "Celeste is up to date")
+                .response("close", "Close", ResponseAppearance::Default)
+                .default_response("close")
+                .on_response(move |id, _, _| answer.borrow_mut().responses.push(id.clone()))
                 .into_any_element(),
             Showing::Form { enabled } => Dialog::new("rename")
                 .title("Rename File")
@@ -214,6 +221,23 @@ fn a_press_on_the_scrim_closes_it_and_one_on_the_card_doesnt(cx: &mut TestAppCon
     let scrim = window.debug_bounds("confirm-scrim").unwrap();
     click(window, scrim.origin + skaera::point(px(4.), px(4.)));
     assert_eq!(heard.borrow().closes, 1);
+}
+
+/// Among an alert's answers an arrow goes round; with one, it stops there
+/// and the focus ring is told.
+#[skaera::test]
+fn an_arrow_stops_on_an_only_answer(cx: &mut TestAppContext) {
+    for (showing, stopped) in [
+        (Showing::Suggested, None),
+        (Showing::Told, Some(skaera::FocusDirection::Right)),
+    ] {
+        let (_, window) = open(cx, showing, DESKTOP);
+        // Into the alert first, onto an answer.
+        window.simulate_keystrokes("right");
+        assert_eq!(window.update(|window, _| window.take_focus_stopped()), None);
+        window.simulate_keystrokes("right");
+        assert_eq!(window.update(|window, _| window.take_focus_stopped()), stopped);
+    }
 }
 
 #[skaera::test]

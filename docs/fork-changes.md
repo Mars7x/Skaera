@@ -71,8 +71,8 @@ git log upstream/gpui-0.2.2..main
 - `.text_shadow()` draws a soft shadow that follows the letters.
 - `scroll_shadow` draws a shadow at a scrolled edge.
 - `Window::with_element_zoom` scales part of a window.
-- `Window::paint_dma_buf` draws another program's GPU frames, and `SharedImage`
-  and `MappedImagePool` draw the app's own.
+- `Window::paint_dma_buf` draws another program's GPU frames,
+  `paint_opaque_dma_buf` those with no alpha, and `SharedImage` and `MappedImagePool` draw the app's own.
 - HDR pictures are shown in HDR ([HDR](hdr.md)).
 
 ## Text
@@ -127,6 +127,9 @@ git log upstream/gpui-0.2.2..main
 - `capture_scroll_wheel`, `Window::refresh_rate`, `Window::start_file_drag`, and
   `keycode` on key events.
 - `Window::display_colour` and `Application::with_platform`.
+- `Window::lock_pointer`, `Window::unlock_pointer` and `Window::keep_screen_on`, for
+  games (the `game` example).
+- `App::prompt_for_paths_of` and `FileType`, for files of one type.
 - `VisualTestContext::a11y_nodes` and `a11y_tree`.
 - In tests, `simulate_keystrokes` and `simulate_input` release each key as well
   as pressing it.

@@ -62,6 +62,17 @@ impl Scene {
         self.paint_operations.push(PaintOperation::EndLayer);
     }
 
+    /// A scene of `surfaces` alone, each over the one before: for a
+    /// renderer's own tests.
+    pub fn of_surfaces(surfaces: impl IntoIterator<Item = PaintSurface>) -> Self {
+        let mut scene = Self::default();
+        for surface in surfaces {
+            scene.insert_primitive(surface);
+        }
+        scene.finish();
+        scene
+    }
+
     pub(crate) fn insert_primitive(&mut self, primitive: impl Into<Primitive>) {
         let primitive = primitive.into();
         let clipped_bounds = primitive
@@ -1220,6 +1231,9 @@ pub struct PaintSurface {
     pub opacity: f32,
     /// Whether the image is drawn in grayscale.
     pub grayscale: bool,
+    /// Whether a dma-buf's fourth byte means nothing, and it covers what's
+    /// behind it ([`crate::Window::paint_opaque_dma_buf`]).
+    pub opaque: bool,
 }
 
 /// A frame another process drew on the GPU and shared as a dma-buf

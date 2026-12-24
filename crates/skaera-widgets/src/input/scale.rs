@@ -316,6 +316,9 @@ impl Scale {
                     return;
                 }
                 if let Some(to) = adjustment.for_key(&keys.key, true) {
+                    if !event.is_held {
+                        adjustment.stop_at_end(&keys.key, to, window);
+                    }
                     keyed(&to, window, cx);
                     cx.stop_propagation();
                 }

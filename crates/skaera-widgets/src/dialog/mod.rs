@@ -851,6 +851,25 @@ pub(crate) fn cycle_focus(own: &FocusHandle, back: bool, window: &mut Window, cx
     window.focus(own);
 }
 
+/// An arrow among an alert's answers, round to the first after the last; with
+/// only one, it stops there.
+fn arrow_focus(
+    own: &FocusHandle,
+    event: &skaera::KeyDownEvent,
+    back: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let before = window.focused(cx);
+    cycle_focus(own, back, window, cx);
+    if !event.is_held
+        && before == window.focused(cx)
+        && let Some(direction) = skaera::FocusDirection::from_key(&event.keystroke.key)
+    {
+        window.stop_focus(direction);
+    }
+}
+
 impl ParentElement for Dialog {
     fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
         self.children.extend(elements);
@@ -1001,11 +1020,11 @@ impl RenderOnce for Dialog {
                 // form's fields keep theirs).
                 "left" | "up" if alert && plain && !in_field(window) => {
                     cx.stop_propagation();
-                    cycle_focus(&own, true, window, cx);
+                    arrow_focus(&own, event, true, window, cx);
                 }
                 "right" | "down" if alert && plain && !in_field(window) => {
                     cx.stop_propagation();
-                    cycle_focus(&own, false, window, cx);
+                    arrow_focus(&own, event, false, window, cx);
                 }
                 "tab" if !event.keystroke.modifiers.control && !event.keystroke.modifiers.alt => {
                     cx.stop_propagation();
@@ -1053,7 +1072,6 @@ impl RenderOnce for Dialog {
                         .overflow_hidden()
                         .child(
                             ScrolledWindow::new(format!("{}-content", self.id), &scroll, &bar)
-                                .still_when_whole()
                                 .child(content)
                                 .build(&style),
                         ),

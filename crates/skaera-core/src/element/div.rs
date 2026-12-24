@@ -1324,14 +1324,6 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         self
     }
 
-    /// Has it bounce only when it has more than it shows: for something
-    /// small, such as a menu, which scrolls only when it must. What scrolls
-    /// up and down bounces under fingers either way, as a page does.
-    fn still_when_whole(mut self) -> Self {
-        self.interactivity().still_when_whole = true;
-        self
-    }
-
     /// Set the space to be reserved for rendering the scrollbar.
     ///
     /// This will only affect the layout of the element when overflow for this element is set to
@@ -1768,9 +1760,6 @@ pub struct Interactivity {
     /// (`super::wheel_motion`): for one that asks, as a uniform list does to
     /// place its rows.
     pub(crate) stretch: Option<Rc<Cell<Point<Pixels>>>>,
-    /// It doesn't bounce while all of it shows
-    /// ([`StatefulInteractiveElement::still_when_whole`]).
-    pub(crate) still_when_whole: bool,
     /// How far it scrolls, each way, once laid out.
     pub(crate) scroll_max: Cell<Size<Pixels>>,
     pub(crate) group: Option<SharedString>,
@@ -2237,7 +2226,7 @@ impl Interactivity {
                 }
             }
 
-            if let Some(mut scroll_handle_state) = tracked_scroll_handle {
+            if let Some(scroll_handle_state) = tracked_scroll_handle.as_deref_mut() {
                 scroll_handle_state.max_offset = scroll_max;
                 scroll_handle_state.bounds = bounds;
             }
@@ -2260,6 +2249,9 @@ impl Interactivity {
             };
             if let Some(told) = self.stretch.as_ref() {
                 told.set(stretch);
+            }
+            if let Some(state) = tracked_scroll_handle.as_deref_mut() {
+                state.stretch = stretch;
             }
 
             // The content is drawn on whole device pixels; the offset
@@ -2927,7 +2919,6 @@ impl Interactivity {
             let overflow = style.overflow;
             let allow_concurrent_scroll = style.allow_concurrent_scroll;
             let restrict_scroll_to_axis = style.restrict_scroll_to_axis;
-            let still_when_whole = self.still_when_whole;
             let line_height = window.line_height();
             let hitbox = hitbox.clone();
             let current_view = window.current_view();
@@ -2983,17 +2974,6 @@ impl Interactivity {
                                 // Past an end it pulls, but only the
                                 // innermost of several does.
                                 let still = window.stretched;
-                                // One that has nowhere to scroll, once it's
-                                // sure nothing round it does.
-                                if !still
-                                    && !still_when_whole
-                                    && overflow.y == Overflow::Scroll
-                                    && !delta_y.is_zero()
-                                    && !(window.start_still && delta_y > Pixels::ZERO)
-                                    && motion.only_pulls(delta_y)
-                                {
-                                    window.may_pull(motion_of, current_view, delta_y);
-                                }
                                 let gives = point(!still, !still && !(window.start_still && delta_y > Pixels::ZERO));
                                 let scrolls = motion.pulled_by(
                                     point(delta_x, delta_y),
@@ -3644,6 +3624,8 @@ struct ScrollHandleState {
     offset: Rc<RefCell<Point<Pixels>>>,
     bounds: Bounds<Pixels>,
     max_offset: Size<Pixels>,
+    /// How far past its end it's drawn ([`ScrollHandle::stretch`]).
+    stretch: Point<Pixels>,
     child_bounds: Vec<Bounds<Pixels>>,
     scroll_to_bottom: bool,
     overflow: Point<Overflow>,
@@ -3832,6 +3814,13 @@ impl ScrollHandle {
         let mut state = self.0.borrow_mut();
         state.glide = point(offset.x - now.x, offset.y - now.y);
         state.glide_replaces = true;
+    }
+
+    /// How far past its end the content is drawn, pulled there or bouncing:
+    /// positive past the start, negative past the end, and nought otherwise.
+    /// The offset stays within its range meanwhile.
+    pub fn stretch(&self) -> Point<Pixels> {
+        self.0.borrow().stretch
     }
 
     /// Set the offset explicitly. The offset is the distance from the top left of the

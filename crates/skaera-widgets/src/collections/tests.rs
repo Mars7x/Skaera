@@ -1289,26 +1289,40 @@ fn what_scrolls_bounces_at_its_ends(cx: &mut TestAppContext) {
                 }
             })
         };
+        let stretch = |window: &mut VisualTestContext| {
+            window.update(|_, cx| {
+                let view = view.read(cx);
+                match x < 200. {
+                    true => view.page.stretch().y,
+                    false => view.rows.0.borrow().base_handle.stretch().y,
+                }
+            })
+        };
+        assert_eq!(stretch(window), px(0.));
         // Down from the top, further than it follows.
         scroll(window, x, 60., TouchPhase::Moved);
         let top = window.debug_bounds(first).unwrap().top();
         assert!(top > px(15.) && top < px(40.), "{first} at {top:?}");
         assert_eq!(offset(window), px(0.));
+        assert_eq!(stretch(window), top);
         // The fingers lifted elsewhere, still.
         skaera::clock::advance(std::time::Duration::from_millis(200));
         scroll(window, 400. - x, 0., TouchPhase::Ended);
         rest(window);
         assert_eq!(window.debug_bounds(first).unwrap().top(), px(0.));
+        assert_eq!(stretch(window), px(0.));
         // Past the end, as far as it goes and more.
         scroll(window, x, -2000., TouchPhase::Moved);
         assert_eq!(offset(window), end);
         let foot = window.debug_bounds(last).unwrap().bottom();
         assert!(foot < px(260.) && foot > px(0.), "{last} ends at {foot:?}");
+        assert!((stretch(window) - (foot - px(300.))).abs() < px(0.1), "{:?}", stretch(window));
         skaera::clock::advance(std::time::Duration::from_millis(200));
         scroll(window, x, 0., TouchPhase::Ended);
         rest(window);
         assert_eq!(window.debug_bounds(last).unwrap().bottom(), px(300.));
         assert_eq!(offset(window), end);
+        assert_eq!(stretch(window), px(0.));
         // A wheel's notches stop there.
         window.simulate_event(ScrollWheelEvent {
             position: point(px(x), px(150.)),
@@ -1318,18 +1332,16 @@ fn what_scrolls_bounces_at_its_ends(cx: &mut TestAppContext) {
         rest(window);
         assert_eq!(window.debug_bounds(last).unwrap().bottom(), px(300.));
     }
-    // One that has nothing to scroll to is pulled as well, down or up.
+    // One that fits stays still.
     window.simulate_resize(size(px(400.), px(1100.)));
     window.run_until_parked();
-    for by in [60., -60.] {
+    for by in [60., 60., -60., -60.] {
         scroll(window, 100., by, TouchPhase::Moved);
-        let top = f32::from(window.debug_bounds("inside").unwrap().top());
-        assert!(top * by > 0. && top.abs() > 15., "{top} for {by}");
-        skaera::clock::advance(std::time::Duration::from_millis(200));
-        scroll(window, 100., 0., TouchPhase::Ended);
-        rest(window);
-        assert_eq!(window.debug_bounds("inside").unwrap().top(), px(0.));
+        assert_eq!(window.debug_bounds("inside").unwrap().top(), px(0.), "{by}");
     }
+    scroll(window, 100., 0., TouchPhase::Ended);
+    rest(window);
+    assert_eq!(window.debug_bounds("inside").unwrap().top(), px(0.));
     window.simulate_resize(size(px(400.), px(300.)));
     window.run_until_parked();
     scroll(window, 100., -2000., TouchPhase::Moved);

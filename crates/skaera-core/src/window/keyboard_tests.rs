@@ -4,7 +4,7 @@
 use crate::{
     self as skaera, Context, FocusHandle, InteractiveElement, IntoElement, ParentElement, Pixels,
     Render, ScrollHandle, StatefulInteractiveElement, Styled, TestAppContext, VisualTestContext,
-    Window, div, px,
+    Window, div, prelude::FluentBuilder, px,
 };
 
 /// A header with a button, over a page of 100-point rows that scrolls, with
@@ -16,6 +16,10 @@ struct Page {
     shown: Vec<bool>,
     /// Whether only the rows in sight are drawn, as a list does.
     lazy: bool,
+    /// Whether the header is beside the rows, as a sidebar is, not over them.
+    beside: bool,
+    /// One stop round the whole page, as a grid of files has.
+    whole: Option<FocusHandle>,
     text: Pixels,
     scroll: ScrollHandle,
     dialog: Option<[FocusHandle; 2]>,
@@ -75,16 +79,23 @@ impl Render for Page {
             )
             .child(
                 div()
-                    .id("page")
-                    .focus_section()
-                    .h(px(400.))
+                    .id("round")
                     .flex_none()
-                    .flex()
-                    .flex_col()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
-                    .children(rows)
-                    .child(div().flex_none().h(self.text)),
+                    .when_some(self.whole.as_ref(), |el, whole| el.track_focus(whole))
+                    .child(
+                        div()
+                            .id("page")
+                            .focus_section()
+                            .h(px(400.))
+                            .ml(px(if self.beside { 300. } else { 0. }))
+                            .flex_none()
+                            .flex()
+                            .flex_col()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .children(rows)
+                            .child(div().flex_none().h(self.text)),
+                    ),
             )
             .children(dialog)
     }
@@ -104,6 +115,8 @@ fn page(
             rows: (0..rows).map(|_| stop(cx)).collect(),
             shown: vec![true; rows],
             lazy: false,
+            beside: false,
+            whole: None,
             text: px(text),
             scroll: ScrollHandle::new(),
             dialog: None,
@@ -346,6 +359,53 @@ fn letting_enter_go_presses_only_what_it_was_pressed_on(cx: &mut TestAppContext)
         page.read_with(cx, |page, _| page.pressed.clone()),
         ["answer"]
     );
+}
+
+/// In a sidebar beside a page, or over a list, an arrow with nowhere to go
+/// leaves what's scrolled there where it is.
+#[skaera::test]
+fn an_arrow_scrolls_nothing_it_isnt_over(cx: &mut TestAppContext) {
+    for (rows, text, beside) in [(0, 900., true), (9, 0., false), (9, 0., true)] {
+        let (page, cx) = page(cx, rows, text);
+        page.update(cx, |page, cx| {
+            page.beside = beside;
+            page.scroll.set_offset(skaera::point(px(0.), px(-200.)));
+            cx.notify();
+        });
+        let header = page.read_with(cx, |page, _| page.header.clone());
+        cx.update(|window, _| window.focus(&header));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("up");
+        assert_eq!(scrolled(&page, cx), 200.);
+        assert_eq!(focused(&page, cx), "header");
+        assert_eq!(
+            cx.update(|window, _| window.take_focus_stopped()),
+            Some(crate::FocusDirection::Up)
+        );
+    }
+}
+
+/// Up from a header stops there, over files one focus goes through as over
+/// a page already at its top.
+#[skaera::test]
+fn up_from_the_header_stops(cx: &mut TestAppContext) {
+    for (whole, from) in [(true, 200.), (false, 0.)] {
+        let (page, cx) = page(cx, 0, 900.);
+        page.update(cx, |page, cx| {
+            page.whole = whole.then(|| cx.focus_handle().tab_stop(true).tab_index(0));
+            page.scroll.set_offset(skaera::point(px(0.), px(-from)));
+            cx.notify();
+        });
+        let header = page.read_with(cx, |page, _| page.header.clone());
+        cx.update(|window, _| window.focus(&header));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("up");
+        assert_eq!(scrolled(&page, cx), from);
+        assert_eq!(
+            cx.update(|window, _| window.take_focus_stopped()),
+            Some(crate::FocusDirection::Up)
+        );
+    }
 }
 
 #[skaera::test]

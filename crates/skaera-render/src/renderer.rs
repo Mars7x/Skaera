@@ -105,7 +105,8 @@ struct SurfaceParams {
     content_mask: PodContentMask,
     corner_radii: [f32; 4],
     opacity: f32,
-    straight_alpha: u32,
+    /// How the fourth channel is meant: 0 premultiplied, 1 straight, 2 not at all.
+    alpha: u32,
     grayscale: u32,
     hdr_peak: f32,
 }
@@ -1551,7 +1552,11 @@ impl BladeRenderer {
                                 radii.bottom_left.0,
                             ],
                             opacity: surface.opacity,
-                            straight_alpha: u32::from(!matches!(surface.source, SurfaceSource::DmaBuf(_))),
+                            alpha: match &surface.source {
+                                SurfaceSource::DmaBuf(_) if surface.opaque => 2,
+                                SurfaceSource::DmaBuf(_) => 0,
+                                _ => 1,
+                            },
                             grayscale: u32::from(surface.grayscale),
                             hdr_peak: match &surface.source {
                                 SurfaceSource::Mapped(frame) => frame.hdr_peak().unwrap_or(0.0),
@@ -2039,11 +2044,16 @@ impl RenderingParameters {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use skaera_core::platform::PolychromeSprite;
+    use skaera_core::platform::{PaintSurface, PolychromeSprite};
     use skaera_core::{point, px, size};
 
     /// A renderer drawing 300×200 shared-memory frames, where there's a GPU.
     pub(crate) fn renderer() -> Option<BladeRenderer> {
+        renderer_of(true)
+    }
+
+    /// The same, for a window that's see-through or isn't.
+    fn renderer_of(transparent: bool) -> Option<BladeRenderer> {
         let context = BladeContext::new().ok()?;
         BladeRenderer::new(
             &context,
@@ -2055,7 +2065,7 @@ mod tests {
                     height: 200,
                     depth: 1,
                 },
-                transparent: true,
+                transparent,
             },
         )
         .ok()
@@ -2086,6 +2096,126 @@ mod tests {
         renderer.draw(&scene);
         assert!(renderer.take_drawn().is_some());
         renderer.destroy();
+    }
+
+    /// A 64×64 dma-buf all of one BGRA `pixel`, as another program would
+    /// hand over, and its texture to free. None where they can't be made.
+    fn dma_buf_of(
+        renderer: &BladeRenderer,
+        key: u64,
+        pixel: [u8; 4],
+    ) -> Option<(skaera_core::DmaBufFrame, gpu::Texture)> {
+        use std::os::fd::{FromRawFd as _, OwnedFd};
+        let gpu = &renderer.gpu;
+        let size = gpu::Extent {
+            width: 64,
+            height: 64,
+            depth: 1,
+        };
+        let texture = gpu.create_dma_buf_texture(
+            gpu::TextureDesc {
+                name: "handed over",
+                format: gpu::TextureFormat::Bgra8Unorm,
+                size,
+                array_layer_count: 1,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: gpu::TextureDimension::D2,
+                usage: gpu::TextureUsage::TARGET | gpu::TextureUsage::COPY,
+                external: Some(gpu::ExternalMemorySource::Dma(None)),
+            },
+            &[0],
+        )?;
+        let pixels = pixel.repeat(64 * 64);
+        let buffer = gpu.create_buffer(gpu::BufferDesc {
+            name: "handed over",
+            size: pixels.len() as u64,
+            memory: gpu::Memory::Upload,
+        });
+        unsafe { std::ptr::copy_nonoverlapping(pixels.as_ptr(), buffer.data(), pixels.len()) };
+        gpu.sync_buffer(buffer);
+        let mut encoder = gpu.create_command_encoder(gpu::CommandEncoderDesc {
+            name: "handed over",
+            buffer_count: 1,
+        });
+        encoder.start();
+        encoder.init_texture(texture);
+        encoder
+            .transfer("handed over")
+            .copy_buffer_to_texture(buffer.into(), 64 * 4, texture.into(), size);
+        let done = gpu.submit(&mut encoder);
+        assert!(matches!(gpu.wait_for(&done, 10_000), Ok(true)));
+        gpu.destroy_command_encoder(&mut encoder);
+        gpu.destroy_buffer(buffer);
+        let (fd, offset, stride) = gpu.dma_buf_layout(texture)?;
+        let frame = skaera_core::DmaBufFrame {
+            // The exported descriptor is ours to close.
+            fd: std::sync::Arc::new(unsafe { OwnedFd::from_raw_fd(fd) }),
+            key,
+            width: 64,
+            height: 64,
+            stride: stride as u32,
+            offset: offset as u32,
+            modifier: gpu.dma_buf_modifier(texture),
+        };
+        Some((frame, texture))
+    }
+
+    /// A game leaves anything in the fourth byte of a frame with no alpha:
+    /// its colour shows all the same. One that has alpha still blends.
+    #[test]
+    fn an_opaque_frame_shows_whatever_its_fourth_byte_and_others_blend() {
+        for transparent in [false, true] {
+            let Some(mut renderer) = renderer_of(transparent) else {
+                eprintln!("no GPU: skipped");
+                return;
+            };
+            let made = [
+                dma_buf_of(&renderer, 1, [10, 200, 30, 0]),
+                dma_buf_of(&renderer, 2, [0, 100, 0, 128]),
+            ];
+            let [Some((world, world_texture)), Some((glass, glass_texture))] = made else {
+                eprintln!("no dma-bufs: skipped");
+                return;
+            };
+            let surface = |frame: &skaera_core::DmaBufFrame, x: f32, opaque: bool| {
+                let bounds = Bounds {
+                    origin: point(ScaledPixels(x), ScaledPixels(0.)),
+                    size: size(ScaledPixels(64.), ScaledPixels(64.)),
+                };
+                PaintSurface {
+                    order: 0,
+                    bounds,
+                    content_mask: ContentMask {
+                        bounds,
+                        ..Default::default()
+                    },
+                    source: SurfaceSource::DmaBuf(frame.clone()),
+                    corner_radii: Default::default(),
+                    opacity: 1.,
+                    grayscale: false,
+                    opaque,
+                }
+            };
+            // The world alone, then with glass over its right half.
+            let scene =
+                Scene::of_surfaces([surface(&world, 0., true), surface(&glass, 32., false)]);
+            renderer.draw(&scene);
+            let drawn = renderer.take_drawn().unwrap();
+            renderer.wait_for_gpu();
+            let pixels = renderer.frames().pixels(drawn.index).unwrap();
+            let at = |x: usize| {
+                let start = (32 * 300 + x) * 4;
+                <[u8; 4]>::try_from(&pixels[start..start + 4]).unwrap()
+            };
+            let near = |a: [u8; 4], b: [u8; 4]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 2);
+            assert!(near(at(16), [10, 200, 30, 255]), "{transparent}: {:?}", at(16));
+            assert!(near(at(48), [5, 200, 15, 255]), "{transparent}: {:?}", at(48));
+            for texture in [world_texture, glass_texture] {
+                renderer.gpu.destroy_texture(texture);
+            }
+            renderer.destroy();
+        }
     }
 
     #[test]
@@ -2180,5 +2310,6 @@ mod tests {
             size("PolychromeSprite"),
             std::mem::size_of::<PolychromeSprite>()
         );
+        assert_eq!(size("SurfaceParams"), std::mem::size_of::<SurfaceParams>());
     }
 }

@@ -54,6 +54,7 @@ mod prompts;
 #[cfg(test)]
 mod frame_tests;
 pub(crate) mod keyboard;
+mod pointer_lock;
 #[cfg(test)]
 mod keyboard_tests;
 
@@ -1005,6 +1006,7 @@ pub struct Window {
     focus_back: Option<(FocusId, crate::FocusDirection, FocusId)>,
     /// The last arrow with nowhere to go, until the focus ring asks.
     focus_stopped: Option<crate::FocusDirection>,
+    pointer_lock: pointer_lock::PointerLock,
     /// How an arrow brought the focus where it is, until that asks.
     focus_arrival: Option<(FocusId, crate::FocusArrival)>,
     /// Where the focus was drawn last, to go on from when what had it goes.
@@ -1037,9 +1039,6 @@ pub struct Window {
     pub(crate) stretched: bool,
     /// Nothing is pulled past its start by it ([`Window::keep_start_still`]).
     pub(crate) start_still: bool,
-    /// The innermost thing with nowhere to scroll under the event being
-    /// dispatched, pulled by it if nothing else moves.
-    may_pull: Option<(PulledScroll, EntityId, Pixels)>,
     /// What fingers have pulled past an end and not let go of, each with the
     /// view that draws it.
     pulled_scrolls: Vec<(PulledScroll, EntityId)>,
@@ -1430,6 +1429,14 @@ impl Window {
                     .log_err();
             }
         }));
+        platform_window.on_pointer_lock(Box::new({
+            let mut cx = cx.to_async();
+            move |event| {
+                handle
+                    .update(&mut cx, |_, window, cx| window.hear_pointer_lock(event, cx))
+                    .log_err();
+            }
+        }));
         platform_window.on_input({
             let mut cx = cx.to_async();
             Box::new(move |event| {
@@ -1499,6 +1506,7 @@ impl Window {
             focus_line: None,
             focus_back: None,
             focus_stopped: None,
+            pointer_lock: Default::default(),
             focus_arrival: None,
             last_stop: None,
             heading_to_end: None,
@@ -1518,7 +1526,6 @@ impl Window {
             scrolled: false,
             stretched: false,
             start_still: false,
-            may_pull: None,
             pulled_scrolls: Vec::new(),
             mouse_position,
             pointer_outside: false,
@@ -2805,33 +2812,6 @@ impl Window {
         }
     }
 
-    /// Has what has nowhere to scroll pulled by `delta`, if by the end of the
-    /// event nothing else has moved.
-    pub(crate) fn may_pull(
-        &mut self,
-        motion: &Rc<RefCell<crate::element::wheel_motion::WheelMotion>>,
-        view: EntityId,
-        delta: Pixels,
-    ) {
-        self.may_pull.get_or_insert((Rc::downgrade(motion), view, delta));
-    }
-
-    /// Pulls what [`Window::may_pull`] offered.
-    fn pull_what_may(&mut self, cx: &mut App) {
-        let Some((motion, view, delta)) = self.may_pull.take() else {
-            return;
-        };
-        if self.stretched || !cx.propagate_event {
-            return;
-        }
-        if let Some(motion) = motion.upgrade() {
-            motion.borrow_mut().pull_down(delta, crate::clock::now());
-            self.note_pulled(&motion, view);
-            self.set_moving();
-            cx.notify(view);
-        }
-    }
-
     /// The fingers lifted: all they pulled springs back, wherever the pointer
     /// is by now and whoever takes the event.
     fn let_go_of_pulled(&mut self, cx: &mut App) {
@@ -3988,24 +3968,10 @@ impl Window {
         // On the same whole pixels as the box it's under (`paint_quad`), so
         // no seam opens between the box's edge and where its shadow starts.
         let unzoomed = self.element_zoom.is_none();
-        let snap = |bounds: Bounds<ScaledPixels>| {
-            if unzoomed {
-                snap_to_pixels(bounds)
-            } else {
-                bounds
-            }
-        };
         for shadow in shadows {
-            let shadow_bounds = (bounds + shadow.offset).dilate(shadow.spread_radius);
-            self.insert_zoomed(Shadow {
-                order: 0,
-                blur_radius: shadow.blur_radius.scale(scale_factor),
-                bounds: snap(shadow_bounds.scale(scale_factor)),
-                content_mask: content_mask.scale(scale_factor),
-                corner_radii: corner_radii.scale(scale_factor),
-                color: shadow.color.opacity(opacity),
-                element_bounds: snap(bounds.scale(scale_factor)),
-            });
+            let mut shadow = shadow.scaled(bounds, corner_radii, scale_factor, unzoomed, opacity);
+            shadow.content_mask = content_mask.scale(scale_factor);
+            self.insert_zoomed(shadow);
         }
     }
 
@@ -4428,6 +4394,7 @@ impl Window {
                 corner_radii: corner_radii.scale(scale_factor),
                 opacity: self.element_opacity(),
                 grayscale,
+                opaque: false,
             });
             return Ok(());
         }
@@ -4485,7 +4452,26 @@ impl Window {
     /// Paints another process's GPU frame (a dma-buf, [`DmaBufFrame`])
     /// into `bounds`, stretched to fill them, without copying it. Linux
     /// only. This method should only be called as part of the paint phase.
+    ///
+    /// Its fourth byte is its alpha, premultiplied, as in DRM's `ARGB8888`.
+    /// For a format without one, [`Window::paint_opaque_dma_buf`].
     pub fn paint_dma_buf(&mut self, bounds: Bounds<Pixels>, frame: crate::DmaBufFrame) {
+        self.paint_dma_buf_surface(bounds, frame, false);
+    }
+
+    /// Paints a frame as [`Window::paint_dma_buf`] does, but covering what's
+    /// behind it whatever its fourth byte holds: DRM's `XRGB8888`, where a
+    /// game can leave anything there.
+    pub fn paint_opaque_dma_buf(&mut self, bounds: Bounds<Pixels>, frame: crate::DmaBufFrame) {
+        self.paint_dma_buf_surface(bounds, frame, true);
+    }
+
+    fn paint_dma_buf_surface(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        frame: crate::DmaBufFrame,
+        opaque: bool,
+    ) {
         use crate::PaintSurface;
 
         self.invalidator.debug_assert_paint();
@@ -4501,6 +4487,7 @@ impl Window {
             corner_radii: Corners::default(),
             opacity: 1.0,
             grayscale: false,
+            opaque,
         });
     }
 
@@ -4865,7 +4852,9 @@ impl Window {
         if self.is_window_hovered() {
             // Jellyfiche file drags keep the normal pointer even over text fields
             // and controls. Foreign Wayland surfaces still own their cursor.
-            let style = if cx.has_active_drag() || self.native_file_drag_active() {
+            let style = if self.pointer_locked() {
+                CursorStyle::None
+            } else if cx.has_active_drag() || self.native_file_drag_active() {
                 CursorStyle::Arrow
             } else {
                 self.rendered_frame.cursor_style(self).unwrap_or(CursorStyle::Arrow)
@@ -4937,7 +4926,6 @@ impl Window {
         // Handlers may set this to true by calling `prevent_default`.
         self.default_prevented = false;
         (self.scrolled, self.stretched, self.start_still) = (false, false, false);
-        self.may_pull = None;
 
         let event = match event {
             // Track the mouse position with our own state, since accessing the platform
@@ -5104,7 +5092,6 @@ impl Window {
             }
         }
 
-        self.pull_what_may(cx);
         self.listeners_out = listeners_out;
         // A listener that drew the window replaced the frame these came
         // from: the new frame has its own, which these mustn't overwrite.
@@ -6311,6 +6298,33 @@ pub struct PaintQuad {
     pub border_color: Hsla,
     /// The style of the quad's borders.
     pub border_style: BorderStyle,
+}
+
+impl BoxShadow {
+    /// As it's drawn under a box at `bounds`, clipped by nothing. `snapped`,
+    /// it's on the whole pixels that box is on.
+    fn scaled(
+        &self,
+        bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        scale_factor: f32,
+        snapped: bool,
+        opacity: f32,
+    ) -> Shadow {
+        let place = |bounds: Bounds<Pixels>| match snapped {
+            true => snap_to_pixels(bounds.scale(scale_factor)),
+            false => bounds.scale(scale_factor),
+        };
+        Shadow {
+            order: 0,
+            blur_radius: self.blur_radius.scale(scale_factor),
+            bounds: place((bounds + self.offset).dilate(self.spread_radius)),
+            content_mask: ContentMask::default(),
+            corner_radii: corner_radii.scale(scale_factor),
+            color: self.color.opacity(opacity),
+            element_bounds: place(bounds),
+        }
+    }
 }
 
 impl PaintQuad {

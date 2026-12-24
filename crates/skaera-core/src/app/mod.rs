@@ -30,7 +30,7 @@ pub use test_context::*;
 use crate::{
     Action, ActionRegistry, Any, AnyView, AnyWindowHandle, AppContext, BackgroundExecutor, Bounds,
     ClipboardItem, CursorStyle, DispatchPhase, DisplayId, EventEmitter, FocusHandle, FocusMap,
-    ForegroundExecutor, KeyBinding, KeyContext, Keymap, Keystroke, LayoutId, PathPromptOptions,
+    FileType, ForegroundExecutor, KeyBinding, KeyContext, Keymap, Keystroke, LayoutId, PathPromptOptions,
     Pixels, Platform, PlatformDisplay, PlatformKeyboardLayout, PlatformKeyboardMapper, Point,
     PromptBuilder, PromptButton, PromptHandle, PromptLevel, Render, RenderablePromptHandle,
     Reservation, SvgRenderer, Task, TextSystem, Window, WindowAppearance, WindowHandle, WindowId,
@@ -746,7 +746,19 @@ impl App {
         &self,
         options: PathPromptOptions,
     ) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>> {
-        self.platform.prompt_for_paths(options)
+        self.platform.prompt_for_paths(options, Vec::new())
+    }
+
+    /// As [`App::prompt_for_paths`], showing only files of one of `types` at
+    /// a time: the first to begin with, the rest to choose from in the
+    /// dialog. End them with [`FileType::any`] to let every file be chosen.
+    pub fn prompt_for_paths_of(
+        &self,
+        options: PathPromptOptions,
+        types: impl IntoIterator<Item = FileType>,
+    ) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>> {
+        self.platform
+            .prompt_for_paths(options, types.into_iter().collect())
     }
 
     /// Displays a platform modal for selecting a new path where a file can be saved.

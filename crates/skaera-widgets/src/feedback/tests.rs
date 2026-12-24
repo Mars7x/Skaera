@@ -7,7 +7,7 @@ use crate::style::Style;
 use crate::{Button, ButtonSize, PreferencesGroup};
 use skaera::prelude::*;
 use skaera::{
-    Bounds, Pixels,
+    Bounds, Pixels, ScaledPixels,
     Context, Modifiers, Render, Role, TestAppContext, VisualTestContext, Window, div, point, px,
     size,
 };
@@ -1104,25 +1104,37 @@ fn the_pill_glides_to_the_next_name(cx: &mut TestAppContext) {
     refresh(window);
     let short = window.debug_bounds("status").unwrap();
     assert_eq!(growing, short);
+    // As it's drawn, whatever it's laid out as.
+    let drawn = |window: &mut VisualTestContext| {
+        window.update(|window, cx| {
+            let scale = window.scale_factor();
+            let fill = cx.global::<Style>().surface;
+            let mut fills = window.rendered_scene().fills();
+            let (bounds, _) = fills.find(|(_, colour)| *colour == fill).expect("the pill");
+            bounds.map(|v| v / scale)
+        })
+    };
     files.update(window, |files, cx| {
         files.about = Some(("A longer name than that.jpg", Some("2 MB")));
         cx.notify();
     });
     window.run_until_parked();
     // It sets off from the length it had, its end staying put.
-    assert_eq!(window.debug_bounds("status"), Some(short));
+    let short = short.map(|v| ScaledPixels::from(f32::from(v)));
+    assert_eq!(drawn(window), short);
     crate::motion::advance(Duration::from_secs_f32(crate::motion::MOVE / 4.));
     refresh(window);
-    let midway = window.debug_bounds("status").unwrap();
+    let midway = drawn(window);
     crate::motion::advance(Duration::from_secs(1));
     refresh(window);
-    let long = window.debug_bounds("status").unwrap();
+    let long = drawn(window);
+    assert_eq!(long.size.width.0, f32::from(window.debug_bounds("status").unwrap().size.width));
     assert!(short.size.width < midway.size.width && midway.size.width < long.size.width);
     assert_eq!(midway.right(), long.right());
     assert_eq!(short.size.height, midway.size.height);
     // As long as it glided to: no jump as it settles.
     files.update(window, |_, cx| cx.notify());
     refresh(window);
-    assert_eq!(window.debug_bounds("status"), Some(long));
+    assert_eq!(drawn(window), long);
     crate::motion::freeze_clock(None);
 }

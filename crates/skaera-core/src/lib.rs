@@ -60,9 +60,9 @@ pub use platform::TestDispatcher;
 pub(crate) use platform::*;
 pub use platform::{
     A11yCallbacks, A11yUpdate, CLIENT_RESIZE_REACH, ClipboardEntry, ClipboardItem, ClipboardString,
-    CursorBlink, CursorStyle, Decorations, DisplayColour, DisplayId, DummyKeyboardMapper, Image,
-    ImageFormat, InputHandler, PathPromptOptions, PlatformDispatcher, PlatformDisplay,
-    PlatformKeyboardLayout, PlatformKeyboardMapper, PromptButton, PromptLevel, ResizeEdge, Tiling,
+    CursorBlink, CursorStyle, Decorations, DisplayColour, DisplayId, DummyKeyboardMapper, FileType,
+    Image, ImageFormat, InputHandler, PathPromptOptions, PlatformDispatcher, PlatformDisplay,
+    PlatformKeyboardLayout, PlatformKeyboardMapper, PointerLockEvent, PromptButton, PromptLevel, ResizeEdge, Tiling,
     TitlebarOptions, UTF16Selection, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
     WindowControls, WindowDecorations, WindowKind, WindowOptions,
 };

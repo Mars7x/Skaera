@@ -23,6 +23,7 @@
 use super::model::{Activate, ItemKind, Menu, MenuItem, Row, end, level_rows, step, type_ahead};
 use super::placement::{self, Align};
 use super::{Anchor, PADDING, RADIUS, outside_closes, shadows};
+use crate::collections::{REVEAL_ROOM, ScrollBar, Scrolled as _, reveal};
 use crate::icons::icon;
 use crate::motion::{self, Phase, Track};
 use crate::shortcut_label::{self, ShortcutLabel};
@@ -30,9 +31,9 @@ use crate::style::{Style, text};
 use skaera::prelude::*;
 use skaera::{
     AnyElement, AnyWindowHandle, App, Bounds, Context, Div, Entity, FocusHandle, Font, FontWeight,
-    KeyDownEvent, Pixels, Point, ScrollHandle, SharedString, Stateful, TextRun, Window,
+    KeyDownEvent, ObjectFit, Pixels, Point, ScrollHandle, SharedString, Stateful, TextRun, Window,
     WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowHandle, WindowKind,
-    WindowOptions, div, px,
+    WindowOptions, div, img, px,
 };
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -68,9 +69,13 @@ fn heading_height() -> f32 {
 }
 /// A row's padding at either side, and the gap between its parts.
 pub(super) const ROW_PADDING: f32 = 12.;
+/// How far in from its edge a menu's rows fade, with more past it.
+const SHADE: f32 = 26.;
 const ROW_GAP: f32 = 10.;
 /// The column for icons, ticks and dots.
 const INDICATOR: f32 = 16.;
+/// A picture's corners there.
+const PICTURE_RADIUS: f32 = 4.;
 /// The narrowest and widest a menu is drawn.
 const MIN_WIDTH: f32 = 200.;
 const MAX_WIDTH: f32 = 420.;
@@ -103,6 +108,14 @@ pub(crate) struct MenuState {
     /// What had the focus before the menu opened, given back as it closes.
     restore: Option<FocusHandle>,
     scroll: ScrollHandle,
+    /// Its scroll bar, where the menu is taller than the screen leaves it.
+    bar: ScrollBar,
+    /// Where each row of the level drawn starts and ends, down the rows'
+    /// area.
+    extents: Vec<(f32, f32)>,
+    /// A row to have in view as its level is first drawn: before that, it
+    /// isn't known where it is.
+    showing: Option<usize>,
     /// Enter or Space went down in the menu: its release chooses. A
     /// release whose press opened the menu (an app's key handler) doesn't.
     armed: bool,
@@ -126,6 +139,9 @@ impl MenuState {
             open: false,
             restore: None,
             scroll: ScrollHandle::new(),
+            bar: ScrollBar::default(),
+            extents: Vec::new(),
+            showing: None,
             armed: false,
         }
     }
@@ -158,9 +174,50 @@ impl MenuState {
                 })
                 .or_else(|| end(&rows, false));
         }
+        self.fresh_level(self.highlight);
         match self.highlight {
             Some(at) => self.row_focus(at, cx),
             None => self.focus.clone(),
+        }
+    }
+
+    /// Another level is shown, from its top or as far down as row `at`,
+    /// with its scroll bar seen for a moment if it has one.
+    fn fresh_level(&mut self, at: Option<usize>) {
+        self.scroll.set_offset(Point::default());
+        self.extents.clear();
+        self.showing = at;
+        self.bar.flash();
+    }
+
+    /// Where the level's `rows` are, as it's drawn. The first the keyboard
+    /// goes to takes in a heading above it, and the last a disabled item
+    /// below, or they'd stay out of view.
+    fn lay_out(&mut self, rows: &[Row<'_>], touch: bool) {
+        let mut top = PADDING;
+        self.extents = rows
+            .iter()
+            .map(|row| {
+                let height = height_of(row, touch);
+                let row = (top, top + height);
+                top += height;
+                row
+            })
+            .collect();
+        if let Some(first) = end(rows, false) {
+            self.extents[first].0 = 0.;
+        }
+        if let Some(last) = end(rows, true) {
+            self.extents[last].1 = top + PADDING;
+        }
+        if let Some(&(top, bottom)) = self.showing.take().and_then(|at| self.extents.get(at))
+        {
+            // As little as shows it. The room there is and how far this
+            // level scrolls aren't known until it's laid out, when the
+            // offset is held to them.
+            let room = self.scroll.viewport();
+            let down = (bottom + REVEAL_ROOM - room).min(top - REVEAL_ROOM).max(0.);
+            self.scroll.set_offset(skaera::point(px(0.), px(-down)));
         }
     }
 
@@ -191,8 +248,8 @@ impl MenuState {
         self.keyboard = keyboard;
         let focus = match at {
             Some(at) => {
-                if keyboard {
-                    self.scroll.scroll_to_item(at);
+                if keyboard && let Some(&(top, bottom)) = self.extents.get(at) {
+                    reveal(&self.scroll, top, bottom);
                 }
                 self.row_focus(at, cx)
             }
@@ -210,6 +267,7 @@ impl MenuState {
         // The first of its own items, past the Back row.
         let first = step(&rows, Some(1), true);
         self.slide = motion::animate(cx).then(|| (motion::now(), true));
+        self.fresh_level(first);
         self.light(first, keyboard, window, cx);
     }
 
@@ -221,6 +279,7 @@ impl MenuState {
         };
         let offset = if self.path.is_empty() { 0 } else { 2 };
         self.slide = motion::animate(cx).then(|| (motion::now(), false));
+        self.fresh_level(Some(at + offset));
         self.light(Some(at + offset), keyboard, window, cx);
     }
 
@@ -448,7 +507,9 @@ pub(crate) fn measure(
 fn has_indicators(rows: &[Row<'_>]) -> bool {
     rows.iter().any(|row| match row {
         Row::Back(_) => true,
-        Row::Item(item, _) => item.icon.is_some() || item.kind != ItemKind::Plain,
+        Row::Item(item, _) => {
+            item.icon.is_some() || item.picture.is_some() || item.kind != ItemKind::Plain
+        }
         _ => false,
     })
 }
@@ -537,15 +598,17 @@ pub(crate) fn width(config: &Config, style: &Style, window: &Window) -> f32 {
 
 /// How tall a level of rows is, with the menu's room and outline.
 fn level_height(rows: &[Row<'_>], touch: bool) -> f32 {
-    rows.iter()
-        .map(|row| match row {
-            Row::Separator => SEPARATOR,
-            Row::Heading(_) => heading_height(),
-            Row::Item(item, _) => item_height(item, touch),
-            Row::Back(_) => row_height(touch),
-        })
-        .sum::<f32>()
-        + 2. * (PADDING + 1.)
+    rows.iter().map(|row| height_of(row, touch)).sum::<f32>() + 2. * (PADDING + 1.)
+}
+
+/// How tall a row is.
+fn height_of(row: &Row<'_>, touch: bool) -> f32 {
+    match row {
+        Row::Separator => SEPARATOR,
+        Row::Heading(_) => heading_height(),
+        Row::Item(item, _) => item_height(item, touch),
+        Row::Back(_) => row_height(touch),
+    }
 }
 
 /// How tall the menu is at the level shown.
@@ -565,7 +628,7 @@ pub(crate) fn panel(
     cx: &mut App,
 ) -> Stateful<Div> {
     let menu = config.menu.clone();
-    let (focus, highlight, keyboard, scroll, slide, path_label) = state.update(cx, |state, _| {
+    let (focus, highlight, keyboard, scroll, bar, slide, path_label) = state.update(cx, |state, _| {
         let slide = state.slide();
         let label = state.level(&menu).1.map(|opener| opener.label.clone());
         (
@@ -573,6 +636,7 @@ pub(crate) fn panel(
             state.highlight,
             state.keyboard,
             state.scroll.clone(),
+            state.bar.clone(),
             slide,
             label,
         )
@@ -585,6 +649,9 @@ pub(crate) fn panel(
         let path = state.read(cx).path.clone();
         let (level, opener) = menu.level(&path).unwrap_or((&menu, None));
         let rows = level_rows(level, opener);
+        state.update(cx, |state, _| {
+            state.lay_out(&rows, config.touch)
+        });
         let indicators = has_indicators(&rows);
         let items = rows
             .iter()
@@ -627,6 +694,14 @@ pub(crate) fn panel(
     let keys_state = state.clone();
     let (keys_finish, escape_finish) = (finish.clone(), finish.clone());
     let moves = state.clone();
+    let part = |name: &str| SharedString::from(format!("{}-{name}", config.id));
+    let shade = |name: &str, edge: skaera::ShadowEdge| {
+        skaera::scroll_shadow(part(name), scroll.clone(), edge, style.surface)
+            .absolute()
+            .left_0()
+            .right_0()
+            .h(px(SHADE))
+    };
     div()
         .id(config.id.clone())
         .debug_selector({
@@ -642,7 +717,6 @@ pub(crate) fn panel(
         .overflow_hidden()
         .flex()
         .flex_col()
-        .p(px(PADDING))
         .rounded(px(RADIUS))
         .text_size(text::BODY.px())
         .line_height(text::BODY.line_px())
@@ -670,12 +744,18 @@ pub(crate) fn panel(
                         .id(SharedString::from(format!("{}-rows", config.id)))
                         .track_scroll(&scroll)
                         .overflow_y_scroll()
-                        .still_when_whole()
                         .flex()
                         .flex_col()
+                        // Scrolls with the rows, which go on to the menu's
+                        // edge: round them, it cut them short of it.
+                        .p(px(PADDING))
                         .children(rows),
                 ),
         )
+        // The rows fade into the menu where there are more past its edge.
+        .child(shade("more-above", skaera::ShadowEdge::Top).top_0())
+        .child(shade("more-below", skaera::ShadowEdge::Bottom).bottom_0())
+        .children(bar.overlay(scroll, part("scrollbar"), style))
 }
 
 /// Where a row stands among its level's.
@@ -928,7 +1008,7 @@ fn draw_row(
 }
 
 /// What a row has at its start: its tick or dot when it's on, else its
-/// icon, else nothing (the column kept, so labels line up).
+/// picture or icon, else nothing (the column kept, so labels line up).
 fn indicator(item: &MenuItem, ink: skaera::Hsla, style: &Style) -> Div {
     let column = div()
         .flex_none()
@@ -936,12 +1016,19 @@ fn indicator(item: &MenuItem, ink: skaera::Hsla, style: &Style) -> Div {
         .flex()
         .items_center()
         .justify_center();
-    match (item.kind, &item.icon) {
-        (ItemKind::Check(true), _) => {
+    match (item.kind, &item.icon, &item.picture) {
+        (ItemKind::Check(true), ..) => {
             column.child(icon("object-select", INDICATOR).text_color(ink))
         }
-        (ItemKind::Radio(true), _) => column.child(div().size(px(7.)).rounded_full().bg(ink)),
-        (ItemKind::Plain, Some(name)) => column.child(
+        (ItemKind::Radio(true), ..) => column.child(div().size(px(7.)).rounded_full().bg(ink)),
+        (_, _, Some(picture)) => column.child(
+            img(picture.clone())
+                .debug_selector(|| "menu-picture".into())
+                .size(px(INDICATOR))
+                .rounded(px(PICTURE_RADIUS))
+                .object_fit(ObjectFit::Cover),
+        ),
+        (ItemKind::Plain, Some(name), None) => column.child(
             icon(name.clone(), INDICATOR).text_color(if item.destructive {
                 ink
             } else {
