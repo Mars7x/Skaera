@@ -339,7 +339,6 @@ impl super::Context {
     }
 }
 
-#[hidden_trait::expose]
 impl crate::traits::ShaderDevice for super::Context {
     type ComputePipeline = super::ComputePipeline;
     type RenderPipeline = super::RenderPipeline;
@@ -628,6 +627,24 @@ impl crate::traits::ShaderDevice for super::Context {
         unsafe {
             self.device.core.destroy_pipeline(pipeline.raw, None);
         }
+    }
+}
+
+impl super::Context {
+    pub fn create_compute_pipeline(&self, desc: crate::ComputePipelineDesc) -> super::ComputePipeline {
+        crate::traits::ShaderDevice::create_compute_pipeline(self, desc)
+    }
+
+    pub fn destroy_compute_pipeline(&self, pipeline: &mut super::ComputePipeline) {
+        crate::traits::ShaderDevice::destroy_compute_pipeline(self, pipeline)
+    }
+
+    pub fn create_render_pipeline(&self, desc: crate::RenderPipelineDesc) -> super::RenderPipeline {
+        crate::traits::ShaderDevice::create_render_pipeline(self, desc)
+    }
+
+    pub fn destroy_render_pipeline(&self, pipeline: &mut super::RenderPipeline) {
+        crate::traits::ShaderDevice::destroy_render_pipeline(self, pipeline)
     }
 }
 

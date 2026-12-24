@@ -3,7 +3,6 @@ use crate::{
     TextAlign, TextShadow, UnderlineStyle, Window, WrapBoundary, WrappedLineLayout, black, fill, point, px,
     size,
 };
-use derive_more::{Deref, DerefMut};
 use smallvec::SmallVec;
 use std::sync::Arc;
 
@@ -27,15 +26,15 @@ pub struct DecorationRun {
 }
 
 /// A line of text that has been shaped and decorated.
-#[derive(Clone, Default, Debug, Deref, DerefMut)]
+#[derive(Clone, Default, Debug)]
 pub struct ShapedLine {
-    #[deref]
-    #[deref_mut]
     pub(crate) layout: Arc<LineLayout>,
     /// The text that was shaped for this line.
     pub text: SharedString,
     pub(crate) decoration_runs: SmallVec<[DecorationRun; 32]>,
 }
+
+crate::util::derefs!([] ShapedLine => layout: Arc<LineLayout>);
 
 impl ShapedLine {
     /// The length of the line in utf-8 bytes.
@@ -119,15 +118,15 @@ impl ShapedLine {
 }
 
 /// A line of text that has been shaped, decorated, and wrapped by the text layout system.
-#[derive(Clone, Default, Debug, Deref, DerefMut)]
+#[derive(Clone, Default, Debug)]
 pub struct WrappedLine {
-    #[deref]
-    #[deref_mut]
     pub(crate) layout: Arc<WrappedLineLayout>,
     /// The text that was shaped for this line.
     pub text: SharedString,
     pub(crate) decoration_runs: SmallVec<[DecorationRun; 32]>,
 }
+
+crate::util::derefs!([] WrappedLine => layout: Arc<WrappedLineLayout>);
 
 impl WrappedLine {
     /// The length of the underlying, unwrapped layout, in utf-8 bytes.

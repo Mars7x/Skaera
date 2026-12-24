@@ -1,4 +1,3 @@
-use derive_more::{Deref, DerefMut};
 
 use crate::util::arc_cow::ArcCow;
 use serde::{Deserialize, Serialize};
@@ -6,8 +5,10 @@ use std::{borrow::Borrow, sync::Arc};
 
 /// A shared string is an immutable string that can be cheaply cloned in Skaera
 /// tasks. Essentially an abstraction over an `Arc<str>` and `&'static str`,
-#[derive(Deref, DerefMut, Eq, PartialEq, PartialOrd, Ord, Hash, Clone)]
+#[derive(Eq, PartialEq, PartialOrd, Ord, Hash, Clone)]
 pub struct SharedString(ArcCow<'static, str>);
+
+crate::util::derefs!([] SharedString => 0: ArcCow<'static, str>);
 
 impl SharedString {
     /// Creates a static [`SharedString`] from a `&'static str`.

@@ -351,7 +351,6 @@ pub struct SyncPoint {
     progress: u64,
 }
 
-#[hidden_trait::expose]
 impl crate::traits::CommandDevice for Context {
     type CommandEncoder = CommandEncoder;
     type SyncPoint = SyncPoint;
@@ -525,6 +524,24 @@ impl crate::traits::CommandDevice for Context {
                 Err(crate::DeviceError::DeviceLost)
             }
         }
+    }
+}
+
+impl Context {
+    pub fn create_command_encoder(&self, desc: super::CommandEncoderDesc) -> CommandEncoder {
+        crate::traits::CommandDevice::create_command_encoder(self, desc)
+    }
+
+    pub fn destroy_command_encoder(&self, command_encoder: &mut CommandEncoder) {
+        crate::traits::CommandDevice::destroy_command_encoder(self, command_encoder)
+    }
+
+    pub fn submit(&self, encoder: &mut CommandEncoder) -> SyncPoint {
+        crate::traits::CommandDevice::submit(self, encoder)
+    }
+
+    pub fn wait_for(&self, sp: &SyncPoint, timeout_ms: u32) -> Result<bool, crate::DeviceError> {
+        crate::traits::CommandDevice::wait_for(self, sp, timeout_ms)
     }
 }
 

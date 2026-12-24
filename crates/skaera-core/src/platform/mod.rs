@@ -58,7 +58,6 @@ use std::{
     rc::Rc,
     sync::Arc,
 };
-use strum::EnumIter;
 
 pub use display_colour::DisplayColour;
 pub use keyboard::*;
@@ -1743,11 +1742,8 @@ impl From<Image> for ClipboardItem {
 }
 
 /// One of the editor's supported image formats (e.g. PNG, JPEG) - used when dealing with images in the clipboard
-#[derive(Clone, Copy, Debug, Eq, PartialEq, EnumIter, Hash)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum ImageFormat {
-    // Sorted from most to least likely to be pasted into an editor,
-    // which matters when we iterate through them trying to see if
-    // clipboard content matches them.
     /// .png
     Png,
     /// .jpeg or .jpg
@@ -1765,6 +1761,17 @@ pub enum ImageFormat {
 }
 
 impl ImageFormat {
+    /// Each of them, from most to least likely to be pasted.
+    pub const ALL: [Self; 7] = [
+        Self::Png,
+        Self::Jpeg,
+        Self::Webp,
+        Self::Gif,
+        Self::Svg,
+        Self::Bmp,
+        Self::Tiff,
+    ];
+
     /// Returns the mime type for the ImageFormat
     pub const fn mime_type(self) -> &'static str {
         match self {

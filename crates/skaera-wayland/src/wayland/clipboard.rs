@@ -5,9 +5,7 @@ use std::{
 };
 
 use calloop::{LoopHandle, PostAction};
-use filedescriptor::Pipe;
 use skaera_core::platform::ResultExt;
-use strum::IntoEnumIterator;
 use wayland_client::{Connection, protocol::wl_data_offer::WlDataOffer};
 use wayland_protocols::wp::primary_selection::zv1::client::zwp_primary_selection_offer_v1::ZwpPrimarySelectionOfferV1;
 
@@ -78,19 +76,18 @@ impl<T: ReceiveData> DataOffer<T> {
     }
 
     fn read_bytes(&self, connection: &Connection, mime_type: &str) -> Option<Vec<u8>> {
-        let pipe = Pipe::new().log_err()?;
+        let (fd, write) = std::io::pipe().log_err()?;
         self.inner.receive_data(mime_type.to_string(), unsafe {
-            BorrowedFd::borrow_raw(pipe.write.as_raw_fd())
+            BorrowedFd::borrow_raw(write.as_raw_fd())
         });
-        let fd = pipe.read;
-        drop(pipe.write);
+        drop(write);
 
         // The request must reach the source before there's anything to read.
         if !flush(connection) {
             return None;
         }
 
-        match unsafe { read_fd(fd, ReadLimits::PASTE) } {
+        match unsafe { read_fd(fd.into(), ReadLimits::PASTE) } {
             Ok(bytes) => Some(bytes),
             Err(err) => {
                 log::error!("error reading clipboard pipe: {err:?}");
@@ -163,7 +160,7 @@ impl<T: ReceiveData> DataOffer<T> {
     }
 
     fn read_image(&self, connection: &Connection) -> Option<ClipboardItem> {
-        for format in ImageFormat::iter() {
+        for format in ImageFormat::ALL {
             let mime_type = format.mime_type();
             if !self.has_mime_type(mime_type) {
                 continue;

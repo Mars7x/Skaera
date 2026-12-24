@@ -24,8 +24,6 @@ use crate::{
 };
 use anyhow::{Context as _, anyhow};
 use core::fmt;
-use derive_more::{Add, Deref, FromStr, Sub};
-use itertools::Itertools;
 use parking_lot::{Mutex, RwLock, RwLockUpgradableReadGuard};
 use smallvec::{SmallVec, smallvec};
 use std::{
@@ -277,7 +275,8 @@ impl TextSystem {
                 font.family,
                 self.fallback_font_stack
                     .iter()
-                    .map(|fallback| &fallback.family)
+                    .map(|fallback| fallback.family.as_ref())
+                    .collect::<Vec<_>>()
                     .join(", ")
             );
         }
@@ -472,11 +471,18 @@ impl TextSystem {
 }
 
 /// The Skaera text layout subsystem.
-#[derive(Deref)]
 pub struct WindowTextSystem {
     line_layout_cache: LineLayoutCache,
-    #[deref]
     text_system: Arc<TextSystem>,
+}
+
+impl std::ops::Deref for WindowTextSystem {
+    type Target = Arc<TextSystem>;
+
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        &self.text_system
+    }
 }
 
 impl WindowTextSystem {
@@ -789,9 +795,33 @@ impl DerefMut for LineWrapperHandle {
 
 /// The degree of blackness or stroke thickness of a font. This value ranges from 100.0 to 900.0,
 /// with 400.0 as normal.
-#[derive(Clone, Copy, Debug, PartialEq, PartialOrd, Serialize, Deserialize, Add, Sub, FromStr)]
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct FontWeight(pub f32);
+
+impl std::ops::Add for FontWeight {
+    type Output = Self;
+
+    fn add(self, other: Self) -> Self {
+        Self(self.0 + other.0)
+    }
+}
+
+impl std::ops::Sub for FontWeight {
+    type Output = Self;
+
+    fn sub(self, other: Self) -> Self {
+        Self(self.0 - other.0)
+    }
+}
+
+impl std::str::FromStr for FontWeight {
+    type Err = std::num::ParseFloatError;
+
+    fn from_str(weight: &str) -> Result<Self, Self::Err> {
+        weight.parse().map(Self)
+    }
+}
 
 impl Display for FontWeight {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

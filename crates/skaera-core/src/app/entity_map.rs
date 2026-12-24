@@ -1,7 +1,6 @@
 use crate::collections::FxHashSet;
 use crate::{App, AppBorrow, AppContext, VisualContext, Window, seal::Sealed};
 use anyhow::{Context as _, Result};
-use derive_more::{Deref, DerefMut};
 use parking_lot::{RwLock, RwLockUpgradableReadGuard};
 use slotmap::{KeyData, SecondaryMap, SlotMap};
 use std::{
@@ -214,8 +213,9 @@ impl<T> Drop for Lease<T> {
     }
 }
 
-#[derive(Deref, DerefMut)]
 pub(crate) struct Slot<T>(Entity<T>);
+
+crate::util::derefs!([T] Slot<T> => 0: Entity<T>);
 
 /// A dynamically typed reference to a entity, which can be downcast into a `Entity<T>`.
 pub struct AnyEntity {
@@ -373,13 +373,12 @@ impl std::fmt::Debug for AnyEntity {
 
 /// A strong, well-typed reference to a struct which is managed
 /// by Skaera
-#[derive(Deref, DerefMut)]
 pub struct Entity<T> {
-    #[deref]
-    #[deref_mut]
     pub(crate) any_entity: AnyEntity,
     pub(crate) entity_type: PhantomData<fn(T) -> T>,
 }
+
+crate::util::derefs!([T] Entity<T> => any_entity: AnyEntity);
 
 impl<T> Sealed for Entity<T> {}
 
@@ -650,13 +649,12 @@ impl PartialOrd for AnyWeakEntity {
 }
 
 /// A weak reference to a entity of the given type.
-#[derive(Deref, DerefMut)]
 pub struct WeakEntity<T> {
-    #[deref]
-    #[deref_mut]
     any_entity: AnyWeakEntity,
     entity_type: PhantomData<fn(T) -> T>,
 }
+
+crate::util::derefs!([T] WeakEntity<T> => any_entity: AnyWeakEntity);
 
 impl<T> std::fmt::Debug for WeakEntity<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

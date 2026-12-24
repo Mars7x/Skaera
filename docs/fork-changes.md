@@ -40,6 +40,7 @@ git log upstream/gpui-0.2.2..main
   libwayland-client are replaced by Rust code.
 - GPUI's examples, except `window_shadow`. The text field started from its
   `input` example.
+- The re-exported `ctor`, and `ImageFormat::iter`, which is now `ImageFormat::ALL`.
 
 ## Wayland
 

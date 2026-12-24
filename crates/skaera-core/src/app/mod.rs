@@ -11,7 +11,6 @@ use std::{
 };
 
 use anyhow::{Context as _, Result, anyhow};
-use derive_more::{Deref, DerefMut};
 use futures::{
     Future, FutureExt,
     channel::oneshot,
@@ -102,8 +101,9 @@ impl AppCell {
 }
 
 #[doc(hidden)]
-#[derive(Deref, DerefMut)]
 pub struct AppRef<'a>(Ref<'a, App>);
+
+crate::util::derefs!(['a] AppRef<'a> => 0: Ref<'a, App>);
 
 impl Drop for AppRef<'_> {
     fn drop(&mut self) {
@@ -115,8 +115,9 @@ impl Drop for AppRef<'_> {
 }
 
 #[doc(hidden)]
-#[derive(Deref, DerefMut)]
 pub struct AppRefMut<'a>(RefMut<'a, App>);
+
+crate::util::derefs!(['a] AppRefMut<'a> => 0: RefMut<'a, App>);
 
 impl Drop for AppRefMut<'_> {
     fn drop(&mut self) {

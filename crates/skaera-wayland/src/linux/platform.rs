@@ -486,7 +486,7 @@ impl ReadLimits {
 /// Reads `fd` to its end, waiting in `poll` (not spinning) for data, within
 /// `limits`.
 pub(crate) unsafe fn read_fd(
-    fd: filedescriptor::FileDescriptor,
+    fd: std::os::fd::OwnedFd,
     limits: ReadLimits,
 ) -> Result<Vec<u8>> {
     // Duplicate rather than making two owning wrappers for the same fd.

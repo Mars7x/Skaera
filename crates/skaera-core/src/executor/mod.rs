@@ -20,7 +20,6 @@ use std::{
     task::{Context, Poll},
     time::{Duration, Instant},
 };
-use waker_fn::waker_fn;
 
 #[cfg(any(test, feature = "test-support"))]
 use rand::rngs::StdRng;
@@ -211,10 +210,7 @@ impl BackgroundExecutor {
         let deadline = timeout.map(|timeout| Instant::now() + timeout);
 
         let parker = parking::Parker::new();
-        let unparker = parker.unparker();
-        let waker = waker_fn(move || {
-            unparker.unpark();
-        });
+        let waker = std::task::Waker::from(parker.unparker());
         let mut cx = std::task::Context::from_waker(&waker);
 
         loop {
@@ -267,14 +263,14 @@ impl BackgroundExecutor {
         let unparker = parker.unparker();
 
         let awoken = Arc::new(AtomicBool::new(false));
-        let waker = waker_fn({
-            let awoken = awoken.clone();
-            let unparker = unparker.clone();
-            move || {
-                awoken.store(true, SeqCst);
-                unparker.unpark();
+        struct Wakes(Arc<AtomicBool>, parking::Unparker);
+        impl std::task::Wake for Wakes {
+            fn wake(self: Arc<Self>) {
+                self.0.store(true, SeqCst);
+                self.1.unpark();
             }
-        });
+        }
+        let waker = std::task::Waker::from(Arc::new(Wakes(awoken.clone(), unparker.clone())));
         let mut cx = std::task::Context::from_waker(&waker);
 
         loop {
@@ -441,7 +437,7 @@ impl BackgroundExecutor {
         return 4;
 
         #[cfg(not(any(test, feature = "test-support")))]
-        return num_cpus::get();
+        return std::thread::available_parallelism().map_or(1, |cpus| cpus.get());
     }
 
     /// Whether we're on the main thread.

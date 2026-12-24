@@ -22,6 +22,28 @@ pub mod sum_tree;
 
 pub use helpers::*;
 
+/// Has a type stand for one of its fields: `derefs!([T] Type<T> => field: Field);`.
+macro_rules! derefs {
+    ([$($generic:tt)*] $type:ty => $field:tt: $target:ty) => {
+        impl<$($generic)*> std::ops::Deref for $type {
+            type Target = $target;
+
+            #[inline]
+            fn deref(&self) -> &Self::Target {
+                &self.$field
+            }
+        }
+
+        impl<$($generic)*> std::ops::DerefMut for $type {
+            #[inline]
+            fn deref_mut(&mut self) -> &mut Self::Target {
+                &mut self.$field
+            }
+        }
+    };
+}
+pub(crate) use derefs;
+
 /// A helper trait for building complex objects with imperative conditionals in a fluent style.
 pub trait FluentBuilder {
     /// Imperatively modify self with the given closure.
@@ -90,17 +112,14 @@ impl<T: Future> FutureExt for T {
         Self: Sized,
     {
         WithTimeout {
-            future: self,
+            future: Box::pin(self),
             timer: executor.timer(timeout),
         }
     }
 }
 
-#[pin_project::pin_project]
 pub struct WithTimeout<T> {
-    #[pin]
-    future: T,
-    #[pin]
+    future: Pin<Box<T>>,
     timer: Task<()>,
 }
 
@@ -112,12 +131,10 @@ pub struct Timeout;
 impl<T: Future> Future for WithTimeout<T> {
     type Output = Result<T::Output, Timeout>;
 
-    fn poll(self: Pin<&mut Self>, cx: &mut task::Context) -> task::Poll<Self::Output> {
-        let this = self.project();
-
-        if let task::Poll::Ready(output) = this.future.poll(cx) {
+    fn poll(mut self: Pin<&mut Self>, cx: &mut task::Context) -> task::Poll<Self::Output> {
+        if let task::Poll::Ready(output) = self.future.as_mut().poll(cx) {
             task::Poll::Ready(Ok(output))
-        } else if this.timer.poll(cx).is_ready() {
+        } else if Pin::new(&mut self.timer).poll(cx).is_ready() {
             task::Poll::Ready(Err(Timeout))
         } else {
             task::Poll::Pending

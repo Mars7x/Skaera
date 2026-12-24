@@ -317,7 +317,6 @@ impl super::Context {
     }
 }
 
-#[hidden_trait::expose]
 impl crate::traits::ResourceDevice for super::Context {
     type Buffer = super::Buffer;
     type Texture = super::Texture;
@@ -623,6 +622,59 @@ impl crate::traits::ResourceDevice for super::Context {
                 .destroy_buffer(acceleration_structure.buffer, None);
         }
         self.free_memory(acceleration_structure.memory_handle);
+    }
+}
+
+impl super::Context {
+    pub fn create_buffer(&self, desc: crate::BufferDesc) -> super::Buffer {
+        crate::traits::ResourceDevice::create_buffer(self, desc)
+    }
+
+    pub fn sync_buffer(&self, _buffer: super::Buffer) {
+        crate::traits::ResourceDevice::sync_buffer(self, _buffer)
+    }
+
+    pub fn destroy_buffer(&self, buffer: super::Buffer) {
+        crate::traits::ResourceDevice::destroy_buffer(self, buffer)
+    }
+
+    pub fn create_texture(&self, desc: crate::TextureDesc) -> super::Texture {
+        crate::traits::ResourceDevice::create_texture(self, desc)
+    }
+
+    pub fn destroy_texture(&self, texture: super::Texture) {
+        crate::traits::ResourceDevice::destroy_texture(self, texture)
+    }
+
+    pub fn create_texture_view(
+        &self,
+        texture: super::Texture,
+        desc: crate::TextureViewDesc,
+    ) -> super::TextureView {
+        crate::traits::ResourceDevice::create_texture_view(self, texture, desc)
+    }
+
+    pub fn destroy_texture_view(&self, view: super::TextureView) {
+        crate::traits::ResourceDevice::destroy_texture_view(self, view)
+    }
+
+    pub fn create_sampler(&self, desc: crate::SamplerDesc) -> super::Sampler {
+        crate::traits::ResourceDevice::create_sampler(self, desc)
+    }
+
+    pub fn destroy_sampler(&self, sampler: super::Sampler) {
+        crate::traits::ResourceDevice::destroy_sampler(self, sampler)
+    }
+
+    pub fn create_acceleration_structure(
+        &self,
+        desc: crate::AccelerationStructureDesc,
+    ) -> super::AccelerationStructure {
+        crate::traits::ResourceDevice::create_acceleration_structure(self, desc)
+    }
+
+    pub fn destroy_acceleration_structure(&self, acceleration_structure: super::AccelerationStructure) {
+        crate::traits::ResourceDevice::destroy_acceleration_structure(self, acceleration_structure)
     }
 }
 
