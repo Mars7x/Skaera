@@ -202,8 +202,8 @@ impl Switcher {
                 .child(slide.item(
                     index,
                     name.to_string(),
-                    style.fill,
-                    style.pressed(),
+                    style.hover,
+                    style.pressed,
                     corners,
                 ))
                 .children(symbol.map(|symbol| {
@@ -240,16 +240,17 @@ impl Switcher {
             } else {
                 tab = tab.tab_index(0);
                 if let Some(activate) = on_activate.clone() {
-                    let keys = activate.clone();
                     let rank = enabled.iter().position(|&i| i == index).unwrap_or(0);
-                    let enabled = enabled.clone();
+                    let last = enabled.len().saturating_sub(1);
                     tab = tab
                         .on_click(move |_, window, cx| activate(&index, window, cx))
                         .on_key_down(move |event, window, cx| {
+                            // They move along the tabs, and Enter or Space
+                            // opens the one they're on: passing one by would
+                            // turn the page under it.
                             if event.keystroke.modifiers.modified() {
                                 return;
                             }
-                            let last = enabled.len().saturating_sub(1);
                             // Past either end the arrow goes on, to what's
                             // beside the tabs (`Window::focus_toward`).
                             let to = match event.keystroke.key.as_str() {
@@ -261,7 +262,6 @@ impl Switcher {
                             };
                             cx.stop_propagation();
                             super::move_focus(rank, to, window);
-                            keys(&enabled[to], window, cx);
                         });
                 }
             }

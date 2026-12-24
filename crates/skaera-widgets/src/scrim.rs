@@ -1,8 +1,9 @@
 //! The dimmed layer under a dialog: [`Scrim`].
 
+use crate::motion::{self, Phase};
 use crate::style::{Style, size};
 use skaera::prelude::*;
-use skaera::{App, Div, MouseButton, SharedString, Stateful, Window, div};
+use skaera::{App, Div, Float, MouseButton, SharedString, Stateful, Window, div};
 use std::rc::Rc;
 
 type OnPress = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -16,7 +17,7 @@ type OnPress = Rc<dyn Fn(&mut Window, &mut App)>;
 /// rounds with it, so it doesn't darken the corners outside.
 ///
 /// ```ignore
-/// Scrim::new("confirm-scrim").opacity(phase.opacity())
+/// Scrim::new("confirm-scrim").phase(phase)
 ///     .on_press(|window, cx| ...)
 ///     .build(&style)
 ///     .child(panel)
@@ -25,6 +26,7 @@ type OnPress = Rc<dyn Fn(&mut Window, &mut App)>;
 pub struct Scrim {
     id: SharedString,
     opacity: f32,
+    now: Option<Rc<dyn Fn() -> Float>>,
     floating: bool,
     on_press: Option<OnPress>,
 }
@@ -34,6 +36,7 @@ impl Scrim {
         Scrim {
             id: id.into(),
             opacity: 1.,
+            now: None,
             floating: false,
             on_press: None,
         }
@@ -42,6 +45,24 @@ impl Scrim {
     /// How much of the dim shows, 0 to 1: it fades with what's on it.
     pub fn opacity(mut self, opacity: f32) -> Self {
         self.opacity = opacity;
+        self
+    }
+
+    /// Coming and going with `phase`, by itself if that does
+    /// ([`Phase::along`]).
+    pub fn phase(self, phase: Phase) -> Self {
+        self.carried(Rc::new(move || {
+            let now = phase.now();
+            Float {
+                opacity: now.opacity(),
+                moving: now.moving(),
+                ..Float::REST
+            }
+        }))
+    }
+
+    pub(crate) fn carried(mut self, now: Rc<dyn Fn() -> Float>) -> Self {
+        self.now = Some(now);
         self
     }
 
@@ -63,15 +84,26 @@ impl Scrim {
     pub fn build(self, style: &Style) -> Stateful<Div> {
         let id = self.id.clone();
         let on_press = self.on_press;
-        div()
+        let dim = {
+            let (floating, colour) = (self.floating, style.scrim.opacity(self.opacity));
+            move |dim: Div| {
+                dim.bg(colour)
+                    .when(floating, |dim| dim.rounded(size::WINDOW_RADIUS))
+            }
+        };
+        let scrim = match self.now {
+            // Its colour on its own, under what's on it, which moves
+            // otherwise.
+            Some(now) => div().child(motion::layer(dim(div().absolute().inset_0())).carried(now)),
+            None => dim(div()),
+        };
+        scrim
             .id(self.id)
             .debug_selector(move || id.to_string())
             .absolute()
             .inset_0()
             // Hover, scrolling and presses stop here.
             .occlude()
-            .when(self.floating, |scrim| scrim.rounded(size::WINDOW_RADIUS))
-            .bg(style.scrim.opacity(self.opacity))
             .on_any_mouse_down(move |event, window, cx| {
                 cx.stop_propagation();
                 if event.button == MouseButton::Left

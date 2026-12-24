@@ -15,14 +15,14 @@
 //!
 //! What lights under the pointer still does as it goes by: a recording is
 //! made again when the pointer comes to be over something else in it, and
-//! while anything in it asks for another frame, as a highlight fading does.
+//! while anything in it asks for another frame. A highlight fading doesn't:
+//! it goes on by itself in the recording ([`Window::paint_moving`]).
 
-use crate::render::scene::Scene;
 use crate::text::LineLayoutIndex;
 use crate::util::refineable::Refineable as _;
 use crate::{
     AnyElement, App, Bounds, ContentMask, Element, ElementId, GlobalElementId, IntoElement,
-    LayoutId, ParentElement as _, Pixels, Point, Size, Style, StyleRefinement, Styled, TextStyle,
+    LayoutId, ParentElement as _, Picture, Pixels, Point, Size, Style, StyleRefinement, Styled, TextStyle,
     Window, div,
 };
 use std::any::TypeId;
@@ -96,8 +96,9 @@ struct Recording<K> {
     opacity: f32,
     scale: f32,
     origin: Point<Pixels>,
-    scene: Scene,
-    /// How deep it is ([`Scene::depth`]).
+    /// What moves by itself in it goes on doing so.
+    picture: Picture,
+    /// How deep its scene is (`Scene::depth`).
     depth: u32,
     /// The states its elements keep between frames, and the lines of text
     /// they shaped, held on to for when they're drawn themselves again.
@@ -318,13 +319,14 @@ impl<K: PartialEq + 'static> Element for Kept<K> {
                 let start = window.paint_index();
                 let asked = window.frames_asked();
                 window.content_mask_stack.push(ContentMask::new(bounds));
-                let outer = std::mem::take(&mut window.next_frame.scene);
-                child.paint(window, cx);
-                let scene = std::mem::replace(&mut window.next_frame.scene, outer);
+                window.scenes_aside += 1;
+                let picture = window.painted_aside(|window| child.paint(window, cx));
+                window.scenes_aside -= 1;
+                let settled = pointed.settled && window.frames_asked() == asked;
                 window.content_mask_stack.pop();
                 let painted = window.end_recorded_paint(start);
-                let depth = scene.depth();
-                window.paint_recording(&scene, depth, Point::default());
+                let depth = picture.scene.depth();
+                window.paint_recording(&picture, depth, Point::default());
                 if let (Some((shaped, mut states)), Some((drawn, more))) = (laid_out, painted) {
                     states.extend(more);
                     state.recording = Some(Recording {
@@ -334,20 +336,20 @@ impl<K: PartialEq + 'static> Element for Kept<K> {
                         opacity: window.element_opacity,
                         scale: window.scale_factor(),
                         origin: bounds.origin,
-                        scene,
+                        picture,
                         depth,
                         states,
                         lines: [shaped, drawn],
                         frame: window.frame_generation,
                         spots: std::mem::take(&mut pointed.spots),
                         under: std::mem::take(&mut pointed.under),
-                        settled: pointed.settled && window.frames_asked() == asked,
+                        settled,
                     });
                     window.painted_recording();
                 }
             } else if let Some(recording) = &state.recording {
                 let by = bounds.origin - recording.origin;
-                window.paint_recording(&recording.scene, recording.depth, by);
+                window.paint_recording(&recording.picture, recording.depth, by);
             }
             ((), state)
         });

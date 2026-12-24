@@ -2509,12 +2509,22 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                         pressed_button: state.button_pressed,
                         modifiers: state.modifiers,
                     });
+                    // A finger going down takes the pointer off the window.
+                    // Said as it is, that read as the finger going, and what
+                    // it held was let go. The finger says when it goes.
+                    let fingered = state.touch.following()
+                        && state
+                            .touch_window
+                            .as_ref()
+                            .is_some_and(|window| window.ptr_eq(&focused_window));
                     state.mouse_focused_window = None;
                     state.mouse_location = None;
                     state.button_pressed = None;
 
                     drop(state);
-                    focused_window.handle_input(input);
+                    if !fingered {
+                        focused_window.handle_input(input);
+                    }
                     focused_window.set_hovered(false);
                 }
             }

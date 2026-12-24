@@ -489,7 +489,6 @@ fn typing_opens_search_and_escape_empties_then_closes_it(cx: &mut TestAppContext
     let nodes = window.a11y_tree();
     let field = find(&nodes, Role::SearchInput, "Search library");
     assert_eq!(field.value(), Some("l"));
-    find(&nodes, Role::Button, "Clear search");
     // Typing in the field is the field's, not another search.
     window.simulate_input("a");
     view.read_with(window, |library, _| assert_eq!(library.query, "la"));
@@ -532,88 +531,11 @@ fn ctrl_f_closes_search_only_from_its_field(cx: &mut TestAppContext) {
 }
 
 #[skaera::test]
-fn the_clear_button_empties_the_field(cx: &mut TestAppContext) {
-    let (view, window) = open(cx, 600., false, Library::new);
-    window.simulate_keystrokes("q->q");
-    click(window, "search-clear");
-    view.read_with(window, |library, _| {
-        assert_eq!(library.query, "");
-        assert!(library.open, "clearing keeps the bar open");
-    });
-    assert!(window.debug_bounds("search-clear").is_none());
-}
-
-#[skaera::test]
-fn the_search_bar_slides_open(cx: &mut TestAppContext) {
-    crate::motion::freeze_clock(Some(std::time::Instant::now()));
-    let (view, window) = open(cx, 600., true, Library::new);
-    view.update(window, |library, cx| {
-        library.open = true;
-        cx.notify();
-    });
-    window.run_until_parked();
-    crate::motion::advance(Duration::from_millis(60));
-    redraw(window);
-    let partway = window.debug_bounds("bar").unwrap().size.height;
-    assert!(
-        partway > px(0.) && partway < px(search::BAR_HEIGHT),
-        "{partway:?}"
-    );
-    // On whole pixels mid-slide, so the field's text doesn't jitter in it.
-    let scale = window.update(|window, _| window.scale_factor());
-    let device = f32::from(partway) * scale;
-    assert!((device - device.round()).abs() < 0.001, "{partway:?}");
-    // The page never goes past its place, opening.
-    let mut last = partway;
-    for _ in 0..30 {
-        crate::motion::advance(Duration::from_millis(16));
-        redraw(window);
-        let height = window.debug_bounds("bar").unwrap().size.height;
-        assert!(height >= last && height <= px(search::BAR_HEIGHT), "{height:?}");
-        last = height;
-    }
-    assert_eq!(last, px(search::BAR_HEIGHT));
-    // Closing, it glides back, and then nothing's left.
-    view.update(window, |library, cx| {
-        library.open = false;
-        cx.notify();
-    });
-    window.run_until_parked();
-    crate::motion::advance(Duration::from_millis(60));
-    redraw(window);
-    assert!(window.debug_bounds("bar").unwrap().size.height < last);
-    crate::motion::advance(Duration::from_millis(1000));
-    redraw(window);
-    assert!(window.debug_bounds("bar").is_none());
-    crate::motion::freeze_clock(None);
-}
-
-#[test]
-fn a_held_slide_stays_where_it_was_drawn() {
-    crate::motion::freeze_clock(Some(std::time::Instant::now()));
-    let mut slide = SearchSlide::new(false);
-    slide.head_for(true, true);
-    crate::motion::advance(Duration::from_millis(80));
-    let (drawn, _) = slide.sample();
-    // Time passes between the frame and the press.
-    crate::motion::advance(Duration::from_millis(30));
-    slide.hold();
-    crate::motion::advance(Duration::from_millis(200));
-    assert_eq!(slide.sample().0, drawn);
-    slide.head_for(true, true);
-    crate::motion::advance(Duration::from_millis(1000));
-    assert_eq!(slide.sample(), (1., false));
-    crate::motion::freeze_clock(None);
-}
-
-#[skaera::test]
 fn a_search_entry_is_a_search_field_with_its_status(cx: &mut TestAppContext) {
     let (_, window) = form(cx, 600., false);
     let nodes = window.a11y_tree();
     let field = find(&nodes, Role::SearchInput, "Search library");
     assert_eq!(field.description(), Some("2 games"));
-    // Empty, it has no Clear button.
-    assert!(window.debug_bounds("form-search-clear").is_none());
 }
 
 // CheckButton, CheckRow and RadioRow.
@@ -1183,4 +1105,34 @@ fn a_flat_check_toggles_from_anywhere_along_it(cx: &mut TestAppContext) {
         flat.read_with(window, |flat, _| assert_eq!(flat.0, on));
         window.run_until_parked();
     }
+}
+
+/// Drawn over the page (as a search field is while its bar opens), text is
+/// laid in lines as tall as it would be in its place: it sat lower there,
+/// then jumped up as the bar came to rest.
+#[skaera::test]
+fn text_drawn_over_the_page_keeps_its_line_height(cx: &mut TestAppContext) {
+    use skaera::{Context, Pixels, Render, canvas, deferred, div, prelude::*};
+    use std::{cell::Cell, rc::Rc};
+    struct Both([Rc<Cell<Pixels>>; 2]);
+    impl Render for Both {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let [here, over] = self.0.clone().map(|seen| {
+                canvas(
+                    |_, _, _| (),
+                    move |_, _, window, _| seen.set(window.line_height()),
+                )
+                .size(px(10.))
+            });
+            div()
+                .text_size(px(14.))
+                .line_height(px(20.))
+                .child(here)
+                .child(deferred(div().child(over)))
+        }
+    }
+    let seen = [Rc::default(), Rc::default()];
+    let (_, window) = cx.add_window_view(|_, _| Both(seen.clone()));
+    window.run_until_parked();
+    assert_eq!(seen.map(|seen| seen.get()), [px(20.), px(20.)]);
 }

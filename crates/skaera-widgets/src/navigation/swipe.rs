@@ -15,6 +15,9 @@
 //! - It's a swipe once it's plainly sideways, and to where there's a page.
 //!   Anything else is left to what's inside. Something inside that scrolls
 //!   sideways itself never gets these, so don't give a state over one.
+//! - The page keeps to the fingers, but goes no faster than can be seen
+//!   going (`FASTEST`): fingers may cross a narrow window in a frame or two,
+//!   and a page that did as well only flashed.
 //! - A finger on a touchscreen does as a touchpad's do. A mouse wheel does
 //!   nothing here.
 //! - With animations off, the page still follows the fingers, and arrives at
@@ -47,6 +50,11 @@ const FORWARD: f32 = 0.25;
 const PULL: f32 = 0.12;
 /// How fast the page comes to rest, per second (exponential).
 const SETTLE: f32 = 14.;
+/// The fastest the page goes, in page widths a second. Quicker fingers are
+/// caught up with.
+const FASTEST: f32 = 6.;
+/// How long it's taken to have had to move in, where nothing says.
+const FRAME: f32 = 1. / 60.;
 /// Nearer its place than this, of its width, it's there.
 const THERE: f32 = 0.003;
 /// Held this close to its place, in points, or to being out of sight, it's
@@ -77,6 +85,10 @@ pub(crate) enum Go {
 pub(crate) struct Motion {
     /// How far the fingers have gone, in page widths: right above nought.
     pub(crate) gone: f32,
+    /// Where the page is drawn, and when it was last moved: on its way to
+    /// where the fingers have it.
+    pub(crate) shown: f32,
+    paced: Option<Instant>,
     /// Where the page is on its way to, once let go.
     pub(crate) goal: Option<f32>,
     pub(crate) swipe: Swipe,
@@ -100,15 +112,35 @@ pub(crate) struct Motion {
 }
 
 impl Motion {
-    /// How far right the page is drawn, of its width.
-    pub(crate) fn offset(&self) -> f32 {
-        let offset = if self.gone >= 0. {
+    /// Where the fingers have the page, of its width.
+    fn fingers(&self) -> f32 {
+        if self.gone >= 0. {
             self.gone.min(1.)
         } else if self.follows {
             self.gone.max(-1.)
         } else {
             -PULL * (-self.gone / PULL).tanh()
-        };
+        }
+    }
+
+    /// Moves the page to where the fingers have it, or as far that way as it
+    /// goes by `now`.
+    fn pace(&mut self, now: Instant) {
+        let since = self.paced.replace(now).map_or(FRAME, |last| {
+            now.saturating_duration_since(last).as_secs_f32().min(0.05)
+        });
+        let most = if self.animate { FASTEST * since } else { f32::INFINITY };
+        self.shown += (self.fingers() - self.shown).clamp(-most, most);
+    }
+
+    /// Puts it `at` a place, at rest there or on its way from it.
+    fn place(&mut self, at: f32) {
+        (self.gone, self.shown) = (at, at);
+    }
+
+    /// How far right the page is drawn, of its width.
+    pub(crate) fn offset(&self) -> f32 {
+        let offset = self.shown;
         let hair = HAIR / self.extent.max(1.);
         if offset.abs() < hair {
             0.
@@ -172,6 +204,7 @@ impl Motion {
             if self.forward { -1. } else { 0. },
             if self.back { 1. } else { 0. },
         );
+        self.pace(now);
         true
     }
 
@@ -211,11 +244,12 @@ impl Motion {
             go = Some(Go::Forward);
         }
         // Drawn from where it is, not from how far the fingers went.
-        self.gone = self.offset();
+        self.place(self.offset());
+        self.paced = None;
         if self.animate {
             (self.goal, self.last) = (Some(goal), Some(now));
         } else {
-            self.gone = 0.;
+            self.place(0.);
             if goal != 0. {
                 go = self.arrived(goal);
             }
@@ -225,7 +259,8 @@ impl Motion {
 
     /// The page is all the way out, or another all the way in over it.
     fn arrived(&mut self, goal: f32) -> Option<Go> {
-        (self.gone, self.goal, self.went) = (0., None, true);
+        self.place(0.);
+        (self.goal, self.went) = (None, true);
         Some(if goal > 0. { Go::Back } else { Go::Forward })
     }
 
@@ -234,21 +269,27 @@ impl Motion {
         if self.swipe == Swipe::Ours && self.paused(now) {
             return self.lifted(now).1;
         }
+        if self.swipe == Swipe::Ours {
+            self.pace(now);
+        }
         let goal = self.goal?;
         // A frame that comes late goes no further than a slow one would.
         let since = self.last.map_or(0., |last| {
             now.saturating_duration_since(last).as_secs_f32().min(0.05)
         });
         self.last = Some(now);
-        let left = (goal - self.gone) * (-SETTLE * since).exp();
+        let left = goal - self.gone;
+        let most = FASTEST * since;
+        let left = left - (left * (1. - (-SETTLE * since).exp())).clamp(-most, most);
         if left.abs() > THERE {
-            self.gone = goal - left;
+            self.place(goal - left);
             return None;
         }
         if goal != 0. {
             return self.arrived(goal);
         }
-        (self.gone, self.goal) = (0., None);
+        self.place(0.);
+        self.goal = None;
         None
     }
 
@@ -291,7 +332,8 @@ impl SwipeState {
             return false;
         }
         motion.tag = Some(tag.clone());
-        (motion.gone, motion.goal) = (0., None);
+        motion.place(0.);
+        motion.goal = None;
         if motion.swipe != Swipe::None {
             motion.swipe = Swipe::Theirs;
         }
@@ -311,11 +353,11 @@ impl SwipeState {
             let (before, go) = {
                 let mut motion = state.0.borrow_mut();
                 motion.ticking = false;
-                (motion.gone, motion.step(motion::now()))
+                (motion.shown, motion.step(motion::now()))
             };
             window.set_moving();
             to(go, &back, &forward, window, cx);
-            if go.is_some() || state.0.borrow().gone != before {
+            if go.is_some() || state.0.borrow().shown != before {
                 cx.notify(view);
             }
             state.tick(view, back, forward, window);
@@ -447,8 +489,54 @@ mod tests {
         let at = swipe(&mut motion, (-9.95, 0.), 30, at);
         assert!(motion.gone > 0.001 && motion.offset() == 0., "{}", motion.gone);
         // Nor does the page going leave one at the far side.
-        swipe(&mut motion, (99.75, 0.), 10, at);
+        swipe(&mut motion, (39.9, 0.), 25, at);
         assert!(motion.gone < 1. && motion.offset() == 1., "{}", motion.gone);
+    }
+
+    #[test]
+    fn fingers_too_fast_to_follow_are_caught_up_with() {
+        let (mut motion, at) = motion(true, false);
+        motion.extent = 340.;
+        // Across the window in four events, as a flick is at phone width.
+        let mut before = 0.;
+        let mut at = at;
+        let mut furthest = 0f32;
+        for _ in 0..4 {
+            motion.swiped(point(90., 0.), at);
+            at += EVENT;
+            furthest = furthest.max(motion.offset() - before);
+            before = motion.offset();
+        }
+        assert!(motion.gone == 1. && motion.offset() < 0.35, "{}", motion.offset());
+        // Lifted, it goes, on from where it's drawn, in steps to be seen.
+        motion.lifted(at);
+        assert_eq!(motion.offset(), before);
+        let mut went = None;
+        for _ in 0..60 {
+            at += EVENT * 2;
+            went = went.or(motion.step(at));
+            if went.is_none() {
+                furthest = furthest.max(motion.offset() - before);
+                before = motion.offset();
+            }
+        }
+        assert_eq!(went, Some(Go::Back));
+        assert!(furthest < 0.11, "{furthest}");
+    }
+
+    #[test]
+    fn held_still_the_page_comes_to_the_fingers() {
+        let (mut motion, at) = motion(true, false);
+        motion.swiped(point(500., 0.), at);
+        assert!(motion.offset() < 0.2);
+        for frame in 1..12 {
+            motion.step(at + EVENT * 2 * frame);
+        }
+        assert_eq!(motion.offset(), 0.5);
+        // With animations off it's there at once.
+        motion.animate = false;
+        motion.swiped(point(300., 0.), at + EVENT * 30);
+        assert_eq!(motion.offset(), 0.8);
     }
 
     #[test]

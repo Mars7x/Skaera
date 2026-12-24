@@ -215,15 +215,26 @@ fn a_swipe_leaves_a_sidebar_row_filled(cx: &mut TestAppContext) {
         })
     };
     assert_eq!(filled(false, None, 0), 0.);
-    assert!((filled(false, Some(0.5), 16) - 0.5).abs() < 0.01);
-    assert!(filled(false, Some(1.), 32) > 0.99);
-    for at in [33, 48, 64, 400] {
+    // It keeps close behind the fingers, and never goes at a jump.
+    let first = filled(false, Some(0.5), 16);
+    assert!((0.1..0.4).contains(&first), "{first}");
+    for frame in 2..12 {
+        filled(false, Some(0.5), 16 * frame);
+    }
+    assert!((filled(false, Some(0.5), 192) - 0.5).abs() < 0.01);
+    for frame in 13..30 {
+        filled(false, Some(1.), 16 * frame);
+    }
+    assert!(filled(false, Some(1.), 480) > 0.99);
+    for at in [481, 496, 512, 800] {
         assert!(filled(true, None, at) > 0.99, "dimmed after {at} ms");
     }
     // Left behind by the next swipe, it stays unfilled too.
-    assert!((filled(true, Some(0.3), 500) - 0.3).abs() < 0.01);
-    assert_eq!(filled(true, Some(0.), 516), 0.);
-    assert_eq!(filled(false, None, 532), 0.);
+    for frame in 0..20 {
+        filled(true, Some(0.), 900 + 16 * frame);
+    }
+    assert_eq!(filled(true, Some(0.), 1220), 0.);
+    assert_eq!(filled(false, None, 1236), 0.);
     motion::freeze_clock(None);
 }
 
@@ -833,18 +844,19 @@ fn arrows_move_along_a_view_switcher_passing_disabled_tabs(cx: &mut TestAppConte
     let active = |window: &mut VisualTestContext| view.read_with(window, |tabs, _| tabs.active);
     window.update(|window, _| window.focus_next());
     assert_eq!(focused(window), Some((Role::Tab, "Library".into())));
-    window.simulate_keystrokes("right");
-    assert_eq!(active(window), 1);
-    window.simulate_keystrokes("right");
-    assert_eq!(active(window), 3);
+    window.simulate_keystrokes("right right");
     assert_eq!(focused(window), Some((Role::Tab, "Friends".into())));
+    // None of those passed was opened, until Enter says so.
+    assert_eq!(active(window), 0);
+    window.simulate_keystrokes("enter");
+    assert_eq!(active(window), 3);
     // Past the last, the arrow isn't the tabs': nothing is beside them.
     window.simulate_keystrokes("right");
-    assert_eq!(active(window), 3);
     assert_eq!(focused(window), Some((Role::Tab, "Friends".into())));
-    window.simulate_keystrokes("end");
-    assert_eq!(active(window), 3);
     window.simulate_keystrokes("home");
+    assert_eq!(focused(window), Some((Role::Tab, "Library".into())));
+    assert_eq!(active(window), 3);
+    window.simulate_keystrokes("end home enter");
     assert_eq!(active(window), 0);
     window.update(|window, _| window.focus_next());
     window.simulate_keystrokes("space");
@@ -1145,6 +1157,55 @@ fn the_ring_follows_a_plain_tab_stop_when_asked(cx: &mut TestAppContext) {
     let (_, settled) = ring.trajectory().expect("a ring");
     // Just outside it, all round.
     assert_eq!(settled, plain.dilate(skaera::px(crate::focus::REACH)));
+}
+
+/// Rows on a card, lit from edge to edge.
+struct Rows {
+    ring: crate::focus::Ring,
+}
+
+impl Render for Rows {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        self.ring.begin();
+        self.ring.follow_focus(true);
+        let row = |id: &'static str| crate::ActionRow::new(id).id(id).on_click(|_, _, _| {});
+        div()
+            .size_full()
+            .p(px(40.))
+            .child(
+                crate::PreferencesGroup::new()
+                    .heading("Card")
+                    .row(row("first").build(&style))
+                    .row(row("middle").build(&style))
+                    .row(row("last").build(&style))
+                    .build(&style),
+            )
+            .child(self.ring.overlay(true, false))
+    }
+}
+
+#[skaera::test]
+fn the_ring_goes_round_all_a_row_lights(cx: &mut TestAppContext) {
+    let ring = crate::focus::Ring::default();
+    let held = ring.clone();
+    let (_, window) = open(cx, 600., move |_, _| Rows { ring: held });
+    let card = window.debug_bounds("group-Card").unwrap();
+    for row in ["first", "middle", "last"] {
+        window.update(|window, _| match row {
+            "first" => window.focus_next(),
+            _ => {
+                window.focus_toward(skaera::FocusDirection::Down);
+            }
+        });
+        window.run_until_parked();
+        let at = window.debug_bounds(row).unwrap();
+        let (_, settled) = ring.trajectory().expect("a ring");
+        let lit = settled.dilate(px(-crate::focus::REACH));
+        let clear = px(6.);
+        assert_eq!((lit.left(), lit.right()), (card.left() + clear, card.right() - clear), "{row}");
+        assert!(lit.top() > at.top() && lit.bottom() < at.bottom(), "{row}");
+    }
 }
 
 /// Seven tabs with icons along a phone's foot.

@@ -5,7 +5,7 @@
 //!
 //! From Cubby's `motion::lift`.
 
-use crate::motion::{self, Fade, HOVER_IN, HOVER_OUT, SINK, Track, animate, next_frame};
+use crate::motion::{self, Fade, RISE_IN, RISE_OUT, SINK, Track, animate, next_frame};
 use crate::press::shows_since;
 use skaera::{
     AnyElement, App, Bounds, Element, ElementId, GlobalElementId, IntoElement, LayoutId, Pixels,
@@ -19,7 +19,7 @@ use std::time::Instant;
 pub const LIFT: f32 = 3.;
 
 /// `child` lifting [`LIFT`] points under the pointer, easing up over
-/// [`HOVER_IN`] and back over [`HOVER_OUT`]: a cover in the grid. In paint
+/// [`RISE_IN`] and back over [`RISE_OUT`]: a cover in the grid. In paint
 /// only, so the layout holds.
 pub fn lift(id: impl Into<ElementId>, child: impl IntoElement) -> Lift {
     Lift {
@@ -80,7 +80,7 @@ impl Element for Lift {
             let mut sunk = state.sunk.sample();
             // Another frame lets go of a quick press.
             sunk.1 |= pressed && !held;
-            state.fade.seconds = if state.hovered { HOVER_IN } else { HOVER_OUT };
+            state.fade.seconds = if state.hovered { RISE_IN } else { RISE_OUT };
             state
                 .fade
                 .head_for(if state.hovered { 1. } else { 0. }, animate);
@@ -173,10 +173,10 @@ struct LiftState {
 impl LiftState {
     fn new(hovered: bool) -> LiftState {
         LiftState {
-            fade: Fade::new(HOVER_IN, 0.),
+            fade: Fade::new(RISE_IN, 0.),
             hovered,
             press: Rc::default(),
-            sunk: Track::new(HOVER_IN, HOVER_OUT, 0.),
+            sunk: Track::new(RISE_IN, RISE_OUT, 0.),
         }
     }
 }

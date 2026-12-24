@@ -49,6 +49,7 @@ use std::{
 };
 
 pub(crate) mod a11y;
+mod moving;
 mod prompts;
 #[cfg(test)]
 mod frame_tests;
@@ -59,6 +60,8 @@ mod keyboard_tests;
 use self::a11y::{A11y, A11yActiveFlag, A11yPrepaintIndex};
 use crate::util::atomic_incr_if_not_zero;
 pub use a11y::A11yText;
+pub use moving::{Float, Shapes};
+pub(crate) use moving::Picture;
 pub use prompts::*;
 
 pub(crate) const DEFAULT_WINDOW_SIZE: Size<Pixels> = size(px(1536.), px(864.));
@@ -760,6 +763,10 @@ pub(crate) struct Frame {
     pub(crate) mouse_listeners: Vec<Option<AnyMouseListener>>,
     pub(crate) dispatch_tree: DispatchTree,
     pub(crate) scene: Scene,
+    /// What in it moves by itself, in the order it's painted, and whether
+    /// that has since the frame was drawn.
+    pub(crate) moving: Vec<moving::Moving>,
+    pub(crate) moved: bool,
     pub(crate) hitboxes: Vec<Hitbox>,
     pub(crate) window_control_hitboxes: Vec<(WindowControlArea, Hitbox)>,
     pub(crate) deferred_draws: Vec<DeferredDraw>,
@@ -795,8 +802,8 @@ pub struct FocusedTabStop {
     pub focus: FocusId,
     /// The element's bounds.
     pub bounds: Bounds<Pixels>,
-    /// Its top-left corner's radius.
-    pub radius: Pixels,
+    /// Its corners' radii.
+    pub corners: Corners<Pixels>,
     /// What it was clipped to, from its ancestors.
     pub clip: Bounds<Pixels>,
 }
@@ -834,6 +841,8 @@ impl Frame {
             mouse_listeners: Vec::new(),
             dispatch_tree,
             scene: Scene::default(),
+            moving: Vec::new(),
+            moved: false,
             hitboxes: Vec::new(),
             window_control_hitboxes: Vec::new(),
             deferred_draws: Vec::new(),
@@ -857,6 +866,8 @@ impl Frame {
         self.mouse_listeners.clear();
         self.dispatch_tree.clear();
         self.scene.clear();
+        self.moving.clear();
+        self.moved = false;
         self.input_handlers.clear();
         self.tooltip_requests.clear();
         self.cursor_styles.clear();
@@ -924,6 +935,9 @@ impl Frame {
     }
 }
 
+/// The scrolling of something fingers pull past its end.
+type PulledScroll = std::rc::Weak<RefCell<crate::element::wheel_motion::WheelMotion>>;
+
 /// Holds the state for a specific window.
 pub struct Window {
     pub(crate) handle: AnyWindowHandle,
@@ -957,6 +971,13 @@ pub struct Window {
     pulled: bool,
     /// What what's painted now is scaled by ([`Window::with_element_zoom`]).
     pub(crate) element_zoom: Option<crate::render::scene::Zoom>,
+    /// How many recordings what's painted now goes into, rather than the
+    /// frame ([`crate::kept`]).
+    pub(crate) scenes_aside: usize,
+    /// How many pictures what's painted now goes into, rather than the
+    /// frame, and whether the next frame moves on what moves by itself.
+    pictures_open: usize,
+    move_asked: bool,
     /// How many [`Window::with_inert`] scopes are open.
     inert_depth: usize,
     pub(crate) content_mask_stack: Vec<ContentMask<Pixels>>,
@@ -975,9 +996,17 @@ pub struct Window {
     pub(crate) reveal_focus: bool,
     /// Whether the focus is being moved by the keyboard ([`Window::focus_visible`]).
     focus_visible: bool,
+    /// Whether it was before the key now being pressed.
+    focus_was_visible: bool,
     /// The line arrows keep to across ([`Window::focus_toward`]): the stop
     /// they last moved to, whether they moved up or down, and the line.
     focus_line: Option<(FocusId, bool, Pixels)>,
+    /// What an arrow brought the focus to, the way back, and what it left.
+    focus_back: Option<(FocusId, crate::FocusDirection, FocusId)>,
+    /// The last arrow with nowhere to go, until the focus ring asks.
+    focus_stopped: Option<crate::FocusDirection>,
+    /// How an arrow brought the focus where it is, until that asks.
+    focus_arrival: Option<(FocusId, crate::FocusArrival)>,
     /// Where the focus was drawn last, to go on from when what had it goes.
     last_stop: Option<(FocusId, crate::StopPlace)>,
     /// Home or End is scrolling this area to its top or (`true`) its end,
@@ -1003,6 +1032,17 @@ pub struct Window {
     pub(crate) focus_lost_listeners: SubscriberSet<(), AnyObserver>,
     default_prevented: bool,
     scrolled: bool,
+    /// Something scrolled, or was pulled past its end, by the precise scroll
+    /// event being dispatched: nothing round it is pulled.
+    pub(crate) stretched: bool,
+    /// Nothing is pulled past its start by it ([`Window::keep_start_still`]).
+    pub(crate) start_still: bool,
+    /// The innermost thing with nowhere to scroll under the event being
+    /// dispatched, pulled by it if nothing else moves.
+    may_pull: Option<(PulledScroll, EntityId, Pixels)>,
+    /// What fingers have pulled past an end and not let go of, each with the
+    /// view that draws it.
+    pulled_scrolls: Vec<(PulledScroll, EntityId)>,
     mouse_position: Point<Pixels>,
     /// Whether the pointer has left the window (since it last moved in it):
     /// then nothing in it is under the pointer, wherever it was last.
@@ -1445,6 +1485,9 @@ impl Window {
             text_fade: None,
             pulled: false,
             element_zoom: None,
+            scenes_aside: 0,
+            pictures_open: 0,
+            move_asked: false,
             inert_depth: 0,
             requested_autoscroll: None,
             scroll_areas: Vec::new(),
@@ -1452,7 +1495,11 @@ impl Window {
             section_focus: FxHashMap::default(),
             reveal_focus: false,
             focus_visible: false,
+            focus_was_visible: false,
             focus_line: None,
+            focus_back: None,
+            focus_stopped: None,
+            focus_arrival: None,
             last_stop: None,
             heading_to_end: None,
             focus_keepers: Vec::new(),
@@ -1469,6 +1516,10 @@ impl Window {
             focus_lost_listeners: SubscriberSet::new(),
             default_prevented: true,
             scrolled: false,
+            stretched: false,
+            start_still: false,
+            may_pull: None,
+            pulled_scrolls: Vec::new(),
             mouse_position,
             pointer_outside: false,
             mouse_hit_test: HitTest::default(),
@@ -1769,6 +1820,29 @@ impl Window {
             .filter(|stop| Some(stop.focus) == self.focus)
     }
 
+    /// Says that the focused control being painted lights all of `bounds`,
+    /// its corners `radius`, rather than its own shape, as a row on a card
+    /// lights wider than its words: the focus ring goes round that. For the
+    /// control's own fill to call as it paints; nothing for a control
+    /// without the focus.
+    pub fn focused_tab_stop_fills(&mut self, bounds: Bounds<Pixels>, radius: Pixels) {
+        let focus = self.focus;
+        let Some(stop) = self
+            .next_frame
+            .focused_tab_stop
+            .as_mut()
+            .filter(|stop| Some(stop.focus) == focus)
+        else {
+            return;
+        };
+        // Another's fill, painted after the focused one.
+        if !stop.bounds.contains(&bounds.center()) || !bounds.contains(&stop.bounds.center()) {
+            return;
+        }
+        stop.bounds = bounds;
+        stop.corners = Corners::all(radius);
+    }
+
     /// Obtain the currently focused [`FocusHandle`]. If no elements are focused, returns `None`.
     pub fn focused(&self, cx: &App) -> Option<FocusHandle> {
         self.focus
@@ -1783,6 +1857,7 @@ impl Window {
 
         self.focus = Some(handle.id);
         self.heading_to_end = None;
+        self.focus_arrival = None;
         self.clear_pending_keystrokes();
         self.refresh();
     }
@@ -1888,6 +1963,14 @@ impl Window {
     /// its ring and its hover state.
     pub fn focus_visible(&self) -> bool {
         self.focus_visible
+    }
+
+    /// Whether the focus was visible before the key now being pressed. What a
+    /// shortcut opens (a search) keeps this, and gives it back to
+    /// [`Window::set_focus_visible`] as it closes: a control nobody had moved
+    /// to isn't lit for it.
+    pub fn focus_was_visible(&self) -> bool {
+        self.focus_was_visible
     }
 
     /// Sets [`Window::focus_visible`], drawing again when it changes: for a
@@ -2137,6 +2220,15 @@ impl Window {
         self.invalidator.wake();
     }
 
+    /// Runs what waits for the next frame, as the display does: a test's
+    /// window has none.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn run_next_frame(&mut self, cx: &mut App) {
+        for callback in self.next_frame_callbacks.take() {
+            callback(self, cx);
+        }
+    }
+
     /// Shows or hides the compositor's icon for the app's own native file
     /// drag: hidden while the app draws the drag itself over its window, so
     /// a drop or cancel there continues from what is on screen.
@@ -2250,12 +2342,15 @@ impl Window {
     }
 
     /// Paints what was recorded, `by` further on.
-    pub(crate) fn paint_recording(&mut self, scene: &Scene, depth: u32, by: Point<Pixels>) {
+    pub(crate) fn paint_recording(&mut self, picture: &Picture, depth: u32, by: Point<Pixels>) {
         let scale = self.scale_factor;
         // On whole pixels, as it was recorded: letters are.
         let by = by.map(|by| ScaledPixels((by.0 * scale).round()));
+        if !picture.moving.is_empty() {
+            return self.paint_kept(picture, by);
+        }
         let clip = self.content_mask().scale(scale);
-        self.next_frame.scene.paint_moved(scene, by, &clip, depth);
+        self.next_frame.scene.paint_moved(&picture.scene, by, &clip, depth);
     }
 
     /// Ends a frame's recordings: if it had any, they're drawn themselves
@@ -2690,6 +2785,64 @@ impl Window {
         self.scrolled = true;
     }
 
+    /// Keeps anything from being pulled down past its start by the scroll
+    /// event being dispatched, as scrolled content is by fingers: for what
+    /// follows them down itself then, as a sheet does. Called as the event is
+    /// captured.
+    pub fn keep_start_still(&mut self) {
+        self.start_still = true;
+    }
+
+    /// Remembers what's been pulled past its end, for as the fingers lift.
+    pub(crate) fn note_pulled(
+        &mut self,
+        motion: &Rc<RefCell<crate::element::wheel_motion::WheelMotion>>,
+        view: EntityId,
+    ) {
+        let motion = Rc::downgrade(motion);
+        if !self.pulled_scrolls.iter().any(|(known, _)| known.ptr_eq(&motion)) {
+            self.pulled_scrolls.push((motion, view));
+        }
+    }
+
+    /// Has what has nowhere to scroll pulled by `delta`, if by the end of the
+    /// event nothing else has moved.
+    pub(crate) fn may_pull(
+        &mut self,
+        motion: &Rc<RefCell<crate::element::wheel_motion::WheelMotion>>,
+        view: EntityId,
+        delta: Pixels,
+    ) {
+        self.may_pull.get_or_insert((Rc::downgrade(motion), view, delta));
+    }
+
+    /// Pulls what [`Window::may_pull`] offered.
+    fn pull_what_may(&mut self, cx: &mut App) {
+        let Some((motion, view, delta)) = self.may_pull.take() else {
+            return;
+        };
+        if self.stretched || !cx.propagate_event {
+            return;
+        }
+        if let Some(motion) = motion.upgrade() {
+            motion.borrow_mut().pull_down(delta, crate::clock::now());
+            self.note_pulled(&motion, view);
+            self.set_moving();
+            cx.notify(view);
+        }
+    }
+
+    /// The fingers lifted: all they pulled springs back, wherever the pointer
+    /// is by now and whoever takes the event.
+    fn let_go_of_pulled(&mut self, cx: &mut App) {
+        for (motion, view) in mem::take(&mut self.pulled_scrolls) {
+            if let Some(motion) = motion.upgrade() {
+                motion.borrow_mut().let_go(crate::clock::now());
+                cx.notify(view);
+            }
+        }
+    }
+
     /// Determine whether the given action is available along the dispatch path to the currently focused element.
     pub fn is_action_available(&self, action: &dyn Action, _cx: &mut App) -> bool {
         let node_id = self.focus_node_id_in_rendered_frame(self.focus);
@@ -2754,6 +2907,11 @@ impl Window {
         if self.listeners_out {
             // Drawn from a listener: the rendered frame's listeners
             // aren't there to reuse, so no view is drawn from its cache.
+            self.refreshing = true;
+        }
+        if self.rendered_frame.moved || !self.rendered_frame.moving.is_empty() {
+            // A cached view would copy what moves by itself from where it
+            // was, and leave it there.
             self.refreshing = true;
         }
 
@@ -3060,6 +3218,11 @@ impl Window {
             let deferred_draw = &mut deferred_draws[*deferred_draw_ix];
             self.element_id_stack
                 .reset_to(deferred_draw.element_id.as_ref());
+            // As it's laid out: text is placed by its line's height as it's
+            // painted too, and sat lower drawn here than in its place.
+            self.text_style_stack
+                .clone_from(&deferred_draw.text_style_stack);
+            self.text_styles.get_mut().clear();
             self.next_frame
                 .dispatch_tree
                 .set_active_node(deferred_draw.parent_node);
@@ -3077,6 +3240,8 @@ impl Window {
         }
         self.next_frame.deferred_draws = deferred_draws;
         self.element_id_stack.clear();
+        self.text_style_stack.clear();
+        self.text_styles.get_mut().clear();
     }
 
     pub(crate) fn prepaint_index(&self) -> PrepaintStateIndex {
@@ -3342,6 +3507,14 @@ impl Window {
             return f(self);
         }
         let zoom = crate::render::scene::Zoom::about(centre.scale(self.scale_factor()), factor);
+        self.zoomed(zoom, f)
+    }
+
+    fn zoomed<R>(
+        &mut self,
+        zoom: crate::render::scene::Zoom,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
         let previous = self.element_zoom;
         self.element_zoom = Some(match previous {
             Some(outer) => zoom.then(outer),
@@ -3888,25 +4061,9 @@ impl Window {
         let scale_factor = self.scale_factor();
         let content_mask = self.content_mask();
         let opacity = self.element_opacity();
-        let mut bounds = quad.bounds.scale(scale_factor);
-        // Unzoomed, a box's edges sit on whole device pixels, as browsers
-        // snap backgrounds and borders: the layout isn't rounded, so a box
-        // whose width came from its text started a fraction into a pixel,
-        // one side soft and the other sharp. Zoomed, it's mid-animation and
-        // moves smoothly instead.
-        if self.element_zoom.is_none() {
-            bounds = snap_to_pixels(bounds);
-        }
-        self.insert_zoomed(Quad {
-            order: 0,
-            bounds,
-            content_mask: content_mask.scale(scale_factor),
-            background: quad.background.opacity(opacity),
-            border_color: quad.border_color.opacity(opacity),
-            corner_radii: quad.corner_radii.scale(scale_factor),
-            border_widths: quad.border_widths.scale(scale_factor),
-            border_style: quad.border_style,
-        });
+        let mut quad = quad.scaled(scale_factor, self.element_zoom.is_none(), opacity);
+        quad.content_mask = content_mask.scale(scale_factor);
+        self.insert_zoomed(quad);
     }
 
     /// Paint the given `Path` into the scene for the next frame at the current z-index.
@@ -4769,6 +4926,7 @@ impl Window {
         if let PlatformInput::KeyDown(key) = &event
             && key.keystroke.key != "escape"
         {
+            self.focus_was_visible = self.focus_visible;
             self.focus_visible = true;
         }
         if let PlatformInput::MouseDown(_) | PlatformInput::ScrollWheel(_) = &event {
@@ -4778,7 +4936,8 @@ impl Window {
         cx.propagate_event = true;
         // Handlers may set this to true by calling `prevent_default`.
         self.default_prevented = false;
-        self.scrolled = false;
+        (self.scrolled, self.stretched, self.start_still) = (false, false, false);
+        self.may_pull = None;
 
         let event = match event {
             // Track the mouse position with our own state, since accessing the platform
@@ -4793,6 +4952,7 @@ impl Window {
                 self.modifiers = mouse_down.modifiers;
                 self.press_moved_window.set(false);
                 self.focus_visible = false;
+                self.focus_was_visible = false;
                 PlatformInput::MouseDown(mouse_down)
             }
             PlatformInput::MouseUp(mouse_up) => {
@@ -4907,6 +5067,12 @@ impl Window {
     }
 
     fn dispatch_mouse_event(&mut self, event: &dyn Any, cx: &mut App) {
+        if event
+            .downcast_ref::<crate::ScrollWheelEvent>()
+            .is_some_and(|event| event.touch_phase == crate::TouchPhase::Ended)
+        {
+            self.let_go_of_pulled(cx);
+        }
         let hit_test = self.pointer_hit_test(&self.rendered_frame);
         if hit_test != self.mouse_hit_test {
             self.mouse_hit_test = hit_test;
@@ -4938,6 +5104,7 @@ impl Window {
             }
         }
 
+        self.pull_what_may(cx);
         self.listeners_out = listeners_out;
         // A listener that drew the window replaced the frame these came
         // from: the new frame has its own, which these mustn't overwrite.
@@ -5098,8 +5265,9 @@ impl Window {
         // A key nothing took moves the focus by where things are
         // (`keyboard.rs`). An arrow kept inside a dialog ends there, whether
         // or not it moved.
-        if let Some(KeyDownEvent { keystroke, .. }) = event.downcast_ref::<KeyDownEvent>()
-            && self.move_focus_by_key(keystroke, area.as_ref(), cx)
+        if let Some(KeyDownEvent { keystroke, is_held, .. }) =
+            event.downcast_ref::<KeyDownEvent>()
+            && self.move_focus_by_key(keystroke, *is_held, area.as_ref(), cx)
         {
             cx.propagate_event = false;
             return;
@@ -6146,6 +6314,29 @@ pub struct PaintQuad {
 }
 
 impl PaintQuad {
+    /// In device pixels, `opacity` as opaque, clipped by nothing yet.
+    /// `snapped`, a box's edges sit on whole ones, as browsers snap
+    /// backgrounds and borders: the layout isn't rounded, so a box whose
+    /// width came from its text started a fraction into a pixel, one side
+    /// soft and the other sharp. Zoomed, it's mid-animation and moves
+    /// smoothly instead.
+    fn scaled(self, scale_factor: f32, snapped: bool, opacity: f32) -> Quad {
+        let mut bounds = self.bounds.scale(scale_factor);
+        if snapped {
+            bounds = snap_to_pixels(bounds);
+        }
+        Quad {
+            order: 0,
+            bounds,
+            content_mask: ContentMask::default(),
+            background: self.background.opacity(opacity),
+            border_color: self.border_color.opacity(opacity),
+            corner_radii: self.corner_radii.scale(scale_factor),
+            border_widths: self.border_widths.scale(scale_factor),
+            border_style: self.border_style,
+        }
+    }
+
     /// Sets the corner radii of the quad.
     pub fn corner_radii(self, corner_radii: impl Into<Corners<Pixels>>) -> Self {
         PaintQuad {

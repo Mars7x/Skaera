@@ -46,7 +46,6 @@ use crate::style::{Style, radius, size, text};
 use skaera::prelude::*;
 use skaera::{
     App, ClickEvent, Div, ElementId, FontWeight, Hsla, SharedString, Stateful, Window, div, px,
-    transparent_black,
 };
 
 /// What a button does, which sets its colours.
@@ -424,9 +423,9 @@ impl Button {
                 let rest = if lit {
                     style.selected
                 } else {
-                    transparent_black()
+                    style.hover.opacity(0.)
                 };
-                let hover = if lit { style.selected } else { style.fill };
+                let hover = if lit { style.pressed } else { style.hover };
                 // A chip or tab that isn't chosen reads quieter than the one
                 // that is; an icon stays in the text colour.
                 let ink = if lit || self.size != ButtonSize::Medium {
@@ -434,7 +433,7 @@ impl Button {
                 } else {
                     style.muted
                 };
-                (rest, hover, style.window_button_hover, ink)
+                (rest, hover, style.pressed, ink)
             }
         };
         let fill = if self.disabled {
@@ -702,7 +701,7 @@ mod tests {
             .flat()
             .size(ButtonSize::Medium)
             .colours(&style);
-        assert_eq!(fill.rest, transparent_black());
+        assert_eq!(fill.rest, style.hover.opacity(0.));
         assert_eq!(ink, style.muted);
     }
 

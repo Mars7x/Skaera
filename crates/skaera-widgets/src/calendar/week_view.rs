@@ -1034,12 +1034,12 @@ impl WeekPage {
                 format!("{id}-fill"),
                 Fill {
                     rest: if on_it {
-                        style.fill
+                        style.hover
                     } else {
-                        style.fill.opacity(0.)
+                        style.hover.opacity(0.)
                     },
-                    hover: style.fill,
-                    pressed: style.pressed(),
+                    hover: style.hover,
+                    pressed: style.pressed,
                     radius: radius::BUTTON,
                     spring: false,
                 },

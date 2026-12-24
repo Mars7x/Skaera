@@ -480,12 +480,12 @@ impl Calendar {
                     .child(press_fill(
                         format!("{id}-fill"),
                         Fill {
-                            rest: if on_it { style.fill } else { style.fill.opacity(0.) },
+                            rest: if on_it { style.hover } else { style.hover.opacity(0.) },
                             hover: match self.sliding {
-                                true => style.fill.opacity(0.),
-                                false => style.fill,
+                                true => style.hover.opacity(0.),
+                                false => style.hover,
                             },
-                            pressed: style.pressed(),
+                            pressed: style.pressed,
                             radius: self.day_size / 2.,
                             spring: false,
                         },

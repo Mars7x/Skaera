@@ -62,7 +62,8 @@ All sizes are in points, which the desktop's scale turns into pixels.
 - A floating window has 20-point corners, a soft shadow and a faint one-pixel
   outline. The window clips everything inside it to its corners.
 - Window buttons go where the desktop puts them.
-- Dragging a header moves the window, even when the drag starts on a button.
+- Dragging a header moves the window, even when the drag starts on a button. So
+  every button there, the menu's and Close too, acts as it is let go.
   That button is then not clicked.
 - A double click on a header's empty space does what the desktop is set to do. A
   right click there shows the window menu.
@@ -92,6 +93,8 @@ All sizes are in points, which the desktop's scale turns into pixels.
 - All pages slide the same way, through `NavigationView`. A deeper page slides
   in from the end over the one before, and going back uncovers it. The page
   behind stays where it is and dims. A page at the same depth fades in.
+- A page keeps to the fingers that swipe it, but goes no faster than the eye can
+  follow. What moves with it, such as the sidebar's highlight, glides close behind.
 - Back is also Alt+Left, the mouse's back button, Escape and a swipe. Where an
   app can go forward, so are Alt+Right and the mouse's forward button.
 - Keep text and rows in a centred column. A wide window gets wider margins, not
@@ -222,7 +225,7 @@ A form for adding something quickly starts small and grows:
 - The main menu ends the same way in every app: Keyboard shortcuts, About
   followed by the app's name, then Settings last. The app's own actions come
   first.
-- A menu opens on the press, 4 points from its button and with no arrow. It is
+- A menu opens as its button is let go, 4 points from it and with no arrow. It is
   200 to 420 points wide.
 - Group items into sections. Use a radio item for one choice of several and a
   check item for on or off.
@@ -440,7 +443,7 @@ The typeface is Inter, which Skaera includes.
 
 - Write short, plain sentences in the user's words.
 - Use sentence case for labels, buttons, headings and menu items.
-- Use British spelling: colour, favourite, licence.
+- Use Canadian English: colour, favourite and licence, but trash, not bin.
 - Never separate facts with a middle dot (U+00B7). Use words or commas:
   "Installed today, 2.1 GB".
 - Write facts as words: "41 hours", "Yesterday". File sizes are decimal.
@@ -453,8 +456,10 @@ is under [Presses and highlights](#presses-and-highlights).
 
 | Token | Time | For |
 | --- | --- | --- |
-| `HOVER_IN` | 100 ms | Lighting up under the pointer |
-| `HOVER_OUT`, `QUICK` | 160 ms | Hover fading, a press, a selection |
+| `HOVER_IN` | 40 ms | Lighting up under the pointer |
+| `HOVER_OUT` | 120 ms | That light fading |
+| `RISE_IN` | 100 ms | A cover rising under the pointer |
+| `RISE_OUT`, `QUICK` | 160 ms | A cover going back, a press, a selection |
 | `MOVE` | 240 ms | Changing size or place |
 | `LOAD` | 240 ms | Loaded content fading in |
 | `ENTER` | 200 ms | A page, tab or dialog fading in |
@@ -467,11 +472,22 @@ is under [Presses and highlights](#presses-and-highlights).
   its size (`GROW_FROM`). A menu, a popover or a pill in a corner grows from 60%
   (`SPROUT_FROM`), out of the pointer, the button or the corner it belongs to, and
   goes back into it.
-- The focus ring slides on springs of its own ([The focus ring](#the-focus-ring)).
+- The focus ring has timings of its own ([The focus ring](#the-focus-ring)).
 - Only small things bounce. A page that makes room for something, such as a search
-  bar, glides there and stops (`Glide`), and what comes in settles over it. The
-  words in a field that settles in stop as they arrive, while the field goes a
-  little past and back (`motion::steady`).
+  bar, glides there and stops (`Glide`), and the field drops into its
+  place and stops there too, as it's wide and there are words in it.
+- What opens over a page is painted once: a menu, a dialog, a sheet, a toast, a
+  tooltip. Its frames only scale, fade and move that picture, and nothing behind it is
+  drawn again. The ready-made widgets do this by themselves.
+- What only changes how it's painted, such as a highlight, a focus ring or a
+  progress bar, is painted again alone (`motion::paint_moving`).
+- A slow frame never makes motion skip. A menu that takes a moment to build carries on
+  from where it was last drawn. This is built in too.
+- What scrolls bounces at its ends. Pulled past one by fingers it follows them less
+  and less, and springs back when they lift. A fling runs into the same spring. A
+  mouse wheel stops at the end. A page or sidebar that fits its window bounces too. A
+  menu or a dialog that fits doesn't, and a short one gives less. This is built in, so
+  an app adds nothing.
 - An item held by a finger presses in, then lifts off the page. Held on, the window
   dims and its menu comes beside it (`Lift`). A mouse's right click lifts nothing.
 - Use the ready-made `motion::appear`, `arrive` and `reveal` rather than timing
@@ -491,9 +507,24 @@ What a control does under a press depends on what it is.
 | It is a switch | Switches and switch rows | Only the knob moves |
 | It is a picture | File tiles, game covers | It presses in and comes back, without going past its size |
 
-- Every highlight fades in over 100 ms (`HOVER_IN`) and out over 160 ms
+- Every highlight fades in over 40 ms (`HOVER_IN`) and out over 120 ms
   (`HOVER_OUT`). That includes menus, switches and drop targets. Never change a
   colour at once with `.hover()` or `.active()`.
+- A highlight is as clear on every surface. It is a set step lighter than what is
+  behind it, or darker in the light style, measured by eye (CIE L*):
+
+  | State | Step | Token |
+  | --- | --- | --- |
+  | Under the pointer | 8 | `Style::hover` |
+  | Chosen | 12 | `Style::selected` |
+  | Pressed, or chosen and under the pointer | 16 | `Style::pressed` |
+
+- Those tokens are for the page. Take them from `Style::on(surface)` for a sidebar,
+  a card or any other surface. `Style::raised` has them for what floats.
+- `Style::fill` is what a button or a field is filled with at rest. It is not a
+  highlight.
+- A highlight has round corners and covers the whole row or button. On a card it
+  stays 6 points clear of the sides, and the focus ring goes round it.
 - Text and icons that brighten do so with the fill behind them.
 - A press shows for at least 70 ms, however quick the tap. Enter and Space show
   the same press.
@@ -541,6 +572,14 @@ Everything can be reached from the keyboard.
   focus is on the next one.
 - Escape undoes one thing at a time, the last one first.
 - Shortcuts do nothing to the page behind an open dialog.
+- An arrow goes to what is level with the item it leaves. Left from a file goes to
+  the place beside that file, and Right goes back to it.
+- At phone width, Down goes from the page to the tabs and Up goes back into the
+  page, which stays where it was scrolled.
+- Left and Right go along a header bar to its far end before leaving it. Going
+  straight back returns to the control just left.
+- The arrows move along tabs without opening them. Enter or Space opens one, and
+  each tab keeps its place.
 - An arrow scrolls a page when only text is left that way, so nothing is out of
   reach.
 - The pointer stays an arrow over buttons, rows and sliders. Only links show a
@@ -556,13 +595,18 @@ Everything can be reached from the keyboard.
 - The ring is a 2.5-point accent line with a clear gap of 3 points between it and
   its item. It follows the item's corners.
 - The item also shows its hover state.
+- A search field shows its caret and no ring. Every other control has the ring.
+- On a card, the ring goes round the whole row that lights, following the card's
+  corners at its ends.
 - The ring shows only while the keyboard is in use. A press of the pointer hides
   it, and Escape doesn't bring it back.
-- It slides from item to item. It pulls in tight as it goes, and its gap opens as
-  it lands. A key held down moves it faster.
-- It doesn't slide across a gap of more than 72 points, or to an item more than
-  2.6 times as wide or as narrow. It fades out at the old item and grows out from
-  under the new one.
+- It doesn't travel. It is on the new item at once, at full strength, and its gap
+  opens from the side it came in by over 150 ms. The old one fades in 70 ms.
+- A long jump starts with a thicker line, up to 4.5 points. A key held down makes
+  all of it smaller and quicker.
+- An arrow with nowhere to go moves the ring 5 points that way and back. The item
+  stays still.
+- With animations off, it moves at once, with no bump.
 - It stays on its item as the page scrolls.
 - Leave at least 6 points clear round an item, so the ring isn't cut off.
 
@@ -612,7 +656,7 @@ Keyboard and access:
       goes back.
 - [ ] Closing a dialog, a menu or a page puts the focus back where it was.
 - [ ] No action needs an F key.
-- [ ] Every control shows the focus ring.
+- [ ] Every control but a search field shows the focus ring.
 - [ ] The shortcuts dialog matches the menus.
 - [ ] Nothing is said by colour alone.
 

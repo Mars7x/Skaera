@@ -170,6 +170,8 @@ impl PathBar {
             touch,
         } = self;
         let height = size::control_height(touch);
+        // Its folders light on the bar's own fill.
+        let on_bar = style.on(style.fill);
         let selector = id.clone();
         let track = div()
             .id(ElementId::Name(id.clone()))
@@ -254,14 +256,14 @@ impl PathBar {
                         rest: if target {
                             style.accent.opacity(0.18)
                         } else {
-                            style.fill.opacity(0.)
+                            style.hover.opacity(0.)
                         },
                         hover: if target {
                             style.accent.opacity(0.18)
                         } else {
-                            style.selected
+                            on_bar.hover
                         },
-                        pressed: style.window_button_hover,
+                        pressed: on_bar.pressed,
                         radius: corners,
                         spring: false,
                     },

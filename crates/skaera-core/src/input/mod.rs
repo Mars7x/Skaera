@@ -14,5 +14,5 @@ pub use interactive::*;
 pub(crate) use key_dispatch::*;
 pub use keymap::*;
 pub use keystroke::*;
-pub use spatial::{FocusDirection, StopPlace};
+pub use spatial::{FocusArrival, FocusDirection, StopPlace};
 pub(crate) use tab_stop::*;

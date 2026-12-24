@@ -38,20 +38,19 @@ pub fn status_dot(id: impl Into<SharedString>, colour: Hsla) -> Div {
             canvas(
                 |_, _, _| {},
                 move |bounds, _, window, cx| {
-                    let now = window.with_global_id(id, |global, window| {
-                        window.with_element_state(global, |fade: Option<ColourFade>, window| {
+                    let fade = window.with_global_id(id, |global, window| {
+                        window.with_element_state(global, |fade: Option<ColourFade>, _| {
                             let mut fade = fade.unwrap_or(ColourFade::new(colour));
                             fade.retarget(colour, motion::animate(cx));
-                            let (now, moving) = fade.sample();
-                            if moving {
-                                motion::next_frame(window);
-                            }
-                            (now, fade)
+                            (fade, fade)
                         })
                     });
-                    window.paint_quad(
-                        skaera::fill(bounds, now).corner_radii(bounds.size.height / 2.),
-                    );
+                    motion::paint_moving(window, move |shapes| {
+                        let (now, moving) = fade.sample();
+                        let dot = skaera::fill(bounds, now);
+                        shapes.paint_quad(dot.corner_radii(bounds.size.height / 2.));
+                        moving
+                    });
                 },
             )
             .size_full(),

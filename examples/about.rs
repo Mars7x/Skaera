@@ -41,9 +41,7 @@ struct Example {
 impl Render for Example {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = cx.global::<Style>().clone();
-        if self.shown.sync(self.open.then_some(&()), motion::animate(cx)) {
-            motion::next_frame(window);
-        }
+        self.shown.sync(self.open.then_some(&()), motion::animate(cx));
         let view = cx.entity().downgrade();
         let dialog = self.shown.shown().map(|(_, phase)| {
             let view = view.clone();

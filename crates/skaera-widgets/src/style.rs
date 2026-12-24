@@ -14,7 +14,7 @@
 //! Anything drawn from values that aren't on these scales is a bug, not a
 //! variant.
 
-use skaera::{App, Global, Hsla, SharedString, WindowAppearance, rgb};
+use skaera::{App, Global, Hsla, Rgba, SharedString, WindowAppearance, rgb};
 use std::cell::RefCell;
 
 /// The default blue, used until (or unless) the desktop gives an accent.
@@ -36,6 +36,10 @@ pub struct Colours {
     pub inset: u32,
     /// Filled boxes: badges, buttons at rest, placeholders.
     pub fill: u32,
+    /// What lights under the pointer on [`Colours::main`]
+    /// ([`Style::lit_on`]), and while it's pressed.
+    pub hover: u32,
+    pub pressed: u32,
     /// A chosen control: the sidebar's place, a filter pill.
     pub selected: u32,
     /// Text.
@@ -94,13 +98,15 @@ impl Colours {
         surface: 0x131313,
         inset: 0x0f0f0f,
         fill: 0x1a1a1a,
-        selected: 0x222222,
+        hover: 0x181818,
+        pressed: 0x282828,
+        selected: 0x1f1f1f,
         text: 0xf0f0f0,
         muted: 0x9a9a9a,
         error: 0xf28b82,
         rule: 0x141414,
-        window_button_hover: 0x262626,
-        window_button_pressed: 0x303030,
+        window_button_hover: 0x2a2a2a,
+        window_button_pressed: 0x3c3c3c,
         switch_off: 0x3b3b3b,
         knob_off: 0xbdbdbd,
         border: 0x262626,
@@ -110,9 +116,9 @@ impl Colours {
         settings_heading: 0xbdbdbd,
         settings_description: 0xa3a3a3,
         row_button: 0x262626,
-        row_button_hover: 0x303030,
+        row_button_hover: 0x373737,
         button_neutral: 0x1c1c1c,
-        button_neutral_hover: 0x262626,
+        button_neutral_hover: 0x2d2d2d,
         destructive: 0xb3261e,
         destructive_hover: 0xc03228,
         success: 0x26a269,
@@ -127,13 +133,15 @@ impl Colours {
         surface: 0xf6f6f6,
         inset: 0xf0f0f0,
         fill: 0xe6e6e6,
-        selected: 0xe2e2e2,
+        hover: 0xe3e3e3,
+        pressed: 0xcdcdcd,
+        selected: 0xd8d8d8,
         text: 0x1f1f1f,
         muted: 0x6b6b6b,
         error: 0xc62828,
         rule: 0xe4e4e4,
-        window_button_hover: 0xd9d9d9,
-        window_button_pressed: 0xcdcdcd,
+        window_button_hover: 0xcfcfcf,
+        window_button_pressed: 0xb9b9b9,
         switch_off: 0xd0d0d0,
         knob_off: 0xffffff,
         border: 0xdcdcdc,
@@ -143,9 +151,9 @@ impl Colours {
         settings_heading: 0x4a4a4a,
         settings_description: 0x6b6b6b,
         row_button: 0xe6e6e6,
-        row_button_hover: 0xdadada,
+        row_button_hover: 0xcfcfcf,
         button_neutral: 0xe4e4e4,
-        button_neutral_hover: 0xd9d9d9,
+        button_neutral_hover: 0xcecece,
         destructive: 0xc0392b,
         destructive_hover: 0xa93226,
         success: 0x26a269,
@@ -207,6 +215,10 @@ pub struct Style {
     pub inset: Hsla,
     /// Filled boxes: badges, buttons at rest, placeholders, a switch that's off.
     pub fill: Hsla,
+    /// What lights under the pointer on the page ([`Style::on`] another
+    /// surface, on that), and while it's pressed.
+    pub hover: Hsla,
+    pub pressed: Hsla,
     /// A chosen control: the sidebar's place, a filter pill.
     pub selected: Hsla,
     /// Text.
@@ -320,6 +332,14 @@ pub fn is_light(appearance: WindowAppearance) -> bool {
     )
 }
 
+/// How much lighter what the pointer is on is than what's behind it (darker
+/// in the light scheme), in CIE L*, by which equal steps look equal.
+pub const HOVER_STEP: f32 = 8.;
+/// And what's chosen.
+pub const CHOSEN_STEP: f32 = 12.;
+/// And what's pressed, or chosen with the pointer on it.
+pub const PRESSED_STEP: f32 = 16.;
+
 impl Style {
     /// The accent while it's pressed: a step darker than at rest, where
     /// [`Style::accent_hover`] is a step lighter.
@@ -327,10 +347,50 @@ impl Style {
         crate::motion::mix(self.accent, skaera::black(), 0.16)
     }
 
-    /// What a press shows on a row or an item, whose hover is
-    /// [`Style::fill`].
-    pub fn pressed(&self) -> Hsla {
-        self.window_button_hover
+    /// The palette on `surface` rather than the page: what lights there,
+    /// what's chosen and what's pressed are each as clear a step from it as
+    /// they are from the page ([`HOVER_STEP`], [`CHOSEN_STEP`],
+    /// [`PRESSED_STEP`]). Over art, where they're translucent, and for a
+    /// surface that is, they stay as they are.
+    pub fn on(&self, surface: Hsla) -> Style {
+        if self.hover.a < 1. || surface.a < 1. {
+            return self.clone();
+        }
+        Style {
+            main: surface,
+            hover: self.step(surface, HOVER_STEP),
+            pressed: self.step(surface, PRESSED_STEP),
+            // High contrast's is stronger than any step.
+            selected: match self.high_contrast {
+                true => self.selected,
+                false => self.step(surface, CHOSEN_STEP),
+            },
+            ..self.clone()
+        }
+    }
+
+    /// `from` made `by` lighter to the eye, or darker in the light scheme,
+    /// in CIE L* (0 black to 100 white): so a step looks the same on every
+    /// surface, where the same shade over each would not.
+    fn step(&self, from: Hsla, by: f32) -> Hsla {
+        let from = Rgba::from(from);
+        let linear = [from.r, from.g, from.b].map(|c| {
+            if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+        });
+        let light = 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+        let seen = if light > 0.008856 { 116. * light.cbrt() - 16. } else { 903.3 * light };
+        let seen = (if self.light { seen - by } else { seen + by }).clamp(0., 100.);
+        let wanted = if seen > 8. { ((seen + 16.) / 116.).powi(3) } else { seen / 903.3 };
+        // Toward white, or black, keeping its tint.
+        let [r, g, b] = linear.map(|c| {
+            let c = if wanted >= light {
+                c + (1. - c) * (wanted - light) / (1. - light).max(f32::EPSILON)
+            } else {
+                c * wanted / light.max(f32::EPSILON)
+            };
+            if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1. / 2.4) - 0.055 }
+        });
+        Rgba { r, g, b, a: from.a }.into()
     }
 
     /// Makes this the app's palette: sets the [`Style`] global, and from
@@ -399,6 +459,8 @@ impl Style {
             surface: hsla(c.surface),
             inset: hsla(c.inset),
             fill: hsla(c.fill),
+            hover: hsla(c.hover),
+            pressed: hsla(c.pressed),
             selected: hsla(c.selected),
             text: hsla(c.text),
             muted: hsla(c.muted),
@@ -495,10 +557,7 @@ impl Style {
     /// fills and lines go up with it, each as clear a step as on the black
     /// page. A palette coloured by an app, and high contrast's, keep theirs.
     pub fn raised(&self) -> Style {
-        let raised = Style {
-            main: self.surface,
-            ..self.clone()
-        };
+        let raised = self.on(self.surface);
         let hsla = |colour: u32| -> Hsla { rgb(colour).into() };
         let own = self.main == hsla(Colours::DARK.main) && !self.light;
         if !own || self.high_contrast {
@@ -509,19 +568,18 @@ impl Style {
             pane: hsla(0x171717),
             inset: hsla(0x1b1b1b),
             fill: hsla(0x232323),
-            selected: hsla(0x2c2c2c),
             rule: hsla(0x222222),
             border: hsla(0x2b2b2b),
             divider: hsla(0x242424),
             settings_divider: hsla(0x242424),
             control_edge: hsla(0x4c4c4c),
-            window_button_hover: hsla(0x2f2f2f),
-            window_button_pressed: hsla(0x393939),
+            window_button_hover: hsla(0x343434),
+            window_button_pressed: hsla(0x464646),
             switch_off: hsla(0x424242),
             row_button: hsla(0x2c2c2c),
-            row_button_hover: hsla(0x363636),
+            row_button_hover: hsla(0x3e3e3e),
             button_neutral: hsla(0x232323),
-            button_neutral_hover: hsla(0x2c2c2c),
+            button_neutral_hover: hsla(0x343434),
             ..raised
         }
     }
@@ -539,10 +597,12 @@ impl Style {
             sidebar: shade(0.06),
             inset: shade(0.06),
             fill: shade(0.1),
-            selected: shade(0.14),
+            hover: shade(0.09),
+            pressed: shade(0.17),
+            selected: shade(0.13),
             rule: shade(0.08),
-            window_button_hover: shade(0.16),
-            window_button_pressed: shade(0.22),
+            window_button_hover: shade(0.18),
+            window_button_pressed: shade(0.26),
             switch_off: shade(0.24),
             ..self.clone()
         }
@@ -569,12 +629,12 @@ impl Style {
             sidebar: behind.map_or_else(|| shade(10), |behind| rgb(behind).into()),
             inset: shade(15),
             fill: shade(20),
-            selected: shade(28),
             rule: shade(18),
             window_button_hover: shade(32),
             window_button_pressed: shade(41),
             ..dark
         }
+        .on(rgb(page).into())
     }
 
     /// The palette `t` of the way from this one to `to`, every colour mixed
@@ -597,6 +657,8 @@ impl Style {
             surface: mix(self.surface, to.surface),
             inset: mix(self.inset, to.inset),
             fill: mix(self.fill, to.fill),
+            hover: mix(self.hover, to.hover),
+            pressed: mix(self.pressed, to.pressed),
             selected: mix(self.selected, to.selected),
             text: mix(self.text, to.text),
             muted: mix(self.muted, to.muted),
@@ -1077,7 +1139,7 @@ mod tests {
         let dark = Style::new("Inter".into(), WindowAppearance::Dark, DEFAULT_ACCENT);
         let raised = dark.raised();
         assert_eq!(raised.main, dark.surface);
-        let steps = [dark.main, raised.main, raised.inset, raised.fill, raised.selected];
+        let steps = [dark.main, raised.main, raised.inset, raised.fill];
         for pair in steps.windows(2) {
             assert!(pair[1].l > pair[0].l + 0.03, "{pair:?}");
         }
@@ -1087,6 +1149,44 @@ mod tests {
         assert_eq!(light.raised().fill, light.fill);
         let high = dark.with_high_contrast(true);
         assert_eq!(high.raised().fill, high.fill);
+    }
+
+    /// What lights, what's chosen and what's pressed are as clear on every
+    /// surface.
+    #[test]
+    fn a_highlight_is_the_same_step_on_every_surface() {
+        let seen = |colour: Hsla| {
+            let [r, g, b] = {
+                let c = Rgba::from(colour);
+                [c.r, c.g, c.b]
+            }
+            .map(|c| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) });
+            let y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            if y > 0.008856 { 116. * y.cbrt() - 16. } else { 903.3 * y }
+        };
+        for scheme in [WindowAppearance::Dark, WindowAppearance::Light] {
+            let style = Style::new("Inter".into(), scheme, DEFAULT_ACCENT);
+            let raised = style.raised();
+            let on = [
+                style.clone(),
+                style.on(style.sidebar),
+                style.on(style.inset),
+                raised.clone(),
+                raised.on(raised.sidebar),
+                style.shop(0x1b2838, None),
+            ];
+            for style in on {
+                let steps = [
+                    (style.hover, HOVER_STEP),
+                    (style.selected, CHOSEN_STEP),
+                    (style.pressed, PRESSED_STEP),
+                ];
+                for (colour, step) in steps {
+                    let by = (seen(colour) - seen(style.main)).abs();
+                    assert!((by - step).abs() < 0.5, "{by} for {step} on {:?}", style.main);
+                }
+            }
+        }
     }
 
     #[test]

@@ -19,9 +19,10 @@
 //! [`next_frame`], only while it's moving.
 
 use skaera::prelude::*;
-use skaera::{AnyElement, App, Bounds, ElementId, GlobalElementId, Hsla};
+use skaera::{AnyElement, App, Bounds, ElementId, Float, GlobalElementId, Hsla};
 use skaera::{LayoutId, Pixels, Point, Window, point, px};
 use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Instant;
 
 /// How long a colour or opacity takes to change in place.
@@ -35,9 +36,14 @@ pub const ENTER: f32 = 0.2;
 /// How long a dialog takes to go: quicker than it came.
 pub const EXIT: f32 = 0.14;
 /// How long hover takes to light something that eases its hover.
-pub const HOVER_IN: f32 = 0.1;
+pub const HOVER_IN: f32 = 0.04;
 /// How long such hover takes to fade back.
-pub const HOVER_OUT: f32 = QUICK;
+pub const HOVER_OUT: f32 = 0.12;
+/// How long what moves under the pointer takes, rather than only lighting: a
+/// cover rising, a name coming in.
+pub const RISE_IN: f32 = 0.1;
+/// And going back.
+pub const RISE_OUT: f32 = QUICK;
 /// How far, in points, something coming in rises.
 pub const RISE: f32 = 10.;
 /// How large a dialog starts as it opens, growing to its size about its centre
@@ -51,9 +57,6 @@ pub const SPROUT_FROM: f32 = 0.6;
 /// How large something wide starts as it settles into its place: near its
 /// size, or its ends would sweep across the page.
 pub const SETTLE_FROM: f32 = 0.92;
-/// How far through [`SNAP`] the spring first reaches its place, before it
-/// goes past.
-const ARRIVES: f32 = 0.34;
 /// The share of something's coming over which it fades in: a little over
 /// a tenth of a second over [`SNAP`].
 pub const FADE_IN_SHARE: f32 = 0.4;
@@ -78,19 +81,12 @@ thread_local! {
 /// Motion's clock: the core's, shared with scrolling and animations, so a
 /// test that pins or moves it ([`freeze_clock`], [`advance`]) moves all of
 /// it.
-pub use skaera::clock::{advance, elapsed, freeze_clock, hold_slow_frames, now};
+pub use skaera::clock::{advance, elapsed, freeze_clock, now};
 
 /// Asks for another frame while something moves: the one way motion does.
 pub fn next_frame(window: &Window) {
     FRAMES.with(|frames| frames.set(frames.get() + 1));
     window.request_animation_frame();
-}
-
-/// As [`next_frame`], for what leaves the rest of the window as it is: what
-/// [`skaera::kept`] holds is painted as recorded meanwhile.
-pub(crate) fn next_frame_alone(window: &Window) {
-    FRAMES.with(|frames| frames.set(frames.get() + 1));
-    window.request_moving_frame();
 }
 
 /// Asks for another frame for something that moves for as long as it's
@@ -102,6 +98,23 @@ pub fn next_frame_while_shown(window: &Window, bounds: Bounds<Pixels>) {
     if window.content_mask().bounds.intersects(&bounds) {
         next_frame(window);
     }
+}
+
+/// Paints shapes that change by themselves for a while, drawing nothing else
+/// of the window again meanwhile ([`Window::paint_moving`]): `paint` says
+/// whether they still are. Whether they're moving now. For what only changes
+/// how it's painted: a colour fading, a bar filling.
+pub fn paint_moving(
+    window: &mut Window,
+    paint: impl Fn(&mut skaera::Shapes) -> bool + 'static,
+) -> bool {
+    window.paint_moving(move |shapes| {
+        let moving = paint(shapes);
+        if moving {
+            FRAMES.with(|frames| frames.set(frames.get() + 1));
+        }
+        moving
+    })
 }
 
 /// How many frames motion has asked for on this thread, for tests checking
@@ -529,14 +542,55 @@ pub struct Phase {
     /// Linear, 0 gone to 1 here.
     pub t: f32,
     pub leaving: bool,
+    /// What it's the phase of, to move on by itself ([`Phase::along`]).
+    track: Option<Track>,
 }
 
 impl Phase {
     /// All the way here, coming or going no more.
-    pub const SHOWN: Phase = Phase {
-        t: 1.,
-        leaving: false,
-    };
+    pub const SHOWN: Phase = Phase::new(1., false);
+
+    pub const fn new(t: f32, leaving: bool) -> Phase {
+        Phase {
+            t,
+            leaving,
+            track: None,
+        }
+    }
+
+    /// Going on by itself along `track`, which it's from: a [`Layer`] made
+    /// with it asks for the frames it needs, and they move it as it was drawn
+    /// and make nothing of the window again ([`Window::paint_floating`]).
+    /// Don't ask for them as well. For what's drawn over the page: a menu, a
+    /// dialog, a toast. What moves the page along with it can't.
+    pub fn along(mut self, track: Track) -> Phase {
+        self.track = Some(track);
+        self
+    }
+
+    /// As it is by now, if it goes on by itself.
+    pub(crate) fn now(self) -> Phase {
+        match self.track {
+            Some(track) => Phase::new(track.sample().0, self.leaving).along(track),
+            None => self,
+        }
+    }
+
+    /// Whether it goes on by itself, and is still on its way.
+    pub(crate) fn moving(self) -> bool {
+        self.track.is_some_and(|track| track.sample().1)
+    }
+
+    /// `child` drawn as `look` says of the phase, inert as it goes.
+    fn layer(self, child: impl IntoElement, look: fn(Phase) -> Float) -> Layer {
+        layer(child).inert(self.leaving).carried(Rc::new(move || {
+            let now = self.now();
+            Float {
+                moving: now.moving(),
+                ..look(now)
+            }
+        }))
+    }
 
     /// How opaque it's drawn: eased out both ways, so it moves at once
     /// whichever way it goes. (The coming curve run backwards, as going,
@@ -564,34 +618,53 @@ impl Phase {
 
     /// A panel coming or going: faded, rising as it comes, inert as it goes.
     pub fn panel(self, child: impl IntoElement) -> Layer {
-        layer(child)
-            .opacity(self.opacity())
-            .rise(self.motion())
-            .inert(self.leaving)
+        self.layer(child, |phase| Float {
+            opacity: phase.opacity(),
+            offset: point(px(0.), px(RISE * (1. - phase.motion()))),
+            ..Float::REST
+        })
     }
 
-    /// Faded, and inert as it goes, without moving: a dialog's dimmed layer
-    /// and all on it, its panel rising inside ([`Phase::rising`]).
+    /// Faded, and inert as it goes, without moving: the dim behind a dialog,
+    /// a tooltip.
     pub fn fading(self, child: impl IntoElement) -> Layer {
-        layer(child).opacity(self.opacity()).inert(self.leaving)
+        self.layer(child, |phase| Float {
+            opacity: phase.opacity(),
+            ..Float::REST
+        })
     }
 
     /// Growing from [`GROW_FROM`] about its centre as it comes, on the spring:
-    /// a dialog, inside its dim.
+    /// a dialog, over its dim. It's solid from its first frame, as a sheet is.
+    /// Faded as a whole, each of its shapes faded on its own and its layered
+    /// parts (a card on it, an icon's disc) read more solid than its
+    /// background: see-through in some places and not others. It fades only as
+    /// it goes, quickly, and is inert then.
     pub fn rising(self, child: impl IntoElement) -> Layer {
-        layer(child).grow(self.motion())
+        self.layer(child, |phase| Float {
+            scale: GROW_FROM + (1. - GROW_FROM) * phase.motion(),
+            opacity: if phase.leaving { phase.opacity() } else { 1. },
+            ..Float::REST
+        })
     }
 
     /// Dropping the last [`RISE`] into place, growing from [`SETTLE_FROM`]
-    /// about its centre: a search field under its header. Faded, and inert
-    /// as it goes. What's [`steady`] in it stops as it arrives, while the
-    /// rest goes a little past and back.
+    /// about its centre: a search field under its header. It arrives and
+    /// stops, never past its place, as it's wide and there are words in it.
+    /// Faded, and inert as it goes.
     pub fn settling(self, child: impl IntoElement) -> Layer {
-        let mut layer = self.fading(child);
-        layer.scale = SETTLE_FROM + (1. - SETTLE_FROM) * self.motion();
-        layer.offset.y = px(-RISE * (1. - self.motion()));
-        layer.arrived = !self.leaving && self.t >= ARRIVES;
-        layer
+        self.layer(child, |phase| {
+            let here = match phase.leaving {
+                true => phase.motion(),
+                false => ease_out(phase.t),
+            };
+            Float {
+                scale: SETTLE_FROM + (1. - SETTLE_FROM) * here,
+                opacity: phase.opacity(),
+                offset: point(px(0.), px(-RISE * (1. - here))),
+                ..Float::REST
+            }
+        })
     }
 
     /// Growing out of `corner`, a share of its width and height, from
@@ -599,8 +672,11 @@ impl Phase {
     /// it (`Placement::corner`), a pill in the corner of a page. Faded, and
     /// inert as it goes.
     pub fn sprouting(self, corner: Point<f32>, child: impl IntoElement) -> Layer {
-        let mut layer = self.fading(child);
-        layer.scale = SPROUT_FROM + (1. - SPROUT_FROM) * self.motion();
+        let mut layer = self.layer(child, |phase| Float {
+            scale: SPROUT_FROM + (1. - SPROUT_FROM) * phase.motion(),
+            opacity: phase.opacity(),
+            ..Float::REST
+        });
         layer.about = corner;
         layer
     }
@@ -629,8 +705,9 @@ impl<T: Clone> Presence<T> {
     }
 
     /// Takes what the state is now (`None`: closed), once a frame before
-    /// drawing. Whether it's coming or going, so another frame is wanted.
-    pub fn sync(&mut self, now: Option<&T>, animate: bool) -> bool {
+    /// drawing. What's drawn with its [`Phase`] then moves by itself: a
+    /// dialog given it, or a [`Layer`] made with it.
+    pub fn sync(&mut self, now: Option<&T>, animate: bool) {
         match now {
             Some(value) => {
                 self.last = Some(value.clone());
@@ -642,7 +719,12 @@ impl<T: Clone> Presence<T> {
         if !moving && t == 0. {
             self.last = None;
         }
-        moving
+    }
+
+    /// Whether it's coming or going, for something drawn by its phase's
+    /// numbers alone, which asks for its own frames ([`next_frame`]).
+    pub fn moving(&self) -> bool {
+        self.track.sample().1
     }
 
     /// What to draw: what's open, or what was while it goes.
@@ -651,7 +733,7 @@ impl<T: Clone> Presence<T> {
         let leaving = self.track.leaving();
         self.last
             .as_ref()
-            .map(|value| (value, Phase { t, leaving }))
+            .map(|value| (value, Phase::new(t, leaving).along(self.track)))
     }
 }
 
@@ -667,8 +749,8 @@ pub struct Layer {
     /// What it's scaled about, as a share of its width and height.
     about: Point<f32>,
     inert: bool,
-    /// It has come as far as its place: what's [`steady`] in it stays there.
-    arrived: bool,
+    /// What moves it by itself ([`Layer::carried`]).
+    now: Option<Rc<dyn Fn() -> Float>>,
 }
 
 /// How much smaller a pressed picture is drawn ([`Layer::sink`]).
@@ -683,87 +765,7 @@ pub fn layer(child: impl IntoElement) -> Layer {
         scale: 1.,
         about: point(0.5, 0.5),
         inert: false,
-        arrived: false,
-    }
-}
-
-/// How far an arrived [`Layer`] is from its place as it's drawn.
-#[derive(Clone, Copy)]
-struct Astray {
-    offset: Point<Pixels>,
-    about: Point<Pixels>,
-    scale: f32,
-}
-
-thread_local! {
-    /// The arrived layer being drawn, for what's [`steady`] in it.
-    static ASTRAY: Cell<Option<Astray>> = const { Cell::new(None) };
-}
-
-/// `child`, kept in its place once a layer it's in ([`Phase::settling`]) has
-/// arrived: the words, icon and caret of a wide field, which going past and
-/// back with it would be seen to shift as they came to rest.
-pub fn steady(child: impl IntoElement) -> Steady {
-    Steady(child.into_any_element())
-}
-
-/// See [`steady`].
-pub struct Steady(AnyElement);
-
-impl IntoElement for Steady {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
-impl Element for Steady {
-    type RequestLayoutState = ();
-    type PrepaintState = ();
-
-    fn id(&self) -> Option<ElementId> {
-        None
-    }
-
-    fn request_layout(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> (LayoutId, ()) {
-        (self.0.request_layout(window, cx), ())
-    }
-
-    fn prepaint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Bounds<Pixels>,
-        _: &mut (),
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let back = ASTRAY
-            .get()
-            .map_or(Point::default(), |astray| astray.offset.map(|by| -by));
-        window.with_element_offset(back, |window| self.0.prepaint(window, cx));
-    }
-
-    fn paint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Bounds<Pixels>,
-        _: &mut (),
-        _: &mut (),
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        match ASTRAY.get() {
-            Some(Astray { about, scale, .. }) => {
-                window.with_element_zoom(about, scale.recip(), |window| self.0.paint(window, cx))
-            }
-            None => self.0.paint(window, cx),
-        }
+        now: None,
     }
 }
 
@@ -791,6 +793,16 @@ impl Layer {
     /// smaller about its centre, never past it.
     pub fn sink(mut self, eased: f32) -> Self {
         self.scale = 1. - SINK * eased;
+        self
+    }
+
+    /// Drawn as `now` says, and moved by itself while that says it's moving
+    /// ([`Phase::along`]). Where it's laid out, and takes the pointer, is its
+    /// place at rest meanwhile.
+    pub(crate) fn carried(mut self, now: Rc<dyn Fn() -> Float>) -> Self {
+        let float = now();
+        (self.scale, self.opacity, self.offset) = (float.scale, float.opacity, float.offset);
+        self.now = Some(now);
         self
     }
 
@@ -822,25 +834,6 @@ impl Layer {
             bounds.top() + bounds.size.height * self.about.y,
         ) + self.moved(window)
     }
-
-    /// Draws its child by `f`, which hears how far from its place it is if
-    /// it has arrived there ([`steady`]).
-    fn told<R>(
-        &mut self,
-        bounds: Bounds<Pixels>,
-        window: &mut Window,
-        f: impl FnOnce(&mut AnyElement, &mut Window) -> R,
-    ) -> R {
-        let astray = self.arrived.then(|| Astray {
-            offset: self.moved(window),
-            about: self.centre(bounds, window),
-            scale: self.scale,
-        });
-        let before = ASTRAY.replace(astray);
-        let result = f(&mut self.child, window);
-        ASTRAY.set(before);
-        result
-    }
 }
 
 impl IntoElement for Layer {
@@ -853,7 +846,8 @@ impl IntoElement for Layer {
 
 impl Element for Layer {
     type RequestLayoutState = ();
-    type PrepaintState = ();
+    /// Whether it's moving by itself.
+    type PrepaintState = bool;
 
     fn id(&self) -> Option<ElementId> {
         None
@@ -871,20 +865,25 @@ impl Element for Layer {
     fn prepaint(
         &mut self,
         _: Option<&GlobalElementId>,
-        bounds: Bounds<Pixels>,
+        _: Bounds<Pixels>,
         _: &mut (),
         window: &mut Window,
         cx: &mut App,
-    ) {
+    ) -> bool {
+        let carried = self.now.as_ref().is_some_and(|now| now().moving);
+        if carried {
+            self.offset = Point::default();
+        }
         let faded = self.faded();
         let offset = self.moved(window);
         window.with_inert(self.inert, |window| {
             window.with_element_offset(offset, |window| {
                 window.with_element_opacity(faded, |window| {
-                    self.told(bounds, window, |child, window| child.prepaint(window, cx))
+                    self.child.prepaint(window, cx)
                 })
             })
         });
+        carried
     }
 
     fn paint(
@@ -892,7 +891,7 @@ impl Element for Layer {
         _: Option<&GlobalElementId>,
         bounds: Bounds<Pixels>,
         _: &mut (),
-        _: &mut (),
+        carried: &mut bool,
         window: &mut Window,
         cx: &mut App,
     ) {
@@ -900,10 +899,26 @@ impl Element for Layer {
         // About a point of it where it's drawn: moved as it was in prepaint.
         let about = self.centre(bounds, window);
         let scale = self.scale;
+        if let Some(now) = self.now.take().filter(|_| *carried) {
+            FRAMES.with(|frames| frames.set(frames.get() + 1));
+            let scale_factor = window.scale_factor();
+            let now = move || {
+                let mut float = now();
+                float.offset = float
+                    .offset
+                    .map(|distance| crate::pixels::whole_at(distance, scale_factor));
+                float
+            };
+            return window.with_inert(self.inert, |window| {
+                window.paint_floating(about, Rc::new(now), cx, |window, cx| {
+                    self.child.paint(window, cx)
+                })
+            });
+        }
         window.with_inert(self.inert, |window| {
             window.with_element_opacity(faded, |window| {
                 window.with_element_zoom(about, scale, |window| {
-                    self.told(bounds, window, |child, window| child.paint(window, cx))
+                    self.child.paint(window, cx)
                 })
             })
         });
@@ -1101,8 +1116,8 @@ impl Element for Appear {
     }
 }
 
-/// `child` while `shown`, easing in rising from its foot over [`HOVER_IN`]
-/// and back out over [`HOVER_OUT`]: a tile's name coming in under the
+/// `child` while `shown`, easing in rising from its foot over [`RISE_IN`]
+/// and back out over [`RISE_OUT`]: a tile's name coming in under the
 /// pointer. Draw it every frame, shown or not; gone, it paints nothing and
 /// takes no presses. Its easing is kept under `id`. In paint only, so the
 /// layout holds; with animations off it comes and goes at once.
@@ -1183,7 +1198,7 @@ impl Element for Reveal {
         let first = if shown && !self.rises { 1. } else { 0. };
         let (t, moving) =
             window.with_element_state(id.expect("it has an id"), |state: Option<Track>, _| {
-                let mut track = state.unwrap_or_else(|| Track::new(HOVER_IN, HOVER_OUT, first));
+                let mut track = state.unwrap_or_else(|| Track::new(RISE_IN, RISE_OUT, first));
                 track.set(shown, animate);
                 (track.sample(), track)
             });
@@ -1378,19 +1393,23 @@ mod tests {
     fn a_presence_keeps_what_it_showed_while_it_goes() {
         freeze_clock(Some(Instant::now()));
         let mut dialog = Presence::new();
-        assert!(dialog.sync(Some(&"Delete?"), true));
+        dialog.sync(Some(&"Delete?"), true);
+        assert!(dialog.moving());
         advance(Duration::from_secs(1));
-        assert!(!dialog.sync(Some(&"Delete?"), true));
+        dialog.sync(Some(&"Delete?"), true);
+        assert!(!dialog.moving());
         let (shown, phase) = dialog.shown().unwrap();
         assert_eq!((*shown, phase.t, phase.leaving), ("Delete?", 1., false));
         // Closed: still drawn, from what it was, while it goes.
-        assert!(dialog.sync(None, true));
+        dialog.sync(None, true);
+        assert!(dialog.moving());
         advance(Duration::from_secs_f32(EXIT / 2.));
-        assert!(dialog.sync(None, true));
+        dialog.sync(None, true);
         let (shown, phase) = dialog.shown().unwrap();
         assert!(*shown == "Delete?" && phase.leaving && phase.t < 1.);
         advance(Duration::from_secs(1));
-        assert!(!dialog.sync(None, true));
+        dialog.sync(None, true);
+        assert!(!dialog.moving());
         assert!(dialog.shown().is_none());
         // With animations off, it's gone at once.
         dialog.sync(Some(&"Delete?"), false);
@@ -1416,62 +1435,18 @@ mod tests {
         freeze_clock(None);
     }
 
-    /// [`ARRIVES`] is where the spring first reaches its place.
+    /// A search field drops into its place and stops there: neither it nor
+    /// what's written in it ever goes past.
     #[test]
-    fn the_spring_first_arrives_when_it_says() {
-        assert!((snap(ARRIVES) - 1.).abs() < 0.01, "{}", snap(ARRIVES));
-        assert!(snap(ARRIVES - 0.05) < 0.99 && snap(ARRIVES + 0.05) > 1.01);
-    }
-
-    /// A field settling in goes past its place and back, and what's written
-    /// in it doesn't: that stops as it arrives.
-    #[skaera::test]
-    fn what_is_steady_stops_as_its_layer_arrives(cx: &mut skaera::TestAppContext) {
-        use skaera::{Context, Hsla, Render, div, red, size};
-        struct Settling(f32);
-        impl Render for Settling {
-            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-                let words = div().size(px(20.)).bg(red());
-                let field = div().w(px(800.)).h(px(40.)).bg(skaera::black());
-                let phase = Phase {
-                    t: self.0,
-                    leaving: false,
-                };
-                div()
-                    .pt(px(50.))
-                    .child(phase.settling(field.child(steady(words))))
-            }
+    fn a_field_settles_in_without_going_past() {
+        let mut last = 0.;
+        for n in 0..=60 {
+            let t = n as f32 / 60.;
+            let layer = Phase::new(t, false).settling(skaera::div());
+            assert!(layer.scale >= last && layer.scale <= 1., "at {t}");
+            assert!(layer.offset.y <= px(0.), "at {t}");
+            last = layer.scale;
         }
-        let (view, window) = cx.add_window_view(|_, _| Settling(0.));
-        window.simulate_resize(size(px(800.), px(400.)));
-        let mut at = |t: f32| {
-            view.update(window, |view, cx| {
-                view.0 = t;
-                cx.notify();
-            });
-            window.run_until_parked();
-            window.update(|window, _| {
-                let left = |colour| {
-                    let mut fills = window.rendered_scene().fills();
-                    let (bounds, _) = fills.find(|(_, c)| Hsla { a: 1., ..*c } == colour).unwrap();
-                    (bounds.origin.x.0, bounds.origin.y.0, bounds.size.width.0)
-                };
-                (left(skaera::black()), left(red()))
-            })
-        };
-        let (field, words) = at(1.);
-        for t in [ARRIVES, 0.4, 0.5, 0.6, 0.75, 0.85, 0.95] {
-            let (_, there) = at(t);
-            for (now, rest) in [
-                (there.0, words.0),
-                (there.1, words.1),
-                (there.2, words.2),
-            ] {
-                assert!((now - rest).abs() < 0.01, "at {t}: {there:?}, not {words:?}");
-            }
-        }
-        // The field itself still goes past, and on its way in both move.
-        assert!(at(0.48).0.2 > field.2 + 1.);
-        assert!(at(0.1).1.0 > words.0 + 1.);
+        assert_eq!(last, 1.);
     }
 }

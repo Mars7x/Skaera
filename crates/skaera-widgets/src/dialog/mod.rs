@@ -50,7 +50,7 @@ use self::sheet::SheetSwipe;
 use skaera::prelude::*;
 use skaera::{
     AnyElement, App, Bounds, BoxShadow, ContentMask, Corners, Display, Div, Element, ElementId,
-    FocusHandle, FontWeight, GlobalElementId, LayoutId, Pixels, Position, ScrollHandle,
+    Float, FocusHandle, FontWeight, GlobalElementId, LayoutId, Pixels, Position, ScrollHandle,
     SharedString, StyleRefinement, Window, canvas, div, point, px, relative,
 };
 use std::cell::Cell;
@@ -1053,6 +1053,7 @@ impl RenderOnce for Dialog {
                         .overflow_hidden()
                         .child(
                             ScrolledWindow::new(format!("{}-content", self.id), &scroll, &bar)
+                                .still_when_whole()
                                 .child(content)
                                 .build(&style),
                         ),
@@ -1085,40 +1086,52 @@ impl RenderOnce for Dialog {
             if phase.leaving {
                 swipe.leave();
             }
-            let down = swipe.down();
-            let mut risen = rise.get();
-            let (sunk, moving) = risen.sample(phase, down > 0.);
-            rise.set(risen);
-            if moving {
-                motion::next_frame(window);
-            }
-            let eased = (1. - sunk) * (1. - swipe.gone());
+            let (down, gone) = (swipe.down(), swipe.gone());
+            let sunk = Rc::new(move || {
+                let phase = phase.now();
+                let mut risen = rise.get();
+                let (sunk, coming) = risen.sample(phase, down > 0.);
+                rise.set(risen);
+                (sunk, coming || phase.leaving && phase.moving())
+            });
+            let dim = sunk.clone();
+            let dim = move || {
+                let (sunk, moving) = dim();
+                Float {
+                    opacity: (1. - sunk) * (1. - gone),
+                    moving,
+                    ..Float::REST
+                }
+            };
+            let room = (height - SHEET_GAP - down).max(0.);
+            let up = move || {
+                let (sunk, moving) = sunk();
+                Float {
+                    offset: skaera::point(px(0.), px(sunk * room)),
+                    moving,
+                    ..Float::REST
+                }
+            };
             // By whole pixels, as everything that moves (`pixels::whole`).
-            let card = card.top(crate::pixels::whole(px(down + sunk * (height - SHEET_GAP - down).max(0.)), window));
+            let card = card.top(crate::pixels::whole(px(down), window));
             motion::layer(
                 scrim
-                    .opacity(eased)
+                    .carried(Rc::new(dim))
                     .build(&style)
                     .flex()
                     .justify_center()
                     .items_end()
-                    .child(card),
+                    .child(motion::layer(card).carried(Rc::new(up))),
             )
             .inert(phase.leaving)
             .into_any_element()
         } else {
-            // The dim fades in; the dialog is solid from its first frame,
-            // rising and growing into place, as the sheet is. Faded as a
-            // whole, each of its shapes faded on its own and its layered
-            // parts (a card on it, an icon's disc) read more solid than its
-            // background: see-through in some places and not others. It
-            // fades only as it goes, quickly.
-            let card_opacity = if phase.leaving { phase.opacity() } else { 1. };
+            // The dim fades in; the dialog grows into place over it.
             motion::layer(
                 scrim
-                    .opacity(phase.opacity())
+                    .phase(phase)
                     .build(&style)
-                    .child(centred(phase.rising(card).opacity(card_opacity))),
+                    .child(centred(phase.rising(card))),
             )
             .inert(phase.leaving)
             .into_any_element()

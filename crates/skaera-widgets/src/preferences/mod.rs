@@ -33,6 +33,7 @@ pub(crate) mod rows;
 
 pub use colour::ColourRow;
 pub use dialog::{PageTab, PreferencesDialog, compact, header_height, page_height, sheet_height};
+pub(crate) use rows::{LIT_RADIUS, lit_place, ring_fills};
 pub use rows::{
     ActionRow, Anchor, ButtonRow, ComboRow, EntryRow, PasswordEntryRow, SwitchRow, row_fill, row_value,
 };
@@ -260,7 +261,6 @@ impl PreferencesGroup {
                     card.px(px(CARD_PADDING)).rounded(px(radius::SURFACE))
                 }
             })
-            // Its rows' highlights reach its edges; its corners clip them.
             .overflow_hidden()
             .bg(style.sidebar)
             .flex()
@@ -420,6 +420,7 @@ impl PreferencesPage {
             .debug_selector(move || id.to_string())
             .size_full()
             .overflow_y_scroll()
+            .still_when_whole()
             .when_some(self.scroll, |page, handle| page.track_scroll(&handle))
             .flex()
             .flex_col()

@@ -1,8 +1,7 @@
 //! Search.
 //!
 //! - [`SearchEntry`]: the app's [`TextInput`] in a filled pill with a
-//!   search icon, a Clear button while it holds text, and an optional
-//!   status at its end ("2 games", "No games" in red).
+//!   search icon and an optional status at its end ("2 games", "No games" in red).
 //! - [`SearchBar`]: a bar under a header, holding the entry and whatever
 //!   goes beside it (a filters button). The page glides down to make room
 //!   and the entry settles in. With animations off it's at once.
@@ -25,11 +24,9 @@
 //! Emptied, it's reported at once.
 //!
 //! Screen readers hear a search field named by its placeholder (or
-//! label), its status as its description, and a "Clear search" button.
+//! label) and its status as its description.
 
 use super::entry::Field;
-use crate::button::{Button, ButtonSize};
-use crate::focus::Ring;
 use crate::icons::icon;
 use crate::motion::{self, Phase};
 use crate::style::{Style, text};
@@ -143,7 +140,8 @@ pub fn escape(field: &Entity<TextInput>, cx: &mut App) -> bool {
 }
 
 /// A search entry: the app's [`TextInput`] in a filled pill, a search icon
-/// before it and a Clear button after it while it holds text.
+/// before it. Escape empties it. It takes no focus ring: its caret says it has
+/// the keyboard.
 #[derive(IntoElement)]
 pub struct SearchEntry {
     id: SharedString,
@@ -151,7 +149,6 @@ pub struct SearchEntry {
     status: Option<(SharedString, bool)>,
     passive: bool,
     touch: bool,
-    ring: Option<Ring>,
 }
 
 impl SearchEntry {
@@ -164,7 +161,6 @@ impl SearchEntry {
             status: None,
             passive: false,
             touch: false,
-            ring: None,
         }
     }
 
@@ -187,12 +183,6 @@ impl SearchEntry {
         self
     }
 
-    /// The window's focus ring, round the field while it has the keyboard.
-    pub fn focus_ring(mut self, ring: &Ring) -> Self {
-        self.ring = Some(ring.clone());
-        self
-    }
-
     /// The entry drawn in `style`.
     pub fn build(self, style: &Style, cx: &mut App) -> Stateful<Div> {
         let SearchEntry {
@@ -201,14 +191,12 @@ impl SearchEntry {
             status,
             passive,
             touch,
-            ring,
         } = self;
         input.update(cx, |field, _| {
             field.search = true;
             field.name_from_frame(None, None, status.clone().map(|(status, _)| status));
             field.set_tab_stop(!passive);
         });
-        let empty = input.read(cx).text().is_empty();
         let mut ends: Vec<AnyElement> = Vec::new();
         if let Some((status, error)) = status {
             ends.push(
@@ -217,29 +205,6 @@ impl SearchEntry {
                     .whitespace_nowrap()
                     .text_color(if error { style.error } else { style.muted })
                     .child(status)
-                    .into_any_element(),
-            );
-        }
-        if !empty && !passive {
-            let clear_id = SharedString::from(format!("{id}-clear"));
-            let selector = clear_id.clone();
-            let field = input.clone();
-            ends.push(
-                Button::new(clear_id)
-                    .circular()
-                    .size(ButtonSize::Small)
-                    .icon("edit-clear")
-                    .label("Clear search")
-                    // Inside the field: Tab goes on past it.
-                    .tab_stop(false)
-                    .on_click(move |_, window, cx| {
-                        field.update(cx, |field, cx| field.clear(cx));
-                        let focus = field.read(cx).focus_handle(cx);
-                        window.focus(&focus);
-                    })
-                    .build(style)
-                    .size(px(26.))
-                    .debug_selector(move || selector.to_string())
                     .into_any_element(),
             );
         }
@@ -252,7 +217,6 @@ impl SearchEntry {
         field.suffix = ends;
         field.passive = passive;
         field.touch = touch;
-        field.ring = ring;
         let selector = id.clone();
         div()
             .id(id)
@@ -275,8 +239,7 @@ const LATE: f32 = 0.05;
 
 /// How far open a [`SearchBar`] is. The page glides down to make room, with
 /// no bounce, as everything under the bar moves with it; the field, which is
-/// small, drops the last of the way in on the spring once there's room, its
-/// words stopping as they arrive ([`motion::steady`]).
+/// small, drops the last of the way in once there's room, and stops there.
 /// Closing, the field goes first and the page glides back.
 ///
 /// The bar keeps one of its own. An app keeps it instead
@@ -327,11 +290,11 @@ impl SearchSlide {
     fn field(&self) -> Phase {
         let t = self.field.sample().0;
         match self.field.leaving() {
-            true => Phase { t, leaving: true },
-            false => Phase {
-                t: ((t * (LATE + motion::SNAP) - LATE) / motion::SNAP).max(0.),
-                leaving: false,
-            },
+            true => Phase::new(t, true),
+            false => {
+                let t = ((t * (LATE + motion::SNAP) - LATE) / motion::SNAP).max(0.);
+                Phase::new(t, false)
+            }
         }
     }
 }

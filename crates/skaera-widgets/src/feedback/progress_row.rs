@@ -24,6 +24,7 @@ use crate::button::{Button, ButtonSize};
 use crate::focus::Ring;
 use crate::icons::icon;
 use crate::motion;
+use crate::preferences::INSET_ROW_RADIUS;
 use crate::press::{Fill, press_fill};
 use crate::progress::ProgressBar;
 use crate::style::{Style, text};
@@ -223,7 +224,14 @@ impl ProgressRow {
                 .text_color(detail_colour)
                 .when(!stacked, |line| line.flex_none())
                 .when(done, |line| line.child(icon("object-select", 13.)))
-                .child(div().min_w_0().child(detail))
+                .child(
+                    div()
+                        .min_w_0()
+                        // One line while it runs, whatever it says: the row
+                        // keeps its height as the numbers change.
+                        .when(!matches!(state, ProgressState::Failed(_)), |line| line.truncate())
+                        .child(detail),
+                )
         });
         let title_line = div()
             .min_w_0()
@@ -273,18 +281,20 @@ impl ProgressRow {
             .when_some(detail, |row, detail| row.aria_description(detail))
             .relative()
             .children(on_activate.is_some().then(|| {
+                let style = style.on(style.sidebar);
                 press_fill(
                     fill_id,
                     Fill {
-                        rest: style.fill.opacity(0.),
-                        hover: style.fill,
-                        pressed: style.pressed(),
-                        radius: 0.,
+                        rest: style.hover.opacity(0.),
+                        hover: style.hover,
+                        pressed: style.pressed,
+                        radius: INSET_ROW_RADIUS,
                         spring: false,
                     },
                 )
             }))
             .w_full()
+            .rounded(px(INSET_ROW_RADIUS))
             .py(px(12.))
             .pl(px(14.))
             .pr(px(12.))

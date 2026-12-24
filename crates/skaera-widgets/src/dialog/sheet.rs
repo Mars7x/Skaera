@@ -16,7 +16,7 @@ use crate::navigation::swipe::{Motion, Swipe};
 use skaera::prelude::*;
 use skaera::{
     App, Canvas, DispatchPhase, EntityId, Hitbox, HitboxBehavior, Pixels, ScrollDelta,
-    ScrollWheelEvent, TouchPhase, Window, canvas, point,
+    ScrollWheelEvent, TouchPhase, Window, canvas, point, px,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -78,16 +78,16 @@ impl SheetSwipe {
             state.0.borrow_mut().ticking = false;
             let (held, before) = {
                 let motion = state.0.borrow();
-                (motion.swipe == Swipe::Ours, motion.gone)
+                (motion.swipe == Swipe::Ours, motion.shown)
             };
             // Its end was never told.
             if held && state.0.borrow().paused(now) {
                 state.lift(&close, window, cx);
-            } else if !held {
+            } else {
                 state.0.borrow_mut().step(now);
             }
             window.set_moving();
-            if state.0.borrow().gone != before {
+            if state.0.borrow().shown != before {
                 cx.notify(view);
             }
             state.tick(view, close, window);
@@ -135,6 +135,11 @@ impl SheetSwipe {
                             // Its own swipe is taken before what's inside
                             // hears of it; one not yet anyone's, after.
                             let ours = ours && !motion.paused(now);
+                            // It comes down itself, rather than what's in it
+                            // being pulled.
+                            if capture && motion.swipe != Swipe::Theirs && by.y > px(0.) {
+                                window.keep_start_still();
+                            }
                             if ours != capture {
                                 return;
                             }

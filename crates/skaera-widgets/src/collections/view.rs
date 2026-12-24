@@ -27,7 +27,7 @@ use skaera::{
     AnyElement, App, BorderStyle, Bounds, DispatchPhase, Div, ElementId, FocusHandle, Hitbox,
     HitboxBehavior, Hsla, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
     MouseUpEvent, Pixels, Point, ScrollHandle, SharedString, UniformListScrollHandle, Window,
-    canvas, div, point, px, quad, transparent_black, uniform_list,
+    canvas, div, point, px, quad, size, transparent_black, uniform_list,
 };
 use std::cell::RefCell;
 use std::ops::Range;
@@ -517,6 +517,7 @@ pub(crate) fn build(
         state.animate = motion::animate(cx);
     }
     let config = Rc::new(config);
+    arrive(&config, &state, window, cx);
     let style = style.clone();
     let rows = config.layout.rows(config.count);
     let role = match config.kind {
@@ -685,6 +686,38 @@ fn origin(config: &Config, state: &Shared) -> Point<Pixels> {
             base.bounds().origin + base.offset() + point(px(side), px(top))
         }
         Windowing::InPage(..) => state.borrow().origin,
+    }
+}
+
+/// An arrow has just brought the focus to the view: its cursor goes to the
+/// item in sight nearest where that came from, and nothing selected changes.
+fn arrive(config: &Rc<Config>, state: &Shared, window: &mut Window, cx: &mut App) {
+    let (Some(focus), Some(on_select)) = (config.focus.as_ref(), config.on_select.clone()) else {
+        return;
+    };
+    if !config.keys {
+        return;
+    }
+    let Some(arrival) = window.take_focus_arrival(focus) else {
+        return;
+    };
+    let (layout, view) = (config.layout, scroll_of(config).bounds());
+    let start = origin(config, state);
+    let width = layout.cell_width.unwrap_or(f32::from(view.size.width));
+    let items = (0..config.count).map(|index| {
+        let at = point(px(layout.cell_x(index).0), px(layout.cell_y(index)));
+        let bounds = Bounds::new(start + at, size(px(width), px(layout.cell_height)));
+        (index, bounds)
+    });
+    let Some(to) = arrival.nearest(items.filter(|(_, at)| view.contains(&at.center()))) else {
+        return;
+    };
+    if config.cursor != Some(to) {
+        // Not while the app is drawing.
+        window.defer(cx, move |window, cx| {
+            on_select(&SelectionChange::Cursor(to), window, cx);
+            window.refresh();
+        });
     }
 }
 
@@ -946,10 +979,10 @@ fn item_element(
             rest: if selected {
                 style.selected
             } else {
-                style.fill.opacity(0.)
+                style.hover.opacity(0.)
             },
-            hover: if selected { style.selected } else { style.fill },
-            pressed: style.pressed(),
+            hover: if selected { style.pressed } else { style.hover },
+            pressed: style.pressed,
             radius,
             spring: false,
         },
@@ -1008,6 +1041,18 @@ fn item_element(
         .children(playing.map(|strength| {
             current_ring(config.fill_radius.unwrap_or(12.), style).opacity(strength)
         }));
+    // Where the arrows set off from as they leave.
+    let item = match config.focus.clone().filter(|_| config.cursor == Some(index)) {
+        Some(focus) => item.child(
+            canvas(
+                |_, _, _| {},
+                move |bounds, _, window, _| window.note_focused_item(&focus, bounds),
+            )
+            .absolute()
+            .inset_0(),
+        ),
+        None => item,
+    };
     match (config.ring.as_ref(), config.focus.as_ref()) {
         (Some(ring), Some(focus)) if config.cursor == Some(index) => item.child(ring.marker(
             ElementId::Name(format!("{}-cursor", config.id).into()),
@@ -1092,53 +1137,52 @@ pub(crate) fn paint_fill(
         fill,
         keyboard,
     } = cell;
-    let mut state = state.borrow_mut();
-    let animate = state.animate;
+    let (state, index, fill) = (state.clone(), *index, *fill);
     let hovered = hitbox.is_some_and(|hitbox| hitbox.is_hovered(window));
     if hovered {
-        state.lit = Some(*index);
+        state.borrow_mut().lit = Some(index);
     }
-    let pressed = state.shows_pressed(*index);
-    let letting_go = pressed && state.pressed != Some(*index);
-    let target = if pressed {
-        fill.pressed
-    } else if hovered || *keyboard {
-        fill.hover
-    } else {
-        fill.rest
-    };
-    let frame = state.frame;
-    let fade = state.fades.entry(*index).or_insert_with(|| FillFade {
-        colour: ColourFade::new(target),
-        rest: fill.rest,
-        frame,
-    });
-    let seconds = match animate {
-        true => fill.seconds(target, &fade.colour, fade.rest),
-        false => 0.,
-    };
-    fade.colour.retarget_over(target, seconds);
-    fade.rest = fill.rest;
-    fade.frame = frame;
-    let (colour, fading) = fade.colour.sample();
-    drop(state);
-    if fading || letting_go {
-        motion::next_frame(window);
-    }
-    if colour.a <= 0. {
-        return;
-    }
+    let hovered = hovered || *keyboard;
     let radius = px(fill.radius)
         .min(bounds.size.width / 2.)
         .min(bounds.size.height / 2.);
-    window.paint_quad(quad(
-        bounds,
-        radius,
-        colour,
-        px(0.),
-        transparent_black(),
-        BorderStyle::default(),
-    ));
+    motion::paint_moving(window, move |shapes| {
+        let mut state = state.borrow_mut();
+        let pressed = state.shows_pressed(index);
+        let letting_go = pressed && state.pressed != Some(index);
+        let target = if pressed {
+            fill.pressed
+        } else if hovered {
+            fill.hover
+        } else {
+            fill.rest
+        };
+        let (frame, animate) = (state.frame, state.animate);
+        let fade = state.fades.entry(index).or_insert_with(|| FillFade {
+            colour: ColourFade::new(target),
+            rest: fill.rest,
+            frame,
+        });
+        let seconds = match animate {
+            true => fill.seconds(target, &fade.colour, fade.rest),
+            false => 0.,
+        };
+        fade.colour.retarget_over(target, seconds);
+        fade.rest = fill.rest;
+        fade.frame = frame;
+        let (colour, fading) = fade.colour.sample();
+        if colour.a > 0. {
+            shapes.paint_quad(quad(
+                bounds,
+                radius,
+                colour,
+                px(0.),
+                transparent_black(),
+                BorderStyle::default(),
+            ));
+        }
+        fading || letting_go
+    });
 }
 
 /// The view's pointer, under its items: which item it's over (to light

@@ -450,7 +450,7 @@ fn paint_bar<S: Scrolled>(
         None => bar.offset = Some(reported),
     }
     let viewport = scrolled.viewport();
-    let (offset, gliding) = bar.shown_offset(reported, scrolled.reported(), viewport, now);
+    let late = scrolled.reported();
     let active = bar.active_until.is_some_and(|until| until > now);
     let wide = bar.hovered || bar.drag.is_some();
     let target = if wide {
@@ -462,18 +462,11 @@ fn paint_bar<S: Scrolled>(
     };
     bar.fade.head_for(target, animate);
     bar.width.head_for(if wide { 1. } else { 0. }, animate);
-    let (opacity, fading) = bar.fade.sample();
-    let (widened, widening) = bar.width.sample();
-    let (range, growing) = bar.shown_range(scrolled.range(), animate);
-    if fading && !(widening || growing || gliding) {
-        motion::next_frame_alone(window);
-    } else if fading || widening || growing || gliding {
-        motion::next_frame(window);
-    } else if let Some(until) = bar.active_until.filter(|_| active)
+    if let Some(until) = bar.active_until.filter(|_| active)
         && bar.wake.is_none()
     {
-        // Settled, it only waits to fade: one wake when the wait's over,
-        // not a frame for every moment of it.
+        // It only waits to fade: one wake when the wait's over, not a frame
+        // for every moment of it.
         let wait = until.saturating_duration_since(now).max(Duration::from_millis(1));
         let (woken, view) = (Rc::downgrade(state), window.current_view());
         bar.wake = Some(window.spawn(cx, async move |cx| {
@@ -484,39 +477,48 @@ fn paint_bar<S: Scrolled>(
             }
         }));
     }
-    if opacity > 0.
-        && let Some(shown) = Geometry::new(viewport, range, offset)
-    {
-        let width = THIN + (WIDE - THIN) * widened;
-        let inset = THIN_INSET + (WIDE_INSET - THIN_INSET) * widened;
-        let left = bounds.right() - px(inset + width);
-        let track = TRACK_OPACITY * widened * (opacity / HOVER_OPACITY).min(1.);
-        if track > 0.001 {
-            window.paint_quad(quad(
+    drop(bar);
+    let (shared, whole_range) = (state.clone(), scrolled.range());
+    motion::paint_moving(window, move |shapes| {
+        let mut bar = shared.borrow_mut();
+        let (offset, gliding) = bar.shown_offset(reported, late, viewport, motion::now());
+        let (opacity, fading) = bar.fade.sample();
+        let (widened, widening) = bar.width.sample();
+        let (range, growing) = bar.shown_range(whole_range, animate);
+        if opacity > 0.
+            && let Some(shown) = Geometry::new(viewport, range, offset)
+        {
+            let width = THIN + (WIDE - THIN) * widened;
+            let inset = THIN_INSET + (WIDE_INSET - THIN_INSET) * widened;
+            let left = bounds.right() - px(inset + width);
+            let track = TRACK_OPACITY * widened * (opacity / HOVER_OPACITY).min(1.);
+            if track > 0.001 {
+                shapes.paint_quad(quad(
+                    Bounds::new(
+                        point(left, bounds.top()),
+                        size(px(width), bounds.size.height),
+                    ),
+                    px(width / 2.),
+                    ink.opacity(track),
+                    px(0.),
+                    transparent_black(),
+                    BorderStyle::default(),
+                ));
+            }
+            shapes.paint_quad(quad(
                 Bounds::new(
-                    point(left, bounds.top()),
-                    size(px(width), bounds.size.height),
+                    point(left, bounds.top() + px(shown.top)),
+                    size(px(width), px(shown.thumb)),
                 ),
                 px(width / 2.),
-                ink.opacity(track),
+                ink.opacity(opacity),
                 px(0.),
                 transparent_black(),
                 BorderStyle::default(),
             ));
         }
-        window.paint_quad(quad(
-            Bounds::new(
-                point(left, bounds.top() + px(shown.top)),
-                size(px(width), px(shown.thumb)),
-            ),
-            px(width / 2.),
-            ink.opacity(opacity),
-            px(0.),
-            transparent_black(),
-            BorderStyle::default(),
-        ));
-    }
-    drop(bar);
+        fading || widening || growing || gliding
+    });
     let (moved, released, handle) = (state.clone(), state.clone(), scrolled.clone());
     window.on_mouse_event(move |event: &MouseMoveEvent, _, window, _| {
         let mut bar = moved.borrow_mut();

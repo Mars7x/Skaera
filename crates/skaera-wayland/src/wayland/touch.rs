@@ -140,6 +140,11 @@ impl Touch {
         }
     }
 
+    /// Whether a finger is down and followed.
+    pub(crate) fn following(&self) -> bool {
+        self.finger.is_some()
+    }
+
     /// Whether the finger is dragging something.
     pub(crate) fn dragging(&self) -> bool {
         self.finger.as_ref().is_some_and(|finger| finger.dragging)
@@ -302,6 +307,24 @@ mod tests {
             t.up(0, now + Duration::from_secs(3)),
             Some(Gesture::Click { count: 1, .. })
         ));
+    }
+
+    #[test]
+    fn a_finger_is_followed_from_when_it_goes_down_until_it_goes() {
+        let mut t = Touch::default();
+        let now = Instant::now();
+        let p = point(px(100.), px(50.));
+        assert!(!t.following());
+        t.down(0, p, now);
+        t.hold(now + HOLD);
+        t.grab();
+        t.long_press(now + LONG_PRESS);
+        assert!(t.following(), "held still, its menu open");
+        t.up(0, now + LONG_PRESS);
+        assert!(!t.following());
+        t.down(1, p, now);
+        t.hand_over();
+        assert!(!t.following(), "the compositor has it");
     }
 
     #[test]

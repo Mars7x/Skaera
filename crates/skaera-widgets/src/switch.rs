@@ -140,7 +140,7 @@ impl Switch {
                     let hovered = pointer
                         || crate::focus::keyboard_on(bounds, window)
                         || hover.as_ref().is_some_and(|hover| hover.get());
-                    let ((travel, active), (tint, tinting)) = window.with_global_id(spring_id, |global, window| {
+                    let (spring, tint) = window.with_global_id(spring_id, |global, window| {
                         window.with_element_state(
                             global,
                             |state: Option<(SwitchSpring, bool, Track)>, _| {
@@ -156,51 +156,52 @@ impl Switch {
                                 if !animate {
                                     spring.settle();
                                 }
-                                (
-                                    (spring.sample(motion::now()), tint.sample()),
-                                    (spring, on, tint),
-                                )
+                                ((spring, tint), (spring, on, tint))
                             },
                         )
                     });
-                    if active || tinting {
-                        motion::next_frame(window);
-                    }
-                    // The knob bounces a touch past its end; the colours don't.
-                    let travel = travel.clamp(-0.1, 1.1);
-                    let progress = travel.clamp(0., 1.);
-                    // Both ends on device pixels, or the right end loses its
-                    // last, antialiased column and looks cut.
                     let scale = window.scale_factor();
-                    let snap = |v: Pixels| px((f32::from(v) * scale).round() / scale);
-                    let bounds = Bounds::from_corners(
-                        point(snap(bounds.left()), snap(bounds.top())),
-                        point(snap(bounds.right()), snap(bounds.bottom())),
-                    );
-                    let fill = |bounds, radius: f32, colour: Hsla| {
-                        quad(
-                            bounds,
-                            px(radius),
-                            colour,
-                            px(0.),
-                            transparent_black(),
-                            BorderStyle::default(),
-                        )
-                    };
-                    window.paint_quad(fill(bounds, 14., motion::mix(track_off, track_on, progress)));
-                    if hovered {
-                        #[cfg(any(test, feature = "test-support"))]
-                        TINTED.with(|tinted| tinted.set(tinted.get() + 1));
-                    }
-                    if tint > 0. {
-                        let tint = HOVER_TINT * motion::ease_out(tint);
-                        window.paint_quad(fill(bounds, 14., text.opacity(tint)));
-                    }
-                    let knob = Bounds::new(
-                        bounds.origin + point(px(4. + 20. * travel), px(4.)),
-                        size(px(20.), px(20.)),
-                    );
-                    window.paint_quad(fill(knob, 10., motion::mix(knob_off, knob_on, progress)));
+                    motion::paint_moving(window, move |shapes| {
+                        // From where it was last changed, so it's the same however
+                    // often it's asked.
+                    let (travel, active) = { spring }.sample(motion::now());
+                        let (tint, tinting) = tint.sample();
+                        // The knob bounces a touch past its end; the colours don't.
+                        let travel = travel.clamp(-0.1, 1.1);
+                        let progress = travel.clamp(0., 1.);
+                        // Both ends on device pixels, or the right end loses its
+                        // last, antialiased column and looks cut.
+                        let snap = |v: Pixels| px((f32::from(v) * scale).round() / scale);
+                        let bounds = Bounds::from_corners(
+                            point(snap(bounds.left()), snap(bounds.top())),
+                            point(snap(bounds.right()), snap(bounds.bottom())),
+                        );
+                        let fill = |bounds, radius: f32, colour: Hsla| {
+                            quad(
+                                bounds,
+                                px(radius),
+                                colour,
+                                px(0.),
+                                transparent_black(),
+                                BorderStyle::default(),
+                            )
+                        };
+                        shapes.paint_quad(fill(bounds, 14., motion::mix(track_off, track_on, progress)));
+                        if hovered {
+                            #[cfg(any(test, feature = "test-support"))]
+                            TINTED.with(|tinted| tinted.set(tinted.get() + 1));
+                        }
+                        if tint > 0. {
+                            let tint = HOVER_TINT * motion::ease_out(tint);
+                            shapes.paint_quad(fill(bounds, 14., text.opacity(tint)));
+                        }
+                        let knob = Bounds::new(
+                            bounds.origin + point(px(4. + 20. * travel), px(4.)),
+                            size(px(20.), px(20.)),
+                        );
+                        shapes.paint_quad(fill(knob, 10., motion::mix(knob_off, knob_on, progress)));
+                        active || tinting
+                    });
                 },
             )
             .size_full(),

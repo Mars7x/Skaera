@@ -292,6 +292,8 @@ impl PreferencesDialog {
     ) -> Vec<Stateful<Div>> {
         let (touch, compact, keyboard) = (self.touch, self.compact, self.keyboard);
         let count = self.pages.len();
+        // The side list lies on the sidebar's shade.
+        let style = &if tab { style.clone() } else { style.on(style.sidebar) };
         // In the side list, rows concentric with the dialog's corners, as a
         // sidebar's; along the foot, tabs, rounded as every tab.
         // As a view switcher bar's.
@@ -315,8 +317,8 @@ impl PreferencesDialog {
                     } else {
                         style.selected.opacity(0.)
                     },
-                    hover: if chosen { style.selected } else { style.fill },
-                    pressed: style.pressed(),
+                    hover: if chosen { style.pressed } else { style.hover },
+                    pressed: style.pressed,
                     radius: corners,
                     spring: false,
                 };
@@ -346,8 +348,8 @@ impl PreferencesDialog {
                         true => entry.child(slide.place(index)).child(slide.item(
                             index,
                             fill_id.clone(),
-                            style.fill,
-                            style.pressed(),
+                            style.hover,
+                            style.pressed,
                             corners,
                         )),
                         false => entry.child(press_fill(fill_id.clone(), fill)),

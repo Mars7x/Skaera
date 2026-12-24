@@ -9,7 +9,11 @@ use skaera::{AnyElement, App, Bounds, ElementId, GlobalElementId, LayoutId, Pixe
 /// in its box, where moved a fraction of a pixel the box moved and the
 /// text didn't, and it shifted against it and settled at the end.
 pub fn whole(distance: Pixels, window: &Window) -> Pixels {
-    let scale = window.scale_factor();
+    whole_at(distance, window.scale_factor())
+}
+
+/// [`whole`] where a point is `scale` device pixels.
+pub(crate) fn whole_at(distance: Pixels, scale: f32) -> Pixels {
     px((f32::from(distance) * scale).round() / scale)
 }
 

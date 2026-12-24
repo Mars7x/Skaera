@@ -815,9 +815,9 @@ impl MonthPage {
                         .child(press_fill(
                             format!("day-fill-{day}-press"),
                             Fill {
-                                rest: self.style.fill.opacity(0.),
-                                hover: self.style.fill.opacity(0.),
-                                pressed: self.style.fill,
+                                rest: self.style.hover.opacity(0.),
+                                hover: self.style.hover.opacity(0.),
+                                pressed: self.style.hover,
                                 radius: radius::CONTROL,
                                 spring: false,
                             },

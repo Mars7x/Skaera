@@ -1324,6 +1324,14 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         self
     }
 
+    /// Has it bounce only when it has more than it shows: for something
+    /// small, such as a menu, which scrolls only when it must. What scrolls
+    /// up and down bounces under fingers either way, as a page does.
+    fn still_when_whole(mut self) -> Self {
+        self.interactivity().still_when_whole = true;
+        self
+    }
+
     /// Set the space to be reserved for rendering the scrollbar.
     ///
     /// This will only affect the layout of the element when overflow for this element is set to
@@ -1756,6 +1764,13 @@ pub struct Interactivity {
     /// The mouse-wheel glide of this scroll container
     /// (`super::wheel_motion`).
     pub(crate) wheel_motion: Option<Rc<RefCell<super::wheel_motion::WheelMotion>>>,
+    /// How far past its place its content is drawn, pulled past an end
+    /// (`super::wheel_motion`): for one that asks, as a uniform list does to
+    /// place its rows.
+    pub(crate) stretch: Option<Rc<Cell<Point<Pixels>>>>,
+    /// It doesn't bounce while all of it shows
+    /// ([`StatefulInteractiveElement::still_when_whole`]).
+    pub(crate) still_when_whole: bool,
     /// How far it scrolls, each way, once laid out.
     pub(crate) scroll_max: Cell<Size<Pixels>>,
     pub(crate) group: Option<SharedString>,
@@ -2148,6 +2163,9 @@ impl Interactivity {
                 .map(round_to_two_decimals)
                 .max(&Default::default());
             self.scroll_max.set(scroll_max);
+            if let Some(motion) = self.wheel_motion.as_ref() {
+                motion.borrow_mut().reaches(scroll_max);
+            }
             // Move this frame's share of a mouse-wheel glide
             // (`super::wheel_motion`), and keep frames coming while it lasts.
             let mut scroll_offset = scroll_offset.borrow_mut();
@@ -2181,7 +2199,7 @@ impl Interactivity {
             }
             if let Some(motion) = self.wheel_motion.as_ref() {
                 let mut motion = motion.borrow_mut();
-                if let Some(step) = motion.step(crate::clock::now()) {
+                if let Some(step) = motion.step_from(*scroll_offset, crate::clock::now()) {
                     scroll_offset.x += step.x;
                     scroll_offset.y += step.y;
                     if motion.is_moving() {
@@ -2224,13 +2242,33 @@ impl Interactivity {
                 scroll_handle_state.bounds = bounds;
             }
 
+            let stretch = match self.wheel_motion.as_ref() {
+                Some(motion) if cx.animations_enabled() => {
+                    let mut motion = motion.borrow_mut();
+                    let stretch = motion.stretch(bounds.size, crate::clock::now());
+                    if motion.is_pulled() {
+                        window.request_moving_frame();
+                    }
+                    let scale = window.scale_factor();
+                    stretch.map(|by| px((f32::from(by) * scale).round() / scale))
+                }
+                Some(motion) => {
+                    motion.borrow_mut().unstretch();
+                    Point::default()
+                }
+                None => Point::default(),
+            };
+            if let Some(told) = self.stretch.as_ref() {
+                told.set(stretch);
+            }
+
             // The content is drawn on whole device pixels; the offset
             // kept stays exact (`super::wheel_motion::on_device_pixels`).
             super::wheel_motion::on_device_pixels(
                 *scroll_offset,
                 window.scale_factor(),
                 scroll_max,
-            )
+            ) + stretch
         } else {
             Point::default()
         }
@@ -2302,19 +2340,25 @@ impl Interactivity {
                     // Just moved to by the keyboard: scrolled into view.
                     if window.reveal_focus && focus_handle.is_focused(window) {
                         window.reveal_focus = false;
-                        reveal(bounds, window, cx);
+                        // Not what fills the view already, as a grid with
+                        // one focus for its items: that would only scroll it
+                        // back to its top.
+                        let filled = window.scroll_areas.last().is_some_and(|area| {
+                            bounds.size.height > area.bounds.size.height
+                                && bounds.intersects(&area.bounds)
+                        });
+                        if !filled {
+                            reveal(bounds, window, cx);
+                        }
                     }
                     // A tab stop with the focus says where it is, for a
                     // focus ring drawn over everything.
                     if self.tab_index.is_some() && focus_handle.is_focused(window) {
-                        let radius = style
-                            .corner_radii
-                            .top_left
-                            .to_pixels(window.rem_size());
+                        let corners = style.corner_radii.to_pixels(window.rem_size());
                         window.next_frame.focused_tab_stop = Some(crate::FocusedTabStop {
                             focus: focus_handle.id,
                             bounds,
-                            radius,
+                            corners,
                             clip: window.content_mask().bounds,
                         });
                     }
@@ -2883,6 +2927,7 @@ impl Interactivity {
             let overflow = style.overflow;
             let allow_concurrent_scroll = style.allow_concurrent_scroll;
             let restrict_scroll_to_axis = style.restrict_scroll_to_axis;
+            let still_when_whole = self.still_when_whole;
             let line_height = window.line_height();
             let hitbox = hitbox.clone();
             let current_view = window.current_view();
@@ -2922,17 +2967,49 @@ impl Interactivity {
                             delta_x = Pixels::ZERO;
                         }
                     }
+                    let asked = point(delta_x, delta_y);
                     // A mouse wheel's notch glides in over a few frames
                     // (`super::wheel_motion`); precise devices move at once and
                     // cancel a glide, and their fingers lifting fling on.
                     let mut gliding = false;
-                    if let Some(motion) = wheel_motion.as_ref() {
-                        let mut motion = motion.borrow_mut();
+                    if let Some(motion_of) = wheel_motion.as_ref() {
+                        let mut motion = motion_of.borrow_mut();
                         let now = crate::clock::now();
                         if event.touch_phase == crate::TouchPhase::Ended {
                             gliding = cx.animations_enabled() && motion.fling(now);
                         } else if event.delta.precise() {
                             motion.precise_input(point(delta_x, delta_y), now);
+                            if cx.animations_enabled() {
+                                // Past an end it pulls, but only the
+                                // innermost of several does.
+                                let still = window.stretched;
+                                // One that has nowhere to scroll, once it's
+                                // sure nothing round it does.
+                                if !still
+                                    && !still_when_whole
+                                    && overflow.y == Overflow::Scroll
+                                    && !delta_y.is_zero()
+                                    && !(window.start_still && delta_y > Pixels::ZERO)
+                                    && motion.only_pulls(delta_y)
+                                {
+                                    window.may_pull(motion_of, current_view, delta_y);
+                                }
+                                let gives = point(!still, !still && !(window.start_still && delta_y > Pixels::ZERO));
+                                let scrolls = motion.pulled_by(
+                                    point(delta_x, delta_y),
+                                    old_scroll_offset,
+                                    gives,
+                                    now,
+                                );
+                                (delta_x, delta_y) = (scrolls.x, scrolls.y);
+                                window.stretched |= scrolls != Point::default();
+                                if motion.is_pulled() {
+                                    window.stretched = true;
+                                    gliding = true;
+                                    drop(motion);
+                                    window.note_pulled(motion_of, current_view);
+                                }
+                            }
                         } else {
                             let now =
                                 motion.input(point(delta_x, delta_y), crate::clock::now());
@@ -2943,7 +3020,7 @@ impl Interactivity {
                     }
                     // Back towards the start there's room only from past it.
                     let room = |by: Pixels, at: Pixels| by < Pixels::ZERO || by > Pixels::ZERO && at < Pixels::ZERO;
-                    if room(delta_x, scroll_offset.x) || room(delta_y, scroll_offset.y) {
+                    if room(asked.x, scroll_offset.x) || room(asked.y, scroll_offset.y) {
                         window.note_scrolled();
                     }
                     scroll_offset.y += delta_y;
