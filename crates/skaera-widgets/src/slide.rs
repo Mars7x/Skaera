@@ -14,7 +14,8 @@ use skaera::{
     App, BorderStyle, Bounds, Element, ElementId, GlobalElementId, Hsla, IntoElement, LayoutId,
     Pixels, SharedString, Styled, Window, canvas, point, px, quad, transparent_black,
 };
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
+use std::mem;
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -113,24 +114,66 @@ impl Travel {
 }
 
 /// What the fill keeps between frames.
-#[derive(Clone)]
 struct Kept {
     travel: Option<Travel>,
+    /// The item it was last at rest on.
     chosen: usize,
     last: Instant,
+    /// How much of each item the fill covers.
     covered: Vec<f32>,
-    press: Rc<Cell<f32>>,
+    moving: bool,
+    /// How far a press has shrunk the chosen one.
+    press: f32,
+}
+
+impl Kept {
+    /// On to `now`, heading for the `chosen` of the items that are at
+    /// `places` along the track.
+    fn run(
+        &mut self,
+        places: &[Option<(f32, f32)>],
+        chosen: usize,
+        now: Instant,
+        animate: bool,
+    ) {
+        let since = now.saturating_duration_since(self.last).as_secs_f32();
+        self.last = now;
+        self.moving = false;
+        let place = places.get(chosen).copied().flatten();
+        self.travel = place.map(|(left, right)| {
+            let mut travel = match self.travel {
+                Some(travel) if animate => travel,
+                _ => Travel::rest(left, right),
+            };
+            let resting = travel.left.speed == 0. && travel.right.speed == 0.;
+            if resting && self.chosen == chosen {
+                // The items were laid out anew, not another chosen.
+                travel = Travel::rest(left, right);
+            } else {
+                // A first step from rest takes one frame's time, however
+                // long ago the last was drawn.
+                self.moving = travel.run(left, right, since.min(1. / 30.));
+            }
+            travel
+        });
+        if !self.moving {
+            self.chosen = chosen;
+        }
+        self.covered.clear();
+        self.covered.extend(places.iter().map(|place| match (place, &self.travel) {
+            (Some((left, right)), Some(travel)) => travel.covers(*left, *right),
+            _ => 0.,
+        }));
+    }
 }
 
 /// One frame's items, shared by the fill and what's in them.
 struct Frame {
     chosen: usize,
-    /// How much of each the fill covers.
-    covered: RefCell<Vec<f32>>,
     /// Where each is, this frame.
     places: RefCell<Vec<Option<Bounds<Pixels>>>>,
-    /// How far a press has shrunk the chosen one.
-    press: RefCell<Rc<Cell<f32>>>,
+    /// The fill's, once it's laid out.
+    kept: RefCell<Option<Rc<RefCell<Kept>>>>,
 }
 
 /// See the module's notes.
@@ -142,9 +185,8 @@ impl Slide {
     pub fn new(count: usize, chosen: usize) -> Slide {
         Slide(Rc::new(Frame {
             chosen,
-            covered: RefCell::new(only(count, chosen)),
             places: RefCell::new(vec![None; count]),
-            press: RefCell::new(Rc::new(Cell::new(1.))),
+            kept: RefCell::new(None),
         }))
     }
 
@@ -202,7 +244,16 @@ impl Slide {
                 spring: true,
             },
             Drawn {
-                scale: chosen.then(|| self.0.press.borrow().clone()),
+                scale: chosen.then(|| {
+                    let frame = self.0.clone();
+                    let told: Rc<dyn Fn(f32) -> bool> = Rc::new(move |scale| {
+                        frame.kept.borrow().as_ref().is_some_and(|kept| {
+                            let before = mem::replace(&mut kept.borrow_mut().press, scale);
+                            before == 1. && scale != 1.
+                        })
+                    });
+                    told
+                }),
                 ..Drawn::default()
             },
         )
@@ -220,15 +271,13 @@ impl Slide {
     ) -> Ink {
         let slide = self.clone();
         ink(id, rest, lit, child).covered(move || {
-            slide.0.covered.borrow().get(index).copied().unwrap_or(0.)
+            let kept = slide.0.kept.borrow();
+            kept.as_ref().map_or((0., false), |kept| {
+                let kept = kept.borrow();
+                (kept.covered.get(index).copied().unwrap_or(0.), kept.moving)
+            })
         })
     }
-}
-
-fn only(count: usize, chosen: usize) -> Vec<f32> {
-    (0..count)
-        .map(|index| if index == chosen { 1. } else { 0. })
-        .collect()
 }
 
 /// See [`Slide::fill`].
@@ -238,22 +287,6 @@ pub(crate) struct SlidingFill {
     colour: Hsla,
     radius: f32,
     rim: Option<Hsla>,
-}
-
-impl SlidingFill {
-    fn kept(&self, id: Option<&GlobalElementId>, window: &mut Window) -> Kept {
-        let chosen = self.slide.0.chosen;
-        window.with_element_state(id.expect("it has an id"), |kept: Option<Kept>, _| {
-            let kept = kept.unwrap_or_else(|| Kept {
-                travel: None,
-                chosen,
-                last: motion::now(),
-                covered: Vec::new(),
-                press: Rc::new(Cell::new(1.)),
-            });
-            (kept.clone(), kept)
-        })
-    }
 }
 
 impl IntoElement for SlidingFill {
@@ -272,20 +305,27 @@ impl Element for SlidingFill {
         Some(self.id.clone())
     }
 
-    /// First in its track, so what the items' words need from last frame is
-    /// there before they're laid out.
     fn request_layout(
         &mut self,
         id: Option<&GlobalElementId>,
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, ()) {
-        let kept = self.kept(id, window);
-        let frame = &self.slide.0;
-        *frame.press.borrow_mut() = kept.press;
-        if motion::animate(cx) && kept.covered.len() == frame.covered.borrow().len() {
-            *frame.covered.borrow_mut() = kept.covered;
-        }
+        let chosen = self.slide.0.chosen;
+        let kept = window.with_element_state(id.expect("it has an id"), |kept, _| {
+            let kept: Rc<RefCell<Kept>> = kept.unwrap_or_else(|| {
+                Rc::new(RefCell::new(Kept {
+                    travel: None,
+                    chosen,
+                    last: motion::now(),
+                    covered: Vec::new(),
+                    moving: false,
+                    press: 1.,
+                }))
+            });
+            (kept.clone(), kept)
+        });
+        *self.slide.0.kept.borrow_mut() = Some(kept);
         let mut style = skaera::Style {
             position: skaera::Position::Absolute,
             ..skaera::Style::default()
@@ -306,85 +346,53 @@ impl Element for SlidingFill {
 
     fn paint(
         &mut self,
-        id: Option<&GlobalElementId>,
+        _: Option<&GlobalElementId>,
         track: Bounds<Pixels>,
         _: &mut (),
         _: &mut (),
         window: &mut Window,
         cx: &mut App,
     ) {
-        let mut kept = self.kept(id, window);
-        let frame = self.slide.0.clone();
-        let places = frame.places.borrow();
+        let Some(kept) = self.slide.0.kept.borrow().clone() else {
+            return;
+        };
+        let (frame, animate) = (&self.slide.0, motion::animate(cx));
+        let chosen = frame.chosen;
+        let height = frame.places.borrow().get(chosen).copied().flatten();
+        let height = height.map(|place| (place.center().y, f32::from(place.size.height)));
         // Along the track, so one that moves carries its fill with it.
         let along = |place: &Bounds<Pixels>| {
-            (
-                f32::from(place.left() - track.left()),
-                f32::from(place.right() - track.left()),
-            )
+            let [left, right] = [place.left(), place.right()].map(|x| f32::from(x - track.left()));
+            (left, right)
         };
-        let now = motion::now();
-        let since = now.saturating_duration_since(kept.last).as_secs_f32();
-        let place = places.get(frame.chosen).copied().flatten();
-        let mut moving = false;
-        kept.travel = place.map(|place| {
-            let (left, right) = along(&place);
-            let mut travel = match kept.travel {
-                Some(travel) if motion::animate(cx) => travel,
-                _ => Travel::rest(left, right),
-            };
-            let resting = travel.left.speed == 0. && travel.right.speed == 0.;
-            if resting && kept.chosen == frame.chosen {
-                // The items were laid out anew, not another chosen.
-                travel = Travel::rest(left, right);
-            } else {
-                // A first step from rest takes one frame's time, however
-                // long ago the last was drawn.
-                moving = travel.run(left, right, since.min(1. / 30.));
+        let places = frame.places.borrow();
+        let places: Vec<_> = places.iter().map(|place| place.as_ref().map(along)).collect();
+        let (radius, colour, rim) = (self.radius, self.colour, self.rim);
+        // First in its track: the words, painted after it, go by where it is.
+        motion::paint_moving(window, move |shapes| {
+            let mut kept = kept.borrow_mut();
+            kept.run(&places, chosen, motion::now(), animate);
+            let press = kept.press;
+            if let (Some((middle, full)), Some(travel)) = (height, kept.travel) {
+                let (left, right) = (travel.left.at, travel.right.at.max(travel.left.at + 1.));
+                let centre = (left + right) / 2.;
+                let half = (right - left) / 2. * press;
+                let height = full * travel.height.at.clamp(0.1, 1.) * press;
+                let bounds = Bounds::from_corners(
+                    point(track.left() + px(centre - half), middle - px(height / 2.)),
+                    point(track.left() + px(centre + half), middle + px(height / 2.)),
+                );
+                shapes.paint_quad(quad(
+                    bounds,
+                    px(radius.min(height / 2.).min(half)),
+                    colour,
+                    px(if rim.is_some() { 1. } else { 0. }),
+                    rim.unwrap_or_else(transparent_black),
+                    BorderStyle::default(),
+                ));
             }
-            travel
+            kept.moving || press != 1.
         });
-        if !moving {
-            kept.chosen = frame.chosen;
-        }
-        let covered: Vec<f32> = places
-            .iter()
-            .map(|place| match (place, &kept.travel) {
-                (Some(place), Some(travel)) => {
-                    let (left, right) = along(place);
-                    travel.covers(left, right)
-                }
-                _ => 0.,
-            })
-            .collect();
-        // The words follow in the next frame.
-        if moving || covered != kept.covered {
-            motion::next_frame(window);
-        }
-        kept.covered = covered;
-        kept.last = now;
-        if let (Some(place), Some(travel)) = (place, kept.travel) {
-            let press = kept.press.get();
-            let (left, right) = (travel.left.at, travel.right.at.max(travel.left.at + 1.));
-            let centre = (left + right) / 2.;
-            let half = (right - left) / 2. * press;
-            let full = f32::from(place.size.height);
-            let height = full * travel.height.at.clamp(0.1, 1.) * press;
-            let middle = place.center().y;
-            let bounds = Bounds::from_corners(
-                point(track.left() + px(centre - half), middle - px(height / 2.)),
-                point(track.left() + px(centre + half), middle + px(height / 2.)),
-            );
-            window.paint_quad(quad(
-                bounds,
-                px(self.radius.min(height / 2.).min(half)),
-                self.colour,
-                px(if self.rim.is_some() { 1. } else { 0. }),
-                self.rim.unwrap_or_else(transparent_black),
-                BorderStyle::default(),
-            ));
-        }
-        window.with_element_state(id.expect("it has an id"), |_: Option<Kept>, _| ((), kept));
     }
 }
 

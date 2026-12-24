@@ -41,6 +41,8 @@ use std::{
     time::Duration,
 };
 
+use super::scrolling::Scrolling;
+use crate::window::slide::Followed;
 use super::ImageCacheProvider;
 
 const DRAG_THRESHOLD: f64 = 2.;
@@ -2111,9 +2113,20 @@ impl Interactivity {
                                 None
                             };
 
-                            let scroll_offset =
+                            let (scroll_offset, scrolling, moves) =
                                 self.clamp_scroll_position(bounds, &style, window, cx);
-                            let result = f(&style, scroll_offset, hitbox, window, cx);
+                            let lay = |window: &mut Window, cx: &mut App| {
+                                f(&style, scroll_offset, hitbox, window, cx)
+                            };
+                            let result = match scrolling {
+                                Some(scrolling) => {
+                                    window.lay_sliding(scrolling, scroll_offset, cx, lay)
+                                }
+                                None => lay(window, cx),
+                            };
+                            if let Some(offset) = self.scroll_offset.as_ref().filter(|_| moves) {
+                                window.go_on_sliding(offset);
+                            }
                             (result, element_state)
                         },
                     )
@@ -2149,7 +2162,7 @@ impl Interactivity {
         style: &Style,
         window: &mut Window,
         cx: &mut App,
-    ) -> Point<Pixels> {
+    ) -> (Point<Pixels>, Option<Scrolling>, bool) {
         fn round_to_two_decimals(pixels: Pixels) -> Pixels {
             const ROUNDING_FACTOR: f32 = 100.0;
             (pixels * ROUNDING_FACTOR).round() / ROUNDING_FACTOR
@@ -2206,7 +2219,6 @@ impl Interactivity {
                         let now = motion.borrow_mut().input(asked, crate::clock::now());
                         scroll_offset.x += now.x;
                         scroll_offset.y += now.y;
-                        window.request_moving_frame();
                     }
                     _ => {
                         scroll_offset.x += asked.x;
@@ -2214,83 +2226,28 @@ impl Interactivity {
                     }
                 }
             }
-            if let Some(motion) = self.wheel_motion.as_ref() {
-                let mut motion = motion.borrow_mut();
-                if let Some(step) = motion.step_from(*scroll_offset, crate::clock::now()) {
-                    scroll_offset.x += step.x;
-                    scroll_offset.y += step.y;
-                    if motion.is_moving() {
-                        window.request_moving_frame();
-                    }
-                }
-            }
-            let unclamped = *scroll_offset;
-
-            // Clamp scroll offset in case scroll max is smaller now (e.g., if children
-            // were removed or the bounds became larger).
-            scroll_offset.x = scroll_offset.x.clamp(-scroll_max.width, px(0.));
-            if scroll_to_bottom {
-                scroll_offset.y = -scroll_max.height;
-            } else {
-                scroll_offset.y = scroll_offset.y.clamp(-scroll_max.height, px(0.));
-            }
-            if let Some(motion) = self.wheel_motion.as_ref() {
-                let mut motion = motion.borrow_mut();
-                // Content that shrank under the offset settles it at
-                // the new end over a few frames (`super::wheel_motion`).
-                // With motion off it's at the end at once.
-                let settling = if scroll_to_bottom || !cx.animations_enabled() {
-                    None
-                } else {
-                    motion.settle(unclamped, *scroll_offset, bounds.size, crate::clock::now())
-                };
-                if let Some(settling) = settling {
-                    *scroll_offset = settling;
-                    window.request_moving_frame();
-                } else if *scroll_offset != unclamped {
-                    // A glide that reached the end stops there, rather than
-                    // pressing on.
-                    motion.reset();
-                }
-            }
-
-            if let Some(scroll_handle_state) = tracked_scroll_handle.as_deref_mut() {
-                scroll_handle_state.max_offset = scroll_max;
-                scroll_handle_state.bounds = bounds;
-            }
-
-            let stretch = match self.wheel_motion.as_ref() {
-                Some(motion) if cx.animations_enabled() => {
-                    let mut motion = motion.borrow_mut();
-                    let stretch = motion.stretch(bounds.size, crate::clock::now());
-                    if motion.is_pulled() {
-                        window.request_moving_frame();
-                    }
-                    let scale = window.scale_factor();
-                    stretch.map(|by| px((f32::from(by) * scale).round() / scale))
-                }
-                Some(motion) => {
-                    motion.borrow_mut().unstretch();
-                    Point::default()
-                }
-                None => Point::default(),
+            drop(scroll_offset);
+            drop(tracked_scroll_handle);
+            let scrolling = Scrolling {
+                offset: self.scroll_offset.clone().unwrap_or_default(),
+                motion: self.wheel_motion.clone(),
+                handle: self.tracked_scroll_handle.clone(),
+                bounds,
+                max: scroll_max,
             };
+            let (at, stretch, more) = scrolling.place(scroll_to_bottom, window.scale_factor(), cx);
             if let Some(told) = self.stretch.as_ref() {
                 told.set(stretch);
             }
-            if let Some(state) = tracked_scroll_handle.as_deref_mut() {
-                state.stretch = stretch;
+            // What's told of its stretch is drawn by it.
+            let slides = self.stretch.is_none() && scrolling.motion.is_some();
+            let glides = asked != Point::default() && cx.animations_enabled() && scrolling.motion.is_some();
+            if more || glides {
+                window.note_sliding(&scrolling.offset);
             }
-
-            // The content is drawn on whole device pixels; the offset
-            // kept stays exact (`super::wheel_motion::on_device_pixels`).
-            super::wheel_motion::on_device_pixels(
-                *scroll_offset,
-                window.scale_factor(),
-                scroll_max,
-            ) + stretch
+            (at, slides.then_some(scrolling), more || glides)
         } else {
-            Point::default()
+            (Point::default(), None, false)
         }
     }
 
@@ -2468,7 +2425,9 @@ impl Interactivity {
                                                     self.wheel_motion.as_ref(),
                                                     self.scroll_max.get(),
                                                 );
-                                                f(&style, window, cx);
+                                                window.paint_sliding(offset, |window| {
+                                                    f(&style, window, cx)
+                                                });
                                                 window.scroll_areas.pop();
                                             }
                                             None => f(&style, window, cx),
@@ -2966,6 +2925,7 @@ impl Interactivity {
                         }
                         return;
                     }
+                    let offset = scroll_offset.clone();
                     let mut scroll_offset = scroll_offset.borrow_mut();
                     let old_scroll_offset = *scroll_offset;
                     let delta = event.delta.pixel_delta(line_height);
@@ -3003,6 +2963,7 @@ impl Interactivity {
                         let now = crate::clock::now();
                         if event.touch_phase == crate::TouchPhase::Ended {
                             gliding = cx.animations_enabled() && motion.fling(now);
+                            gliding &= !motion.is_stuck();
                         } else if event.delta.precise() {
                             motion.precise_input(point(delta_x, delta_y), now);
                             if cx.animations_enabled() {
@@ -3030,8 +2991,14 @@ impl Interactivity {
                                 motion.input(point(delta_x, delta_y), crate::clock::now());
                             delta_x = now.x;
                             delta_y = now.y;
-                            gliding = motion.is_moving();
+                            gliding = motion.is_moving() && !motion.is_stuck();
                         }
+                    }
+                    if let Some(motion) = wheel_motion.as_ref()
+                        && motion.borrow().is_stuck()
+                    {
+                        motion.borrow_mut().reset();
+                        (delta_x, delta_y) = (Pixels::ZERO, Pixels::ZERO);
                     }
                     // Back towards the start there's room only from past it.
                     let room = |by: Pixels, at: Pixels| by < Pixels::ZERO || by > Pixels::ZERO && at < Pixels::ZERO;
@@ -3040,9 +3007,10 @@ impl Interactivity {
                     }
                     scroll_offset.y += delta_y;
                     scroll_offset.x += delta_x;
-                    if *scroll_offset != old_scroll_offset || gliding {
-                        window.set_moving();
-                        cx.notify(current_view);
+                    let moved = *scroll_offset != old_scroll_offset;
+                    drop(scroll_offset);
+                    if moved || gliding {
+                        window.slide_or_draw(&offset, current_view, cx);
                     }
                 }
             });
@@ -3670,6 +3638,7 @@ struct ScrollHandleState {
     glide: Point<Pixels>,
     /// Whether that glide replaces one under way ([`ScrollHandle::glide_to`]).
     glide_replaces: bool,
+    followed: Followed,
 }
 
 #[derive(Default, Debug, Clone, Copy)]
@@ -3703,9 +3672,46 @@ impl ScrollHandle {
         Self(Rc::default())
     }
 
-    /// Get the current scroll offset.
+    /// Get the current scroll offset. What asks as the window is drawn has it
+    /// drawn again for each step of the scrolling: [`Self::offset_as`] where
+    /// only some of them matter, and [`Window::follow_scroll`] for what's only
+    /// painted by it.
     pub fn offset(&self) -> Point<Pixels> {
+        self.0.borrow().followed.asked();
+        self.offset_now()
+    }
+
+    /// What `made` makes of the offset, for something drawn by that alone:
+    /// the window is only drawn again for it once that's something else.
+    pub fn offset_as<T: PartialEq + Clone + 'static>(
+        &self,
+        made: impl Fn(Point<Pixels>) -> T + 'static,
+    ) -> T {
+        let now = made(self.offset_now());
+        let was = now.clone();
+        let followed = &self.0.borrow().followed;
+        followed.asked_as(move |offset| made(offset) == was);
+        now
+    }
+
+    /// The offset, for what goes on with it by itself
+    /// ([`Window::follow_scroll`]), or only needs it for once.
+    pub fn offset_now(&self) -> Point<Pixels> {
         *self.0.borrow().offset.borrow()
+    }
+
+    pub(crate) fn shared_offset(&self) -> Rc<RefCell<Point<Pixels>>> {
+        self.0.borrow().offset.clone()
+    }
+
+    pub(crate) fn followed<R>(&self, f: impl FnOnce(&Followed) -> R) -> R {
+        f(&self.0.borrow().followed)
+    }
+
+    /// Where it's drawn now, how far it scrolls, and how far past its end.
+    pub(crate) fn placed(&self, bounds: Bounds<Pixels>, max: Size<Pixels>, stretch: Point<Pixels>) {
+        let mut state = self.0.borrow_mut();
+        (state.bounds, state.max_offset, state.stretch) = (bounds, max, stretch);
     }
 
     /// Get the maximum scroll offset.
@@ -3716,6 +3722,7 @@ impl ScrollHandle {
     /// Get the top child that's scrolled into view.
     pub fn top_item(&self) -> usize {
         let state = self.0.borrow();
+        state.followed.asked();
         let top = state.bounds.top() - state.offset.borrow().y;
 
         match state.child_bounds.binary_search_by(|bounds| {
@@ -3735,6 +3742,7 @@ impl ScrollHandle {
     /// Get the bottom child that's scrolled into view.
     pub fn bottom_item(&self) -> usize {
         let state = self.0.borrow();
+        state.followed.asked();
         let bottom = state.bounds.bottom() - state.offset.borrow().y;
 
         match state.child_bounds.binary_search_by(|bounds| {
@@ -3845,7 +3853,7 @@ impl ScrollHandle {
     /// Scrolls to `offset`, easing there as [`ScrollHandle::glide_by`]
     /// does: from where any glide under way would end.
     pub fn glide_to(&self, offset: Point<Pixels>) {
-        let now = self.offset();
+        let now = self.offset_now();
         let mut state = self.0.borrow_mut();
         state.glide = point(offset.x - now.x, offset.y - now.y);
         state.glide_replaces = true;

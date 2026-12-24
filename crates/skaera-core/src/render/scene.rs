@@ -19,6 +19,8 @@ pub type DrawOrder = u32;
 #[derive(Default)]
 pub struct Scene {
     pub(crate) paint_operations: Vec<PaintOperation>,
+    /// How many things weren't painted, as they can't be seen.
+    pub(crate) unseen: usize,
     primitive_bounds: BoundsTree<ScaledPixels>,
     layer_stack: Vec<DrawOrder>,
     pub(crate) shadows: Vec<Shadow>,
@@ -34,6 +36,7 @@ pub struct Scene {
 impl Scene {
     pub(crate) fn clear(&mut self) {
         self.paint_operations.clear();
+        self.unseen = 0;
         self.primitive_bounds.clear();
         self.layer_stack.clear();
         self.paths.clear();
@@ -80,6 +83,7 @@ impl Scene {
             .intersect(&primitive.content_mask().bounds);
 
         if clipped_bounds.is_empty() {
+            self.unseen += 1;
             return;
         }
 
@@ -174,21 +178,44 @@ impl Scene {
         }
     }
 
-    /// Paints all of `scene`, `by` further on, as much of it as `clip` shows.
+    /// How much there is in one colour, for [`Self::ink`].
+    pub(crate) fn inked(&self) -> (usize, usize) {
+        (self.monochrome_sprites.len(), self.underlines.len())
+    }
+
+    /// Has the words and icons painted since `from` that are in `base` in
+    /// `colour` instead, each as faint beside it as it was.
+    pub(crate) fn ink(&mut self, from: (usize, usize), base: Hsla, colour: Hsla) {
+        let sprites = self.monochrome_sprites[from.0..].iter_mut();
+        let lines = self.underlines[from.1..].iter_mut();
+        let colours = sprites.map(|it| &mut it.color).chain(lines.map(|it| &mut it.color));
+        for own in colours {
+            if (own.h, own.s, own.l) == (base.h, base.s, base.l) && base.a > 0. {
+                *own = colour.opacity(own.a / base.a);
+            }
+        }
+    }
+
+    /// Paints `range` of `scene`, `by` further on, as much of it as `clip` shows.
     /// What's over what in it is known already, so it's placed over what's
     /// here as one thing, `depth` orders of its own deep ([`Scene::depth`]).
     pub(crate) fn paint_moved(
         &mut self,
         scene: &Scene,
+        range: Range<usize>,
         by: Point<ScaledPixels>,
         clip: &ContentMask<ScaledPixels>,
         depth: u32,
     ) {
+        if range.is_empty() {
+            return;
+        }
         let Some(extent) = scene.primitive_bounds.extent() else {
             return;
         };
         let visible = extent.moved(by).intersect(&clip.bounds);
         if visible.is_empty() {
+            self.unseen += 1;
             return;
         }
         let layer = self.layer_stack.last().copied();
@@ -217,6 +244,7 @@ impl Scene {
                 let shown = recorded.bounds.intersect(&mask).moved(by);
                 let shown = shown.intersect(&clip.bounds);
                 if shown.is_empty() {
+                    self.unseen += 1;
                     continue;
                 }
                 let mut primitive = recorded.clone();
@@ -236,7 +264,7 @@ impl Scene {
                 ));
             }};
         }
-        for operation in &scene.paint_operations {
+        for operation in &scene.paint_operations[range] {
             let PaintOperation::Primitive(kind, index) = operation else {
                 // Its orders say what a layer did.
                 continue;
@@ -334,6 +362,31 @@ impl Scene {
                 *index = new_of_old[*index as usize];
             }
         }
+    }
+
+    /// The quads, in the order [`Self::batches`] goes through them.
+    pub fn quads(&self) -> &[Quad] {
+        &self.quads
+    }
+
+    /// The shadows, in the order [`Self::batches`] goes through them.
+    pub fn shadows(&self) -> &[Shadow] {
+        &self.shadows
+    }
+
+    /// The underlines, in the order [`Self::batches`] goes through them.
+    pub fn underlines(&self) -> &[Underline] {
+        &self.underlines
+    }
+
+    /// The monochrome sprites, in the order [`Self::batches`] goes through them.
+    pub fn monochrome_sprites(&self) -> &[MonochromeSprite] {
+        &self.monochrome_sprites
+    }
+
+    /// The polychrome sprites, in the order [`Self::batches`] goes through them.
+    pub fn polychrome_sprites(&self) -> &[PolychromeSprite] {
+        &self.polychrome_sprites
     }
 
     /// Other processes' GPU frames painted this frame, for the renderer to
@@ -576,7 +629,7 @@ impl Primitive {
                 quad.background = quad.background.opacity(opacity);
                 quad.border_color = quad.border_color.opacity(opacity);
             }
-            Primitive::Path(path) => path.color = path.color.opacity(opacity),
+            Primitive::Path(path) => path.fade(opacity),
             Primitive::Underline(underline) => {
                 underline.color = underline.color.opacity(opacity)
             }
@@ -1452,6 +1505,9 @@ pub struct Path<P: Clone + Debug + Default + PartialEq> {
     pub(crate) content_mask: ContentMask<P>,
     pub(crate) vertices: Vec<PathVertex<P>>,
     pub(crate) color: Background,
+    /// The colours of one that has several ([`Path::fill`]), each with where
+    /// its vertices end.
+    pub(crate) fills: Vec<(usize, Background)>,
     start: Point<P>,
     current: Point<P>,
     contour_count: usize,
@@ -1473,7 +1529,33 @@ impl Path<Pixels> {
             content_mask: Default::default(),
             color: Default::default(),
             contour_count: 0,
+            fills: Vec::new(),
         }
+    }
+
+    /// Adds the shape with these four corners, in order round it.
+    pub fn push_quad(&mut self, corners: [Point<Pixels>; 4]) {
+        let (mut least, mut most) = (self.bounds.origin, self.bounds.bottom_right());
+        for corner in &corners {
+            least = least.min(corner);
+            most = most.max(corner);
+        }
+        self.bounds = Bounds::from_corners(least, most);
+        let [a, b, c, d] = corners;
+        // All of it is inside (`PathVertex::st_position`).
+        let inside = point(0., 1.);
+        let vertices = [a, b, c, a, c, d].map(|xy_position| PathVertex {
+            xy_position,
+            st_position: inside,
+        });
+        self.vertices.extend(vertices);
+    }
+
+    /// What's been added since the last fill is this colour, over what came
+    /// before: a picture made of many shapes, drawn as one
+    /// ([`crate::Shapes::paint_filled_path`]).
+    pub fn fill(&mut self, color: impl Into<Background>) {
+        self.fills.push((self.vertices.len(), color.into()));
     }
 
     /// Scale this path by the given factor.
@@ -1492,6 +1574,7 @@ impl Path<Pixels> {
             current: self.current.scale(factor),
             contour_count: self.contour_count,
             color: self.color,
+            fills: self.fills.clone(),
         }
     }
 
@@ -1598,9 +1681,23 @@ impl<P: Clone + Debug + Default + PartialEq> Path<P> {
         &self.vertices
     }
 
-    /// Its fill.
-    pub fn color(&self) -> &Background {
-        &self.color
+    /// Its fills, each with the vertices it's of.
+    pub fn fills(&self) -> impl Iterator<Item = (Range<usize>, &Background)> {
+        let whole = self.fills.is_empty().then_some((0..self.vertices.len(), &self.color));
+        let mut from = 0;
+        let each = self.fills.iter().map(move |(to, color)| {
+            let range = from..*to;
+            from = *to;
+            (range, color)
+        });
+        whole.into_iter().chain(each)
+    }
+
+    pub(crate) fn fade(&mut self, opacity: f32) {
+        self.color = self.color.opacity(opacity);
+        for (_, color) in &mut self.fills {
+            *color = color.opacity(opacity);
+        }
     }
 }
 
@@ -1667,6 +1764,23 @@ mod tests {
             opacity: 1.,
             dither: 1.,
         }
+    }
+
+    #[test]
+    fn a_path_of_several_colours_says_which_is_whose() {
+        let corner = |x: f32, y: f32| point(Pixels(x), Pixels(y));
+        let square = |x: f32| [corner(x, 2.), corner(x + 5., 2.), corner(x + 5., 7.), corner(x, 7.)];
+        let mut path = Path::new(corner(1., 2.));
+        path.push_quad(square(1.));
+        assert_eq!(path.fills().count(), 1);
+        path.push_quad(square(3.));
+        path.fill(crate::rgb(0xff0000));
+        path.push_quad(square(9.));
+        path.fill(crate::rgb(0x00ff00));
+        let path = path.scale(2.);
+        let fills: Vec<_> = path.fills().map(|(range, _)| range).collect();
+        assert_eq!(fills, [0..12, 12..18]);
+        assert_eq!(*path.bounds(), rect(2., 4., 26., 10.));
     }
 
     #[test]

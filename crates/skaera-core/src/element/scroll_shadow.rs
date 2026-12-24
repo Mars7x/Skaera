@@ -7,9 +7,11 @@
 //! area.
 
 use crate::{
-    Bounds, Canvas, ElementId, Hsla, Pixels, ScrollHandle, Window, canvas, fill, linear_color_stop,
+    Bounds, Canvas, ElementId, Hsla, Pixels, ScrollHandle, Shapes, canvas, fill, linear_color_stop,
     linear_gradient,
 };
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 /// How long the shadow takes to come or go.
@@ -42,15 +44,30 @@ pub fn scroll_shadow(
     canvas(
         |_, _, _| {},
         move |bounds, _, window, cx| {
-            let scrolled = -f32::from(scroll.offset().y);
-            let depth = match edge {
-                ShadowEdge::Top => scrolled,
-                ShadowEdge::Bottom => f32::from(scroll.max_offset().height) - scrolled,
-            };
-            let strength = eased_strength(window, id, target(depth), cx.animations_enabled());
-            if strength > 0.001 {
-                paint(window, bounds, edge, color, strength);
-            }
+            let animate = cx.animations_enabled();
+            let fade = window.with_global_id(id, |global, window| {
+                window.with_element_state(global, |fade: Option<Rc<Cell<Option<Fade>>>>, _| {
+                    let fade = fade.unwrap_or_default();
+                    (fade.clone(), fade)
+                })
+            });
+            let follows = scroll.clone();
+            window.follow_scroll(&follows, move |shapes| {
+                let scrolled = -f32::from(scroll.offset_now().y);
+                let depth = match edge {
+                    ShadowEdge::Top => scrolled,
+                    ShadowEdge::Bottom => f32::from(scroll.max_offset().height) - scrolled,
+                };
+                let target = target(depth);
+                let mut now = fade.get().filter(|_| animate).unwrap_or(Fade::at(target));
+                now.head_for(target);
+                fade.set(Some(now));
+                let (strength, moving) = now.now();
+                if strength > 0.001 {
+                    paint(shapes, bounds, edge, color, strength);
+                }
+                moving
+            });
         },
     )
 }
@@ -62,29 +79,8 @@ fn target(depth: f32) -> f32 {
     t * t * (3. - 2. * t)
 }
 
-/// The shadow's strength now, heading for `target` from where it was
-/// (kept per `id` between frames), eased out over [`SHADOW_FADE`], or at
-/// once while the app's animations are off.
-fn eased_strength(window: &mut Window, id: ElementId, target: f32, animate: bool) -> f32 {
-    window.with_global_id(id, |global, window| {
-        window.with_element_state(global, |fade: Option<Fade>, window| {
-            let mut fade = fade.unwrap_or(Fade::at(target));
-            if animate {
-                fade.head_for(target);
-            } else {
-                fade = Fade::at(target);
-            }
-            let (now, moving) = fade.now();
-            if moving {
-                window.request_animation_frame();
-            }
-            (now, fade)
-        })
-    })
-}
-
 fn paint(
-    window: &mut Window,
+    shapes: &mut Shapes,
     bounds: Bounds<Pixels>,
     edge: ShadowEdge,
     color: Hsla,
@@ -94,7 +90,7 @@ fn paint(
         a: color.a * strength,
         ..color
     };
-    window.paint_quad(fill(
+    shapes.paint_quad(fill(
         bounds,
         linear_gradient(
             if edge == ShadowEdge::Top { 180. } else { 0. },

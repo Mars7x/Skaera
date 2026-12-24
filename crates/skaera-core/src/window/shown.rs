@@ -1,0 +1,259 @@
+//! What a frame painted in one place, for the next to paint again
+//! (`crate::element::shown`).
+
+use super::moving::{Moving, Picture};
+use crate::render::scene::Scene;
+use crate::{Bounds, ContentMask, Pixels, Point, ScaledPixels, SharedString, Size, Window};
+use std::ops::Range;
+use std::rc::Rc;
+
+/// Where something noted is in a frame: its paint operations in the scene,
+/// and what moves by itself in it.
+pub(crate) struct Noted {
+    name: SharedString,
+    bounds: Bounds<Pixels>,
+    scene: Range<usize>,
+    moving: Range<usize>,
+}
+
+/// Something noted, taken from its frame.
+#[derive(Clone)]
+pub(crate) struct Shown {
+    picture: Picture,
+    bounds: Bounds<Pixels>,
+    scale: f32,
+}
+
+impl Shown {
+    /// Whether it's as large as `size`, and as sharp as `window`.
+    pub fn fits(&self, size: Size<Pixels>, window: &Window) -> bool {
+        self.bounds.size == size && self.scale == window.scale_factor
+    }
+}
+
+/// Where a frame's things have got to once those moving in it were painted
+/// again: for each, where its operations ended and end, and how many of them
+/// are still moving by then.
+#[derive(Default)]
+pub(super) struct Moved(Vec<(usize, usize, usize)>);
+
+impl Moved {
+    pub fn push(&mut self, ended: usize, ends: usize, still: usize) {
+        self.0.push((ended, ends, still));
+    }
+
+    /// An operation and a moving thing's place, moved.
+    fn at(&self, operation: usize, thing: usize) -> (usize, usize) {
+        match thing.checked_sub(1).and_then(|before| self.0.get(before)) {
+            Some((ended, ends, still)) => (ends + operation - ended, *still),
+            None => (operation, 0),
+        }
+    }
+}
+
+impl Noted {
+    pub(super) fn moved(&mut self, moved: &Moved) {
+        let start = moved.at(self.scene.start, self.moving.start);
+        let end = moved.at(self.scene.end, self.moving.end);
+        (self.scene, self.moving) = (start.0..end.0, start.1..end.1);
+    }
+}
+
+impl Window {
+    /// Paints `f`, noted as what's shown under `name`.
+    pub(crate) fn note_shown(
+        &mut self,
+        name: SharedString,
+        bounds: Bounds<Pixels>,
+        f: impl FnOnce(&mut Window),
+    ) {
+        // In a picture, or changed as it's painted, it isn't in the frame as
+        // it is.
+        let plain = self.pictures_open == 0
+            && self.element_zoom.is_none()
+            && self.element_opacity() == 1.
+            && self.sliding.is_none();
+        let start = (self.next_frame.scene.len(), self.next_frame.moving.len());
+        f(self);
+        if plain {
+            let frame = &mut self.next_frame;
+            frame.shown.push(Noted {
+                name,
+                bounds,
+                scene: start.0..frame.scene.len(),
+                moving: start.1..frame.moving.len(),
+            });
+        }
+    }
+
+    /// What was shown under `name` in the last frame, if anything was.
+    pub(crate) fn take_shown(&mut self, name: &SharedString) -> Option<Shown> {
+        if self.a11y.is_active() {
+            return None;
+        }
+        let scale = self.scale_factor;
+        let frame = &mut self.rendered_frame;
+        let at = frame.shown.iter().position(|noted| noted.name == *name)?;
+        // What moves in it is taken along, so only one can be.
+        let noted = frame.shown.swap_remove(at);
+        frame.shown.clear();
+        let mask = ContentMask::new(noted.bounds).scale(scale);
+        let mut scene = Scene::default();
+        let mut moving = Vec::new();
+        let mut from = noted.scene.start;
+        let none = Point::<ScaledPixels>::default();
+        let depth = frame.scene.depth();
+        for mut thing in frame.moving.drain(noted.moving) {
+            scene.paint_moved(&frame.scene, from..thing.range.start, none, &mask, depth);
+            from = thing.range.end;
+            let start = scene.len();
+            scene.paint_moved(&frame.scene, thing.range.clone(), none, &mask, depth);
+            thing.range = start..scene.len();
+            thing.slide = None;
+            moving.push(thing);
+        }
+        scene.paint_moved(&frame.scene, from..noted.scene.end, none, &mask, depth);
+        Some(Shown {
+            picture: Picture {
+                scene: Rc::new(scene),
+                moving: Rc::<Vec<Moving>>::new(moving),
+            },
+            bounds: noted.bounds,
+            scale,
+        })
+    }
+
+    /// Paints it with its corner at `origin`.
+    pub(crate) fn paint_shown(&mut self, shown: &Shown, origin: Point<Pixels>) {
+        let scale = self.scale_factor;
+        let by = (origin - shown.bounds.origin).map(|by| ScaledPixels((by.0 * scale).round()));
+        self.paint_kept(&shown.picture, by, None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        self as skaera, Bounds, Context, Hsla, IntoElement, ParentElement as _, Render,
+        Styled as _, TestAppContext, VisualTestContext, Window, canvas, div, fill, last_shown,
+        point, px, rgb, shown, size,
+    };
+    use std::cell::Cell;
+    use std::rc::Rc;
+    use std::time::Instant;
+
+    /// A page of a red square and one that grows by itself, over a square
+    /// that goes as it's painted again; or that page leaving.
+    struct Pages {
+        leaving: Option<Instant>,
+        made: Rc<Cell<usize>>,
+        grown: Rc<Cell<f32>>,
+        width: f32,
+    }
+
+    impl Render for Pages {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let (made, grown) = (self.made.clone(), self.grown.clone());
+            let square = |by: f32| Bounds::new(point(px(0.), px(0.)), size(px(by), px(by)));
+            let moves = move |colour: u32, goes: bool| {
+                let grown = grown.clone();
+                canvas(
+                    |_, _, _| {},
+                    move |_, _, window, _| {
+                        window.paint_moving(move |shapes| {
+                            let by = grown.get();
+                            if !(goes && by > 20.) {
+                                shapes.paint_quad(fill(square(by), rgb(colour)));
+                            }
+                            true
+                        });
+                    },
+                )
+            };
+            let page = div()
+                .size_full()
+                .child(div().size(px(20.)).bg(rgb(0xff0000)))
+                .child(canvas(
+                    |_, _, _| {},
+                    move |_, _, _, _| made.set(made.get() + 1),
+                ))
+                .child(moves(0x00ff00, false));
+            let page = match self.leaving {
+                None => shown("page", page).into_any_element(),
+                Some(since) => last_shown("page", since, page).into_any_element(),
+            };
+            let over = div().absolute().child(moves(0x0000ff, true));
+            div()
+                .w(px(self.width))
+                .h(px(100.))
+                .children(self.leaving.is_none().then_some(over))
+                .child(page)
+        }
+    }
+
+    fn frame(cx: &mut VisualTestContext) {
+        cx.update(|window, cx| window.run_next_frame(cx));
+        cx.run_until_parked();
+    }
+
+    /// How wide the one square of a colour is, if there's one.
+    fn wide(colour: u32, cx: &mut VisualTestContext) -> Option<f32> {
+        cx.update(|window, _| {
+            let quads = window.rendered_frame.scene.quads.iter();
+            let mut all = quads.filter(|quad| quad.background.solid == Hsla::from(rgb(colour)));
+            let one = all
+                .next()
+                .map(|quad| quad.bounds.size.width.0 / window.scale_factor());
+            assert!(all.next().is_none());
+            one
+        })
+    }
+
+    #[skaera::test]
+    fn a_page_leaves_as_it_was_shown(cx: &mut TestAppContext) {
+        cx.disable_accessibility();
+        let (made, grown) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(10.)));
+        let page = Pages {
+            leaving: None,
+            made: made.clone(),
+            grown: grown.clone(),
+            width: 100.,
+        };
+        let (pages, cx) = cx.add_window_view(|_, _| page);
+        frame(cx);
+        // What's before it in the frame goes as it moves on.
+        grown.set(30.);
+        frame(cx);
+        assert_eq!(
+            (wide(0xff0000, cx), wide(0x00ff00, cx)),
+            (Some(20.), Some(30.))
+        );
+        assert_eq!(wide(0x0000ff, cx), None);
+        let before = made.get();
+        pages.update(cx, |pages, cx| {
+            pages.leaving = Some(Instant::now());
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert_eq!(made.get(), before, "it isn't made again");
+        assert_eq!(
+            (wide(0xff0000, cx), wide(0x00ff00, cx)),
+            (Some(20.), Some(30.))
+        );
+        // What moves in it goes on, and drawing the window again keeps it.
+        grown.set(40.);
+        frame(cx);
+        assert_eq!(wide(0x00ff00, cx), Some(40.));
+        pages.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        assert_eq!((made.get(), wide(0xff0000, cx)), (before, Some(20.)));
+        // Another size, and it has to be.
+        pages.update(cx, |pages, cx| {
+            pages.width = 80.;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert_eq!(made.get(), before + 1);
+        assert_eq!(wide(0xff0000, cx), Some(20.));
+    }
+}
