@@ -688,6 +688,7 @@ impl Window {
         let last = mem::take(&mut self.rendered_frame.scene);
         let mut scene = Scene::default();
         let mut done = 0;
+        let mut moved = super::shown::Moved::default();
         let mut still_moving = self.asked_to_slide();
         for mut thing in all {
             scene.replay(done..thing.range.start, &last);
@@ -707,6 +708,10 @@ impl Window {
             {
                 self.rendered_frame.moving.push(thing);
             }
+            moved.push(done, scene.len(), self.rendered_frame.moving.len());
+        }
+        for noted in &mut self.rendered_frame.shown {
+            noted.moved(&moved);
         }
         scene.replay(done..last.len(), &last);
         scene.finish();

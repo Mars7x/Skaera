@@ -50,6 +50,7 @@ use std::{
 
 pub(crate) mod a11y;
 mod moving;
+pub(crate) mod shown;
 pub(crate) mod slide;
 mod prompts;
 #[cfg(test)]
@@ -771,6 +772,8 @@ pub(crate) struct Frame {
     pub(crate) moved: bool,
     /// Its scroll areas that may slide by themselves.
     pub(crate) slides: Vec<slide::Slide>,
+    /// Where what's noted for the next frame is in it.
+    pub(crate) shown: Vec<shown::Noted>,
     pub(crate) hitboxes: Vec<Hitbox>,
     pub(crate) window_control_hitboxes: Vec<(WindowControlArea, Hitbox)>,
     pub(crate) deferred_draws: Vec<DeferredDraw>,
@@ -847,6 +850,7 @@ impl Frame {
             scene: Scene::default(),
             moving: Vec::new(),
             slides: Vec::new(),
+            shown: Vec::new(),
             moved: false,
             hitboxes: Vec::new(),
             window_control_hitboxes: Vec::new(),
@@ -874,6 +878,7 @@ impl Frame {
         self.moving.clear();
         self.moved = false;
         self.slides.clear();
+        self.shown.clear();
         self.input_handlers.clear();
         self.tooltip_requests.clear();
         self.cursor_styles.clear();
@@ -951,7 +956,7 @@ pub struct Window {
     pub(crate) removed: bool,
     pub(crate) platform_window: Box<dyn PlatformWindow>,
     display_id: Option<DisplayId>,
-    sprite_atlas: Arc<dyn PlatformAtlas>,
+    pub(crate) sprite_atlas: Arc<dyn PlatformAtlas>,
     text_system: Arc<WindowTextSystem>,
     rem_size: Pixels,
     /// The stack of override values for the window's rem size.

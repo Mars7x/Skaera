@@ -18,6 +18,11 @@ was made: year, month, day.
 - A path can have several colours (`Path::fill`, `Path::push_quad` and
   `Shapes::paint_filled_path`). `Path::fills` replaces `Path::color`.
 - Shapes of one kind are sent to the graphics card together.
+- A page being left is painted from the last frame instead of being made again
+  (`shown` and `last_shown`).
+- A picture is put on the graphics card by the thread that decodes it
+  (`PlatformAtlas::prepare`), so the first frame it's in no longer waits for
+  the driver.
 
 ### Changed
 

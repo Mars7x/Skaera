@@ -853,6 +853,11 @@ pub trait PlatformAtlas: Send + Sync {
         key: &AtlasKey,
         build: &mut dyn FnMut() -> Result<Option<(Size<DevicePixels>, Cow<'a, [u8]>)>>,
     ) -> Result<Option<AtlasTile>>;
+    /// Puts `key` in ahead of the frame that shows it, from any thread, so
+    /// that the frame finds its tile there. Does nothing if it's in already.
+    fn prepare(&self, key: &AtlasKey, size: Size<DevicePixels>, bytes: &[u8]) {
+        let _ = self.get_or_insert_with(key, &mut || Ok(Some((size, Cow::Borrowed(bytes)))));
+    }
     /// Frees `key`'s tile.
     fn remove(&self, key: &AtlasKey);
 }
