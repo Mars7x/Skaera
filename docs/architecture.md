@@ -138,7 +138,7 @@ The core reaches the desktop through traits in `skaera::platform`:
 | `PlatformWindow` | One window: its size, its input, and `draw`, which takes a `Scene` |
 | `PlatformDisplay` | A monitor |
 | `PlatformTextSystem` | Fonts and shaping. The core has one, `CosmicTextSystem` |
-| `PlatformAtlas` | The texture holding glyphs, icons and pictures |
+| `PlatformAtlas` | The texture holding glyphs, icons and pictures, which decoders put theirs in from their own threads |
 
 `skaera::Application::new` picks the platform: Wayland where there's a
 compositor (the program that puts windows on screen), otherwise a headless one

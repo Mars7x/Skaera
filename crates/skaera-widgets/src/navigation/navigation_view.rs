@@ -34,8 +34,8 @@ use crate::{HeaderBar, TEXT_INPUT_CONTEXT};
 use skaera::prelude::*;
 use skaera::{
     AnyElement, App, Bounds, Div, ElementId, Float, FontWeight, Hsla, KeyContext, KeyDownEvent,
-    Keystroke, MouseButton, NavigationDirection, Pixels, ScrollHandle, SharedString, Stateful, Window,
-    canvas, div, point, px, relative,
+    Keystroke, MouseButton, NavigationDirection, Pixels, ScrollHandle, SharedString, Stateful,
+    Window, canvas, div, point, px, relative,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -57,7 +57,12 @@ const DIM_LIGHT: f32 = 0.16;
 /// shade lighter and darker by turns, and the page flickered.
 pub(crate) fn dimmed(layer: Div, covered: f32, style: &Style) -> Div {
     let dim = if style.light { DIM_LIGHT } else { DIM };
-    layer.child(div().absolute().inset_0().bg(skaera::black().opacity(dim * covered)))
+    layer.child(
+        div()
+            .absolute()
+            .inset_0()
+            .bg(skaera::black().opacity(dim * covered)),
+    )
 }
 
 /// How far the shadow a page casts on the one under it reaches.
@@ -447,10 +452,7 @@ impl Moves {
             self.moving = None;
             return None;
         }
-        Some(PageTransition {
-            side,
-            progress,
-        })
+        Some(PageTransition { side, progress })
     }
 }
 
@@ -492,16 +494,16 @@ pub(super) fn swiped(
                     .w(relative(left))
                     .overflow_hidden()
                     .child(snapped(dimmed(
-                        layer("page")
-                            .w(relative(1. / left))
-                            .left_0()
-                            .child(page),
+                        layer("page").w(relative(1. / left)).left_0().child(page),
                         covered,
                         style,
                     ))),
             )
             .child(snapped(
-                layer("over").w_full().left(relative(1. - covered)).child(over),
+                layer("over")
+                    .w_full()
+                    .left(relative(1. - covered))
+                    .child(over),
             ))
             .when(covered < 1., |stack| stack.child(page_edge(covered, style)));
     }
@@ -525,8 +527,12 @@ pub(super) fn swiped(
     });
     stack
         .children(under)
-        .child(snapped(layer("page").w_full().left(relative(offset)).child(page)))
-        .when(offset > 0., |stack| stack.child(page_edge(1. - offset, style)))
+        .child(snapped(
+            layer("page").w_full().left(relative(offset)).child(page),
+        ))
+        .when(offset > 0., |stack| {
+            stack.child(page_edge(1. - offset, style))
+        })
 }
 
 /// The page shown, and while one is coming in, the page it replaces,
@@ -555,6 +561,7 @@ pub(super) fn stack(
     };
     let stack = div().relative().size_full().overflow_hidden();
     let Some(PageTransition { side, progress: k }) = transition else {
+        let page = skaera::shown(shown_name(id), page);
         return stack.child(layer(0., "page").child(page));
     };
     // While it moves, the page shown is the one coming in.
@@ -583,12 +590,15 @@ pub(super) fn stack(
         // it keeps its own colour (clear, over a window's art).
         None if side > 0. => stack.child(snapped(layer(1. - k, "coming").child(page))),
         None if side < 0. => stack.child(snapped(
-            layer(0., "coming")
-                .opacity(1. - DIM * (1. - k))
-                .child(page),
+            layer(0., "coming").opacity(1. - DIM * (1. - k)).child(page),
         )),
         None => stack.child(layer(0., "coming").opacity(k).child(page)),
     }
+}
+
+/// What a view's page at rest is noted as, for when it leaves.
+fn shown_name(id: &str) -> SharedString {
+    format!("{id}-shown").into()
 }
 
 /// [`stack`], the pages moving by themselves since `start`: each is made and
@@ -631,12 +641,13 @@ fn carried_stack(
     let filled = |layer: Div| if clear { layer } else { layer.bg(backing) };
     let still = |_: f32, _: Pixels| Float::REST;
     let coming = filled(layer("coming")).child(page);
-    let leaving = leaving.map(|old| filled(layer("leaving")).child(old));
+    // As it was in the last frame, rather than made again.
+    let leaving = leaving.map(|old| {
+        let old = skaera::last_shown(shown_name(id), start, old);
+        filled(layer("leaving")).child(old)
+    });
     let dim = if style.light { DIM_LIGHT } else { DIM };
-    let dim = div()
-        .absolute()
-        .inset_0()
-        .bg(skaera::black().opacity(dim));
+    let dim = div().absolute().inset_0().bg(skaera::black().opacity(dim));
     // Its shadow whole, as it is half way.
     let edge = div()
         .absolute()
@@ -665,9 +676,7 @@ fn carried_stack(
         Some(old) => stack
             .child(carried(old, float(still)).inert(true))
             .child(carried(coming, float(|k, _| faded_to(k)))),
-        None if side > 0. => {
-            stack.child(carried(coming, float(|k, wide| moved_to(1. - k, wide))))
-        }
+        None if side > 0. => stack.child(carried(coming, float(|k, wide| moved_to(1. - k, wide)))),
         None if side < 0. => {
             stack.child(carried(coming, float(|k, _| faded_to(1. - DIM * (1. - k)))))
         }
@@ -953,7 +962,9 @@ impl RenderOnce for NavigationView {
         let there = swipe.as_ref().is_some_and(|swipe| swipe.follow(&tag));
         let own = moves.update(cx, |moves, _| moves.follow(&tag, depth, animate && !there));
         // The view's own moves go on by themselves.
-        let carried = own.and(moves.read(cx).moving).filter(|_| transition.is_none());
+        let carried = own
+            .and(moves.read(cx).moving)
+            .filter(|_| transition.is_none());
         let transition = transition.unwrap_or(own);
         if transition.is_some() && carried.is_none() {
             motion::next_frame(window);

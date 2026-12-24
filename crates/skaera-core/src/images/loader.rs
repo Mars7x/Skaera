@@ -14,12 +14,15 @@ use super::{
 };
 use crate::collections::{HashMap, HashSet};
 use crate::{
-    App, AssetSource, BackgroundExecutor, EntityId, Global, Image, ImageCacheError, RenderImage,
-    Resource, Task, Window, WindowId, hash,
+    App, AssetSource, AtlasKey, BackgroundExecutor, EntityId, Global, Image, ImageCacheError,
+    PlatformAtlas, RenderImage, RenderImageParams, Resource, Task, Window, WindowId, hash,
 };
 use parking_lot::Mutex;
 use smallvec::SmallVec;
-use std::{borrow::Cow, sync::Arc};
+use std::{
+    borrow::Cow,
+    sync::{Arc, Weak},
+};
 
 /// The default memory budget for decoded pictures: about 270 covers at
 /// 400 × 600 device pixels, or 18 full-screen 4K photos.
@@ -600,6 +603,24 @@ impl LoaderState {
         })
     }
 
+    /// The windows waiting for a job.
+    fn waiting(&self, job: &Job) -> SmallVec<[WindowId; 1]> {
+        let mut windows = SmallVec::new();
+        if let Some(Entry::Pending { requests, .. }) = self.entries.get(&job.key) {
+            for request in requests {
+                if !windows.contains(&request.requester.window) {
+                    windows.push(request.requester.window);
+                }
+            }
+        }
+        windows
+    }
+
+    /// Whether what a job made is kept, and not forgotten as it ran.
+    fn keeps(&self, job: &Job) -> bool {
+        matches!(self.entries.get(&job.key), Some(Entry::Done { .. }))
+    }
+
     /// Stores what a job produced; returns the views waiting for it.
     pub(crate) fn finish(&mut self, job: &Job, outcome: Outcome) -> SmallVec<[EntityId; 2]> {
         let key = job.key;
@@ -836,9 +857,56 @@ impl LoaderState {
     }
 }
 
+/// The atlases of the windows that asked for pictures.
+type Atlases = Arc<Mutex<HashMap<WindowId, Weak<dyn PlatformAtlas>>>>;
+
+/// A picture put in the atlases of the windows waiting for it by the decoder
+/// that made it, so that the frame it's first shown in only draws it. Making
+/// room on the GPU takes the driver milliseconds.
+struct Prepared {
+    key: AtlasKey,
+    atlases: SmallVec<[Arc<dyn PlatformAtlas>; 1]>,
+}
+
+impl Prepared {
+    /// An animation's frames go in as each is shown, and which of an HDR
+    /// picture's two is wanted is for the window to say.
+    fn new(outcome: &Outcome, windows: &[WindowId], atlases: &Atlases) -> Option<Self> {
+        let Outcome::Image(Ok((image, _))) = outcome else {
+            return None;
+        };
+        if image.frame_count() != 1 || image.hdr_peak().is_some() || image.surface.is_some() {
+            return None;
+        }
+        let bytes = image.as_bytes(0)?;
+        let atlases: SmallVec<[Arc<dyn PlatformAtlas>; 1]> = {
+            let atlases = atlases.lock();
+            let each = windows.iter().filter_map(|window| atlases.get(window));
+            each.filter_map(Weak::upgrade).collect()
+        };
+        let key = AtlasKey::from(RenderImageParams {
+            image_id: image.id,
+            frame_index: 0,
+            hdr: false,
+        });
+        for atlas in &atlases {
+            atlas.prepare(&key, image.size(0), bytes);
+        }
+        Some(Self { key, atlases })
+    }
+
+    /// Takes it out again: nobody has the picture to.
+    fn forget(self) {
+        for atlas in self.atlases {
+            atlas.remove(&self.key);
+        }
+    }
+}
+
 /// The app's image loader.
 pub(crate) struct ImageLoader {
     state: Arc<Mutex<LoaderState>>,
+    atlases: Atlases,
     assets: Arc<dyn AssetSource>,
     executor: BackgroundExecutor,
     woken: async_channel::Sender<SmallVec<[EntityId; 2]>>,
@@ -884,6 +952,10 @@ impl ImageLoader {
                     .map(|window| window.window_id())
                     .collect();
                 let mut evicted = Vec::new();
+                loader
+                    .atlases
+                    .lock()
+                    .retain(|window, _| open.contains(window));
                 {
                     let mut state = loader.state();
                     for window in state.windows() {
@@ -899,6 +971,7 @@ impl ImageLoader {
             let loader = ImageLoader {
                 _window_closed: window_closed,
                 state: Arc::new(Mutex::new(LoaderState::new(decoders))),
+                atlases: Atlases::default(),
                 assets: cx.asset_source().clone(),
                 executor: cx.background_executor().clone(),
                 woken,
@@ -918,6 +991,7 @@ impl ImageLoader {
     pub(crate) fn pump(&self) {
         while self.state.lock().claim_worker() {
             let state = self.state.clone();
+            let atlases = self.atlases.clone();
             let assets = self.assets.clone();
             let woken = self.woken.clone();
             self.executor
@@ -928,7 +1002,15 @@ impl ImageLoader {
                         let job = state.lock().next_job_or_release();
                         let Some(job) = job else { break };
                         let outcome = job.run(assets.as_ref());
-                        let views = state.lock().finish(&job, outcome);
+                        let windows = state.lock().waiting(&job);
+                        let prepared = Prepared::new(&outcome, &windows, &atlases);
+                        let (views, kept) = {
+                            let mut state = state.lock();
+                            (state.finish(&job, outcome), state.keeps(&job))
+                        };
+                        if let Some(prepared) = prepared.filter(|_| !kept) {
+                            prepared.forget();
+                        }
                         if !views.is_empty() {
                             woken.try_send(views).ok();
                         }
@@ -950,6 +1032,11 @@ impl ImageLoader {
         let loader = Self::global(cx);
         let found = loader.state().request(source, bucket, requester);
         if found.is_none() {
+            loader
+                .atlases
+                .lock()
+                .entry(requester.window)
+                .or_insert_with(|| Arc::downgrade(&window.sprite_atlas));
             loader.pump();
         }
         found
@@ -1510,5 +1597,55 @@ mod tests {
             assert_eq!(stats.queued, 0);
             std::fs::remove_dir_all(path.parent().unwrap()).ok();
         }
+    }
+
+    /// What a decoder made is in the atlas of the window that asked, before
+    /// any frame of it, and out again when nobody has the picture to drop it.
+    #[test]
+    fn a_picture_is_in_its_windows_atlas_once_decoded() {
+        #[derive(Default)]
+        struct Holds(Mutex<HashSet<AtlasKey>>);
+        impl PlatformAtlas for Holds {
+            fn get_or_insert_with<'a>(
+                &self,
+                key: &AtlasKey,
+                build: &mut dyn FnMut() -> anyhow::Result<
+                    Option<(crate::Size<crate::DevicePixels>, Cow<'a, [u8]>)>,
+                >,
+            ) -> anyhow::Result<Option<crate::AtlasTile>> {
+                build()?;
+                self.0.lock().insert(key.clone());
+                Ok(None)
+            }
+            fn remove(&self, key: &AtlasKey) {
+                self.0.lock().remove(key);
+            }
+        }
+
+        let made = |frames: usize| {
+            let frame = || Frame::new(RgbaImage::new(2, 2));
+            let image = RenderImage::new((0..frames).map(|_| frame()).collect::<Vec<_>>());
+            let info = ImageInfo {
+                width: 2,
+                height: 2,
+                vector: false,
+            };
+            Outcome::Image(Ok((Arc::new(image), info)))
+        };
+        let (asked, other) = (Arc::new(Holds::default()), Arc::new(Holds::default()));
+        let atlases = Atlases::default();
+        for (at, atlas) in [(1, &asked), (2, &other)] {
+            let atlas: Arc<dyn PlatformAtlas> = atlas.clone();
+            atlases.lock().insert(window(at), Arc::downgrade(&atlas));
+        }
+
+        let prepared = Prepared::new(&made(1), &[window(1)], &atlases).unwrap();
+        assert_eq!(asked.0.lock().len(), 1);
+        assert!(other.0.lock().is_empty());
+        prepared.forget();
+        assert!(asked.0.lock().is_empty());
+
+        // An animation's frames go in as they're shown.
+        assert!(Prepared::new(&made(2), &[window(1)], &atlases).is_none());
     }
 }
