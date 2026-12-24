@@ -1,39 +1,31 @@
-//! A picture lifting under the pointer, as Cubby's library covers do
-//! (`GridView` items carry no buttons or marks: a cover answers the pointer
-//! only by rising a little, and sinking in under a press). It moves in paint only, so the layout holds;
-//! with animations off it lifts at once.
-//!
-//! From Cubby's `motion::lift`.
+//! A picture that sinks in under a press, as Cubby's covers and a
+//! [`super::PictureCard`] do. It stays still under the pointer. It moves in
+//! paint only, so the layout holds; with animations off it sinks at once.
 
-use crate::motion::{self, Fade, RISE_IN, RISE_OUT, SINK, Track, animate, next_frame};
+use crate::motion::{self, RISE_IN, RISE_OUT, SINK, Track, animate, next_frame};
 use crate::press::shows_since;
 use skaera::{
     AnyElement, App, Bounds, Element, ElementId, GlobalElementId, IntoElement, LayoutId, Pixels,
-    Window, px,
+    Window,
 };
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Instant;
 
-/// How far, in points, a cover lifts under the pointer ([`lift`]).
-pub const LIFT: f32 = 3.;
-
-/// `child` lifting [`LIFT`] points under the pointer, easing up over
-/// [`RISE_IN`] and back over [`RISE_OUT`]: a cover in the grid. In paint
-/// only, so the layout holds.
-pub fn lift(id: impl Into<ElementId>, child: impl IntoElement) -> Lift {
-    Lift {
+/// `child`, sinking in while it's pressed.
+pub fn press_in(id: impl Into<ElementId>, child: impl IntoElement) -> PressIn {
+    PressIn {
         id: id.into(),
         child: child.into_any_element(),
     }
 }
 
-pub struct Lift {
+pub struct PressIn {
     id: ElementId,
     child: AnyElement,
 }
 
-impl IntoElement for Lift {
+impl IntoElement for PressIn {
     type Element = Self;
 
     fn into_element(self) -> Self {
@@ -41,7 +33,7 @@ impl IntoElement for Lift {
     }
 }
 
-impl Element for Lift {
+impl Element for PressIn {
     type RequestLayoutState = ();
     /// Its hitbox, and how far pressed in it is (0 to 1, eased).
     type PrepaintState = (skaera::Hitbox, f32);
@@ -69,30 +61,20 @@ impl Element for Lift {
     ) -> (skaera::Hitbox, f32) {
         let hitbox = window.insert_hitbox(bounds, skaera::HitboxBehavior::Normal);
         let animate = animate(cx);
-        let id = id.expect("a lift has an id");
-        // Hover is known as it's painted (a hitbox is hit-tested once it's
-        // drawn), so this frame lifts by what the last one found.
-        let ((t, moving), (sunk, sinking)) = window.with_element_state(id, |state: Option<LiftState>, _| {
-            let mut state = state.unwrap_or_else(|| LiftState::new(false));
+        let id = id.expect("it has an id");
+        let (sunk, moving) = window.with_element_state(id, |state: Option<Pressed>, _| {
+            let mut state = state.unwrap_or_default();
             let (held, down) = state.press.get();
             let pressed = held || animate && down.is_some_and(shows_since);
             state.sunk.set(pressed, animate);
-            let mut sunk = state.sunk.sample();
+            let (sunk, moving) = state.sunk.sample();
             // Another frame lets go of a quick press.
-            sunk.1 |= pressed && !held;
-            state.fade.seconds = if state.hovered { RISE_IN } else { RISE_OUT };
-            state
-                .fade
-                .head_for(if state.hovered { 1. } else { 0. }, animate);
-            ((state.fade.sample(), sunk), state)
+            ((sunk, moving || pressed && !held), state)
         });
-        if moving || sinking {
+        if moving {
             next_frame(window);
         }
-        // By whole pixels, as everything that moves (`pixels::whole`).
-        let offset = skaera::point(px(0.), crate::pixels::whole(px(-LIFT * t), window));
-        let child = &mut self.child;
-        window.with_element_offset(offset, |window| child.prepaint(window, cx));
+        self.child.prepaint(window, cx);
         (hitbox, motion::ease_out(sunk))
     }
 
@@ -105,29 +87,10 @@ impl Element for Lift {
         window: &mut Window,
         cx: &mut App,
     ) {
-        // Whether the pointer is over it now: kept for the next frame, which
-        // is asked for when that changed, and whenever the pointer moves in
-        // or out.
-        let pointer = hitbox.is_hovered(window);
-        // The keyboard's focus on its cover lifts it as the pointer does.
-        let hovered = pointer || crate::focus::keyboard_on(bounds, window);
-        let id = id.expect("a lift has an id");
-        let (changed, press) = window.with_element_state(id, |state: Option<LiftState>, _| {
-            let mut state = state.unwrap_or_else(|| LiftState::new(hovered));
-            let changed = state.hovered != hovered;
-            state.hovered = hovered;
-            ((changed, state.press.clone()), state)
-        });
-        // A refresh asked for while drawing is dropped: the next frame is
-        // asked for instead.
-        if changed {
-            next_frame(window);
-        }
-        let watched = hitbox.clone();
-        window.on_mouse_event(move |_: &skaera::MouseMoveEvent, phase, window, _| {
-            if phase.bubble() && watched.is_hovered(window) != pointer {
-                window.refresh();
-            }
+        let id = id.expect("it has an id");
+        let press = window.with_element_state(id, |state: Option<Pressed>, _| {
+            let state = state.unwrap_or_default();
+            (state.press.clone(), state)
         });
         let (held, down) = (hitbox.clone(), press.clone());
         window.on_mouse_event(move |event: &skaera::MouseDownEvent, phase, window, _| {
@@ -160,21 +123,15 @@ impl Element for Lift {
     }
 }
 
-/// A [`Lift`]'s easing, whether the pointer was over it last frame, and how
-/// it's pressed.
-struct LiftState {
-    fade: Fade,
-    hovered: bool,
+struct Pressed {
     /// Whether it's held down, and when it last went down.
     press: Rc<Cell<(bool, Option<Instant>)>>,
     sunk: Track,
 }
 
-impl LiftState {
-    fn new(hovered: bool) -> LiftState {
-        LiftState {
-            fade: Fade::new(RISE_IN, 0.),
-            hovered,
+impl Default for Pressed {
+    fn default() -> Self {
+        Pressed {
             press: Rc::default(),
             sunk: Track::new(RISE_IN, RISE_OUT, 0.),
         }
@@ -185,19 +142,22 @@ impl LiftState {
 mod tests {
     use super::*;
     use skaera::prelude::*;
-    use skaera::{Context, MouseButton, Render, TestAppContext, div, point};
+    use skaera::{Context, MouseButton, Render, TestAppContext, div, point, px};
     use std::time::Duration;
 
     struct Cover;
     impl Render for Cover {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().size_full().child(lift("cover", div().size(px(200.))))
+            div().size_full().child(press_in(
+                "cover",
+                div().debug_selector(|| "picture".into()).size(px(200.)),
+            ))
         }
     }
 
-    /// Even a quick press sinks it and lets it back, and then it's still.
+    /// The pointer over it moves nothing. Even a quick press sinks it and lets it back, and then it's still.
     #[skaera::test]
-    fn a_quick_press_sinks_it_and_lets_it_back(cx: &mut TestAppContext) {
+    fn it_only_moves_for_a_press(cx: &mut TestAppContext) {
         cx.update(|cx| cx.set_animations_enabled(true));
         crate::motion::freeze_clock(Some(motion::now()));
         let (_, window) = cx.add_window_view(|_, _| Cover);
@@ -214,8 +174,12 @@ mod tests {
             window.run_until_parked();
             motion::frames_requested() - before
         };
+        let rests = window.debug_bounds("picture").unwrap();
+        let before = motion::frames_requested();
         window.simulate_mouse_move(at, None, Default::default());
-        assert_eq!(settle(window), 0, "lifted, still");
+        assert_eq!(motion::frames_requested(), before, "nothing moves");
+        settle(window);
+        assert_eq!(window.debug_bounds("picture").unwrap(), rests, "nor rises");
         let before = motion::frames_requested();
         window.simulate_mouse_down(at, MouseButton::Left, Default::default());
         window.simulate_mouse_up(at, MouseButton::Left, Default::default());

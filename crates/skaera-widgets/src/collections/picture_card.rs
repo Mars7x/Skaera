@@ -1,11 +1,11 @@
 //! A picture on a card, with a name and a line under it: a game, a world, an
-//! album. Pressing the card opens what it's of, and it lifts under the
-//! pointer ([`lift`]). It can hold one button of its own, for the thing most
-//! often done without opening it (Play).
+//! album. Pressing the card opens what it's of, and it sinks in
+//! under the press ([`press_in`]). It can hold one button of its own, for the
+//! thing most often done without opening it (Play).
 //!
 //! From Cubby's library and Frogspawn's first page.
 
-use super::lift;
+use super::press_in;
 use crate::focus::Ring;
 use crate::style::{Style, radius, space, text};
 use skaera::prelude::*;
@@ -88,8 +88,8 @@ impl PictureCard {
         self
     }
 
-    /// A button at the end of the words. Under the pointer it lights itself,
-    /// and the card stays down.
+    /// A button at the end of the words. Under the pointer it lights, and
+    /// the card doesn't.
     pub fn end(mut self, end: impl IntoElement) -> Self {
         self.end = Some(end.into_any_element());
         self
@@ -224,7 +224,7 @@ impl PictureCard {
         div()
             .id(part("card"))
             .w_full()
-            .child(lift(part("lift"), card))
+            .child(press_in(part("press-in"), card))
     }
 }
 

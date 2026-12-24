@@ -160,8 +160,10 @@ UI framework Skaera began as a copy of.
 - `ActionRow::stacked` and `ColourRow::stacked` put a row's control under its
   title, for narrow windows.
 - `ActionRow::ticked` marks the row chosen among several.
-- `PictureCard` is a picture on a card with a name, a line and a button. It rises
-  under the pointer.
+- `PictureCard` is a picture on a card with a name, a line and a button. It sinks
+  in under a press.
+- `collections::press_in` has a picture sink in under a press. It stays still under
+  the pointer.
 - `ItemStatus` gives a selected or focused item's full name in a pill at the
   foot of a page, growing out of its corner.
 - Selected text is easier to read.

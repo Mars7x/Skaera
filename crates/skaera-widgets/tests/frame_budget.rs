@@ -20,7 +20,7 @@ use skaera::{
 };
 use skaera_widgets::{
     ActionRow, Button, GridLayout, GridView, Item, LazyRows, ListView, PreferencesGroup, ScrollBar,
-    ScrolledWindow, SelectionMode, Style, SwitchRow, Windowing, collections::lift, motion,
+    ScrolledWindow, SelectionMode, Style, SwitchRow, Windowing, collections::press_in, motion,
     progress::sweep_fill, style::DEFAULT_ACCENT,
 };
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -176,8 +176,8 @@ impl Render for Library {
                         .flex()
                         .flex_col()
                         .gap(px(10.))
-                        .child(lift(
-                            ("lift", index),
+                        .child(press_in(
+                            ("press-in", index),
                             div()
                                 .w(px(150.))
                                 .h(px(200.))

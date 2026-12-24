@@ -911,8 +911,8 @@ for screen readers.
 - `on_select` gives a `SelectionChange`. Apply it to a `Selection`, or to a set
   of the app's own.
 - A double click opens an item. `single_click_activate` makes it a single one.
-- `fill(None)` is for items with a look of their own, such as a cover that rises
-  under the pointer (`collections::lift`).
+- `fill(None)` is for items with a look of their own, such as a cover that
+  sinks in under a press (`collections::press_in`).
 - `item_presses(false)` leaves clicks to the app's items, and `keys(false)`
   leaves the keys to the app.
 - To put a view in a page that scrolls as a whole, pass `Windowing::in_page` in
@@ -967,7 +967,7 @@ PictureCard::new("open-pond", "Pond")
   words, for a narrow window. The card rounds its corners.
 - `end` holds one button, for what is most often done without opening it.
 - `fill` is a colour of its own, such as one from its picture.
-- It rises under the pointer and presses in. In a `GridView`, use the grid's `fill(None)`.
+- It sinks in under a press, and stays still under the pointer. In a `GridView`, use the grid's `fill(None)`.
 - It is as wide as what it is in. Its picture has `PictureCard::PADDING` round it.
 
 **Screen readers** hear a button with its name and `description`. The button on it is

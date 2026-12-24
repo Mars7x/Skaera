@@ -43,8 +43,8 @@ pub const FOCUS_IN: f32 = 0.15;
 pub const HOVER_IN: f32 = 0.04;
 /// How long such hover takes to fade back.
 pub const HOVER_OUT: f32 = 0.12;
-/// How long what moves under the pointer takes, rather than only lighting: a
-/// cover rising, a name coming in.
+/// How long what moves rather than only lighting takes: a picture sinking in
+/// under a press, a name coming in under the pointer.
 pub const RISE_IN: f32 = 0.1;
 /// And going back.
 pub const RISE_OUT: f32 = QUICK;

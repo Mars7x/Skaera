@@ -15,7 +15,7 @@
 
 use skaera::widgets::{
     GridLayout, GridView, Item, LazyRows, ListView, ScrollBar, ScrolledWindow, SelectionMode,
-    Style, Windowing, collections::lift,
+    Style, Windowing, collections::press_in,
 };
 use skaera::{
     App, Application, Bounds, Context, FocusHandle, ScrollHandle, SharedString,
@@ -113,8 +113,8 @@ impl Bench {
                         .flex()
                         .flex_col()
                         .gap(px(10.))
-                        .child(lift(
-                            ("lift", index),
+                        .child(press_in(
+                            ("press-in", index),
                             div().w(px(150.)).h(px(200.)).rounded(px(14.)).bg(hsla(
                                 (index as f32 * 0.071) % 1.,
                                 0.5,
