@@ -71,8 +71,9 @@ git log upstream/gpui-0.2.2..main
 - `.text_shadow()` draws a soft shadow that follows the letters.
 - `scroll_shadow` draws a shadow at a scrolled edge.
 - `Window::with_element_zoom` scales part of a window.
-- `Window::paint_dma_buf` draws another program's GPU frames,
-  `paint_opaque_dma_buf` those with no alpha, and `SharedImage` and `MappedImagePool` draw the app's own.
+- `Window::paint_dma_buf` draws another program's GPU frames, and
+  `paint_opaque_dma_buf` those with no alpha. `SharedImage` and `MappedImagePool` draw
+  the app's own.
 - HDR pictures are shown in HDR ([HDR](hdr.md)).
 
 ## Text
@@ -105,8 +106,9 @@ git log upstream/gpui-0.2.2..main
 
 ## Input and focus
 
-- Mouse wheels glide and touchpads fling. Content bounces at its ends, except for a
-  wheel, and stays out of a sheet's way (`Window::keep_start_still`).
+- Mouse wheels glide and touchpads fling. What has more to scroll to bounces at its
+  ends, except for a wheel, and stays out of a sheet's way
+  (`Window::keep_start_still`).
 - When content shrinks under the scroll position, it settles at the new end
   instead of jumping.
 - Tab moves between sections of a window, and the arrow keys move the focus by

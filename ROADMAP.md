@@ -5,7 +5,7 @@ promise.
 
 ## Widgets
 
-- Tabs: a tab bar, the pages under it and an overview of them.
+- An overview of the tabs in a `TabBar`, as pictures of their pages.
 - A window title widget with a subtitle.
 - A dropdown that opens its own menu. `ComboRow` leaves the menu to the app.
 - Indicator dots for `Pager`.
@@ -21,7 +21,6 @@ promise.
   finger's drag only scrolls.
 - Pinching, rotating and pen input.
 - Dropping text and links from other apps. Only files can be dropped.
-- Locking the pointer to a window.
 - Changing a window's smallest and largest size after it opens.
 - Pasting without making the window wait for the other app.
 
@@ -35,7 +34,7 @@ promise.
 - Explicit sync, which NVIDIA's driver needs.
 - Choosing the GPU the compositor uses, on laptops with two.
 - Frame timing from the compositor.
-- Keeping the screen awake, and taking the desktop's shortcuts.
+- Taking the desktop's own shortcuts, such as for a game or a remote desktop.
 - Window icons, restoring windows after a restart, and the desktop's bell.
 - Redrawing only what changed. Today each frame is drawn whole, though only
   the changed parts are sent.

@@ -1,7 +1,7 @@
 # Design guidelines
 
 How to design an app built on Skaera, so that it fits beside Jellyfiche, Cubby, Henday
-and Luma. The [widgets page](widgets.md) describes each widget named here.
+and Frogspawn. The [widgets page](widgets.md) describes each widget named here.
 
 - [Principles](#principles)
 - [The window](#the-window)
@@ -100,6 +100,22 @@ All sizes are in points, which the desktop's scale turns into pixels.
 - Keep text and rows in a centred column. A wide window gets wider margins, not
   stretched rows. A grid may use the full width.
 
+### Tabs
+
+Tabs are for places kept open side by side, such as folders (`TabBar`). For the few
+views a page has, use a view switcher.
+
+- They are a strip under the header, shown only with more than one tab. Leave them out
+  at a phone's width.
+- They share the strip's width. When they no longer fit, the strip scrolls, and a
+  button at its end lists them all.
+- A tab opened from a link or folder with the middle button opens behind. A new tab
+  asked for from the keyboard or a menu opens in front.
+- Dragging a tab moves it along the strip, or to another strip.
+- Closing a tab shows the one beside it.
+- Ctrl+T opens a tab, Ctrl+W closes it, and Ctrl+Tab and Ctrl+Shift+Tab go to the next
+  and the one before.
+
 ### Narrow windows
 
 Design for a window 360 points wide. The layout changes at these widths:
@@ -180,7 +196,8 @@ For a choice, use:
 - `CheckButton::flat` for things known by a colour, such as calendars. The check
   shows the colour, so don't add a dot beside it.
 
-A choice fills in place. Nothing slides from one option to the next.
+A tick or a radio button fills in place. In a toggle group the fill slides to the new
+choice ([Presses and highlights](#presses-and-highlights)).
 
 ## Text fields and forms
 
@@ -216,8 +233,9 @@ A form for adding something quickly starts small and grows:
   filled grey, in place.
 - Mark what is in use, such as the current wallpaper, with `Item::current`, and
   say it in words too.
-- Always use the shared scroll bar. It takes no room, widens a little under the
-  pointer, and squashes against its end as the page bounces.
+- Always use the shared scroll bar. It has no track and takes no room: a line 3 points
+  wide that slides in from the edge as the page moves, and out when it rests. Under the
+  pointer it widens to 5. It squashes against its end as the page bounces.
 - Don't write scrolling or swiping code in an app.
 
 ## Menus and popovers
@@ -234,8 +252,8 @@ A form for adding something quickly starts small and grows:
   happens, such as "Steam deletes its files".
 - Shortcuts in a menu match those in the Keyboard shortcuts dialog.
 - A click or scroll outside closes the menu and does nothing else.
-- A menu too tall for the screen scrolls, its rows running to its edges. They fade at an
-  edge with more past it, and the shared scroll bar shows.
+- A menu too tall for the screen scrolls, its rows running to its edges. They fade at
+  an edge with more past it, and the shared scroll bar shows.
 - A card about something in the page opens beside it, so that it stays in sight.
   A card to read and the form that edits it open in the same place.
 
@@ -353,7 +371,7 @@ are its main colours:
 | Menus, popovers and dialogs | `surface` | #131313 | #f6f6f6 |
 | Inset cards and groups | `inset` | #0f0f0f | #f0f0f0 |
 | Buttons at rest, badges | `fill` | #1a1a1a | #e6e6e6 |
-| A chosen item | `selected` | #222222 | #e2e2e2 |
+| A chosen item | `selected` | #1f1f1f | #d8d8d8 |
 | Text | `text` | #f0f0f0 | #1f1f1f |
 | Secondary text, icons at rest | `muted` | #9a9a9a | #6b6b6b |
 | Errors | `error` | #f28b82 | #c62828 |
@@ -391,16 +409,16 @@ same way.
 
 | Accent | From the desktop | Dark | Light |
 | --- | --- | --- | --- |
-| Blue, the default | #3584e4 | #4989da | #4282d2 |
-| Teal | #2190a4 | #4193a4 | #388c9c |
-| Green | #3a944a | #4f9759 | #489052 |
-| Yellow | #c88800 | #c18b34 | #ab7617 |
-| Orange | #ed5b00 | #e16731 | #d45c23 |
-| Red | #e62d42 | #e9545a | #d9454d |
-| Pink | #d56199 | #cc6a98 | #c1608e |
-| Purple | #9141ac | #b16ec9 | #8c4aa3 |
-| Slate | #6f8396 | #798a9a | #728393 |
-| Brown | #b39169 | #af9271 | #977b5a |
+| Blue, the default | #3584e4 | #4687d7 | #3b7bcb |
+| Teal | #2190a4 | #3e91a1 | #308495 |
+| Green | #3a944a | #4b9456 | #40894b |
+| Yellow | #c88800 | #c18b34 | #a46f07 |
+| Orange | #ed5b00 | #e16731 | #cd551a |
+| Red | #e62d42 | #e65157 | #d9454d |
+| Pink | #d56199 | #cc6a98 | #ba5a88 |
+| Purple | #9141ac | #af6cc7 | #8c4aa3 |
+| Slate | #6f8396 | #768798 | #6b7c8c |
+| Brown | #b39169 | #af9271 | #917555 |
 
 Text on the accent is white or black, whichever reads better.
 
@@ -650,7 +668,7 @@ Controls:
 
 - [ ] A page or dialog has one accent button, and a view at most one capsule.
 - [ ] Every icon-only button has a label, a tooltip and its keys.
-- [ ] Choices fill in place.
+- [ ] Ticks fill in place, and a toggle group's fill slides.
 - [ ] A quick form shows only what is needed, and nothing typed is lost by
       closing it.
 - [ ] In a calendar, today is red and the chosen day is filled.

@@ -5,6 +5,9 @@ was made: year, month, day.
 
 ## 2026.12.24
 
+The first release. With 0.1.0 below, this is everything changed since GPUI 0.2.2, the
+UI framework Skaera began as a copy of.
+
 ### Calendars
 
 - Calendar widgets: `Calendar` picks a date, `MonthView` shows a month's events
@@ -276,9 +279,9 @@ was made: year, month, day.
 
 ## 0.1.0 (2026-12-16)
 
-The first release: a UI toolkit for Linux with Wayland, and the widgets Cubby
-and Jellyfiche share. It began as a fork of GPUI 0.2.2, and the changes below are
-from that version.
+An early version, used by Cubby and Jellyfiche before the first release: a UI toolkit
+for Linux with Wayland, and the widgets they share. The changes below are from GPUI
+0.2.2.
 
 ### New name and layout
 
