@@ -1466,6 +1466,35 @@ mod tests {
             std::fs::remove_dir_all(path.parent().unwrap()).ok();
         }
 
+        /// A square box covered by a picture twice as wide as it's high.
+        struct Covered(PathBuf);
+
+        impl Render for Covered {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let picture = img(self.0.clone()).object_fit(ObjectFit::Cover);
+                div()
+                    .size_full()
+                    .child(picture.size(px(100.)).rounded(px(10.)))
+            }
+        }
+
+        #[skaera::test]
+        fn one_that_covers_its_box_is_cropped_to_it(cx: &mut TestAppContext) {
+            let path = big_png("covers");
+            let (_, cx) = cx.add_window_view(|_, _| Covered(path.clone()));
+            cx.run_until_parked();
+            cx.update(|window, _| {
+                let scale = window.scale_factor();
+                let sprite = &window.rendered_scene().polychrome_sprites()[0];
+                assert_eq!(sprite.bounds.size.width.0, 200. * scale);
+                let mask = &sprite.content_mask;
+                assert_eq!(mask.bounds.size.width.0, 100. * scale);
+                assert_eq!(mask.corner_radii.top_left.0, 10. * scale);
+                assert_eq!(sprite.corner_radii.top_left.0, 0.);
+            });
+            std::fs::remove_dir_all(path.parent().unwrap()).ok();
+        }
+
         #[skaera::test]
         fn pictures_without_a_size_lay_out_at_their_own(cx: &mut TestAppContext) {
             let path = big_png("own");
