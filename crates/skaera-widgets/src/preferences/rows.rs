@@ -55,23 +55,50 @@ pub(crate) fn frame() -> Div {
 /// in the row, which must be `relative`. For an app's own row in a
 /// [`super::PreferencesGroup`].
 pub fn row_fill(id: impl Into<String>, style: &Style) -> Div {
-    div()
-        .absolute()
-        .top_0()
-        .bottom_0()
-        .left(px(-CARD_PADDING))
-        .right(px(-CARD_PADDING))
+    // On a card, not the page.
+    let style = &style.on(style.sidebar);
+    lit_place()
         .child(press_fill(
             id,
             Fill {
-                rest: style.fill.opacity(0.),
-                hover: style.fill,
-                pressed: style.pressed(),
-                radius: 0.,
+                rest: style.hover.opacity(0.),
+                hover: style.hover,
+                pressed: style.pressed,
+                radius: LIT_RADIUS,
                 spring: false,
             },
         ))
+        .child(ring_fills())
 }
+
+/// In what lights a row edge to edge: the focus ring goes round that, not
+/// round the row's words.
+pub(crate) fn ring_fills() -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        |bounds, _, window, _| window.focused_tab_stop_fills(bounds, px(LIT_RADIUS)),
+    )
+    .absolute()
+    .inset_0()
+}
+
+/// Where a row on a card lights: [`LIT_INSET`] clear of the card's edges and
+/// of the lines between rows.
+pub(crate) fn lit_place() -> Div {
+    div()
+        .absolute()
+        .top(px(LIT_GAP))
+        .bottom(px(LIT_GAP))
+        .left(px(LIT_INSET - CARD_PADDING))
+        .right(px(LIT_INSET - CARD_PADDING))
+}
+
+/// How far what lights stays from the card's sides, and from the row's top
+/// and foot.
+pub(crate) const LIT_INSET: f32 = 6.;
+const LIT_GAP: f32 = 4.;
+/// Its corners.
+pub(crate) const LIT_RADIUS: f32 = INSET_ROW_RADIUS;
 
 /// A row's title, in medium weight, over its subtitle in `colour`. It takes
 /// the room what the row holds at its end leaves, its text wrapping in it.
@@ -262,36 +289,27 @@ impl ActionRow {
         if activatable {
             ends.push(icon("go-next", 16.).text_color(style.muted).into_any_element());
         }
-        // Clickable, the whole row lights under the pointer, edge to edge
-        // across the card: square, the card's rounded corners clipping the
-        // first and last. The fill goes first, under the text. An inset row
-        // lights as a rounded pill, its own size.
+        // Clickable, the whole row lights under the pointer, rounded and a
+        // little clear of the card's edges; an inset row is its own size.
+        // The fill goes first, under the text.
         let lit = activatable.then(|| {
-            let (reach, radius) = if inset {
-                (0., INSET_ROW_RADIUS)
-            } else {
-                (CARD_PADDING, 0.)
-            };
-            div()
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .left(px(-reach))
-                .right(px(-reach))
+            let style = &style.on(style.sidebar);
+            if inset { div().absolute().inset_0() } else { lit_place() }
                 .child(press_fill(
                     format!("{id}-hover"),
                     Fill {
                         rest: if selected {
                             style.selected
                         } else {
-                            style.fill.opacity(0.)
+                            style.hover.opacity(0.)
                         },
-                        hover: if selected { style.selected } else { style.fill },
-                        pressed: style.pressed(),
-                        radius,
+                        hover: if selected { style.pressed } else { style.hover },
+                        pressed: style.pressed,
+                        radius: LIT_RADIUS,
                         spring: false,
                     },
                 ))
+                .when(!inset, |lit| lit.child(ring_fills()))
         });
         let row = frame()
             .when(inset, |row| {

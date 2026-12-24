@@ -39,9 +39,7 @@ impl Example {
 impl Render for Example {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = cx.global::<Style>().clone();
-        if self.shown.sync(self.dialog.then_some(()).as_ref(), motion::animate(cx)) {
-            motion::next_frame(window);
-        }
+        self.shown.sync(self.dialog.then_some(()).as_ref(), motion::animate(cx));
         let width = f32::from(window.viewport_size().width);
         let view = cx.entity().downgrade();
         let switch = |id: &'static str, title: &'static str, detail: &'static str, on: bool| {

@@ -99,10 +99,14 @@ git log upstream/gpui-0.2.2..main
 - Windows share one set of shaders and one texture cache.
 - Animations ask for frames only while they can be seen.
 - `kept` paints something that only moves from a recording.
+- `Window::paint_floating` moves a picture of what opens over a page, and
+  `Window::paint_moving` paints shapes that change by themselves. Neither draws the
+  rest of the window again, and both work inside a recording.
 
 ## Input and focus
 
-- Mouse wheels glide and touchpads fling.
+- Mouse wheels glide and touchpads fling. Content bounces at its ends, except for a
+  wheel, and stays out of a sheet's way (`Window::keep_start_still`).
 - When content shrinks under the scroll position, it settles at the new end
   instead of jumping.
 - Tab moves between sections of a window, and the arrow keys move the focus by

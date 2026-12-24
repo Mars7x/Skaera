@@ -20,7 +20,7 @@ use skaera::{
     BorderStyle, Bounds, Hsla, IntoElement, MouseButton, MouseDownEvent, MouseExitEvent,
     AnyElement, App, Element, ElementId, GlobalElementId, Hitbox, KeyDownEvent, LayoutId,
     MouseMoveEvent, MouseUpEvent, Pixels, Styled, TextStyleRefinement, UnderlineStyle, Window,
-    canvas, point, px, quad, size, transparent_black,
+    canvas, dithered_fill, point, px, quad, size, transparent_black,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -80,6 +80,25 @@ pub(crate) fn shows_since(down: Instant) -> bool {
 struct FillFade {
     colour: ColourFade,
     rest: Hsla,
+    /// When it was last drawn.
+    at: Instant,
+}
+
+/// How closely a fill keeps to what moves it, per second (exponential): a
+/// thirtieth of a second behind. Fingers are heard from unevenly, and a fill
+/// that took each word of theirs as it came went in jerks.
+const FOLLOW: f32 = 30.;
+
+impl FillFade {
+    /// On towards `target`, for a frame drawn `now`.
+    fn follow(&mut self, target: Hsla, now: Instant) -> bool {
+        let since = now.saturating_duration_since(self.at).as_secs_f32().min(0.034);
+        let from = self.colour.sample().0;
+        let next = motion::mix(from, target, 1. - (-FOLLOW * since).exp());
+        let there = (next.a - target.a).abs() < 0.0005;
+        self.colour = ColourFade::new(if there { target } else { next });
+        !there
+    }
 }
 
 /// A button's state between frames.
@@ -136,9 +155,10 @@ pub(crate) struct Drawn {
     /// Told how far a press has shrunk it, for what's drawn elsewhere to
     /// shrink with it.
     pub scale: Option<Rc<Cell<f32>>>,
-    /// Shown as it is, with no fade: something else moves its colours, such
-    /// as a swipe. It fades on from there once that's over.
-    pub at_once: bool,
+    /// Something else moves its colours, such as a swipe, over this page: it
+    /// keeps close behind ([`FOLLOW`]) rather than fading to each one in its
+    /// own time. It fades on from there once that's over.
+    pub follows: Option<Hsla>,
 }
 
 /// One press: when it went down, and when (and from where) it let go.
@@ -270,7 +290,7 @@ pub(crate) fn drawn_press_fill(
         within,
         across,
         scale: told,
-        at_once,
+        follows,
     } = drawn;
     let id: String = id.into();
     canvas(
@@ -347,100 +367,118 @@ pub(crate) fn drawn_press_fill(
                 }
             });
 
-            let now = motion::now();
-            let held = state.get().is_some_and(|press| match animate {
-                true => press.holds(now),
-                false => press.release.is_none(),
-            });
-            // With the desktop's animations off, nothing springs or fades.
-            let (scale, springing) = if fill.spring && animate {
-                match state
-                    .get()
-                    .and_then(|press| press.sample(now))
-                {
-                    Some(sample) => sample,
-                    None => {
-                        state.set(None);
-                        (1., false)
+            let device = window.scale_factor();
+            let lights = Rc::new(Cell::new(false));
+            let (lit_now, tells) = (lights.clone(), told.is_some());
+            let moving = motion::paint_moving(window, move |shapes| {
+                let now = motion::now();
+                let held = state.get().is_some_and(|press| match animate {
+                    true => press.holds(now),
+                    false => press.release.is_none(),
+                });
+                // With the desktop's animations off, nothing springs or fades.
+                let (scale, springing) = if fill.spring && animate {
+                    match state
+                        .get()
+                        .and_then(|press| press.sample(now))
+                    {
+                        Some(sample) => sample,
+                        None => {
+                            state.set(None);
+                            (1., false)
+                        }
                     }
+                } else {
+                    // No spring: the press is over once it no longer holds.
+                    if !held {
+                        state.set(None);
+                    }
+                    let letting_go = state.get().is_some_and(|press| press.release.is_some());
+                    (1., letting_go)
+                };
+                if let Some(told) = &told {
+                    told.set(scale);
                 }
-            } else {
-                // No spring: the press is over once it no longer holds.
-                if !held {
-                    state.set(None);
+                let target = if held {
+                    fill.pressed
+                } else if hovered {
+                    fill.hover
+                } else {
+                    fill.rest
+                };
+                let mut fill_fade = fade.get().unwrap_or(FillFade {
+                    colour: ColourFade::new(target),
+                    rest: fill.rest,
+                    at: motion::now(),
+                });
+                let now = motion::now();
+                let fading = if follows.is_some() && animate {
+                    fill_fade.follow(target, now)
+                } else {
+                    let seconds = match animate {
+                        true => fill.seconds(target, &fill_fade.colour, fill_fade.rest),
+                        false => 0.,
+                    };
+                    fill_fade.colour.retarget_over(target, seconds);
+                    fill_fade.colour.sample().1
+                };
+                (fill_fade.rest, fill_fade.at) = (fill.rest, now);
+                fade.set(Some(fill_fade));
+                let colour = fill_fade.colour.sample().0;
+                lights.set(hovered || held);
+                let moving = springing || fading;
+                // The rim shows as much as the fill does: all of a button's,
+                // which is always filled; a row's only as its fill fades in.
+                let fullest = fill.rest.a.max(fill.hover.a).max(fill.pressed.a);
+                let shown = if fullest > 0. {
+                    (colour.a / fullest).clamp(0., 1.)
+                } else {
+                    1.
+                };
+                let rim = rim
+                    .map(|rim| rim.opacity(shown))
+                    .filter(|rim| rim.a > 0.);
+                if colour.a <= 0. && rim.is_none() {
+                    return moving;
                 }
-                let letting_go = state.get().is_some_and(|press| press.release.is_some());
-                (1., letting_go)
-            };
-            if let Some(told) = &told {
-                told.set(scale);
-            }
-            let target = if held {
-                fill.pressed
-            } else if hovered {
-                fill.hover
-            } else {
-                fill.rest
-            };
-            let mut fill_fade = fade.get().unwrap_or(FillFade {
-                colour: ColourFade::new(target),
-                rest: fill.rest,
+                // Scaled about its centre, on whole device pixels at rest.
+                let centre = bounds.center();
+                let (width, height) = match across {
+                    Some(across) => (across * scale, across * scale),
+                    None => (
+                        f32::from(bounds.size.width) * scale,
+                        f32::from(bounds.size.height) * scale,
+                    ),
+                };
+                let origin = point(centre.x - px(width / 2.), centre.y - px(height / 2.));
+                // A disc is on whole device pixels at rest, so its edge is crisp.
+                let origin = if across.is_some() && scale == 1. {
+                    origin.map(|v| px((f32::from(v) * device).round() / device))
+                } else {
+                    origin
+                };
+                // No rounder than its shape: [`ROUND`] makes a pill.
+                let radius = (fill.radius * scale).min(width.min(height) / 2.);
+                shapes.paint_quad(quad(
+                    Bounds::new(origin, size(px(width), px(height))),
+                    px(radius),
+                    match follows {
+                        Some(page) => dithered_fill(colour, page),
+                        None => colour.into(),
+                    },
+                    px(if rim.is_some() { 1. } else { 0. }),
+                    rim.unwrap_or_else(transparent_black),
+                    BorderStyle::default(),
+                ));
+                moving
             });
-            let seconds = match animate && !at_once {
-                true => fill.seconds(target, &fill_fade.colour, fill_fade.rest),
-                false => 0.,
-            };
-            fill_fade.colour.retarget_over(target, seconds);
-            fill_fade.rest = fill.rest;
-            fade.set(Some(fill_fade));
-            let (colour, fading) = fill_fade.colour.sample();
-            // Its ink, drawn before it's known, follows in the next frame.
-            let lit_changed = button.lit.replace(hovered || held) != (hovered || held)
-                && button.ink.get().is_some();
-            if springing || fading || lit_changed {
+            // Its ink, drawn before it's known, follows in the next frame, and
+            // so does what shrinks with it.
+            let lit = lit_now.get();
+            let lit_changed = button.lit.replace(lit) != lit && button.ink.get().is_some();
+            if lit_changed || moving && tells {
                 motion::next_frame(window);
             }
-            // The rim shows as much as the fill does: all of a button's,
-            // which is always filled; a row's only as its fill fades in.
-            let fullest = fill.rest.a.max(fill.hover.a).max(fill.pressed.a);
-            let shown = if fullest > 0. {
-                (colour.a / fullest).clamp(0., 1.)
-            } else {
-                1.
-            };
-            let rim = rim
-                .map(|rim| rim.opacity(shown))
-                .filter(|rim| rim.a > 0.);
-            if colour.a <= 0. && rim.is_none() {
-                return;
-            }
-            // Scaled about its centre, on whole device pixels at rest.
-            let centre = bounds.center();
-            let (width, height) = match across {
-                Some(across) => (across * scale, across * scale),
-                None => (
-                    f32::from(bounds.size.width) * scale,
-                    f32::from(bounds.size.height) * scale,
-                ),
-            };
-            let origin = point(centre.x - px(width / 2.), centre.y - px(height / 2.));
-            // A disc is on whole device pixels at rest, so its edge is crisp.
-            let origin = if across.is_some() && scale == 1. {
-                let device = window.scale_factor();
-                origin.map(|v| px((f32::from(v) * device).round() / device))
-            } else {
-                origin
-            };
-            // No rounder than its shape: [`ROUND`] makes a pill.
-            let radius = (fill.radius * scale).min(width.min(height) / 2.);
-            window.paint_quad(quad(
-                Bounds::new(origin, size(px(width), px(height))),
-                px(radius),
-                colour,
-                px(if rim.is_some() { 1. } else { 0. }),
-                rim.unwrap_or_else(transparent_black),
-                BorderStyle::default(),
-            ));
         },
     )
     .absolute()

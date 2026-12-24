@@ -24,11 +24,30 @@ was made: year, month, day.
   behind stays where it is and dims evenly, without flickering in a slow swipe.
 - `SidebarItem::under` puts something behind a row's icon and title.
 - A search bar opens without shaking the page. The page glides down to make room and
-  the field settles in, its text never past its place (`SearchSlide`, in place of
+  the field drops into its place, never past it (`SearchSlide`, in place of
   `SearchBar::progress`).
+- A menu, dialog or page that takes a moment to build no longer skips ahead as it
+  opens. Motion carries on from where it was last drawn, in every app.
 - A sidebar row swiped to stays lit as its page lands, where it dimmed and faded in
   again.
+- A quick swipe across a narrow window shows the page going, where it flashed from
+  one place to the other.
+- The sidebar's highlight glides from place to place with a swipe, with no steps in
+  its shade (`dithered_fill`).
 - A `ToggleGroup`'s track shows on a card, where it was the card's own colour.
+- Menus, popovers, dialogs, sheets, toasts and tooltips open and close without
+  drawing the window behind them again: about a fifth of the work for each frame
+  (`Window::paint_floating`).
+- Highlights, the focus ring, the caret, scrollbars, switches and progress bars change
+  without drawing the rest of the window (`motion::paint_moving`).
+- `Presence::sync` returns nothing. `Presence::moving` says whether to draw another
+  frame, for something that isn't given its `Phase`.
+- What fits in a dialog no longer bounces, and a short area gives less.
+- A toast's close button takes no keyboard focus, unless the toast stays until it's
+  closed.
+- `ItemStatus::away` takes the name pill away at once as something opens over it.
+- Everything that scrolls bounces at its ends under fingers, on a touchpad or a
+  touchscreen.
 - `Pager` turns endless pages with a swipe, making only those in sight.
 - `OverlaySplitView`'s sidebar slides on a wide window too.
 - `ViewSwitcherBar`'s tabs are taller, and a tab with a count keeps its label.
@@ -46,7 +65,8 @@ was made: year, month, day.
   foot.
 - They grow out of the pointer or the button they open from, and back into it.
 - `Lift` makes an item answer a finger held on it: it presses in and lifts, then
-  the window dims with its menu beside it.
+  the window dims with its menu beside it. That works right after the pointer was
+  used too, where the plain menu came.
 - On a touchscreen, what has `on_drag` can be dragged after a short hold, before its
   menu comes or after. Files can be dragged to other apps the same way.
 - Blur is free of banding under any tint. `Window::paint_backdrop_blur` takes
@@ -63,10 +83,29 @@ was made: year, month, day.
 
 - Page Up, Page Down, Home and End move by a page or to its ends, and take the
   focus along.
-- The focus ring is a 2.5-point line with a clear gap round its item. It slides
-  from item to item, pulled in tight as it moves, and faster while a key is held.
+- The focus ring is a 2.5-point line with a clear gap round its item. It is
+  on the next item at once, its gap opening from the side it came in by, and the
+  line starts thicker the longer the jump.
+- An arrow with nowhere to go moves the ring a little that way and back
+  (`Window::take_focus_stopped`).
 - A tooltip shows for the pointer, never for the keyboard's focus.
 - An arrow scrolls a page when only text is left that way.
+- Arrows leave a list or grid from the item the keyboard is on, and enter it level
+  with where they came from. They used to go by the middle of the whole view.
+- Up from tabs along the foot goes into the page, where it jumped to the header or
+  scrolled the page to its top.
+- Up from a page reaches all of its header, even a Back button outside the page's
+  column. Left and Right go along the header, and an arrow straight back returns to
+  the control just left.
+- On a card, the focus ring goes round the whole row that lights.
+- A search field has no focus ring and no Clear button. Its caret shows it has the
+  keyboard, and Escape empties it. `SearchEntry::focus_ring` is gone.
+- `Window::focus_was_visible` says whether the ring showed before the key being
+  pressed, so that closing a search lights nothing that wasn't lit.
+- About's header shadow runs from side to side.
+- A `ProgressRow` lights with round corners, and keeps its height while it runs.
+- The arrows move along a view switcher's tabs without opening them. Enter or Space
+  opens one.
 - Tab moves between sections in every window, with no code in the app.
 - Escape no longer lights what the pointer opened: after closing Settings with it,
   the menu button had the ring and its tooltip.
@@ -109,6 +148,14 @@ was made: year, month, day.
   moves only its knob.
 - The chosen fill in a toggle group and in tabs slides to the next one, thinning
   as it goes, and each label brightens as the fill passes.
+- Every highlight is as clear as the next, on any surface: a set step lighter than
+  what's behind it for the pointer, for what's chosen and for a press
+  (`Style::hover`, `Style::selected`, `Style::pressed`, `Style::on`).
+- What's chosen lights under the pointer too.
+- Highlights come in 40 ms and go in 120, where they took 100 and 160.
+- A row on a card lights with round corners, a little clear of the card's edges.
+- Every button in a header acts as it's let go, so a drag from any of them moves the
+  window. Menu buttons opened on the press, and Close kept the drag.
 - Every highlight fades in and out, in menus, switches, ticks, split buttons and
   drop targets too. Text fades with the fill behind it.
 - A press shows however quick the tap, and Enter and Space show it too.
@@ -128,8 +175,8 @@ was made: year, month, day.
 
 - Selected text has a square highlight, no wider or taller than its letters. It was
   rounded, and as tall as the field's line.
-- A text field's caret blinks in an app that holds motion back in slow frames
-  (`hold_slow_frames`), where it stayed still.
+- `hold_slow_frames` is gone: slow frames hold motion back in every app now, and
+  a text field's caret always blinks.
 - `SidebarItem::swiped` has the sidebar's highlight fade from one row to another with
   the fingers during a swipe.
 - A dark page sliding over another has a fine line down its own edge, over a window's

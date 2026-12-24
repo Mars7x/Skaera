@@ -109,31 +109,26 @@ pub fn progress_fill(
     skaera::canvas(
         |_, _, _| {},
         move |bounds, _, window, cx| {
-            let now = match id {
+            let fade = match id {
                 Some(id) => window.with_global_id(id, |global, window| {
-                    window.with_element_state(global, |fade: Option<Fade>, window| {
+                    window.with_element_state(global, |fade: Option<Fade>, _| {
                         let mut fade = fade.unwrap_or(Fade::new(GLIDE, target));
                         fade.head_for(target, motion::animate(cx));
-                        let (now, moving) = fade.sample();
-                        if moving {
-                            motion::next_frame(window);
-                        }
-                        (now, fade)
+                        (fade, fade)
                     })
                 }),
-                None => target,
+                None => Fade::new(GLIDE, target),
             };
-            if now <= 0. {
-                return;
-            }
             let height = bounds.size.height;
-            let width = bounds.size.width * now;
             let track = track_of(bounds, radius);
-            window.with_content_mask(Some(track), |window| {
-                window.paint_quad(skaera::fill(
-                    skaera::Bounds::new(bounds.origin, skaera::size(width, height)),
-                    colour,
-                ));
+            motion::paint_moving(window, move |shapes| {
+                let (now, moving) = fade.sample();
+                if now > 0. {
+                    let filled = skaera::size(bounds.size.width * now, height);
+                    let filled = skaera::Bounds::new(bounds.origin, filled);
+                    shapes.paint_quad_in(&track, skaera::fill(filled, colour));
+                }
+                moving
             });
         },
     )
@@ -175,31 +170,31 @@ pub fn sweep_fill(id: ElementId, radius: f32, colour: Hsla) -> skaera::Canvas<()
         move |bounds, _, window, cx| {
             let height = bounds.size.height;
             let track = track_of(bounds, radius);
-            let (from, to) = if motion::animate(cx) {
-                let start = window.with_global_id(id, |global, window| {
+            let start = motion::animate(cx).then(|| {
+                window.with_global_id(id, |global, window| {
                     window.with_element_state(global, |start: Option<std::time::Instant>, _| {
                         let start = start.unwrap_or_else(motion::now);
                         (start, start)
                     })
-                });
-                motion::next_frame_while_shown(window, bounds);
-                sweep_at(motion::elapsed(start).as_secs_f32())
-            } else {
-                (SWEEP_STILL, SWEEP_STILL + SWEEP_WIDTH)
-            };
-            let (from, to) = (from.max(0.), to.min(1.));
-            if to <= from {
-                return;
-            }
-            let width = bounds.size.width;
-            window.with_content_mask(Some(track), |window| {
-                window.paint_quad(skaera::fill(
-                    skaera::Bounds::new(
+                })
+            });
+            // Out of sight, it would keep the window busy for nothing.
+            let shown = window.content_mask().bounds.intersects(&bounds);
+            motion::paint_moving(window, move |shapes| {
+                let (from, to) = match start {
+                    Some(start) => sweep_at(motion::elapsed(start).as_secs_f32()),
+                    None => (SWEEP_STILL, SWEEP_STILL + SWEEP_WIDTH),
+                };
+                let (from, to) = (from.max(0.), to.min(1.));
+                let width = bounds.size.width;
+                if to > from {
+                    let filled = skaera::Bounds::new(
                         skaera::point(bounds.origin.x + width * from, bounds.origin.y),
                         skaera::size(width * (to - from), height),
-                    ),
-                    colour,
-                ));
+                    );
+                    shapes.paint_quad_in(&track, skaera::fill(filled, colour));
+                }
+                start.is_some() && shown
             });
         },
     )

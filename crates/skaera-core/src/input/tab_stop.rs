@@ -28,6 +28,8 @@ pub enum TabStopOperation {
     Section(u64),
     /// A scroll area begins painting.
     Pane(ScrollPane),
+    /// The item the keyboard is on, of those a focus handle holds.
+    Part(FocusId, Bounds<Pixels>),
 }
 
 /// A scroll area as it was painted, for the keys that scroll it.
@@ -145,6 +147,33 @@ impl TabStopMap {
     /// Notes a scroll area beginning to paint.
     pub fn insert_pane(&mut self, pane: ScrollPane) {
         self.insertion_history.push(TabStopOperation::Pane(pane));
+    }
+
+    /// Notes the item at `bounds` as the one the keyboard is on, of those
+    /// `focus` holds.
+    pub fn insert_part(&mut self, focus: FocusId, bounds: Bounds<Pixels>) {
+        self.insertion_history
+            .push(TabStopOperation::Part(focus, bounds));
+    }
+
+    /// The item the keyboard is on, of those `focus` holds, if one was
+    /// painted.
+    pub fn part(&self, focus: &FocusId) -> Option<Bounds<Pixels>> {
+        self.insertion_history
+            .iter()
+            .rev()
+            .find_map(|operation| match operation {
+                TabStopOperation::Part(id, bounds) if id == focus => Some(*bounds),
+                _ => None,
+            })
+    }
+
+    /// Where an arrow sets off from with `focus` focused: the item in it the
+    /// keyboard is on, else all of it.
+    pub fn origin(&self, focus: &FocusId) -> Option<StopPlace> {
+        let place = self.place(focus)?;
+        let bounds = self.part(focus).unwrap_or(place.bounds);
+        Some(StopPlace { bounds, ..place })
     }
 
     /// The scroll areas painted.
@@ -270,6 +299,7 @@ impl TabStopMap {
                 TabStopOperation::GroupEnd => self.end_group(),
                 TabStopOperation::Section(section) => self.begin_section(*section),
                 TabStopOperation::Pane(pane) => self.insert_pane(pane.clone()),
+                TabStopOperation::Part(focus, bounds) => self.insert_part(*focus, *bounds),
             }
         }
     }
@@ -310,7 +340,7 @@ impl TabStopMap {
         keep: impl Fn(&FocusHandle) -> bool,
     ) -> Option<FocusHandle> {
         let reachable = self.reachable().filter(|(handle, _)| keep(handle));
-        let from = focused.and_then(|focus| Some((*focus, self.place(focus)?)));
+        let from = focused.and_then(|focus| Some((*focus, self.origin(focus)?)));
         let chosen = match from {
             Some((focus, place)) => {
                 let stops: Vec<_> = reachable

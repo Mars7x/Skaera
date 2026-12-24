@@ -1306,7 +1306,6 @@ impl Diary {
         };
         let bar = SearchBar::new("search-bar", self.searching).entry(
             SearchEntry::new("search", self.search.clone())
-                .focus_ring(&self.ring)
                 .build(style, cx),
         );
         let steps = (phone && !found).then(|| {
@@ -1374,9 +1373,7 @@ impl Render for Diary {
         let style = cx.global::<Style>().clone();
         let floating = window::floating(window);
         window::set_inset(floating, window);
-        if self.dialog.sync(self.open.as_ref(), motion::animate(cx)) {
-            motion::next_frame(window);
-        }
+        self.dialog.sync(self.open.as_ref(), motion::animate(cx));
         let room = Room::of(breakpoints::available_width(window));
         let phone = room == Room::Phone;
         self.phone = phone;

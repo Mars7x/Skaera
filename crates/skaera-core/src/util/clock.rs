@@ -7,51 +7,37 @@
 //! it on. So what a test sees never hangs on how fast its build runs.
 
 use std::cell::Cell;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 thread_local! {
     /// Where a test has put the clock ([`freeze_clock`], [`advance`]);
     /// `None` runs it with real time.
     static PINNED: Cell<Option<Instant>> = const { Cell::new(None) };
-    /// The last reading of the real clock, and motion's, for
-    /// [`hold_slow_frames`].
-    static CLOCK: Cell<Option<(Instant, Instant)>> = const { Cell::new(None) };
+    /// How far motion's time is behind the real time, slow frames having
+    /// held it back ([`frame_time`]).
+    static LAG: Cell<Duration> = const { Cell::new(Duration::ZERO) };
     /// The time of the frame being drawn ([`during_frame`]).
     static FRAME: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
-/// Whether a slow frame holds motion back ([`hold_slow_frames`]).
-static HOLD_SLOW_FRAMES: AtomicBool = AtomicBool::new(false);
-
-/// The longest step motion's time takes between two readings while slow
-/// frames hold it back: about two frames.
-const LONGEST_STEP: Duration = Duration::from_millis(34);
-
-/// Has a slow frame (a page being built as it opens) hold motion back
-/// rather than skip it on, so what was moving carries on from where it was
-/// drawn: [`now`] then never moves more than about two frames between two
-/// readings. Off by default, where [`now`] is the real time, as an app that
-/// also times things by it (a long press, a double click) needs.
-pub fn hold_slow_frames(on: bool) {
-    HOLD_SLOW_FRAMES.store(on, Ordering::Relaxed);
-}
+/// The longest step motion takes from one frame to the next that follows on,
+/// in refreshes of the display. Past it, a frame is slow.
+const LONGEST_STEP: u32 = 2;
 
 /// Now, for every motion: see the module's notes.
 pub fn now() -> Instant {
     if let Some(pinned) = PINNED.with(Cell::get) {
         return pinned;
     }
-    let real = FRAME.with(Cell::get).unwrap_or_else(Instant::now);
+    let real = FRAME.with(Cell::get).unwrap_or_else(|| {
+        let now = Instant::now();
+        now.checked_sub(LAG.with(Cell::get)).unwrap_or(now)
+    });
     if cfg!(feature = "frozen-clock") {
         PINNED.with(|pinned| pinned.set(Some(real)));
         return real;
     }
-    if HOLD_SLOW_FRAMES.load(Ordering::Relaxed) {
-        reading(real)
-    } else {
-        real
-    }
+    real
 }
 
 /// Draws a frame by `f`, for which [`now`] is `at` throughout: everything in
@@ -75,6 +61,8 @@ pub fn during_frame<R>(at: Instant, f: impl FnOnce() -> R) -> R {
 pub struct Beat {
     /// When the last frame started, and the time it was drawn for.
     last: Option<(Instant, Instant)>,
+    /// Whether it was a slow one ([`frame_time`]).
+    slow: bool,
 }
 
 impl Beat {
@@ -105,26 +93,34 @@ impl Beat {
     }
 }
 
+/// The time to draw a frame for ([`during_frame`]) that starts at the real
+/// time `real`, in a window whose frames keep `beat`; `following` one that
+/// asked for it, as something was moving.
+///
+/// A slow frame (a menu or a page being built as it opens) then holds motion
+/// back rather than skip it on: what was moving carries on by one refresh from
+/// where it was last drawn, and motion's time stays that much behind the real
+/// one. While every frame is slow it's by [`LONGEST_STEP`], so nothing takes
+/// too long. A window at rest holds nothing back.
+pub fn frame_time(beat: &mut Beat, real: Instant, refresh: Duration, following: bool) -> Instant {
+    let lag = LAG.with(Cell::get);
+    let now = real.checked_sub(lag).unwrap_or(real);
+    let gap = match beat.last {
+        Some((started, _)) if following => now.saturating_duration_since(started),
+        _ => Duration::ZERO,
+    };
+    // Half a refresh more: a frame starts a little sooner or later.
+    let slow = gap > refresh * LONGEST_STEP + refresh / 2;
+    let step = if beat.slow { LONGEST_STEP } else { 1 };
+    let late = if slow { gap - refresh * step } else { Duration::ZERO };
+    beat.slow = slow;
+    LAG.with(|kept| kept.set(lag + late));
+    beat.frame(now.checked_sub(late).unwrap_or(now), refresh)
+}
+
 /// How long it's been since `start`, by [`now`].
 pub fn elapsed(start: Instant) -> Duration {
     now().saturating_duration_since(start)
-}
-
-/// Motion's time at the real time `real`, read after the last reading, no
-/// more than [`LONGEST_STEP`] on from it.
-fn reading(real: Instant) -> Instant {
-    CLOCK.with(|clock| {
-        let shown = match clock.get() {
-            Some((last_real, last_shown)) => {
-                last_shown + real.saturating_duration_since(last_real).min(LONGEST_STEP)
-            }
-            None => real,
-        };
-        // Read between frames, it may be ahead of the next one's time.
-        let real = clock.get().map_or(real, |(last, _)| last.max(real));
-        clock.set(Some((real, shown)));
-        shown
-    })
 }
 
 /// Pins [`now`] at `at` on this thread, for tests; `None` lets it run with
@@ -144,16 +140,31 @@ pub fn advance(by: Duration) {
 mod tests {
     use super::*;
 
+    /// A menu's first frame, in which all of it is built, takes a few
+    /// refreshes: the next carries on from it rather than skipping on.
     #[test]
     fn a_slow_frame_holds_motion_back_rather_than_skipping_it() {
-        let real = Instant::now();
-        let before = reading(real);
-        // A frame at the usual pace moves it on as far...
-        let usual = reading(real + Duration::from_millis(16));
-        assert_eq!(usual - before, Duration::from_millis(16));
-        // ...and a slow one no further than LONGEST_STEP.
-        let slow = reading(real + Duration::from_millis(136));
-        assert_eq!(slow - usual, LONGEST_STEP);
+        let refresh = Duration::from_micros(11_111);
+        let (first, mut beat) = (Instant::now(), Beat::default());
+        let mut frame = |after: Duration, following| {
+            frame_time(&mut beat, first + after, refresh, following)
+        };
+        let opened = frame(Duration::ZERO, false);
+        let slow = refresh * 6;
+        let next = frame(slow, true);
+        assert_eq!(next - opened, refresh);
+        // Then on at the display's pace, as much behind the real time.
+        let after = frame(slow + refresh, true);
+        assert!((after - next).abs_diff(refresh) < Duration::from_micros(10));
+        assert_eq!(LAG.with(Cell::get), refresh * 5);
+        // While all are slow, it goes as far as it may in each.
+        let slower = frame(slow + refresh * 6, true);
+        let slowest = frame(slow + refresh * 11, true);
+        assert!((slower - after).abs_diff(refresh) < Duration::from_micros(10));
+        assert!((slowest - slower).abs_diff(refresh * LONGEST_STEP) < Duration::from_micros(10));
+        // A rest isn't a slow frame: it counts in full.
+        let rested = frame(slow + refresh * 11 + Duration::from_secs(5), false);
+        assert!((rested - slowest).abs_diff(Duration::from_secs(5)) < Duration::from_millis(1));
     }
 
     /// Frames that start unevenly are drawn for even times, without drifting

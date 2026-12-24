@@ -11,7 +11,12 @@ use crate::{
     Window, point, size,
 };
 use smallvec::SmallVec;
-use std::{cell::RefCell, cmp, ops::Range, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    cmp,
+    ops::Range,
+    rc::Rc,
+};
 
 use super::ListHorizontalSizingBehavior;
 
@@ -369,6 +374,8 @@ impl Element for UniformList {
         };
 
         let shared_scroll_offset = self.interactivity.scroll_offset.clone().unwrap();
+        let stretch = Rc::new(Cell::new(Point::default()));
+        self.interactivity.stretch = Some(stretch.clone());
         let item_height = longest_item_size.height;
         let shared_scroll_to_item = self.scroll_handle.as_mut().and_then(|handle| {
             let mut handle = handle.0.borrow_mut();
@@ -393,6 +400,9 @@ impl Element for UniformList {
                     false
                 };
 
+                // Its own place, until the rows are drawn.
+                let stretch = stretch.get();
+                scroll_offset -= stretch;
                 if self.item_count > 0 {
                     let content_height =
                         item_height * self.item_count + padding.top + padding.bottom;
@@ -477,6 +487,7 @@ impl Element for UniformList {
                         )
                     }
 
+                    scroll_offset += stretch;
                     let first_visible_element_ix =
                         (-(scroll_offset.y + padding.top) / item_height).floor() as usize;
                     // To the list's edge, not where its padding starts: rows

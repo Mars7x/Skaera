@@ -589,6 +589,70 @@ fn the_keyboard_moves_selects_and_activates(cx: &mut TestAppContext) {
     assert!(chosen(window, &files).is_empty());
 }
 
+/// Places down the left, one to each 60 points, and files beside them.
+struct Beside {
+    files: Entity<Files>,
+    places: Vec<FocusHandle>,
+}
+
+impl Render for Beside {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let places = self.places.iter().map(|place| {
+            div().track_focus(place).h(px(60.)).w_full().flex_none()
+        });
+        div()
+            .size_full()
+            .flex()
+            .child(div().w(px(100.)).h_full().flex().flex_col().children(places))
+            .child(div().flex_1().h_full().child(self.files.clone()))
+    }
+}
+
+#[skaera::test]
+fn arrows_come_and_go_level_with_the_item(cx: &mut TestAppContext) {
+    set_style(cx, false, false);
+    let (page, window) = cx.add_window_view(|_, cx| Beside {
+        files: cx.new(|cx| {
+            let mut files = Files::new(Shown::Grid, 400, cx);
+            files.focus = files.focus.clone().tab_stop(true).tab_index(0);
+            files
+        }),
+        places: (0..8).map(|_| cx.focus_handle().tab_stop(true).tab_index(0)).collect(),
+    });
+    window.simulate_resize(size(px(700.), px(500.)));
+    window.run_until_parked();
+    let files = page.read_with(window, |page, _| page.files.clone());
+    let place = |window: &mut VisualTestContext| {
+        window.run_until_parked();
+        window.update(|window, cx| {
+            page.read(cx).places.iter().position(|at| at.is_focused(window))
+        })
+    };
+    let cursor = |window: &mut VisualTestContext| {
+        redraw(window);
+        files.read_with(window, |files, _| files.selection.cursor_index(&files.keys))
+    };
+    files.update_in(window, |files, window, _| files.focus.focus(window));
+    window.simulate_keystrokes("home");
+    // Rows are 110 points apart, places 60: each row has its own.
+    for (row, beside) in [(0, 0), (1, 2), (2, 4), (3, 6)] {
+        assert_eq!(cursor(window), Some(row * 4));
+        window.update(|window, _| window.focus_toward(skaera::FocusDirection::Left));
+        assert_eq!(place(window), Some(beside), "row {row}");
+        window.update(|window, _| window.focus_toward(skaera::FocusDirection::Right));
+        assert_eq!(cursor(window), Some(row * 4), "and back");
+        window.simulate_keystrokes("down");
+    }
+    // From another place, it's the item level with that one; what's
+    // selected stays, and so does the scroll.
+    let selected = chosen(window, &files);
+    page.update_in(window, |page, window, _| page.places[2].focus(window));
+    window.run_until_parked();
+    window.update(|window, _| window.focus_toward(skaera::FocusDirection::Right));
+    assert_eq!(cursor(window), Some(4));
+    assert_eq!(chosen(window, &files), selected);
+}
+
 #[skaera::test]
 fn typing_a_name_goes_to_it(cx: &mut TestAppContext) {
     let (files, window) = open(cx, Shown::List, 40, false);
@@ -1149,4 +1213,130 @@ fn the_current_item_is_ringed_whatever_is_selected(cx: &mut TestAppContext) {
     click_item(window, &files, 5, Modifiers::default());
     assert_eq!(chosen(window, &files), vec![5]);
     assert_eq!(window.debug_bounds("current-ring"), Some(ring));
+}
+
+/// A long page, rows in a list of their own beside it.
+struct Bouncy {
+    page: ScrollHandle,
+    rows: UniformListScrollHandle,
+}
+
+impl Render for Bouncy {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let rows = skaera::uniform_list("rows", 40, |range, _, _| {
+            range
+                .map(|row| {
+                    div()
+                        .h(px(30.))
+                        .debug_selector(move || format!("row-{row}"))
+                })
+                .collect()
+        });
+        let page = div()
+            .id("page")
+            .debug_selector(|| "page".into())
+            .w(px(200.))
+            .h_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.page)
+            .child(div().h(px(1000.)).debug_selector(|| "inside".into()));
+        div()
+            .size_full()
+            .flex()
+            .child(page)
+            .child(rows.w(px(200.)).h_full().track_scroll(self.rows.clone()))
+    }
+}
+
+/// Pulled past an end, a page follows the fingers part of the way and springs
+/// back as they lift, its offset never out of range.
+#[skaera::test]
+fn what_scrolls_bounces_at_its_ends(cx: &mut TestAppContext) {
+    use skaera::{ScrollDelta, ScrollWheelEvent, TouchPhase};
+    skaera::clock::freeze_clock(Some(std::time::Instant::now()));
+    let (view, window) = cx.add_window_view(|_, _| Bouncy {
+        page: ScrollHandle::new(),
+        rows: UniformListScrollHandle::default(),
+    });
+    window.simulate_resize(size(px(400.), px(300.)));
+    window.run_until_parked();
+    let scroll = |window: &mut VisualTestContext, x: f32, by: f32, touch_phase| {
+        window.simulate_event(ScrollWheelEvent {
+            position: point(px(x), px(150.)),
+            delta: ScrollDelta::Pixels(point(px(0.), px(by))),
+            touch_phase,
+            ..Default::default()
+        });
+        window.run_until_parked();
+    };
+    let rest = |window: &mut VisualTestContext| {
+        for _ in 0..80 {
+            skaera::clock::advance(std::time::Duration::from_millis(16));
+            window.update(|window, _| window.refresh());
+            window.run_until_parked();
+        }
+    };
+    for (x, first, last, end) in [
+        (100., "inside", "inside", px(-700.)),
+        (300., "row-0", "row-39", px(-900.)),
+    ] {
+        let offset = |window: &mut VisualTestContext| {
+            window.update(|_, cx| {
+                let view = view.read(cx);
+                match x < 200. {
+                    true => view.page.offset().y,
+                    false => view.rows.0.borrow().base_handle.offset().y,
+                }
+            })
+        };
+        // Down from the top, further than it follows.
+        scroll(window, x, 60., TouchPhase::Moved);
+        let top = window.debug_bounds(first).unwrap().top();
+        assert!(top > px(15.) && top < px(40.), "{first} at {top:?}");
+        assert_eq!(offset(window), px(0.));
+        // The fingers lifted elsewhere, still.
+        skaera::clock::advance(std::time::Duration::from_millis(200));
+        scroll(window, 400. - x, 0., TouchPhase::Ended);
+        rest(window);
+        assert_eq!(window.debug_bounds(first).unwrap().top(), px(0.));
+        // Past the end, as far as it goes and more.
+        scroll(window, x, -2000., TouchPhase::Moved);
+        assert_eq!(offset(window), end);
+        let foot = window.debug_bounds(last).unwrap().bottom();
+        assert!(foot < px(260.) && foot > px(0.), "{last} ends at {foot:?}");
+        skaera::clock::advance(std::time::Duration::from_millis(200));
+        scroll(window, x, 0., TouchPhase::Ended);
+        rest(window);
+        assert_eq!(window.debug_bounds(last).unwrap().bottom(), px(300.));
+        assert_eq!(offset(window), end);
+        // A wheel's notches stop there.
+        window.simulate_event(ScrollWheelEvent {
+            position: point(px(x), px(150.)),
+            delta: ScrollDelta::Lines(point(0., -3.)),
+            ..Default::default()
+        });
+        rest(window);
+        assert_eq!(window.debug_bounds(last).unwrap().bottom(), px(300.));
+    }
+    // One that has nothing to scroll to is pulled as well, down or up.
+    window.simulate_resize(size(px(400.), px(1100.)));
+    window.run_until_parked();
+    for by in [60., -60.] {
+        scroll(window, 100., by, TouchPhase::Moved);
+        let top = f32::from(window.debug_bounds("inside").unwrap().top());
+        assert!(top * by > 0. && top.abs() > 15., "{top} for {by}");
+        skaera::clock::advance(std::time::Duration::from_millis(200));
+        scroll(window, 100., 0., TouchPhase::Ended);
+        rest(window);
+        assert_eq!(window.debug_bounds("inside").unwrap().top(), px(0.));
+    }
+    window.simulate_resize(size(px(400.), px(300.)));
+    window.run_until_parked();
+    scroll(window, 100., -2000., TouchPhase::Moved);
+    scroll(window, 100., 0., TouchPhase::Ended);
+    rest(window);
+    // With motion off nothing moves past its end.
+    window.update(|_, cx| cx.set_animations_enabled(false));
+    scroll(window, 100., -60., TouchPhase::Moved);
+    assert_eq!(window.debug_bounds("inside").unwrap().bottom(), px(300.));
 }

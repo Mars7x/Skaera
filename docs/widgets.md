@@ -82,6 +82,10 @@ Enter and Space press it. Each entry lists only the keys it adds.
 - The arrow keys move to the nearest control that way, with nothing to connect.
   A widget with arrow keys of its own uses them first, and past its last item
   the focus moves on. Where only text is left that way, the page scrolls.
+- A list or grid with one focus for all its items is left from the item the
+  keyboard is on, and entered at the one level with where it came from. For items
+  of your own, call `Window::note_focused_item` as you draw that item, and
+  `Window::take_focus_arrival` to find where to go.
 - Page Up, Page Down, Home and End move through the page and take the focus
   along.
 - A dialog, popover or menu gives the focus back to what opened it. Don't focus
@@ -226,7 +230,8 @@ label and an optional count (`badge`).
 | `ViewSwitcherBar` | Along the foot of a narrow window, shown with `reveal` |
 | `InlineViewSwitcher` | Inside a page |
 
-Keys: Left and Right show the next tab, Home and End the first and last.
+Keys: Left and Right move along the tabs, Home and End to the first and last.
+Enter or Space shows the one the keyboard is on.
 
 Screen readers: a list of tabs, each with its place, its count and whether it is
 shown.
@@ -469,7 +474,7 @@ Screen readers: a text or password field, with its error as its description.
 ### SearchBar and SearchEntry
 
 A bar under the header, holding a search field. The page glides down to make room
-for it, and the field settles in.
+for it, and the field drops into place without a bounce.
 
 - `SearchEntry::status` adds a note at the end, such as "2 games".
 - `SearchBar::end` puts something beside the field, such as a filter button.
@@ -485,7 +490,9 @@ The app connects the keys with three helpers in `input::search`:
 | `find_closes` | Ctrl+F opens the search, and closes it from inside the field |
 | `escape` | Escape empties the field, then says to close the bar |
 
-Screen readers: a search field, its status, and a "Clear search" button.
+Keys: Escape empties the field, then closes the bar.
+
+Screen readers: a search field and its status.
 
 ### SpinButton
 
@@ -1091,6 +1098,7 @@ page of many things. Draw it in every frame, last in the page.
 - `detail_coming` says the fact is still being found. The pill waits for it
   rather than change size twice.
 - `clear_of` is where the item is, so the pill never covers it.
+- `away` takes it away at once, for when a dialog opens over the page.
 
 It grows out of the page's corner, and glides to the length of each new name.
 
@@ -1231,7 +1239,9 @@ Widgets animate themselves. For an app's own content, use `widgets::motion`. The
 | `Glide` | Slides something large |
 
 For anything else, check `motion::animate(cx)`, read the time from
-`motion::now`, and call `motion::next_frame` only while something is moving.
+`motion::now`, and call `motion::next_frame` only while something is moving. That
+draws the whole window again, so where only a colour or a size changes, paint it with
+`motion::paint_moving` instead.
 
 ## The desktop's settings
 

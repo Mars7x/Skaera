@@ -287,7 +287,7 @@ fn section(
             .line_height(text::BODY.line_px())
             // The row under the pointer fills in place.
             .relative()
-            .child(crate::press::hover_fill(fill_id, style.fill, radius::SURFACE))
+            .child(crate::press::hover_fill(fill_id, style.on(style.sidebar).hover, radius::SURFACE))
             .child(
                 div()
                     .min_w_0()
@@ -418,10 +418,6 @@ impl RenderOnce for ShortcutsDialog {
         let field = search.clone();
         let entry =
             SearchEntry::new(SharedString::from(format!("{id}-search")), search).touch(self.touch);
-        let entry = match &self.ring {
-            Some(ring) => entry.focus_ring(ring),
-            None => entry,
-        };
         let entry = div()
             .flex_none()
             // Escape empties the search first; empty, it goes on to close
@@ -448,6 +444,7 @@ impl RenderOnce for ShortcutsDialog {
             .child(
                 div().flex_1().min_h_0().child(
                     ScrolledWindow::new(format!("{id}-scroll"), &scroll, &bar)
+                        .still_when_whole()
                         .child(div().pb(px(space::S)).child(content))
                         .build(&style),
                 ),

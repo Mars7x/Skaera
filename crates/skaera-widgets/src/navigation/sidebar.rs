@@ -401,7 +401,8 @@ fn row_fill(
     disabled: bool,
     style: &Style,
 ) -> impl IntoElement {
-    let clear = style.fill.opacity(0.);
+    let style = &style.on(style.sidebar);
+    let clear = style.hover.opacity(0.);
     let chosen = |rest| Fill {
         rest,
         hover: rest,
@@ -414,10 +415,10 @@ fn row_fill(
         None => Fill {
             hover: match (disabled, selected) {
                 (true, _) => clear,
-                (false, true) => style.selected,
-                (false, false) => style.fill,
+                (false, true) => style.pressed,
+                (false, false) => style.hover,
             },
-            pressed: if disabled { clear } else { style.window_button_hover },
+            pressed: if disabled { clear } else { style.pressed },
             ..chosen(if selected { style.selected } else { clear })
         },
     };
@@ -425,7 +426,7 @@ fn row_fill(
         id,
         fill,
         Drawn {
-            at_once: swiped.is_some(),
+            follows: swiped.map(|_| style.sidebar),
             ..Drawn::default()
         },
     )

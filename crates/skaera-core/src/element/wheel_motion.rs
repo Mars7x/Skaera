@@ -26,6 +26,16 @@
 //! [`SETTLE_SECONDS`], eased out. A resize of the container itself still
 //! clamps at once, as does any wheel or touchpad input.
 //!
+//! **The bounce.** Pulled past an end by fingers, the content follows them
+//! less and less ([`stretched`]), and springs back as they lift. A fling that
+//! reaches an end runs into the same spring at the speed it had. The offset
+//! itself never leaves its range: the pull is kept beside it and only moves
+//! where the content is drawn, so nothing that reads the offset (a scroll
+//! bar, a header's shadow) has to know of it. What has nothing to scroll down
+//! to bounces too, when nothing else under the fingers moves
+//! ([`WheelMotion::pull_down`]), but for a menu (`still_when_whole`). A wheel's
+//! notches never pull: they have no fingers to lift.
+//!
 //! Whatever moves it, the offset the content is drawn at is on whole device
 //! pixels ([`on_device_pixels`]); the offset kept is exact. A glide passes
 //! through fractions of a pixel on most frames, and glyphs are drawn on whole
@@ -59,6 +69,72 @@ const FRICTION: f32 = 3.;
 /// A fling slower than this, in pixels a second, has stopped.
 const STOPPED: f32 = 20.;
 
+/// How much of a pull past the end shows, at first: less the further it goes.
+const GIVE: f32 = 0.55;
+/// The furthest it's ever drawn from there, of the container's length.
+const FURTHEST: f32 = 0.4;
+/// How long a container is a page's, in pixels: a shorter one, such as a
+/// dialog's, gives less of itself, or a pull would leave much of it empty.
+const PAGE: f32 = 700.;
+/// The spring that brings it back: critically damped, so it never swings past
+/// its place. Home in about a quarter of a second.
+const SPRING: f32 = 20.;
+/// Nearer its place than this, in pixels, and slower than [`STOPPED`], it's
+/// home.
+const HOME: f32 = 0.3;
+/// Fingers this long still past the end have gone without a word, as those of
+/// a device that never tells of it have.
+const GONE_SECONDS: f32 = 1.;
+
+/// How far content pulled `by` past its end is drawn from it, in a container
+/// `across` long.
+fn stretched(by: f32, across: f32) -> f32 {
+    if by == 0. || across <= 0. {
+        return 0.;
+    }
+    let furthest = across * FURTHEST * (across / PAGE).min(1.);
+    by.signum() * furthest * (1. - 1. / (by.abs() * GIVE / furthest + 1.))
+}
+
+/// Content pulled past its end along one axis.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Pull {
+    /// How far the fingers went past the end: positive past the start.
+    by: f32,
+    /// On its way home: its speed, in pixels a second.
+    speed: f32,
+}
+
+impl Pull {
+    /// Moves by `delta` from `offset`, which goes from `-max` to nought: what
+    /// of it scrolls. What's past the end, if it `gives`, pulls; coming back,
+    /// the pull goes first.
+    fn take(&mut self, mut delta: f32, offset: f32, max: f32, gives: bool) -> f32 {
+        if self.by * delta < 0. {
+            let back = delta.abs().min(self.by.abs()) * delta.signum();
+            self.by += back;
+            delta -= back;
+        }
+        let to = (offset + delta).clamp(-max, 0.);
+        if gives && max > 0. {
+            self.by += offset + delta - to;
+        }
+        to - offset
+    }
+
+    /// The spring over `dt`.
+    fn spring(&mut self, dt: f32) {
+        let (from, decay) = (self.by, (-SPRING * dt).exp());
+        let drive = self.speed + SPRING * from;
+        self.by = (from + drive * dt) * decay;
+        self.speed = (self.speed - SPRING * drive * dt) * decay;
+        let home = self.by.abs() < HOME && self.speed.abs() < STOPPED;
+        if home || self.by * from < 0. {
+            *self = Pull::default();
+        }
+    }
+}
+
 /// One scroll container's glide in progress.
 #[derive(Debug, Default)]
 pub(crate) struct WheelMotion {
@@ -76,6 +152,14 @@ pub(crate) struct WheelMotion {
     samples: Vec<(Instant, Point<f32>)>,
     /// A fling under way: its speed, in pixels a second.
     fling: Option<Point<f32>>,
+    /// Pulled past an end.
+    pull: Point<Pull>,
+    /// The fingers pulling it haven't lifted; and when they last moved.
+    held: Option<Instant>,
+    /// When the spring last moved it.
+    sprung: Option<Instant>,
+    /// How far it scrolls each way, as last laid out.
+    max: Size<Pixels>,
 }
 
 impl WheelMotion {
@@ -154,8 +238,136 @@ impl WheelMotion {
             viewport: self.viewport,
             scrolled: self.scrolled,
             samples: std::mem::take(&mut self.samples),
+            pull: self.pull,
+            held: self.held,
+            sprung: self.sprung,
+            max: self.max,
             ..Self::default()
         };
+    }
+
+    /// How far it scrolls, `max`, now it's laid out.
+    pub(crate) fn reaches(&mut self, max: Size<Pixels>) {
+        self.max = max;
+    }
+
+    /// What of a precise `delta` from `offset` scrolls. Past the end it pulls,
+    /// if it `gives` there.
+    pub(crate) fn pulled_by(
+        &mut self,
+        delta: Point<Pixels>,
+        offset: Point<Pixels>,
+        gives: Point<bool>,
+        now: Instant,
+    ) -> Point<Pixels> {
+        let (pull, max) = (&mut self.pull, self.max);
+        let x = pull.x.take(delta.x.into(), offset.x.into(), max.width.into(), gives.x);
+        let y = pull.y.take(delta.y.into(), offset.y.into(), max.height.into(), gives.y);
+        if self.is_pulled() {
+            (self.held, self.sprung) = (Some(now), None);
+            (self.pull.x.speed, self.pull.y.speed) = (0., 0.);
+        }
+        point(px(x), px(y))
+    }
+
+    /// Whether a pull by `delta` down is for [`WheelMotion::pull_down`]: it
+    /// has nowhere to scroll, and isn't being brought back.
+    pub(crate) fn only_pulls(&self, delta: Pixels) -> bool {
+        self.max.height <= px(0.) && self.pull.y.by * f32::from(delta) >= 0.
+    }
+
+    /// Pulls it down by `delta`, or up, where there's nowhere to scroll.
+    pub(crate) fn pull_down(&mut self, delta: Pixels, now: Instant) {
+        self.pull.y.by += f32::from(delta);
+        self.pull.y.speed = 0.;
+        (self.held, self.sprung) = (Some(now), None);
+    }
+
+    /// Whether it's drawn past an end, or on its way back.
+    pub(crate) fn is_pulled(&self) -> bool {
+        [self.pull.x, self.pull.y].iter().any(|pull| pull.by != 0. || pull.speed != 0.)
+    }
+
+    /// The fingers lifted: what they pulled springs back, from the speed they
+    /// had.
+    pub(crate) fn let_go(&mut self, now: Instant) {
+        if self.held.take().is_none() {
+            return;
+        }
+        let speed = self.speed(now).unwrap_or_default();
+        self.sprung = Some(now);
+        for (pull, speed) in [(&mut self.pull.x, speed.x), (&mut self.pull.y, speed.y)] {
+            // Going back in, they fling it on instead.
+            if pull.by * speed > 0. {
+                pull.speed = speed.clamp(-MAX_FLING, MAX_FLING);
+            }
+        }
+    }
+
+    /// This frame's share of a glide or a fling, from `offset`: how far to
+    /// scroll. One that's flung into the end pulls, at the speed it had.
+    pub(crate) fn step_from(&mut self, offset: Point<Pixels>, now: Instant) -> Option<Point<Pixels>> {
+        let flung = self.fling;
+        let step = self.step(now)?;
+        let Some(speed) = flung else {
+            return Some(step);
+        };
+        let before = self.pull;
+        let (pull, max) = (&mut self.pull, self.max);
+        let x = pull.x.take(step.x.into(), offset.x.into(), max.width.into(), true);
+        let y = pull.y.take(step.y.into(), offset.y.into(), max.height.into(), true);
+        let mut left = self.fling;
+        let hit = |pull: &mut Pull, before: Pull, speed: f32| {
+            let hit = pull.by * speed > 0. && pull.by.abs() > before.by.abs();
+            if hit {
+                pull.speed = speed;
+            }
+            hit
+        };
+        if hit(&mut self.pull.x, before.x, speed.x) {
+            left = left.map(|left| point(0., left.y));
+        }
+        if hit(&mut self.pull.y, before.y, speed.y) {
+            left = left.map(|left| point(left.x, 0.));
+        }
+        self.fling = left;
+        if self.is_pulled() && self.sprung.is_none() {
+            self.sprung = Some(now);
+        }
+        Some(point(px(x), px(y)))
+    }
+
+    /// How far past its place the content is drawn on the frame painted at
+    /// `now`, in a container of `viewport`'s size. While that's anything,
+    /// the next frame should come ([`WheelMotion::is_pulled`]).
+    pub(crate) fn stretch(&mut self, viewport: Size<Pixels>, now: Instant) -> Point<Pixels> {
+        if self
+            .held
+            .is_some_and(|held| now.saturating_duration_since(held).as_secs_f32() > GONE_SECONDS)
+        {
+            self.let_go(now);
+        }
+        if let Some(last) = self.sprung {
+            // A frame that comes late goes no further than a slow one would.
+            let dt = now.saturating_duration_since(last).as_secs_f32().min(0.05);
+            let flung = self.fling.unwrap_or_default();
+            for (pull, flung) in [(&mut self.pull.x, flung.x), (&mut self.pull.y, flung.y)] {
+                // Flung back in, that brings it.
+                if pull.by * flung >= 0. {
+                    pull.spring(dt);
+                }
+            }
+            self.sprung = self.is_pulled().then_some(now);
+        }
+        point(
+            px(stretched(self.pull.x.by, viewport.width.into())),
+            px(stretched(self.pull.y.by, viewport.height.into())),
+        )
+    }
+
+    /// Puts it in its place at once, for when nothing should move.
+    pub(crate) fn unstretch(&mut self) {
+        (self.pull, self.held, self.sprung) = (Point::default(), None, None);
     }
 
     /// Precise scrolling input (a touchpad) of `delta`, which moves at once:
@@ -174,25 +386,17 @@ impl WheelMotion {
     /// [`VELOCITY_WINDOW`] of input, if that's fast enough. Whether it
     /// flings.
     pub(crate) fn fling(&mut self, now: Instant) -> bool {
-        let samples = std::mem::take(&mut self.samples);
-        let recent: Vec<_> = samples
-            .iter()
-            .filter(|(at, _)| now.saturating_duration_since(*at).as_secs_f32() <= VELOCITY_WINDOW)
-            .collect();
-        let (Some(first), true) = (recent.first(), recent.len() >= 2) else {
+        let speed = self.speed(now);
+        self.samples.clear();
+        let Some(mut speed) = speed else {
             return false;
         };
-        // Over the time the input took, from the first event's (whose
-        // distance was gathered before it) to the lift.
-        let span = now
-            .saturating_duration_since(first.0)
-            .as_secs_f32()
-            .max(1. / 120.);
-        let moved = recent
-            .iter()
-            .skip(1)
-            .fold(point(0., 0.), |sum, (_, d)| point(sum.x + d.x, sum.y + d.y));
-        let mut speed = point(moved.x / span, moved.y / span);
+        // Pulled past the end and still going, the spring has it.
+        for (speed, pull) in [(&mut speed.x, self.pull.x), (&mut speed.y, self.pull.y)] {
+            if pull.by * *speed > 0. {
+                *speed = 0.;
+            }
+        }
         let fast = speed.x.hypot(speed.y);
         if fast < MIN_FLING {
             return false;
@@ -206,6 +410,29 @@ impl WheelMotion {
         self.frame = Some(now);
         self.scrolled = true;
         true
+    }
+
+    /// How fast the fingers were going by `now`, in pixels a second.
+    fn speed(&self, now: Instant) -> Option<Point<f32>> {
+        let recent: Vec<_> = self
+            .samples
+            .iter()
+            .filter(|(at, _)| now.saturating_duration_since(*at).as_secs_f32() <= VELOCITY_WINDOW)
+            .collect();
+        let (Some(first), true) = (recent.first(), recent.len() >= 2) else {
+            return None;
+        };
+        // Over the time the input took, from the first event's (whose
+        // distance was gathered before it) to the lift.
+        let span = now
+            .saturating_duration_since(first.0)
+            .as_secs_f32()
+            .max(1. / 120.);
+        let moved = recent
+            .iter()
+            .skip(1)
+            .fold(point(0., 0.), |sum, (_, d)| point(sum.x + d.x, sum.y + d.y));
+        Some(point(moved.x / span, moved.y / span))
     }
 
     /// A press in the container: a fling stops where it is, as a finger
@@ -405,6 +632,109 @@ mod tests {
         // Input long before the lift doesn't count.
         let lift = swipe(&mut motion, lift, -3000.);
         assert!(!motion.fling(lift + Duration::from_millis(500)));
+    }
+
+    /// Laid out in a window 300 tall, with 500 more to scroll.
+    fn page() -> WheelMotion {
+        let mut motion = WheelMotion::default();
+        motion.reaches(size(px(0.), px(500.)));
+        motion
+    }
+
+    const ROOM: Point<bool> = Point { x: true, y: true };
+
+    fn drawn(motion: &mut WheelMotion, now: Instant) -> f32 {
+        motion.stretch(size(px(400.), px(300.)), now).y.into()
+    }
+
+    /// However far it's pulled, a dialog's few lines aren't left mostly bare.
+    #[test]
+    fn a_short_container_gives_less_of_itself() {
+        let share = |across: f32| stretched(10_000., across) / across;
+        assert!(share(250.) < 0.15, "{}", share(250.));
+        assert!(share(900.) > 0.35, "{}", share(900.));
+    }
+
+    #[test]
+    fn a_pull_past_the_end_gives_less_and_less_and_springs_back() {
+        let start = Instant::now();
+        let mut motion = page();
+        let top = Point::default();
+        let mut last = 0.;
+        let mut gave = f32::MAX;
+        for _ in 0..10 {
+            let down = point(px(0.), px(50.));
+            assert_eq!(motion.pulled_by(down, top, ROOM, start), top);
+            let now = drawn(&mut motion, start);
+            assert!(now > last && now - last < gave, "{now} after {last}");
+            (gave, last) = (now - last, now);
+        }
+        assert!(last < 60. && last > 30., "{last}");
+        // Held still, it stays; let go, it goes home and never past.
+        assert_eq!(drawn(&mut motion, start + Duration::from_millis(500)), last);
+        motion.let_go(start + Duration::from_millis(500));
+        let mut now = start + Duration::from_millis(500);
+        let mut frames = 0;
+        while motion.is_pulled() {
+            now += Duration::from_millis(16);
+            let next = drawn(&mut motion, now);
+            assert!((0. ..=last).contains(&next), "{next} after {last}");
+            last = next;
+            frames += 1;
+        }
+        assert_eq!(last, 0.);
+        assert!((20..60).contains(&frames), "{frames} frames");
+    }
+
+    #[test]
+    fn a_pull_comes_back_before_the_page_scrolls() {
+        let start = Instant::now();
+        let mut motion = page();
+        let end = point(px(0.), px(-500.));
+        motion.pulled_by(point(px(0.), px(-40.)), end, ROOM, start);
+        assert!(drawn(&mut motion, start) < 0.);
+        let back = motion.pulled_by(point(px(0.), px(60.)), end, ROOM, start);
+        assert_eq!(back.y, px(20.));
+        assert!(!motion.is_pulled());
+        // Neither does one that has nowhere to scroll, nor where it's held.
+        motion.pulled_by(point(px(30.), px(0.)), end, ROOM, start);
+        motion.pulled_by(point(px(0.), px(-30.)), end, point(true, false), start);
+        assert!(!motion.is_pulled());
+    }
+
+    #[test]
+    fn a_fling_runs_into_the_end_and_springs_back() {
+        let start = Instant::now();
+        let mut motion = page();
+        let lift = swipe(&mut motion, start, 2000.);
+        motion.let_go(lift);
+        assert!(motion.fling(lift));
+        let mut offset = point(px(0.), px(-60.));
+        let (mut furthest, mut now) = (0f32, lift);
+        for _ in 0..120 {
+            now += Duration::from_millis(16);
+            if let Some(step) = motion.step_from(offset, now) {
+                offset.y += step.y;
+            }
+            furthest = furthest.max(drawn(&mut motion, now));
+            assert!(offset.y <= px(0.));
+        }
+        assert_eq!(offset.y, px(0.));
+        assert!(furthest > 15. && furthest < 60., "{furthest}");
+        assert!(!motion.is_pulled() && !motion.is_moving());
+    }
+
+    #[test]
+    fn fingers_that_go_without_a_word_let_go() {
+        let start = Instant::now();
+        let mut motion = page();
+        motion.pulled_by(point(px(0.), px(50.)), Point::default(), ROOM, start);
+        let mut now = start;
+        for _ in 0..150 {
+            now += Duration::from_millis(16);
+            drawn(&mut motion, now);
+        }
+        assert!(!motion.is_pulled());
     }
 
     #[test]

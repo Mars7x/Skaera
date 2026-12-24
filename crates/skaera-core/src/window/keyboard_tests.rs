@@ -347,3 +347,26 @@ fn letting_enter_go_presses_only_what_it_was_pressed_on(cx: &mut TestAppContext)
         ["answer"]
     );
 }
+
+#[skaera::test]
+fn an_arrow_with_nowhere_to_go_says_so_once(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx, 2, 0.);
+    let stopped = |cx: &mut VisualTestContext| {
+        cx.update(|window, _| window.take_focus_stopped())
+    };
+    focus_row(&page, 0, cx);
+    cx.simulate_keystrokes("down");
+    assert_eq!(focused(&page, cx), "row 1");
+    assert_eq!(stopped(cx), None, "it moved");
+    cx.simulate_keystrokes("down");
+    assert_eq!(focused(&page, cx), "row 1");
+    assert_eq!(stopped(cx), Some(crate::FocusDirection::Down));
+    assert_eq!(stopped(cx), None);
+    // Not while it's held.
+    cx.simulate_event(skaera::KeyDownEvent {
+        keystroke: skaera::Keystroke::parse("down").unwrap(),
+        is_held: true,
+        keycode: None,
+    });
+    assert_eq!(stopped(cx), None);
+}

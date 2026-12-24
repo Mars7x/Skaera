@@ -17,7 +17,7 @@ use crate::button::{Button, ButtonRole, ButtonSize};
 use crate::style::Style;
 use skaera::prelude::*;
 use skaera::{
-    AnyElement, App, Bounds, Div, ElementId, FocusHandle, HasPopup, MouseButton, Pixels,
+    AnyElement, App, Bounds, Div, ElementId, FocusHandle, HasPopup, Pixels,
     SharedString, Stateful, Window, canvas, div,
 };
 use std::cell::Cell;
@@ -309,7 +309,7 @@ impl MenuButton {
             ));
         }
         if !self.disabled {
-            button = opens_on_press(button, focus, open, set.clone());
+            button = opens(button, focus, open, set.clone());
         }
         if let Some(wrap) = self.wrap {
             button = wrap(button);
@@ -376,30 +376,27 @@ impl RenderOnce for MenuButton {
     }
 }
 
-/// What opens a popover: the press (a native popup's grab needs a button still
-/// down); from the keyboard, Enter or Space as they're let go. The press that
-/// closes an open one never gets here: the popover takes it.
+/// What opens a popover: a click, as with any button, so a press that goes
+/// on to drag moves the window from here too; from the keyboard, Enter or
+/// Space as they're let go. The press that closes an open one never gets
+/// here: the popover takes it.
 ///
-/// The press takes the focus to the button (`focus`), as a press on any
-/// button does, so Escape gives it back there; and goes no further, so
-/// nothing under the button (a header that moves the window) takes it.
-pub(crate) fn opens_on_press(
+/// The click takes the focus to the button (`focus`), so Escape gives it
+/// back there.
+pub(crate) fn opens(
     button: Stateful<Div>,
     focus: FocusHandle,
     open: bool,
     set: Rc<dyn Fn(bool, bool, &mut Window, &mut App)>,
 ) -> Stateful<Div> {
-    let press = set.clone();
     button
-        .track_focus(&focus)
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-            cx.stop_propagation();
-            window.focus(&focus);
-            press(!open, false, window, cx);
-        })
+        .track_focus(&focus.clone())
         .on_click(move |event, window, cx| {
-            if event.is_keyboard() {
-                set(!open, true, window, cx);
+            cx.stop_propagation();
+            let keyboard = event.is_keyboard();
+            if !keyboard {
+                window.focus(&focus);
             }
+            set(!open, keyboard, window, cx);
         })
 }

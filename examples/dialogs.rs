@@ -94,11 +94,9 @@ impl Example {
 }
 
 impl Render for Example {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = cx.global::<Style>().clone();
-        if self.shown.sync(self.open.as_ref(), motion::animate(cx)) {
-            motion::next_frame(window);
-        }
+        self.shown.sync(self.open.as_ref(), motion::animate(cx));
         let copying = cx.listener(|this: &mut Example, _: &skaera::ClickEvent, _, cx| {
             this.progress = (this.progress + 0.2) % 1.;
             let toast = Toast::new("Copying 12 items to Games")

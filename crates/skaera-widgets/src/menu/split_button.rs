@@ -287,7 +287,7 @@ impl SplitButton {
             .aria_expanded(open)
             .child(icon("pan-down", 14.).relative().text_color(ink));
         if !self.disabled {
-            arrow = super::menu_button::opens_on_press(arrow, focus, open, set.clone());
+            arrow = super::menu_button::opens(arrow, focus, open, set.clone());
         }
         let main = each(&ElementId::Name(main_id), main);
         let arrow = each(&ElementId::Name(arrow_id), arrow);

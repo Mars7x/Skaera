@@ -74,6 +74,7 @@ pub struct ScrolledWindow {
     content: Content,
     shadows: (bool, bool),
     horizontal: bool,
+    still_when_whole: bool,
     palette: Option<Style>,
     focus: Option<FocusHandle>,
 }
@@ -91,6 +92,7 @@ impl ScrolledWindow {
             content: Content::Children(Vec::new()),
             shadows: (true, true),
             horizontal: false,
+            still_when_whole: false,
             palette: None,
             focus: None,
         }
@@ -133,6 +135,13 @@ impl ScrolledWindow {
         self
     }
 
+    /// Bounces only when it has more than it shows, as what scrolls in a
+    /// dialog does.
+    pub(crate) fn still_when_whole(mut self) -> Self {
+        self.still_when_whole = true;
+        self
+    }
+
     /// Takes the keyboard with `focus` (the view keeps it), for content
     /// with nothing of its own the keyboard can move to: the area is a Tab
     /// stop, and the arrows, Page Up and Page Down (and Space), Home and
@@ -157,6 +166,7 @@ impl ScrolledWindow {
             content,
             shadows: (top, bottom),
             horizontal,
+            still_when_whole,
             palette,
             focus,
         } = self;
@@ -169,6 +179,7 @@ impl ScrolledWindow {
                 .size_full()
                 .overflow_y_scroll()
                 .when(horizontal, |area| area.overflow_x_scroll())
+                .when(still_when_whole, |area| area.still_when_whole())
                 .track_scroll(&scroll)
                 .children(children)
                 .into_any_element(),

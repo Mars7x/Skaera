@@ -16,7 +16,7 @@ use std::rc::Rc;
 use super::Window;
 use crate::input::tab_stop::ScrollPane;
 use crate::{
-    App, Bounds, FocusDirection, FocusHandle, FocusId, Keystroke, Pixels, Point, StopPlace, point,
+    App, Bounds, FocusArrival, FocusDirection, FocusHandle, FocusId, Keystroke, Pixels, Point, StopPlace, point,
     px,
 };
 
@@ -252,14 +252,33 @@ impl Window {
         let inside = |stop: &FocusHandle| {
             area.is_none_or(|area| stop.id != area.id && area.contains(stop, self))
         };
-        let next = match from {
+        // Straight back the way it came: to what it left, if that's in sight.
+        // Not from what holds many items, which may be on another since.
+        let back = self
+            .focus_back
+            .filter(|(at, way, _)| {
+                Some(*at) == from && *way == direction && stops.part(at).is_none()
+            })
+            .and_then(|(_, _, to)| {
+                stops.reachable().find(|(stop, place)| {
+                    stop.id == to
+                        && inside(stop)
+                        && place
+                            .area
+                            .is_none_or(|(_, view)| place.bounds.intersects(&view))
+                })
+            })
+            .map(|(stop, _)| stop.clone());
+        let next = back.or_else(|| match from {
             // The window or a page itself has it: into it.
             Some(focus) if stops.holds_stops(&focus, |stop| focus.contains(stop.id, self)) => {
                 let within =
                     |stop: &FocusHandle| inside(stop) && focus.contains(stop.id, self);
                 self.last_stop
                     .filter(|(id, place)| {
-                        focus.contains(*id, self) && stops.place(id).is_some()
+                        *id != focus
+                            && focus.contains(*id, self)
+                            && stops.place(id).is_some()
                             && place.section.is_some()
                     })
                     .and_then(|(_, place)| stops.nearest(place, within))
@@ -271,24 +290,93 @@ impl Window {
                 .and_then(|(_, place)| stops.nearest(place, inside))
                 .or_else(|| stops.toward(None, direction, None, inside)),
             _ => stops.toward(from.as_ref(), direction, line, inside),
-        };
+        });
         let Some(handle) = next else {
             return false;
         };
+        self.focus_by_arrow(&handle, direction);
+        true
+    }
+
+    /// Moves the focus to `handle` as an arrow toward `direction` does, for
+    /// an app that says itself where one goes: moves on from there keep to
+    /// the line it came along, and what holds many items hears where from
+    /// ([`Window::take_focus_arrival`]).
+    pub fn focus_by_arrow(&mut self, handle: &FocusHandle, direction: FocusDirection) {
+        if !self.focus_enabled {
+            return;
+        }
+        let line = self
+            .focus_line
+            .filter(|(focus, vertical, _)| {
+                Some(*focus) == self.focus && *vertical == direction.vertical()
+            })
+            .map(|(_, _, at)| at);
         self.remember_section();
         let stops = &self.rendered_frame.tab_stops;
         let line = line.or_else(|| {
-            let centre = stops.place(self.focus.as_ref()?)?.bounds.center();
+            let centre = stops.origin(self.focus.as_ref()?)?.bounds.center();
             Some(if direction.vertical() {
                 centre.x
             } else {
                 centre.y
             })
         });
-        self.focus(&handle);
+        let from = self.focus.and_then(|focus| stops.origin(&focus));
+        // Not out of a bar into what's in it: on from there is the next in it.
+        let apart = stops.origin(&handle.id).zip(from).is_some_and(|(to, from)| {
+            !to.bounds.intersects(&from.bounds)
+        });
+        self.focus_back = self
+            .focus
+            .filter(|_| apart)
+            .map(|left| (handle.id, direction.opposite(), left));
+        self.focus(handle);
         self.reveal_focus = true;
         self.focus_line = line.map(|at| (handle.id, direction.vertical(), at));
-        true
+        self.focus_arrival = from.map(|from| {
+            let arrival = FocusArrival {
+                direction,
+                from: from.bounds,
+                line,
+            };
+            (handle.id, arrival)
+        });
+    }
+
+    /// Notes the item at `bounds` as the one the keyboard is on, of those
+    /// `focus` holds: a grid or list with one focus handle for all its items
+    /// calls it as it paints that item. An arrow that leaves goes on from
+    /// there, rather than from the middle of them all.
+    pub fn note_focused_item(&mut self, focus: &FocusHandle, bounds: Bounds<Pixels>) {
+        if self.is_inert() || self.focus != Some(focus.id) {
+            return;
+        }
+        // On another item since: the arrows keep to that one's line.
+        let before = self.rendered_frame.tab_stops.part(&focus.id);
+        if before.is_some_and(|before| before != bounds) {
+            self.focus_line = None;
+        }
+        self.next_frame.tab_stops.insert_part(focus.id, bounds);
+    }
+
+    /// How an arrow just brought the focus to `focus`, once: for what holds
+    /// many items under it to go to the one the arrow leads to
+    /// ([`FocusArrival::nearest`]). None where it came another way (Tab, a
+    /// press, the app), which finds the item it was on last.
+    pub fn take_focus_arrival(&mut self, focus: &FocusHandle) -> Option<FocusArrival> {
+        let (id, _) = self.focus_arrival?;
+        if id != focus.id {
+            return None;
+        }
+        self.focus_arrival.take().map(|(_, arrival)| arrival)
+    }
+
+    /// The arrow just pressed that had nowhere to go, once: nothing took it,
+    /// moved or scrolled. Not one held down. The focus ring moves a little
+    /// that way for it.
+    pub fn take_focus_stopped(&mut self) -> Option<FocusDirection> {
+        self.focus_stopped.take()
     }
 
     /// Takes a key nothing on the page did, moving the focus or scrolling;
@@ -296,6 +384,7 @@ impl Window {
     pub(super) fn move_focus_by_key(
         &mut self,
         keystroke: &Keystroke,
+        held: bool,
         area: Option<&FocusHandle>,
         cx: &mut App,
     ) -> bool {
@@ -311,10 +400,14 @@ impl Window {
             return false;
         }
         if let Some(direction) = FocusDirection::from_key(&keystroke.key) {
-            return self.scroll_text_toward(direction, area, cx)
+            let went = self.scroll_text_toward(direction, area, cx)
                 || self.step_toward(direction, area)
-                || self.scroll_page_toward(direction, area, cx)
-                || area.is_some();
+                || self.scroll_page_toward(direction, area, cx);
+            if !went && !held {
+                self.focus_stopped = Some(direction);
+                self.refresh();
+            }
+            return went || area.is_some();
         }
         let (down, to_end) = match keystroke.key.as_str() {
             "pageup" => (false, false),

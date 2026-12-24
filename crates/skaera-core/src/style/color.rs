@@ -658,7 +658,7 @@ pub struct Background {
     pub(crate) gradient_angle_or_pattern_height: f32,
     pub(crate) colors: [LinearColorStop; 2],
     /// How much a gradient's alpha varies from pixel to pixel
-    /// ([`Background::dithered_over`]).
+    /// ([`Background::dithered_over`], [`dithered_fill`]).
     dither: f32,
 }
 
@@ -740,6 +740,40 @@ pub fn linear_gradient(
     }
 }
 
+/// One colour, `color`, over `page`, for a fill fading there slowly: its
+/// steps are broken up by a noise of one 8-bit level, as a gradient's are by
+/// [`Background::dithered_over`]. A faint fill has only a few levels to go
+/// through, and going slowly each one showed as it changed all at once.
+pub fn dithered_fill(color: impl Into<Hsla>, page: impl Into<Hsla>) -> Background {
+    let (color, page): (Hsla, Hsla) = (color.into(), page.into());
+    let stop = |percentage| linear_color_stop(color, percentage);
+    let lightest = |of: Hsla| {
+        let of = Rgba::from(of);
+        linear_light(of.r.max(of.g).max(of.b))
+    };
+    let (full, under) = (lightest(color), lightest(page));
+    // Where it is between the two, and one level on from there.
+    let light = under + (full - under) * color.a;
+    let shade = match light <= 0.0031308 {
+        true => light * 12.92,
+        false => 1.055 * light.powf(1. / 2.4) - 0.055,
+    };
+    let step = linear_light(shade + 1. / 255.) - light;
+    Background {
+        solid: color,
+        dither: (step / (full - under).abs().max(0.001)).min(0.08),
+        ..linear_gradient(0., stop(0.), stop(1.))
+    }
+}
+
+/// An sRGB channel's value as linear light.
+fn linear_light(v: f32) -> f32 {
+    match v <= 0.04045 {
+        true => v / 12.92,
+        false => ((v + 0.055) / 1.055).powf(2.4),
+    }
+}
+
 /// A color stop in a linear gradient.
 ///
 /// <https://developer.mozilla.org/en-US/docs/Web/CSS/gradient/linear-gradient#linear-color-stop>
@@ -778,14 +812,10 @@ impl Background {
     /// dark page has only a few shades to go through, and showed them as
     /// bands. An HDR window has enough shades, and none is added.
     pub fn dithered_over(mut self, page: Hsla) -> Self {
-        let linear = |v: f32| match v <= 0.04045 {
-            true => v / 12.92,
-            false => ((v + 0.055) / 1.055).powf(2.4),
-        };
         let page = Rgba::from(page);
         let light = page.r.max(page.g).max(page.b);
-        let step = linear(light + 1. / 255.) - linear(light);
-        self.dither = (step / linear(light).max(0.001)).min(0.08);
+        let step = linear_light(light + 1. / 255.) - linear_light(light);
+        self.dither = (step / linear_light(light).max(0.001)).min(0.08);
         self
     }
 
@@ -842,6 +872,36 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    /// Its noise is one level where it is, whatever it's over: more of a
+    /// faint fill's own colour the nearer that is to the page's.
+    #[test]
+    fn a_fills_noise_is_one_level() {
+        let level = |color: u32, alpha: f32, page: u32| {
+            let color = Hsla::from(rgb(color)).opacity(alpha);
+            let fill = dithered_fill(color, rgb(page));
+            assert_eq!(fill.solid, color);
+            let linear = |of: u32| linear_light((of & 0xff) as f32 / 255.);
+            let at = |alpha: f32| linear(page) + (linear(color_of(fill)) - linear(page)) * alpha;
+            let shade = |light: f32| match light <= 0.0031308 {
+                true => light * 12.92,
+                false => 1.055 * light.powf(1. / 2.4) - 0.055,
+            };
+            (shade(at(alpha + fill.dither)) - shade(at(alpha))).abs() * 255.
+        };
+        fn color_of(fill: Background) -> u32 {
+            (Rgba::from(fill.solid).r * 255.).round() as u32
+        }
+        for (color, alpha, page) in [
+            (0xffffff, 0.01, 0x0c0c0c),
+            (0xffffff, 0.1, 0x0c0c0c),
+            (0xffffff, 0.05, 0x000000),
+            (0x000000, 0.08, 0xf0f0f0),
+        ] {
+            let level = level(color, alpha, page);
+            assert!((level - 1.).abs() < 0.1, "{color:x} {alpha}: {level}");
+        }
+    }
 
     #[test]
     fn test_deserialize_three_value_hex_to_rgba() {

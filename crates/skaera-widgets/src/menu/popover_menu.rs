@@ -670,6 +670,7 @@ pub(crate) fn panel(
                         .id(SharedString::from(format!("{}-rows", config.id)))
                         .track_scroll(&scroll)
                         .overflow_y_scroll()
+                        .still_when_whole()
                         .flex()
                         .flex_col()
                         .children(rows),
@@ -753,9 +754,9 @@ fn draw_row(
                 .child(crate::press::drawn_press_fill(
                     fill_id,
                     crate::press::Fill {
-                        rest: style.fill.opacity(0.),
-                        hover: style.fill,
-                        pressed: if item.disabled { style.fill } else { style.pressed() },
+                        rest: style.hover.opacity(0.),
+                        hover: style.hover,
+                        pressed: if item.disabled { style.hover } else { style.pressed },
                         radius: crate::style::radius::ROW,
                         spring: false,
                     },
@@ -1244,10 +1245,8 @@ impl RenderOnce for PopoverMenu {
         if open {
             window.return_focus_after(&state.read(cx).focus.clone());
         }
-        let (t, moving) = state.read(cx).track.sample();
-        if moving {
-            motion::next_frame(window);
-        }
+        let track = state.read(cx).track;
+        let t = track.sample().0;
         if t == 0. && !open {
             return div().into_any_element();
         }
@@ -1299,7 +1298,7 @@ impl RenderOnce for PopoverMenu {
         skaera::deferred(
             skaera::anchored()
                 .position(placed.bounds.origin)
-                .child(Phase { t, leaving }.sprouting(corner, panel)),
+                .child(Phase::new(t, leaving).along(track).sprouting(corner, panel)),
         )
         .with_priority(1)
         .into_any_element()

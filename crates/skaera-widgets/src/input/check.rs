@@ -25,7 +25,7 @@
 use crate::focus::Ring;
 use crate::icons::icon;
 use crate::preferences::rows::{end, frame, title_block};
-use crate::preferences::{CARD_PADDING, INSET_ROW_HEIGHT, INSET_ROW_PADDING, INSET_ROW_RADIUS};
+use crate::preferences::{INSET_ROW_HEIGHT, INSET_ROW_PADDING, INSET_ROW_RADIUS};
 use crate::press::{Drawn, Fill, ROUND, Within, drawn_press_fill, press_fill, within};
 use crate::style::{Style, text};
 use skaera::prelude::*;
@@ -294,7 +294,7 @@ fn flat_row(
     style: &Style,
 ) -> Stateful<Div> {
     let selector = id.clone();
-    let clear = style.fill.opacity(0.);
+    let clear = style.hover.opacity(0.);
     let mark = match state {
         CheckState::Unchecked => None,
         CheckState::Mixed => Some("list-remove"),
@@ -342,8 +342,8 @@ fn flat_row(
             format!("{id}-fill"),
             crate::press::Fill {
                 rest: clear,
-                hover: if disabled { clear } else { style.fill },
-                pressed: if disabled { clear } else { style.pressed() },
+                hover: if disabled { clear } else { style.hover },
+                pressed: if disabled { clear } else { style.pressed },
                 radius: crate::style::radius::ROW,
                 spring: false,
             },
@@ -710,28 +710,20 @@ impl CheckRow {
         // The whole row lights under the pointer, edge to edge across the
         // card as an action row's does (an inset one as a rounded pill);
         // first, so it's under the text.
-        let (reach, radius) = if inset {
-            (0., INSET_ROW_RADIUS)
-        } else {
-            (CARD_PADDING, 0.)
-        };
         let lit = (!disabled).then(|| {
-            div()
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .left(px(-reach))
-                .right(px(-reach))
+            let style = &style.on(style.sidebar);
+            if inset { div().absolute().inset_0() } else { crate::preferences::lit_place() }
                 .child(press_fill(
                     format!("{id}-hover"),
                     Fill {
-                        rest: style.fill.opacity(0.),
-                        hover: style.fill,
-                        pressed: style.pressed(),
-                        radius,
+                        rest: style.hover.opacity(0.),
+                        hover: style.hover,
+                        pressed: style.pressed,
+                        radius: INSET_ROW_RADIUS,
                         spring: false,
                     },
                 ))
+                .when(!inset, |lit| lit.child(crate::preferences::ring_fills()))
         });
         let place_of = Within::default();
         let text = if detail.is_empty() {
@@ -808,12 +800,8 @@ impl CheckRow {
             row = row.on_click(move |event, window, cx| activate(event, window, cx));
         }
         match ring {
-            Some(ring) => ring.control(
-                row,
-                id.into(),
-                if inset { INSET_ROW_RADIUS } else { 0. },
-                cx,
-            ),
+            Some(ring) if inset => ring.control(row, id.into(), INSET_ROW_RADIUS, cx),
+            Some(ring) => ring.card_row(row, id.into(), cx),
             None => row,
         }
     }

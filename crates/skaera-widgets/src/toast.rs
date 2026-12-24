@@ -32,7 +32,7 @@
 use crate::button::{Button, ButtonRole, ButtonSize};
 use crate::focus::Ring;
 use crate::icons::icon;
-use crate::motion::{self, Phase, Presence};
+use crate::motion::{self, Phase, Presence, Track};
 use crate::press::{Fill, press_fill};
 use crate::progress::ProgressBar;
 use crate::style::{Style, radius, space, text};
@@ -486,17 +486,14 @@ impl RenderOnce for ToastOverlay {
             cx.observe(&toasts, |_, _, cx| cx.notify())
         });
         let now = cx.background_executor().now();
-        let (moving, shown, left) = self.toasts.update(cx, |toasts, _| {
-            let moving = toasts.presence.sync(toasts.shown.as_ref(), animate);
+        let (shown, left) = self.toasts.update(cx, |toasts, _| {
+            toasts.presence.sync(toasts.shown.as_ref(), animate);
             let shown = toasts
                 .presence
                 .shown()
                 .map(|(shown, phase)| (shown.clone(), phase));
-            (moving, shown, toasts.left(now))
+            (shown, toasts.left(now))
         });
-        if moving {
-            motion::next_frame(window);
-        }
         let live: Vec<AnyElement> = self
             .live
             .into_iter()
@@ -505,20 +502,14 @@ impl RenderOnce for ToastOverlay {
                 let id = toast.id.unwrap_or(ToastId(index as u64));
                 // It rises and fades in as the timed one does, from when
                 // it was first drawn.
-                let first = window.use_keyed_state(("toast-live", id.0), cx, |_, _| motion::now());
-                let t = if animate {
-                    motion::elapsed(*first.read(cx)).as_secs_f32() / motion::ENTER
-                } else {
-                    1.
-                };
-                if t < 1. {
-                    motion::next_frame(window);
-                }
-                let phase = Phase {
-                    t: t.min(1.),
-                    leaving: false,
-                };
-                phase
+                let track = window.use_keyed_state(("toast-live", id.0), cx, |_, _| {
+                    let mut track = Track::new(motion::ENTER, motion::EXIT, 0.);
+                    track.set(true, animate);
+                    track
+                });
+                let track = *track.read(cx);
+                Phase::new(track.sample().0, false)
+                    .along(track)
                     .panel(
                         Strip {
                             id,
@@ -663,12 +654,13 @@ impl Strip {
             })
             .collect::<Vec<_>>();
         let dismiss = queued.clone().filter(|_| toast.closes).map(|toasts| {
-            wrap(
-                dismiss_button(id, toasts, drain, style),
-                "toast-dismiss".into(),
-                15.,
-                cx,
-            )
+            let stays = toast.stay == Stay::Closed;
+            let button = dismiss_button(id, toasts, drain, stays, style);
+            // No ring either, where it takes no focus.
+            match stays {
+                true => wrap(button, "toast-dismiss".into(), 15., cx),
+                false => button,
+            }
         });
         let failed = toast.outcome == Some(Outcome::Failure);
         let hold = queued;
@@ -777,13 +769,15 @@ fn dismiss_button(
     id: ToastId,
     toasts: Entity<Toasts>,
     left: Option<f32>,
+    stays: bool,
     style: &Style,
 ) -> Stateful<Div> {
-    let hover = style.selected;
     div()
         .id("toast-dismiss")
         .debug_selector(|| "toast-dismiss".into())
-        .tab_index(0)
+        // As no close button, it's no Tab stop, but on a toast that stays
+        // until it's closed: the keyboard has no other way to close that.
+        .when(stays, |button| button.tab_index(0))
         .role(skaera::Role::Button)
         .aria_label("Dismiss")
         .relative()
@@ -796,9 +790,9 @@ fn dismiss_button(
         .child(press_fill(
             "toast-dismiss",
             Fill {
-                rest: skaera::transparent_black(),
-                hover,
-                pressed: style.window_button_pressed,
+                rest: style.hover.opacity(0.),
+                hover: style.hover,
+                pressed: style.pressed,
                 radius: 15.,
                 spring: false,
             },
@@ -1044,7 +1038,7 @@ mod tests {
         window.update(|window, _| window.focus_next());
         assert_eq!(focused(window), Some((Role::Button, "Undo".into())));
         window.update(|window, _| window.focus_next());
-        assert_eq!(focused(window), Some((Role::Button, "Dismiss".into())));
+        assert_ne!(focused(window), Some((Role::Button, "Dismiss".into())));
         window.update(|window, _| window.focus_prev());
         window.simulate_keystrokes("enter");
         assert_eq!(pressed.borrow().len(), 1);
@@ -1056,6 +1050,9 @@ mod tests {
             find(&nodes, Role::Alert, "Couldn't copy").live(),
             Some(Live::Assertive)
         );
+        // It stays, so the keyboard can close it.
+        window.update(|window, _| window.focus_next());
+        assert_eq!(focused(window), Some((Role::Button, "Dismiss".into())));
     }
 
     #[skaera::test]

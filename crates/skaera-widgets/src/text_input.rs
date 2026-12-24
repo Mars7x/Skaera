@@ -199,6 +199,26 @@ fn blink_at(t: Duration, period: Duration, fade: Duration) -> Blink {
     }
 }
 
+/// A caret on its way through a fade, which it paints by itself.
+#[derive(Clone, Copy)]
+struct CaretFade {
+    /// When this blink began.
+    began: std::time::Instant,
+    period: Duration,
+    fade: Duration,
+}
+
+impl CaretFade {
+    /// How strong it is now, and whether that's still changing.
+    fn sample(&self) -> (f32, bool) {
+        let t = crate::motion::now().saturating_duration_since(self.began);
+        match blink_at(t, self.period, self.fade) {
+            Blink::Still(alpha, _) => (alpha, false),
+            Blink::Fading(alpha) => (alpha, true),
+        }
+    }
+}
+
 /// How wide the caret is.
 const CARET_WIDTH: f32 = 2.;
 /// What a password field shows for each character.
@@ -1327,19 +1347,19 @@ impl TextInput {
     /// blinks as the desktop says, fading out and back in over
     /// [`CARET_FADE`], or switching with animations off. Still, one timer
     /// waits for its next fade and nothing is drawn; only a fade takes
-    /// frames, and they end with the blinking. Read from motion's clock, so
+    /// frames, for the caret alone, and they end with the blinking. Read from motion's clock, so
     /// a test that pins it pins the blink.
-    fn caret_alpha(&mut self, cx: &mut Context<'_, Self>) -> (f32, bool) {
+    fn caret_alpha(&mut self, cx: &mut Context<'_, Self>) -> (f32, Option<CaretFade>) {
         let blink = cx.cursor_blink();
         if !blink.enabled || blink.period.is_zero() {
-            return (1., false);
+            return (1., None);
         }
         let now = crate::motion::now();
         let elapsed = now.saturating_duration_since(self.blink_from);
         if blink.timeout.is_some_and(|timeout| elapsed >= timeout) {
             self.blink_timer = None;
             self.blink_wake = None;
-            return (1., false);
+            return (1., None);
         }
         let period = blink.period.max(Duration::from_millis(2));
         let fade = if crate::motion::animate(cx) {
@@ -1352,9 +1372,18 @@ impl TextInput {
         let (alpha, until) = match blink_at(elapsed.saturating_sub(began), period, fade) {
             Blink::Still(alpha, until) => (alpha, until),
             Blink::Fading(alpha) => {
-                self.blink_timer = None;
+                // Drawn once it's over, to wait for the next.
                 self.blink_wake = None;
-                return (alpha, true);
+                self.blink_timer = Some(cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(fade).await;
+                    let _ = this.update(cx, |_, cx| cx.notify());
+                }));
+                let fade = CaretFade {
+                    began: self.blink_from + began,
+                    period,
+                    fade,
+                };
+                return (alpha, Some(fade));
             }
         };
         let next = self.blink_from + began + until;
@@ -1374,7 +1403,7 @@ impl TextInput {
                 });
             }));
         }
-        (alpha, false)
+        (alpha, None)
     }
 
     // UTF-16, for the platform's input methods.
@@ -1838,6 +1867,7 @@ struct PrepaintState {
     line: Option<ShapedLine>,
     rows: Option<Rows>,
     cursor: Option<PaintQuad>,
+    fading: Option<CaretFade>,
     selection: Vec<PaintQuad>,
     scroll_x: Pixels,
     scroll_y: Pixels,
@@ -1906,7 +1936,7 @@ impl Element for TextElement {
         let interactive = self.interactive;
         let (caret_alpha, fading) = self.input.update(cx, |input, cx| {
             if !interactive {
-                return (0., false);
+                return (0., None);
             }
             if focused && !input.was_focused {
                 input.restart_blink();
@@ -1915,13 +1945,12 @@ impl Element for TextElement {
             if !focused || !active {
                 input.blink_timer = None;
                 input.blink_wake = None;
-                return (0., false);
+                return (0., None);
             }
             input.caret_alpha(cx)
         });
-        if fading {
-            crate::motion::next_frame(window);
-        }
+        // Fading, it's as strong as it paints itself.
+        let caret_alpha = if fading.is_some() { 1. } else { caret_alpha };
         let caret_colour = colours
             .caret
             .or_else(|| cx.try_global::<crate::Style>().map(|style| style.accent));
@@ -1995,6 +2024,7 @@ impl Element for TextElement {
                 line: None,
                 rows: Some(rows),
                 cursor,
+                fading,
                 selection,
                 scroll_x: px(0.),
                 scroll_y,
@@ -2045,6 +2075,7 @@ impl Element for TextElement {
             line: Some(line),
             rows: None,
             cursor,
+            fading,
             selection,
             scroll_x,
             scroll_y: px(0.),
@@ -2091,7 +2122,18 @@ impl Element for TextElement {
                 );
             }
             if let Some(cursor) = prepaint.cursor.take() {
-                window.paint_quad(cursor);
+                match prepaint.fading {
+                    Some(fade) => {
+                        crate::motion::paint_moving(window, move |shapes| {
+                            let (alpha, fading) = fade.sample();
+                            let mut caret = cursor.clone();
+                            caret.background = caret.background.opacity(alpha);
+                            shapes.paint_quad(caret);
+                            fading
+                        });
+                    }
+                    None => window.paint_quad(cursor),
+                }
             }
         });
 
@@ -2330,8 +2372,9 @@ mod tests {
         assert_eq!(lengths(4..4, cx), [(15, false)]);
     }
 
-    /// The caret blinks by motion's clock: a timer while it's still, frames
-    /// only while it fades, and neither once blinking times out.
+    /// The caret blinks by motion's clock: a timer for when it next fades or
+    /// has faded, frames only while it does, and neither once blinking times
+    /// out.
     #[skaera::test]
     fn the_caret_draws_only_as_it_fades(cx: &mut TestAppContext) {
         crate::motion::freeze_clock(Some(std::time::Instant::now()));
@@ -2340,12 +2383,12 @@ mod tests {
             crate::motion::advance(Duration::from_millis(ms));
             input.update(cx, |input, cx| {
                 let (alpha, fading) = input.caret_alpha(cx);
-                (alpha, fading, input.blink_timer.is_some())
+                (alpha, fading.is_some(), input.blink_timer.is_some())
             })
         };
         assert_eq!(at(0, cx), (1., false, true));
         let (alpha, fading, timer) = at(525, cx);
-        assert!(alpha > 0. && alpha < 1. && fading && !timer);
+        assert!(alpha > 0. && alpha < 1. && fading && timer);
         assert_eq!(at(175, cx), (0., false, true));
         assert_eq!(at(600, cx), (1., false, true));
         assert_eq!(at(10_000, cx), (1., false, false));
@@ -2360,14 +2403,15 @@ mod tests {
         let (input, cx) = field("abc", cx);
         input.update(cx, |input, cx| {
             input.restart_blink();
-            assert_eq!(input.caret_alpha(cx), (1., false));
+            let (alpha, fading) = input.caret_alpha(cx);
+            assert!(alpha == 1. && fading.is_none());
         });
         crate::motion::advance(Duration::from_millis(34));
         cx.executor().advance_clock(Duration::from_millis(460));
         cx.run_until_parked();
         crate::motion::advance(Duration::from_millis(75));
         let (alpha, fading) = input.update(cx, |input, cx| input.caret_alpha(cx));
-        assert!(fading && alpha > 0. && alpha < 1., "{alpha}");
+        assert!(fading.is_some() && alpha > 0. && alpha < 1., "{alpha}");
         crate::motion::freeze_clock(None);
     }
 

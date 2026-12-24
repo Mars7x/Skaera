@@ -219,10 +219,8 @@ impl RenderOnce for Popover {
         if open {
             window.return_focus_after(&state.read(cx).focus.clone());
         }
-        let (t, moving) = state.read(cx).track.sample();
-        if moving {
-            motion::next_frame(window);
-        }
+        let track = state.read(cx).track;
+        let t = track.sample().0;
         if t == 0. && !open {
             return div().into_any_element();
         }
@@ -319,7 +317,11 @@ impl RenderOnce for Popover {
         skaera::deferred(
             skaera::anchored()
                 .position(placed.bounds.origin)
-                .child(Phase { t, leaving }.sprouting(placed.corner(from), card)),
+                .child(
+                    Phase::new(t, leaving)
+                        .along(track)
+                        .sprouting(placed.corner(from), card),
+                ),
         )
         .with_priority(1)
         .into_any_element()

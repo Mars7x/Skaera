@@ -470,10 +470,8 @@ fn popup(
     window: &mut Window,
     cx: &mut App,
 ) -> Option<AnyElement> {
-    let (t, moving) = state.read(cx).track.sample();
-    if moving {
-        motion::next_frame(window);
-    }
+    let track = state.read(cx).track;
+    let t = track.sample().0;
     let (shown, anchor, measured, kept) = {
         let state = state.read(cx);
         (
@@ -554,7 +552,7 @@ fn popup(
         skaera::deferred(
             skaera::anchored()
                 .position(placed.bounds.origin)
-                .child(Phase { t, leaving: !shown }.fading(card)),
+                .child(Phase::new(t, !shown).along(track).fading(card)),
         )
         .with_priority(2)
         .into_any_element(),

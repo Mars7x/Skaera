@@ -628,7 +628,7 @@ fn a_sheet_rises_smoothly_into_place_without_overshooting() {
 fn a_sheet_closed_as_it_comes_goes_from_where_it_is() {
     use super::Rise;
     use crate::motion::Phase;
-    let at = |t, leaving| Phase { t, leaving };
+    let at = |t, leaving| Phase::new(t, leaving);
     let mut rise = Rise::default();
     assert_eq!(rise.sample(Phase::SHOWN, false), (0., false), "there at once");
 
@@ -732,4 +732,82 @@ fn what_scrolls_in_a_sheet_does_before_the_sheet_is_pulled(cx: &mut TestAppConte
     assert_eq!(window.debug_bounds("tall").unwrap().top(), shown.top() + px(500.));
     lift(window, "tall");
     assert_eq!(heard.borrow().closes, 1);
+}
+
+/// A page that counts how often it's drawn, a row of it that lights, and a
+/// dialog over it.
+struct Counted {
+    drawn: usize,
+    open: bool,
+    shown: motion::Presence<()>,
+}
+
+impl Render for Counted {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.drawn += 1;
+        self.shown.sync(self.open.then_some(&()), motion::animate(cx));
+        let style = cx.global::<Style>().clone();
+        let dialog = self.shown.shown().map(|(_, phase)| {
+            Dialog::new("counted").phase(phase).on_close(|_, _| {}).child("Words").into_any_element()
+        });
+        let row = div().relative().w_full().h(px(40.));
+        let lit = crate::press::hover_fill("row", style.hover, 8.);
+        div().relative().size_full().child(row.child(lit)).children(dialog)
+    }
+}
+
+/// What opens over a page, and what lights on it, moves without the page
+/// being drawn again: once as it starts, once as it ends.
+#[skaera::test]
+fn a_dialog_and_a_highlight_leave_the_page_alone(cx: &mut TestAppContext) {
+    for size in [skaera::size(px(900.), px(700.)), skaera::size(px(360.), px(700.))] {
+        cx.update(|cx| {
+            cx.set_global(Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT));
+            cx.set_animations_enabled(true);
+        });
+        motion::freeze_clock(Some(std::time::Instant::now()));
+        let (view, window) = cx.add_window_view(|_, _| Counted {
+            drawn: 0,
+            open: false,
+            shown: motion::Presence::new(),
+        });
+        window.simulate_resize(size);
+        let away = skaera::point(px(100.), px(300.));
+        window.simulate_mouse_move(away, None, skaera::Modifiers::default());
+        // It started on the row, which has gone dark by the time it's back.
+        motion::advance(std::time::Duration::from_secs(1));
+        window.update(|window, cx| window.run_next_frame(cx));
+        window.run_until_parked();
+        let mut moves = |what: &str, change: &dyn Fn(&mut VisualTestContext)| {
+            let before = view.read_with(window, |view, _| view.drawn);
+            change(window);
+            let mut frames = 0;
+            for _ in 0..40 {
+                let asked = motion::frames_requested();
+                motion::advance(std::time::Duration::from_millis(16));
+                window.update(|window, cx| window.run_next_frame(cx));
+                window.run_until_parked();
+                frames += usize::from(motion::frames_requested() > asked);
+            }
+            let drawn = view.read_with(window, |view, _| view.drawn) - before;
+            assert!(frames > 1, "{what}: moved for {frames} frames");
+            assert!(drawn <= 3, "{what}: the page was drawn {drawn} times");
+        };
+        moves("lighting", &|window| {
+            window.simulate_mouse_move(skaera::point(px(100.), px(20.)), None, skaera::Modifiers::default())
+        });
+        let open = |open: bool| {
+            let view = view.clone();
+            move |window: &mut VisualTestContext| {
+                view.update(window, |view, cx| {
+                    view.open = open;
+                    cx.notify();
+                })
+            }
+        };
+        moves("opening", &open(true));
+        moves("closing", &open(false));
+        view.read_with(window, |view, _| assert!(view.shown.shown().is_none()));
+        motion::freeze_clock(None);
+    }
 }

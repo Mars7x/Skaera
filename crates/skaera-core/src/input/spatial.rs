@@ -29,6 +29,16 @@ pub enum FocusDirection {
 }
 
 impl FocusDirection {
+    /// The way back.
+    pub fn opposite(self) -> FocusDirection {
+        match self {
+            FocusDirection::Up => FocusDirection::Down,
+            FocusDirection::Down => FocusDirection::Up,
+            FocusDirection::Left => FocusDirection::Right,
+            FocusDirection::Right => FocusDirection::Left,
+        }
+    }
+
     /// Whether it moves up or down, rather than across.
     pub fn vertical(self) -> bool {
         matches!(self, FocusDirection::Up | FocusDirection::Down)
@@ -43,6 +53,31 @@ impl FocusDirection {
             "down" => FocusDirection::Down,
             _ => return None,
         })
+    }
+}
+
+/// How the keyboard's focus came to something that holds many items under
+/// one focus handle, such as a virtual grid: by an arrow, from beside it. It
+/// says which item that leads to ([`crate::Window::take_focus_arrival`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FocusArrival {
+    /// The way the focus went.
+    pub direction: FocusDirection,
+    /// What it came from, in the window.
+    pub from: Bounds<Pixels>,
+    /// The position across it kept to ([`choose`]).
+    pub(crate) line: Option<Pixels>,
+}
+
+impl FocusArrival {
+    /// The item to go to among `items`, each with its place in the window:
+    /// the nearest that way, level with what the focus came from. Give it
+    /// those in view.
+    pub fn nearest<T: Copy>(
+        &self,
+        items: impl IntoIterator<Item = (T, Bounds<Pixels>)>,
+    ) -> Option<T> {
+        choose(self.from, self.direction, self.line, items)
     }
 }
 
@@ -108,13 +143,81 @@ pub fn toward<T: Copy>(
             ),
             (None, _) => from.bounds,
         };
-        best(from.bounds, &|place| area(place) == area(&from)).or_else(|| {
-            best(edge, &|place| {
+        // From a bar over or under a page, the page is next, by what of it
+        // is in sight, not the bar at its other end.
+        let from_bar = || {
+            // As wide as what's in the bar: a sidebar's last row isn't over
+            // the page beside it.
+            let bar = stops
+                .iter()
+                .filter(|(_, place)| from.section.is_some() && place.section == from.section)
+                .fold(from.bounds, |bar, (_, place)| bar.union(&place.bounds));
+            let seen: Vec<_> = stops
+                .iter()
+                .enumerate()
+                .filter_map(|(index, (_, place))| {
+                    let bounds = match place.area {
+                        Some((_, view)) => place.bounds.intersect(&view),
+                        None => place.bounds,
+                    };
+                    let shows = bounds.size.width > px(0.) && bounds.size.height > px(0.);
+                    let along = from.section.is_none()
+                        || bounds.left() < bar.right() && bounds.right() > bar.left();
+                    (shows && along).then_some((index, bounds))
+                })
+                .collect();
+            // The next row that way, then the nearest in it: one further
+            // off doesn't come first for being more nearly in line.
+            let gap = |bounds: &Bounds<Pixels>| match direction {
+                FocusDirection::Up => from.bounds.top() - bounds.bottom(),
+                _ => bounds.top() - from.bounds.bottom(),
+            };
+            let row = seen
+                .iter()
+                .filter(|(_, bounds)| gap(bounds) >= px(-1.))
+                .min_by(|(_, a), (_, b)| f32::from(gap(a)).total_cmp(&f32::from(gap(b))))
+                .map(|(_, bounds)| *bounds);
+            let in_row = seen.iter().copied().filter(|(_, bounds)| {
+                row.is_none_or(|row| bounds.top() < row.bottom() && bounds.bottom() > row.top())
+            });
+            choose(from.bounds, direction, line, in_row)
+        };
+        let near = match from.area {
+            Some(_) => best(from.bounds, &|place| area(place) == area(&from)),
+            None => from_bar(),
+        };
+        near.or_else(|| {
+            let over = |place: &StopPlace| {
                 place.bounds.left() < column.right() && place.bounds.right() > column.left()
-            })
+            };
+            // With all of the bar that's there, if some of it is over the
+            // page: its Back may stand clear of the page's column.
+            let bar = stops[best(edge, &over)?].1.section;
+            // Something most of the page's width is over all of the bar: from
+            // where it starts, which is where Back is.
+            let wide = edge.size.width > column.size.width / 2.;
+            let (start, line) = match wide {
+                true => (
+                    Bounds::new(edge.origin, size(px(1.), edge.size.height)),
+                    None,
+                ),
+                false => (edge, line),
+            };
+            let there = stops.iter().enumerate().filter_map(|(index, (_, place))| {
+                (over(place) || bar.is_some() && place.section == bar)
+                    .then_some((index, place.bounds))
+            });
+            choose(start, direction, line, there)
         })
     } else {
-        best(from.bounds, &|_| true)
+        // Along its own row first, to the far end of a header bar if need be.
+        best(from.bounds, &|place| {
+            from.section.is_some()
+                && place.section == from.section
+                && place.bounds.top() < from.bounds.bottom()
+                && place.bounds.bottom() > from.bounds.top()
+        })
+        .or_else(|| best(from.bounds, &|_| true))
     }?;
     Some(stops[chosen].0)
 }
@@ -160,7 +263,11 @@ pub fn choose<T: Copy>(
                     middle.x < centre.x && to.right() - slack <= from.left() + from.size.width / 2.,
                 ),
             };
-            if !beyond {
+            // Partly over or under it, with no part of it on the same row:
+            // a tab under a row as wide as the page isn't beside that.
+            let apart = to.top() + slack >= from.bottom() || to.bottom() <= from.top() + slack;
+            let diagonal = !direction.vertical() && along < -slack && apart;
+            if !beyond || diagonal {
                 return None;
             }
             // How far the line passes beside it: nothing when it crosses it.
@@ -338,6 +445,70 @@ mod tests {
             toward(from("tab"), FocusDirection::Left, None, &stops),
             Some("place")
         );
+    }
+
+    #[test]
+    fn a_page_between_two_bars_is_next_from_either() {
+        // Phone width: a menu above, rows as wide as the page, tabs below.
+        let view = at(0., 60., 390., 580.);
+        let stops = [
+            ("menu", placed(at(340., 10., 36., 36.), None)),
+            ("row", placed(at(12., 100., 366., 40.), Some((1, view)))),
+            ("last", placed(at(12., 590., 366., 40.), Some((1, view)))),
+            ("unseen", placed(at(12., 700., 366., 40.), Some((1, view)))),
+            ("recent", placed(at(0., 640., 195., 60.), None)),
+            ("browse", placed(at(195., 640., 195., 60.), None)),
+        ];
+        let go = |from: &str, direction| {
+            let at = stops.iter().position(|(name, _)| *name == from).unwrap();
+            let others: Vec<_> = stops.iter().filter(|(name, _)| *name != from).copied().collect();
+            toward(stops[at].1, direction, None, &others)
+        };
+        assert_eq!(go("browse", FocusDirection::Up), Some("last"));
+        assert_eq!(go("menu", FocusDirection::Down), Some("row"));
+        assert_eq!(go("recent", FocusDirection::Right), Some("browse"));
+        // The tabs are under a row, not beside it.
+        assert_eq!(go("last", FocusDirection::Right), None);
+        assert_eq!(go("last", FocusDirection::Left), None);
+        // Items under one focus: the page, not the menu over it, however
+        // far it's scrolled.
+        let grid = placed(at(12., -2000., 366., 2640.), Some((1, view)));
+        let stops = [stops[0], ("grid", grid), stops[5]];
+        assert_eq!(toward(stops[2].1, FocusDirection::Up, None, &stops[..2]), Some("grid"));
+    }
+
+    #[test]
+    fn a_header_is_reached_whole_from_a_narrower_page() {
+        // Back and a picture at a header's ends, over a page in a column.
+        let view = at(52., 60., 880., 740.);
+        let bar = |bounds| StopPlace {
+            section: Some(1),
+            ..placed(bounds, None)
+        };
+        let page = |bounds| StopPlace {
+            section: Some(2),
+            ..placed(bounds, Some((1, view)))
+        };
+        let stops = [
+            ("back", bar(at(8., 18., 34., 34.))),
+            ("picture", bar(at(908., 20., 26., 26.))),
+            ("status", page(at(173., 127., 168., 33.))),
+            ("game", page(at(72., 259., 840., 82.))),
+        ];
+        let go = |from: &str, direction| {
+            let at = stops.iter().position(|(name, _)| *name == from).unwrap();
+            let others: Vec<_> = stops.iter().filter(|(name, _)| *name != from).copied().collect();
+            toward(stops[at].1, direction, None, &others)
+        };
+        assert_eq!(go("status", FocusDirection::Up), Some("back"));
+        assert_eq!(go("back", FocusDirection::Down), Some("status"));
+        // A row as wide as the page, with nothing over it but the header.
+        let bare: Vec<_> = stops[..2].to_vec();
+        let up = toward(stops[3].1, FocusDirection::Up, Some(px(492.)), &bare);
+        assert_eq!(up, Some("back"));
+        assert_eq!(go("picture", FocusDirection::Left), Some("back"));
+        assert_eq!(go("back", FocusDirection::Right), Some("picture"));
+        assert_eq!(go("status", FocusDirection::Down), Some("game"));
     }
 
     #[test]

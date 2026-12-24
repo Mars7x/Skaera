@@ -66,6 +66,7 @@ pub struct ItemStatus {
     about: Option<SharedString>,
     detail: Option<SharedString>,
     coming: bool,
+    away: bool,
     clear_of: Option<Bounds<Pixels>>,
 }
 
@@ -76,6 +77,7 @@ impl ItemStatus {
             about: None,
             detail: None,
             coming: false,
+            away: false,
             clear_of: None,
         }
     }
@@ -96,6 +98,13 @@ impl ItemStatus {
     /// Its detail is being found, and comes in a later frame.
     pub fn detail_coming(mut self) -> Self {
         self.coming = true;
+        self
+    }
+
+    /// Something has opened over the page (a menu, a dialog), so it goes at
+    /// once: it would lie over what opens while it lingered.
+    pub fn away(mut self) -> Self {
+        self.away = true;
         self
     }
 
@@ -171,6 +180,12 @@ impl State {
             None if self.shown => self.after(LINGER, cx),
             None => self.timer = None,
         }
+    }
+
+    /// Goes at once.
+    fn go(&mut self, cx: &App) {
+        (self.wanted, self.timer) = (None, None);
+        self.show(false, cx);
     }
 
     /// Shows what's wanted `wait` from now, or goes.
@@ -249,8 +264,11 @@ impl RenderOnce for ItemStatus {
         let style = cx.global::<Style>().clone();
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| State::new());
         let wanted = self.about.map(|name| (name, self.detail));
-        let (t, moving) = state.update(cx, |state, cx| {
-            state.tell(wanted, self.coming, cx);
+        let (track, moving) = state.update(cx, |state, cx| {
+            match self.away {
+                true => state.go(cx),
+                false => state.tell(wanted, self.coming, cx),
+            }
             let length = state.fit(length(&state.says, &style, window));
             // Coming out of its corner it's its whole length from the start:
             // it glides only from other words.
@@ -263,10 +281,10 @@ impl RenderOnce for ItemStatus {
                     state.move_to(place, cx);
                 }
             }
-            let (t, moving) = state.track.sample();
             let changing = state.length.sample().1 || state.coming() < 1.;
-            (t, moving || (t > 0. && changing))
+            (state.track, state.track.sample().0 > 0. && changing)
         });
+        let t = track.sample().0;
         if moving {
             motion::next_frame(window);
         }
@@ -277,7 +295,7 @@ impl RenderOnce for ItemStatus {
             let pill = state
                 .pill(&style, window)
                 .debug_selector(move || selector.to_string());
-            let phase = Phase { t, leaving: !shown };
+            let phase = Phase::new(t, !shown).along(track);
             let corner = match place {
                 Place::Start => point(0., 1.),
                 Place::End | Place::Above(_) => point(1., 1.),

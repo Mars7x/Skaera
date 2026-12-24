@@ -449,7 +449,6 @@ impl Render for Gallery {
             .inset(12.)
             .entry(
                 SearchEntry::new("search", self.search.clone())
-                    .focus_ring(&ring)
                     .build(&style, cx),
             );
 

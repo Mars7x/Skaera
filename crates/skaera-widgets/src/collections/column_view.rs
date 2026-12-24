@@ -219,9 +219,9 @@ fn title(
             label.child(press_fill(
                 "fill",
                 Fill {
-                    rest: style.fill.opacity(0.),
-                    hover: style.fill,
-                    pressed: style.window_button_hover,
+                    rest: style.hover.opacity(0.),
+                    hover: style.hover,
+                    pressed: style.pressed,
                     radius: crate::style::radius::BUTTON,
                     spring: false,
                 },

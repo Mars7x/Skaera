@@ -223,11 +223,7 @@ impl RenderOnce for Banner {
         let inset = self.inset;
         let pill = self.pill(&style.raised(), measured, cx);
         let pill = div().px(px(inset)).py(px(inset.min(8.))).child(
-            Phase {
-                t,
-                leaving: !revealed,
-            }
-            .fading(pill),
+            Phase::new(t, !revealed).fading(pill),
         );
         // While it opens or closes, it takes a growing share of its height,
         // clipped; at rest, all of it, so its shadow isn't cut.

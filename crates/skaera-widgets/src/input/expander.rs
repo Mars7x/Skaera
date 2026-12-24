@@ -204,7 +204,7 @@ impl ExpanderRow {
             header = header.aria_disabled(true);
         }
         let header = match &ring {
-            Some(ring) if enabled => ring.control(header, header_id.into(), 0., cx),
+            Some(ring) if enabled => ring.card_row(header, header_id.into(), cx),
             _ => header,
         };
         let selector = id.clone();

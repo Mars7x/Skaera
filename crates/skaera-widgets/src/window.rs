@@ -383,8 +383,7 @@ pub struct Look {
 /// disc with a 16-point glyph. Under the pointer anywhere on the button the
 /// disc lightens; pressed, it darkens a step and springs, as any button with
 /// a shape does. The glyph dims while the window isn't active, as the desktop's own buttons do.
-/// A press on it never reaches what's behind it, so it never moves the window
-/// from a header.
+/// Dragged, it moves the window as any button in a header does.
 pub fn round_button(
     id: impl Into<SharedString>,
     glyph: &'static str,
@@ -417,7 +416,6 @@ pub fn round_button(
             active: style.text,
             inactive: if look.lit { style.text } else { style.muted },
         }))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
 }
 
 /// A window button: [`round_button`] with its glyph and name, under its id
@@ -511,9 +509,9 @@ struct DragState {
 ///
 /// A press on a control in front of it (anything drawn over it that takes the
 /// pointer: a button, a field, a pill) can still move the window when dragged,
-/// but never counts toward a double click: it's the control's click. A control
-/// that stops its press from propagating (as [`round_button`] does) never
-/// moves the window. This is told apart by whether the backdrop itself is the
+/// but never counts toward a double click: it's the control's click. So a
+/// control acts as it's let go, and never stops its press from propagating.
+/// This is told apart by whether the backdrop itself is the
 /// frontmost thing under the pointer ([`skaera::Hitbox::is_topmost`]), so
 /// controls need nothing of their own.
 pub fn drag_area(id: impl Into<SharedString>) -> impl IntoElement {

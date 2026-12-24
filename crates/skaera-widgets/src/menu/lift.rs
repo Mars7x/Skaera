@@ -200,14 +200,8 @@ impl Element for Lift {
             && let Some(item) = self.item.take()
         {
             let raised = t > 0. || held.up();
-            let phase = Phase {
-                t,
-                leaving: !held.up(),
-            };
-            let dim = Phase {
-                t: dim,
-                leaving: !held.lifted.get(),
-            };
+            let phase = Phase::new(t, !held.up());
+            let dim = Phase::new(dim, !held.lifted.get());
             let item = Raised {
                 item: layer(item),
                 pressed: match animate {
@@ -453,6 +447,6 @@ impl Element for Raised {
             window.paint_quad(filled(at, px(self.radius * scale), fill));
         }
         self.item.scale_to(scale);
-        self.item.paint(id, bounds, &mut (), &mut (), window, cx);
+        self.item.paint(id, bounds, &mut (), &mut false, window, cx);
     }
 }

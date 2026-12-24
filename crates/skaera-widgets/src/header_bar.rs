@@ -291,6 +291,7 @@ impl RenderOnce for HeaderBar {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::menu::{Menu, MenuButton, MenuItem};
     use crate::window::{TitlebarAction, WindowAction, record_actions, recorded_actions};
     use skaera::{
         Context, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
@@ -502,19 +503,54 @@ mod tests {
     }
 
     #[skaera::test]
-    fn a_press_on_a_window_button_never_moves_the_window(cx: &mut TestAppContext) {
+    fn a_drag_from_a_window_button_moves_the_window_and_never_presses_it(
+        cx: &mut TestAppContext,
+    ) {
         let window = open(cx, "appmenu:close");
         let close = window.debug_bounds("close-window").unwrap().center();
         drag(window, close);
-        double_click(window, close);
-        assert!(!actions(window).contains(&WindowAction::Move));
-        assert!(!actions(window).contains(&WindowAction::ToggleMaximize));
+        assert_eq!(actions(window), [WindowAction::Move]);
         // Clicked where it's let go, it closes the window.
         record_actions_in(window);
         press(window, close, 1);
+        assert!(actions(window).is_empty());
         release(window, close, 1);
         window.run_until_parked();
         assert_eq!(actions(window), [WindowAction::Close]);
+    }
+
+    struct WithMenu;
+
+    impl Render for WithMenu {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let style = cx.global::<Style>().clone();
+            let menu = Menu::new().item(MenuItem::new("about", "About"));
+            let button = MenuButton::new("main-menu")
+                .icon("open-menu")
+                .label("Menu")
+                .menu(menu)
+                .build(&style, window, cx);
+            div().size_full().child(HeaderBar::new("header").end(button))
+        }
+    }
+
+    #[skaera::test]
+    fn a_menu_button_opens_as_its_let_go_and_drags_the_window(cx: &mut TestAppContext) {
+        open(cx, "appmenu:close");
+        let (_, window) = cx.add_window_view(|_, _| WithMenu);
+        window.run_until_parked();
+        let at = window.debug_bounds("main-menu").unwrap().center();
+        let shown = |window: &mut VisualTestContext| {
+            window.run_until_parked();
+            window.debug_bounds("main-menu-menu-about").is_some()
+        };
+        drag(window, at);
+        assert_eq!(actions(window), [WindowAction::Move]);
+        assert!(!shown(window), "a drag opened the menu");
+        press(window, at, 1);
+        assert!(!shown(window), "the press opened the menu");
+        release(window, at, 1);
+        assert!(shown(window), "the click didn't");
     }
 
     fn record_actions_in(window: &mut VisualTestContext) {

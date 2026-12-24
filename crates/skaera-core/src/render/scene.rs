@@ -133,7 +133,7 @@ impl Scene {
     }
 
     /// The primitive a paint operation names: `index` in `kind`'s list.
-    fn primitive(&self, kind: PrimitiveKind, index: u32) -> Primitive {
+    pub(crate) fn primitive(&self, kind: PrimitiveKind, index: u32) -> Primitive {
         let index = index as usize;
         match kind {
             PrimitiveKind::Shadow => Primitive::Shadow(self.shadows[index].clone()),
@@ -518,7 +518,7 @@ impl Zoom {
         ScaledPixels(length.0 * self.factor)
     }
 
-    fn bounds(&self, bounds: Bounds<ScaledPixels>) -> Bounds<ScaledPixels> {
+    pub(crate) fn bounds(&self, bounds: Bounds<ScaledPixels>) -> Bounds<ScaledPixels> {
         Bounds {
             origin: self.point(bounds.origin),
             size: Size {
@@ -528,7 +528,7 @@ impl Zoom {
         }
     }
 
-    fn mask(&self, mask: &ContentMask<ScaledPixels>) -> ContentMask<ScaledPixels> {
+    pub(crate) fn mask(&self, mask: &ContentMask<ScaledPixels>) -> ContentMask<ScaledPixels> {
         ContentMask {
             bounds: self.bounds(mask.bounds),
             corner_radii: self.corners(mask.corner_radii),
@@ -556,6 +556,44 @@ impl Zoom {
 }
 
 impl Primitive {
+    /// Drawn `opacity` as opaque as it is.
+    pub(crate) fn fade(&mut self, opacity: f32) {
+        match self {
+            Primitive::Shadow(shadow) => shadow.color = shadow.color.opacity(opacity),
+            Primitive::Quad(quad) => {
+                quad.background = quad.background.opacity(opacity);
+                quad.border_color = quad.border_color.opacity(opacity);
+            }
+            Primitive::Path(path) => path.color = path.color.opacity(opacity),
+            Primitive::Underline(underline) => {
+                underline.color = underline.color.opacity(opacity)
+            }
+            Primitive::MonochromeSprite(sprite) => sprite.color = sprite.color.opacity(opacity),
+            Primitive::PolychromeSprite(sprite) => sprite.opacity *= opacity,
+            Primitive::Surface(surface) => surface.opacity *= opacity,
+            Primitive::Backdrop(backdrop) => backdrop.opacity *= opacity,
+        }
+    }
+
+    /// Clipped to `mask` too.
+    pub(crate) fn clip(&mut self, mask: &ContentMask<ScaledPixels>) {
+        self.set_mask(self.content_mask().intersect(mask));
+    }
+
+    /// Clipped to `mask` alone.
+    pub(crate) fn set_mask(&mut self, mask: ContentMask<ScaledPixels>) {
+        *match self {
+            Primitive::Shadow(shadow) => &mut shadow.content_mask,
+            Primitive::Quad(quad) => &mut quad.content_mask,
+            Primitive::Path(path) => &mut path.content_mask,
+            Primitive::Underline(underline) => &mut underline.content_mask,
+            Primitive::MonochromeSprite(sprite) => &mut sprite.content_mask,
+            Primitive::PolychromeSprite(sprite) => &mut sprite.content_mask,
+            Primitive::Surface(surface) => &mut surface.content_mask,
+            Primitive::Backdrop(backdrop) => &mut backdrop.content_mask,
+        } = mask;
+    }
+
     /// Drawn scaled by `zoom`: where it is, its size, its corners, edges
     /// and blur, and what clips it. A glyph's or picture's raster is
     /// stretched, not drawn afresh: it's for something growing into place.

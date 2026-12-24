@@ -489,7 +489,7 @@ fn event_box(
 ) -> Stateful<Div> {
     let tint = |share| event.colour.tint(share, style);
     let (rest, hover) = match (look, event.tentative) {
-        (Look::Line, _) => (style.fill.opacity(0.), style.fill),
+        (Look::Line, _) => (style.hover.opacity(0.), style.hover),
         (_, true) => (tint(0.), tint(0.14)),
         (_, false) => (tint(0.28), tint(0.4)),
     };
@@ -581,12 +581,12 @@ fn more_box(date: Date, hidden: usize, narrow: bool, lit: bool, style: &Style) -
             format!("{id}-fill"),
             Fill {
                 rest: if lit {
-                    style.fill
+                    style.hover
                 } else {
-                    style.fill.opacity(0.)
+                    style.hover.opacity(0.)
                 },
-                hover: style.fill,
-                pressed: style.pressed(),
+                hover: style.hover,
+                pressed: style.pressed,
                 radius: radius::CONTROL,
                 spring: false,
             },

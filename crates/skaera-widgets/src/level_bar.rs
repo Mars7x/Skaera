@@ -205,9 +205,9 @@ impl LevelBar {
                 canvas(
                     |_, _, _| {},
                     move |bounds, _, window, cx| {
-                        // Each part's share now, gliding to what it's given.
-                        let now: Vec<f32> = window.with_global_id(id, |global, window| {
-                            window.with_element_state(global, |fades: Option<Vec<Fade>>, window| {
+                        // Each part's share, gliding to what it's given.
+                        let fades = window.with_global_id(id, |global, window| {
+                            window.with_element_state(global, |fades: Option<Vec<Fade>>, _| {
                                 let animate = motion::animate(cx);
                                 let mut fades = fades.unwrap_or_default();
                                 // A part drawn for the first time starts where
@@ -216,44 +216,34 @@ impl LevelBar {
                                 for to in &fractions[fades.len()..] {
                                     fades.push(Fade::new(GLIDE, to.clamp(0., 1.)));
                                 }
-                                let mut moving = false;
-                                let now = fades
-                                    .iter_mut()
-                                    .zip(&fractions)
-                                    .map(|(fade, to)| {
-                                        fade.head_for(to.clamp(0., 1.), animate);
-                                        let (now, still) = fade.sample();
-                                        moving |= still;
-                                        now
-                                    })
-                                    .collect();
-                                if moving {
-                                    motion::next_frame(window);
+                                for (fade, to) in fades.iter_mut().zip(&fractions) {
+                                    fade.head_for(to.clamp(0., 1.), animate);
                                 }
-                                (now, fades)
+                                (fades.clone(), fades)
                             })
                         });
-                        let height = bounds.size.height;
-                        let width = bounds.size.width;
-                        let track =
+                        motion::paint_moving(window, move |shapes| {
+                            let now: Vec<f32> = fades.iter().map(|fade| fade.sample().0).collect();
+                            let height = bounds.size.height;
+                            let width = bounds.size.width;
+                            let track =
                             skaera::ContentMask::rounded(bounds, skaera::Corners::all(height / 2.));
-                        window.with_content_mask(Some(track), |window| {
                             for (index, ((start, end), colour)) in
                                 spans(&now).into_iter().zip(&colours).enumerate()
                             {
                                 // A part after another starts a sliver on, in
                                 // high contrast.
-                                let lead = if index > 0 && start > 0. {
+                                    let lead = if index > 0 && start > 0. {
                                     px(gap)
                                 } else {
                                     px(0.)
                                 };
-                                let from = width * start + lead;
-                                let to = width * end;
+                                    let from = width * start + lead;
+                                    let to = width * end;
                                 if to <= from {
                                     continue;
                                 }
-                                window.paint_quad(skaera::fill(
+                                shapes.paint_quad_in(&track, skaera::fill(
                                     skaera::Bounds::new(
                                         skaera::point(bounds.origin.x + from, bounds.origin.y),
                                         skaera::size(to - from, height),
@@ -261,6 +251,7 @@ impl LevelBar {
                                     *colour,
                                 ));
                             }
+                            fades.iter().any(|fade| fade.sample().1)
                         });
                     },
                 )
