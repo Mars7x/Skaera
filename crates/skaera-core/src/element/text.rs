@@ -580,6 +580,24 @@ fn fade_zone(
     })
 }
 
+/// Where the last of the `most` lines wrapped text may have starts, if it has
+/// more than that; None if it all fits.
+fn last_line_start(lines: &[WrappedLine], most: usize) -> Option<usize> {
+    let mut paragraph = 0;
+    let starts = lines.iter().flat_map(|line| {
+        let start = paragraph;
+        // And its newline.
+        paragraph += line.text.len() + 1;
+        let wraps = line.layout.wrap_boundaries.iter().map(move |at| {
+            start + line.layout.unwrapped_layout.runs[at.run_ix].glyphs[at.glyph_ix].index
+        });
+        std::iter::once(start).chain(wraps)
+    });
+    let mut last = starts.skip(most - 1);
+    let start = last.next()?;
+    last.next().map(|_| start)
+}
+
 impl TextLayout {
     fn layout(
         &self,
@@ -697,10 +715,6 @@ impl TextLayout {
                     crate::AvailableSpace::Definite(x) => Some(x),
                     _ => None,
                 });
-                // Text clamped to some lines has all of them to fill,
-                // however its width was come by.
-                let width = width.map(|x| x * text_style.line_clamp.unwrap_or(1));
-
                 match text_overflow {
                     TextOverflow::Truncate(s) => (width, s),
                     // Whole, and faded where it's painted.
@@ -730,15 +744,32 @@ impl TextLayout {
         let shaped_from = runs.clone();
         let mut runs = runs.clone();
         let text = if let Some(truncate_width) = truncate_width.filter(|_| !fades) {
-            let mut cut = runs.to_vec();
-            let text = line_wrapper(window).truncate_line(
-                text.clone(),
-                truncate_width,
-                &truncation_suffix,
-                &mut cut,
-            );
-            runs = SmallVec::from_vec(cut);
-            text
+            // Text that wraps is cut on the last line it may have, once it's
+            // known where that starts: a line wrapped at a word leaves room at
+            // its end that the next can't use.
+            let last_line = match (wrap_width, text_style.line_clamp) {
+                (Some(_), Some(most @ 2..)) => window
+                    .text_system()
+                    .shape_text(text.clone(), font_size, &runs, wrap_width, None)
+                    .log_err()
+                    .and_then(|lines| last_line_start(&lines, most)),
+                _ => Some(0),
+            };
+            match last_line {
+                Some(start) => {
+                    let mut cut = runs.to_vec();
+                    let text = line_wrapper(window).truncate_from(
+                        text.clone(),
+                        start,
+                        truncate_width,
+                        &truncation_suffix,
+                        &mut cut,
+                    );
+                    runs = SmallVec::from_vec(cut);
+                    text
+                }
+                None => text.clone(),
+            }
         } else {
             text.clone()
         };
@@ -775,7 +806,6 @@ impl TextLayout {
             size.width = size.width.max(line_size.width).ceil();
         }
         if let Some(room) = truncate_width.filter(|_| fades) {
-            let room = room / text_style.line_clamp.unwrap_or(1) as f32;
             size.width = size.width.min(room);
         }
 
@@ -1368,12 +1398,12 @@ mod tests {
     }
 
     /// A title two lines may hold, in a column of a fixed width.
-    struct Clamped(Rc<RefCell<Option<TextLayout>>>);
+    struct Clamped(&'static str, Rc<RefCell<Option<TextLayout>>>);
 
     impl Render for Clamped {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            let text = StyledText::new("Boiler service");
-            self.0.replace(Some(text.layout().clone()));
+            let text = StyledText::new(self.0);
+            self.1.replace(Some(text.layout().clone()));
             skaera::div()
                 .w(px(80.))
                 .text_size(px(16.))
@@ -1388,7 +1418,7 @@ mod tests {
         let layout = Rc::new(RefCell::new(None));
         let (_, cx) = cx.add_window_view({
             let layout = layout.clone();
-            |_, _| Clamped(layout)
+            |_, _| Clamped("Boiler service", layout)
         });
         cx.run_until_parked();
         let layout = layout.borrow().clone().unwrap();
@@ -1397,6 +1427,47 @@ mod tests {
         // Too long for one line, and whole over two.
         assert_eq!(inner.size.unwrap().height, inner.line_height * 2.);
         assert_eq!(inner.len, "Boiler service".len());
+    }
+
+    #[skaera::test]
+    fn clamped_text_is_cut_on_its_last_line(cx: &mut TestAppContext) {
+        let layout = Rc::new(RefCell::new(None));
+        let (view, cx) = cx.add_window_view({
+            let layout = layout.clone();
+            |_, _| Clamped("", layout)
+        });
+        for (text, whole) in [
+            // The first line wraps early, leaving room the second can't use.
+            ("A extraordinary pack loader", false),
+            ("Modern extraordinarily long", false),
+            ("One\ntwo", true),
+            // The second line fits, but there's a third.
+            ("One\ntwo\nthree", false),
+            ("One\nextraordinarily\nthree", false),
+        ] {
+            view.update(cx, |view, cx| {
+                view.0 = text;
+                cx.notify();
+            });
+            cx.run_until_parked();
+            let layout = layout.borrow().clone().unwrap();
+            let inner = layout.0.borrow();
+            let inner = inner.as_ref().unwrap();
+            let shown = inner.lines.iter().map(|line| line.text.to_string());
+            let shown = shown.collect::<Vec<_>>().join("\n");
+            assert_eq!(inner.size.unwrap().height, inner.line_height * 2., "{shown}");
+            assert_eq!(shown == text, whole, "{shown}");
+            assert_eq!(shown.ends_with('…'), !whole, "{shown}");
+            let start = shown.trim_end_matches('…');
+            assert!(text.starts_with(start), "{shown}");
+            // The last line, whole, is no wider than its place.
+            let last = inner.lines.last().unwrap();
+            let from = last.layout.wrap_boundaries.last().map_or(px(0.), |at| {
+                last.layout.unwrapped_layout.runs[at.run_ix].glyphs[at.glyph_ix].position.x
+            });
+            let width = last.layout.unwrapped_layout.width - from;
+            assert!(width <= px(81.), "{shown}: {width:?}");
+        }
     }
 
     /// A name in a place so wide.

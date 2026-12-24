@@ -177,6 +177,27 @@ impl LineWrapper {
         truncation_suffix: &str,
         runs: &mut Vec<TextRun>,
     ) -> SharedString {
+        self.truncate_from(line, 0, truncate_width, truncation_suffix, runs)
+    }
+
+    /// Truncate wrapped `text` after the line that starts at byte `start`,
+    /// cutting that line to the given width. The lines before it stay whole.
+    /// Text goes on past it if it's too wide, or if a newline ends it.
+    pub(crate) fn truncate_from(
+        &mut self,
+        text: SharedString,
+        start: usize,
+        truncate_width: Pixels,
+        truncation_suffix: &str,
+        runs: &mut Vec<TextRun>,
+    ) -> SharedString {
+        // More after a newline: the line ends in the suffix though it may fit.
+        let newline = text[start..].find('\n').filter(|_| start > 0);
+        let line = match newline {
+            Some(end) => format!("{}{}", &text[start..start + end], truncation_suffix).into(),
+            None if start == 0 => text.clone(),
+            None => SharedString::from(text[start..].to_owned()),
+        };
         let key = (
             line.clone(),
             f32::from(truncate_width).to_bits(),
@@ -193,10 +214,13 @@ impl LineWrapper {
                 ix
             }
         };
-        let Some(truncate_ix) = truncate_ix else {
-            return line;
+        let cut = match (truncate_ix, newline) {
+            (Some(ix), Some(end)) => start + ix.min(end),
+            (Some(ix), None) => start + ix,
+            (None, Some(end)) => start + end,
+            (None, None) => return text,
         };
-        let result = SharedString::from(format!("{}{}", &line[..truncate_ix], truncation_suffix));
+        let result = SharedString::from(format!("{}{}", &text[..cut], truncation_suffix));
         update_runs_after_truncation(&result, truncation_suffix, runs);
         result
     }

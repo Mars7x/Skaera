@@ -207,7 +207,8 @@ UI framework Skaera began as a copy of.
 - The shared icon set grows from 27 to 99 icons, all redrawn at one weight.
 - Icons in buttons are 16 points, as they are everywhere else.
 - `text_fade` fades out text too long for its line.
-- `line_clamp` with `text_ellipsis` fills every line it's allowed.
+- `line_clamp` with `text_ellipsis` fills every line it's allowed, and cuts the last
+  one where it ends. It could run past the edge, cut in the middle of a letter.
 
 ### Look and drawing
 
