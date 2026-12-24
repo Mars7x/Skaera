@@ -112,12 +112,42 @@ pub fn paint_moving(
     window: &mut Window,
     paint: impl Fn(&mut skaera::Shapes) -> bool + 'static,
 ) -> bool {
-    window.paint_moving(move |shapes| {
+    window.paint_moving(counted(paint))
+}
+
+/// As [`paint_moving`], for shapes that go by where `scroll` is scrolled to
+/// too ([`Window::follow_scroll`]).
+pub fn follow_scroll(
+    window: &mut Window,
+    scroll: &skaera::ScrollHandle,
+    paint: impl Fn(&mut skaera::Shapes) -> bool + 'static,
+) -> bool {
+    window.follow_scroll(scroll, counted(paint))
+}
+
+/// `paint`, its frames counted.
+fn counted(
+    paint: impl Fn(&mut skaera::Shapes) -> bool + 'static,
+) -> impl Fn(&mut skaera::Shapes) -> bool + 'static {
+    move |shapes| {
         let moving = paint(shapes);
         if moving {
             FRAMES.with(|frames| frames.set(frames.get() + 1));
         }
         moving
+    }
+}
+
+/// `now`, its frames counted, for [`Window::paint_coloured`].
+pub(crate) fn counted_colour(
+    now: impl Fn() -> (Hsla, bool) + 'static,
+) -> Rc<dyn Fn() -> (Hsla, bool)> {
+    Rc::new(move || {
+        let (colour, moving) = now();
+        if moving {
+            FRAMES.with(|frames| frames.set(frames.get() + 1));
+        }
+        (colour, moving)
     })
 }
 

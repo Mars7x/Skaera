@@ -50,6 +50,7 @@ use std::{
 
 pub(crate) mod a11y;
 mod moving;
+pub(crate) mod slide;
 mod prompts;
 #[cfg(test)]
 mod frame_tests;
@@ -768,6 +769,8 @@ pub(crate) struct Frame {
     /// that has since the frame was drawn.
     pub(crate) moving: Vec<moving::Moving>,
     pub(crate) moved: bool,
+    /// Its scroll areas that may slide by themselves.
+    pub(crate) slides: Vec<slide::Slide>,
     pub(crate) hitboxes: Vec<Hitbox>,
     pub(crate) window_control_hitboxes: Vec<(WindowControlArea, Hitbox)>,
     pub(crate) deferred_draws: Vec<DeferredDraw>,
@@ -843,6 +846,7 @@ impl Frame {
             dispatch_tree,
             scene: Scene::default(),
             moving: Vec::new(),
+            slides: Vec::new(),
             moved: false,
             hitboxes: Vec::new(),
             window_control_hitboxes: Vec::new(),
@@ -869,6 +873,7 @@ impl Frame {
         self.scene.clear();
         self.moving.clear();
         self.moved = false;
+        self.slides.clear();
         self.input_handlers.clear();
         self.tooltip_requests.clear();
         self.cursor_styles.clear();
@@ -1071,6 +1076,14 @@ pub struct Window {
     listeners_out: bool,
     /// Recordings painted in place of what they're of (`element::kept`).
     recordings: Recordings,
+    /// The one of the frame's `slides` whose content is being drawn, and the
+    /// scroll area last scrolled (its offset's address).
+    sliding: Option<usize>,
+    scrolled_last: usize,
+    /// The one of them that what's painted goes with.
+    slides_with: Option<usize>,
+    /// Which drawing the rendered frame is (`slide::begin_drawing`).
+    drawn_as: u64,
     pub(crate) activation_observers: SubscriberSet<(), AnyObserver>,
     pub(crate) focus: Option<FocusId>,
     /// The focus path (outermost first) the last time the focused element
@@ -1546,6 +1559,10 @@ impl Window {
             needs_present,
             refreshing: false,
             recordings: Recordings::default(),
+            sliding: None,
+            scrolled_last: 0,
+            slides_with: None,
+            drawn_as: 0,
             frame_generation: 0,
             listeners_out: false,
             activation_observers: SubscriberSet::new(),
@@ -2304,7 +2321,11 @@ impl Window {
     /// The pointer, if it's in the window and what's being drawn isn't
     /// clipped away there.
     pub(crate) fn pointer_in_sight(&self) -> Option<Point<Pixels>> {
-        let seen = !self.pointer_outside && self.content_mask().bounds.contains(&self.mouse_position);
+        // What's painted to slide is clipped to more than can be seen.
+        let slide = self.sliding.map(|ix| &self.next_frame.slides[ix].clip.bounds);
+        let seen = !self.pointer_outside
+            && self.content_mask().bounds.contains(&self.mouse_position)
+            && slide.is_none_or(|clip| clip.contains(&self.mouse_position));
         seen.then_some(self.mouse_position)
     }
 
@@ -2356,10 +2377,11 @@ impl Window {
         // On whole pixels, as it was recorded: letters are.
         let by = by.map(|by| ScaledPixels((by.0 * scale).round()));
         if !picture.moving.is_empty() {
-            return self.paint_kept(picture, by);
+            return self.paint_kept(picture, by, None);
         }
         let clip = self.content_mask().scale(scale);
-        self.next_frame.scene.paint_moved(&picture.scene, by, &clip, depth);
+        let all = 0..picture.scene.len();
+        self.next_frame.scene.paint_moved(&picture.scene, all, by, &clip, depth);
     }
 
     /// Ends a frame's recordings: if it had any, they're drawn themselves
@@ -2901,7 +2923,10 @@ impl Window {
         if let Some(input_handler) = self.platform_window.take_input_handler() {
             self.rendered_frame.input_handlers.push(Some(input_handler));
         }
+        let drawing = slide::begin_drawing();
         self.draw_roots(cx);
+        slide::end_drawing();
+        self.drawn_as = drawing;
         // The image loader cancels what this frame didn't ask for and
         // evicts over its budget.
         crate::images::loader::ImageLoader::end_frame(self, cx);
@@ -3025,6 +3050,7 @@ impl Window {
 
         // Layout all root elements.
         let mut root_element = self.root.as_ref().unwrap().clone().into_any();
+        root_element.layout_as_root(root_size.into(), self, cx);
         root_element.prepaint_as_root(Point::default(), root_size.into(), self, cx);
 
         let mut sorted_deferred_draws =

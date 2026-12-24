@@ -33,9 +33,11 @@ use crate::style::{Style, radius, size, text};
 use crate::{HeaderBar, TEXT_INPUT_CONTEXT};
 use skaera::prelude::*;
 use skaera::{
-    AnyElement, App, Div, ElementId, FontWeight, Hsla, KeyContext, KeyDownEvent, Keystroke,
-    MouseButton, NavigationDirection, ScrollHandle, SharedString, Stateful, Window, div, px, relative,
+    AnyElement, App, Bounds, Div, ElementId, Float, FontWeight, Hsla, KeyContext, KeyDownEvent,
+    Keystroke, MouseButton, NavigationDirection, Pixels, ScrollHandle, SharedString, Stateful, Window,
+    canvas, div, point, px, relative,
 };
+use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -68,8 +70,17 @@ const STRIPS: usize = 9;
 /// dark to show one, a hairline down the page's own edge. There's neither as
 /// the page sets off, nor as it arrives. Drawn over both pages.
 pub(crate) fn page_edge(covered: f32, style: &Style) -> Snapped {
-    let near = 1. - (1. - 2. * covered).abs();
-    let strength = if style.light { 0.16 } else { 0.5 } * (3. * near).min(1.);
+    page_edge_at(1. - covered, edge_strength(covered), style)
+}
+
+/// How much of a page's edge there is, with `covered` of the width under it.
+fn edge_strength(covered: f32) -> f32 {
+    (3. * (1. - (1. - 2. * covered).abs())).min(1.)
+}
+
+/// A page's edge at `left` of the width, `whole` of it there.
+fn page_edge_at(left: f32, whole: f32, style: &Style) -> Snapped {
+    let strength = if style.light { 0.16 } else { 0.5 } * whole;
     let dark = !style.light && style.main.l < 0.04;
     // One curve, faint from afar and deepening to the edge, in strips each
     // straight: enough of them that it has no corners to see.
@@ -98,7 +109,7 @@ pub(crate) fn page_edge(covered: f32, style: &Style) -> Snapped {
             .absolute()
             .top_0()
             .bottom_0()
-            .left(relative(1. - covered))
+            .left(relative(left))
             .w(px(0.))
             .children(strips)
             .when(dark, |edge| {
@@ -113,7 +124,7 @@ pub(crate) fn page_edge(covered: f32, style: &Style) -> Snapped {
                         .bottom_0()
                         .left_0()
                         .w(px(1.))
-                        .bg(style.edge.opacity((3. * near).min(1.))),
+                        .bg(style.edge.opacity(whole)),
                 )
             }),
     )
@@ -580,6 +591,115 @@ pub(super) fn stack(
     }
 }
 
+/// [`stack`], the pages moving by themselves since `start`: each is made and
+/// laid out once, and the frames until they arrive only move what it painted
+/// ([`Window::paint_floating`]). The page shown takes the pointer where it
+/// will be.
+fn carried_stack(
+    id: &str,
+    page: AnyElement,
+    leaving: Option<AnyElement>,
+    (start, side): (Instant, f32),
+    style: &Style,
+) -> Div {
+    let wide = Rc::new(Cell::new(px(0.)));
+    let float = |now: fn(f32, Pixels) -> Float| {
+        let wide = wide.clone();
+        Rc::new(move || {
+            let (k, moving) = motion::page_progress(start);
+            Float {
+                moving,
+                ..now(k, wide.get())
+            }
+        })
+    };
+    let measured = wide.clone();
+    let measure = canvas(
+        move |bounds: Bounds<Pixels>, _, _| measured.set(bounds.size.width),
+        |_, _, _, _| {},
+    );
+    let layer = |name: &'static str| {
+        let selector = format!("{id}-{name}");
+        div()
+            .debug_selector(move || selector)
+            .absolute()
+            .inset_0()
+            .flex()
+            .flex_col()
+    };
+    let (backing, clear) = (style.main, leaving.is_none());
+    let filled = |layer: Div| if clear { layer } else { layer.bg(backing) };
+    let still = |_: f32, _: Pixels| Float::REST;
+    let coming = filled(layer("coming")).child(page);
+    let leaving = leaving.map(|old| filled(layer("leaving")).child(old));
+    let dim = if style.light { DIM_LIGHT } else { DIM };
+    let dim = div()
+        .absolute()
+        .inset_0()
+        .bg(skaera::black().opacity(dim));
+    // Its shadow whole, as it is half way.
+    let edge = div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .left_0()
+        .w_full()
+        .child(page_edge_at(0., 1., style));
+    let stack = div()
+        .relative()
+        .size_full()
+        .overflow_hidden()
+        .child(measure.absolute().inset_0());
+    let carried = |child: Div, now| motion::layer(child).carried(now);
+    match leaving {
+        Some(old) if side > 0. => stack
+            .child(carried(old, float(still)))
+            .child(carried(dim, float(|k, _| faded_to(k))))
+            .child(carried(coming, float(|k, wide| moved_to(1. - k, wide))))
+            .child(carried(edge, float(|k, wide| edge_at(1. - k, wide)))),
+        Some(old) if side < 0. => stack
+            .child(carried(coming, float(still)))
+            .child(carried(dim, float(|k, _| faded_to(1. - k))))
+            .child(carried(old, float(|k, wide| moved_to(k, wide))).inert(true))
+            .child(carried(edge, float(|k, wide| edge_at(k, wide)))),
+        Some(old) => stack
+            .child(carried(old, float(still)).inert(true))
+            .child(carried(coming, float(|k, _| faded_to(k)))),
+        None if side > 0. => {
+            stack.child(carried(coming, float(|k, wide| moved_to(1. - k, wide))))
+        }
+        None if side < 0. => {
+            stack.child(carried(coming, float(|k, _| faded_to(1. - DIM * (1. - k)))))
+        }
+        None => stack.child(carried(coming, float(|k, _| faded_to(k)))),
+    }
+}
+
+/// Moved `by` of the width to the right: one moved all of it is out of sight,
+/// in the frame it's then drawn at rest in too.
+fn moved_to(by: f32, wide: Pixels) -> Float {
+    Float {
+        offset: point(wide * by, px(0.)),
+        opacity: if by < 1. { 1. } else { 0. },
+        ..Float::REST
+    }
+}
+
+fn faded_to(opacity: f32) -> Float {
+    Float {
+        opacity,
+        ..Float::REST
+    }
+}
+
+/// [`page_edge`] with the page's edge `by` of the width to the right.
+fn edge_at(by: f32, wide: Pixels) -> Float {
+    Float {
+        opacity: edge_strength(by),
+        ..moved_to(by, wide)
+    }
+}
+
 /// A navigation view: `NavigationView::new(id).page(..).depth(..).on_pop(..)`.
 #[derive(IntoElement)]
 pub struct NavigationView {
@@ -832,8 +952,10 @@ impl RenderOnce for NavigationView {
         // A page a swipe uncovered is in its place already.
         let there = swipe.as_ref().is_some_and(|swipe| swipe.follow(&tag));
         let own = moves.update(cx, |moves, _| moves.follow(&tag, depth, animate && !there));
+        // The view's own moves go on by themselves.
+        let carried = own.and(moves.read(cx).moving).filter(|_| transition.is_none());
         let transition = transition.unwrap_or(own);
-        if transition.is_some() {
+        if transition.is_some() && carried.is_none() {
             motion::next_frame(window);
         }
         let pop = on_pop.filter(|_| depth > 0);
@@ -852,7 +974,9 @@ impl RenderOnce for NavigationView {
         let offset = swipe.as_ref().map_or(0., SwipeState::offset);
         let listen =
             swipe.map(|swipe| swipe.listen(pop.clone(), on_forward.clone(), forward_follows));
-        let pages = if offset == 0. {
+        let pages = if let (Some(moving), true) = (carried, offset == 0.) {
+            carried_stack(&id, shown, leaving, moving, &look.style)
+        } else if offset == 0. {
             stack(&id, shown, leaving, transition, &look.style)
         } else {
             let under = under.map(|under| {

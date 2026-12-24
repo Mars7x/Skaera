@@ -304,6 +304,7 @@ fn loader_data(
         .bounds
         .intersects(&bounds.dilate(PREFETCH_MARGIN));
     if !visible {
+        window.note_unseen();
         return None;
     }
     let size = style.decode_size.unwrap_or(bounds.size);

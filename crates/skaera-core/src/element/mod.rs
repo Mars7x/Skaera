@@ -42,6 +42,7 @@ mod img;
 mod kept;
 mod list;
 mod scroll_shadow;
+pub(crate) mod scrolling;
 mod svg;
 mod text;
 mod uniform_list;

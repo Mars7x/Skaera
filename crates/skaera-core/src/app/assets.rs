@@ -67,6 +67,17 @@ impl PartialEq for RenderImage {
 impl Eq for RenderImage {}
 
 impl RenderImage {
+    /// What the atlas knows its first frame by.
+    pub(crate) fn key(&self) -> crate::AtlasKey {
+        let (image_id, frame_index, hdr) = (self.id, 0, false);
+        RenderImageParams {
+            image_id,
+            frame_index,
+            hdr,
+        }
+        .into()
+    }
+
     /// Create a new image from the given data.
     pub fn new(data: impl Into<SmallVec<[Frame; 1]>>) -> Self {
         static NEXT_ID: AtomicUsize = AtomicUsize::new(0);

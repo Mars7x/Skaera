@@ -212,6 +212,12 @@ highlight, is painted again alone (`Window::paint_moving`). Neither draws the re
 the window again, and the widgets use both. A video is painted again when its next
 frame is due (`Window::paint_live` and `Window::live_on`).
 
+A scroll area slides the same way, with a screen more painted each way than can be
+seen. What follows it is painted by `Window::follow_scroll`. Asking for
+`ScrollHandle::offset` while drawing has the window drawn for every frame of the
+scroll, so a list that builds only what's near asks with `offset_as`, which draws it
+again only when its answer changes.
+
 ## Contexts
 
 | Context | For |

@@ -106,6 +106,7 @@ git log upstream/gpui-0.2.2..main
   `Window::paint_moving` paints shapes that change by themselves. Neither draws the
   rest of the window again, and both work inside a recording. `Window::paint_live`
   does the same for what changes when the app says, such as a video.
+- Scroll areas slide without the window being drawn again.
 
 ## Input and focus
 
