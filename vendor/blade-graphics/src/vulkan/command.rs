@@ -450,7 +450,6 @@ impl super::CommandEncoder {
     }
 }
 
-#[hidden_trait::expose]
 impl crate::traits::CommandEncoder for super::CommandEncoder {
     type Texture = super::Texture;
     type Frame = super::Frame;
@@ -586,7 +585,24 @@ impl crate::traits::CommandEncoder for super::CommandEncoder {
     }
 }
 
-#[hidden_trait::expose]
+impl super::CommandEncoder {
+    pub fn start(&mut self) {
+        crate::traits::CommandEncoder::start(self)
+    }
+
+    pub fn init_texture(&mut self, texture: super::Texture) {
+        crate::traits::CommandEncoder::init_texture(self, texture)
+    }
+
+    pub fn present(&mut self, frame: super::Frame) {
+        crate::traits::CommandEncoder::present(self, frame)
+    }
+
+    pub fn timings(&self) -> &crate::Timings {
+        crate::traits::CommandEncoder::timings(self)
+    }
+}
+
 impl crate::traits::TransferEncoder for super::TransferCommandEncoder<'_> {
     type BufferPiece = crate::BufferPiece;
     type TexturePiece = crate::TexturePiece;
@@ -682,13 +698,56 @@ impl crate::traits::TransferEncoder for super::TransferCommandEncoder<'_> {
     }
 }
 
+impl super::TransferCommandEncoder<'_> {
+    pub fn fill_buffer(&mut self, dst: crate::BufferPiece, size: u64, value: u8) {
+        crate::traits::TransferEncoder::fill_buffer(self, dst, size, value)
+    }
+
+    pub fn copy_buffer_to_buffer(
+        &mut self,
+        src: crate::BufferPiece,
+        dst: crate::BufferPiece,
+        size: u64,
+    ) {
+        crate::traits::TransferEncoder::copy_buffer_to_buffer(self, src, dst, size)
+    }
+
+    pub fn copy_texture_to_texture(
+        &mut self,
+        src: crate::TexturePiece,
+        dst: crate::TexturePiece,
+        size: crate::Extent,
+    ) {
+        crate::traits::TransferEncoder::copy_texture_to_texture(self, src, dst, size)
+    }
+
+    pub fn copy_buffer_to_texture(
+        &mut self,
+        src: crate::BufferPiece,
+        bytes_per_row: u32,
+        dst: crate::TexturePiece,
+        size: crate::Extent,
+    ) {
+        crate::traits::TransferEncoder::copy_buffer_to_texture(self, src, bytes_per_row, dst, size)
+    }
+
+    pub fn copy_texture_to_buffer(
+        &mut self,
+        src: crate::TexturePiece,
+        dst: crate::BufferPiece,
+        bytes_per_row: u32,
+        size: crate::Extent,
+    ) {
+        crate::traits::TransferEncoder::copy_texture_to_buffer(self, src, dst, bytes_per_row, size)
+    }
+}
+
 impl Drop for super::TransferCommandEncoder<'_> {
     fn drop(&mut self) {
         end_pass(self.device, self.raw);
     }
 }
 
-#[hidden_trait::expose]
 impl crate::traits::AccelerationStructureEncoder
     for super::AccelerationStructureCommandEncoder<'_>
 {
@@ -770,6 +829,28 @@ impl crate::traits::AccelerationStructureEncoder
                 &[&[build_range_info]],
             );
         }
+    }
+}
+
+impl super::AccelerationStructureCommandEncoder<'_> {
+    pub fn build_bottom_level(
+        &mut self,
+        acceleration_structure: super::AccelerationStructure,
+        meshes: &[crate::AccelerationStructureMesh],
+        scratch_data: crate::BufferPiece,
+    ) {
+        crate::traits::AccelerationStructureEncoder::build_bottom_level(self, acceleration_structure, meshes, scratch_data)
+    }
+
+    pub fn build_top_level(
+        &mut self,
+        acceleration_structure: super::AccelerationStructure,
+        _bottom_level: &[super::AccelerationStructure],
+        instance_count: u32,
+        instance_data: crate::BufferPiece,
+        scratch_data: crate::BufferPiece,
+    ) {
+        crate::traits::AccelerationStructureEncoder::build_top_level(self, acceleration_structure, _bottom_level, instance_count, instance_data, scratch_data)
     }
 }
 
@@ -866,7 +947,6 @@ impl crate::Viewport {
     }
 }
 
-#[hidden_trait::expose]
 impl crate::traits::RenderEncoder for super::RenderCommandEncoder<'_> {
     fn set_scissor_rect(&mut self, rect: &crate::ScissorRect) {
         let vk_scissor = rect.to_vk();
@@ -897,11 +977,30 @@ impl crate::traits::RenderEncoder for super::RenderCommandEncoder<'_> {
     }
 }
 
-#[hidden_trait::expose]
+impl super::RenderCommandEncoder<'_> {
+    pub fn set_scissor_rect(&mut self, rect: &crate::ScissorRect) {
+        crate::traits::RenderEncoder::set_scissor_rect(self, rect)
+    }
+
+    pub fn set_viewport(&mut self, viewport: &crate::Viewport) {
+        crate::traits::RenderEncoder::set_viewport(self, viewport)
+    }
+
+    pub fn set_stencil_reference(&mut self, reference: u32) {
+        crate::traits::RenderEncoder::set_stencil_reference(self, reference)
+    }
+}
+
 impl crate::traits::PipelineEncoder for super::PipelineEncoder<'_, '_> {
     fn bind<D: crate::ShaderData>(&mut self, group: u32, data: &D) {
         let vk_set = self.make_group(group, data);
         self.bind_group(group, vk_set);
+    }
+}
+
+impl super::PipelineEncoder<'_, '_> {
+    pub fn bind<D: crate::ShaderData>(&mut self, group: u32, data: &D) {
+        crate::traits::PipelineEncoder::bind(self, group, data)
     }
 }
 
@@ -959,7 +1058,6 @@ impl super::PipelineEncoder<'_, '_> {
     }
 }
 
-#[hidden_trait::expose]
 impl crate::traits::ComputePipelineEncoder for super::PipelineEncoder<'_, '_> {
     type BufferPiece = crate::BufferPiece;
 
@@ -981,7 +1079,16 @@ impl crate::traits::ComputePipelineEncoder for super::PipelineEncoder<'_, '_> {
     }
 }
 
-#[hidden_trait::expose]
+impl super::PipelineEncoder<'_, '_> {
+    pub fn dispatch(&mut self, groups: [u32; 3]) {
+        crate::traits::ComputePipelineEncoder::dispatch(self, groups)
+    }
+
+    pub fn dispatch_indirect(&mut self, indirect_buf: crate::BufferPiece) {
+        crate::traits::ComputePipelineEncoder::dispatch_indirect(self, indirect_buf)
+    }
+}
+
 impl crate::traits::RenderEncoder for super::PipelineEncoder<'_, '_> {
     fn set_scissor_rect(&mut self, rect: &crate::ScissorRect) {
         let vk_scissor = rect.to_vk();
@@ -1012,7 +1119,20 @@ impl crate::traits::RenderEncoder for super::PipelineEncoder<'_, '_> {
     }
 }
 
-#[hidden_trait::expose]
+impl super::PipelineEncoder<'_, '_> {
+    pub fn set_scissor_rect(&mut self, rect: &crate::ScissorRect) {
+        crate::traits::RenderEncoder::set_scissor_rect(self, rect)
+    }
+
+    pub fn set_viewport(&mut self, viewport: &crate::Viewport) {
+        crate::traits::RenderEncoder::set_viewport(self, viewport)
+    }
+
+    pub fn set_stencil_reference(&mut self, reference: u32) {
+        crate::traits::RenderEncoder::set_stencil_reference(self, reference)
+    }
+}
+
 impl crate::traits::RenderPipelineEncoder for super::PipelineEncoder<'_, '_> {
     type BufferPiece = crate::BufferPiece;
 
@@ -1107,5 +1227,46 @@ impl crate::traits::RenderPipelineEncoder for super::PipelineEncoder<'_, '_> {
                 0,
             );
         }
+    }
+}
+
+impl super::PipelineEncoder<'_, '_> {
+    pub fn bind_vertex(&mut self, index: u32, vertex_buf: crate::BufferPiece) {
+        crate::traits::RenderPipelineEncoder::bind_vertex(self, index, vertex_buf)
+    }
+
+    pub fn draw(
+        &mut self,
+        start_vertex: u32,
+        vertex_count: u32,
+        start_instance: u32,
+        instance_count: u32,
+    ) {
+        crate::traits::RenderPipelineEncoder::draw(self, start_vertex, vertex_count, start_instance, instance_count)
+    }
+
+    pub fn draw_indexed(
+        &mut self,
+        index_buf: crate::BufferPiece,
+        index_type: crate::IndexType,
+        index_count: u32,
+        base_vertex: i32,
+        start_instance: u32,
+        instance_count: u32,
+    ) {
+        crate::traits::RenderPipelineEncoder::draw_indexed(self, index_buf, index_type, index_count, base_vertex, start_instance, instance_count)
+    }
+
+    pub fn draw_indirect(&mut self, indirect_buf: crate::BufferPiece) {
+        crate::traits::RenderPipelineEncoder::draw_indirect(self, indirect_buf)
+    }
+
+    pub fn draw_indexed_indirect(
+        &mut self,
+        index_buf: crate::BufferPiece,
+        index_type: crate::IndexType,
+        indirect_buf: crate::BufferPiece,
+    ) {
+        crate::traits::RenderPipelineEncoder::draw_indexed_indirect(self, index_buf, index_type, indirect_buf)
     }
 }

@@ -19,14 +19,14 @@ struct TimerAfter {
 pub(crate) struct LinuxDispatcher {
     main_sender: Sender<Runnable>,
     timer_sender: Sender<TimerAfter>,
-    background_sender: flume::Sender<Runnable>,
+    background_sender: async_channel::Sender<Runnable>,
     _background_threads: Vec<thread::JoinHandle<()>>,
     main_thread_id: thread::ThreadId,
 }
 
 impl LinuxDispatcher {
     pub fn new(main_sender: Sender<Runnable>) -> Self {
-        let (background_sender, background_receiver) = flume::unbounded::<Runnable>();
+        let (background_sender, background_receiver) = async_channel::unbounded::<Runnable>();
         let thread_count = std::thread::available_parallelism()
             .map(|i| i.get())
             .unwrap_or(1);
@@ -37,7 +37,7 @@ impl LinuxDispatcher {
                 std::thread::Builder::new()
                     .name(format!("Worker-{i}"))
                     .spawn(move || {
-                        for runnable in receiver {
+                        while let Ok(runnable) = receiver.recv_blocking() {
                             let start = Instant::now();
 
                             runnable.run();
@@ -104,7 +104,7 @@ impl PlatformDispatcher for LinuxDispatcher {
     }
 
     fn dispatch(&self, runnable: Runnable, _: Option<TaskLabel>) {
-        self.background_sender.send(runnable).unwrap();
+        self.background_sender.try_send(runnable).unwrap();
     }
 
     fn dispatch_on_main_thread(&self, runnable: Runnable) {

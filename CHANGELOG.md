@@ -42,6 +42,8 @@ was made: year, month, day.
   shows it again. An app with a timer of its own for this can drop it.
 - What the pointer passes over while a page scrolls no longer lights up. What's
   under it lights once the page stops.
+- Skaera brings 26 fewer packages with it. An app that used `skaera::ctor` adds the
+  `ctor` crate itself, and `ImageFormat::ALL` replaces `ImageFormat::iter`.
 
 ### Fixed
 

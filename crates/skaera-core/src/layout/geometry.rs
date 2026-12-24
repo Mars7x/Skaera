@@ -5,18 +5,83 @@
 use crate::util::refineable::Refineable;
 use anyhow::{Context as _, anyhow};
 use core::fmt::Debug;
-use derive_more::{Add, AddAssign, Div, DivAssign, Mul, Neg, Sub, SubAssign};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use std::ops::Range;
 use std::{
     cmp::{self, PartialOrd},
     fmt::{self, Display},
     hash::Hash,
-    ops::{Add, Div, Mul, MulAssign, Neg, Sub},
+    ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign},
 };
 use taffy::prelude::{TaffyGridLine, TaffyGridSpan};
 
 use crate::{App, DisplayId};
+
+/// Adds and takes away a measure's own kind, divides it by a number, and with
+/// `Neg` turns it round.
+macro_rules! arithmetic {
+    ($type:ident by $number:ty, Neg) => {
+        arithmetic!($type by $number);
+
+        impl Neg for $type {
+            type Output = Self;
+
+            #[inline]
+            fn neg(self) -> Self {
+                Self(-self.0)
+            }
+        }
+    };
+    ($type:ident by $number:ty) => {
+        impl Add for $type {
+            type Output = Self;
+
+            #[inline]
+            fn add(self, other: Self) -> Self {
+                Self(self.0 + other.0)
+            }
+        }
+
+        impl AddAssign for $type {
+            #[inline]
+            fn add_assign(&mut self, other: Self) {
+                self.0 += other.0;
+            }
+        }
+
+        impl Sub for $type {
+            type Output = Self;
+
+            #[inline]
+            fn sub(self, other: Self) -> Self {
+                Self(self.0 - other.0)
+            }
+        }
+
+        impl SubAssign for $type {
+            #[inline]
+            fn sub_assign(&mut self, other: Self) {
+                self.0 -= other.0;
+            }
+        }
+
+        impl Div<$number> for $type {
+            type Output = Self;
+
+            #[inline]
+            fn div(self, by: $number) -> Self {
+                Self(self.0 / by)
+            }
+        }
+
+        impl DivAssign<$number> for $type {
+            #[inline]
+            fn div_assign(&mut self, by: $number) {
+                self.0 /= by;
+            }
+        }
+    };
+}
 
 /// Axis in a 2D cartesian space.
 #[derive(Copy, Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
@@ -64,10 +129,6 @@ pub trait Along {
 #[derive(
     Refineable,
     Default,
-    Add,
-    AddAssign,
-    Sub,
-    SubAssign,
     Copy,
     Debug,
     PartialEq,
@@ -83,6 +144,40 @@ pub struct Point<T: Clone + Debug + Default + PartialEq> {
     pub x: T,
     /// The y coordinate of the point.
     pub y: T,
+}
+
+impl<T: Add<Output = T> + Clone + Debug + Default + PartialEq> Add for Point<T> {
+    type Output = Self;
+
+    #[inline]
+    fn add(self, other: Self) -> Self {
+        point(self.x + other.x, self.y + other.y)
+    }
+}
+
+impl<T: AddAssign + Clone + Debug + Default + PartialEq> AddAssign for Point<T> {
+    #[inline]
+    fn add_assign(&mut self, other: Self) {
+        self.x += other.x;
+        self.y += other.y;
+    }
+}
+
+impl<T: Sub<Output = T> + Clone + Debug + Default + PartialEq> Sub for Point<T> {
+    type Output = Self;
+
+    #[inline]
+    fn sub(self, other: Self) -> Self {
+        point(self.x - other.x, self.y - other.y)
+    }
+}
+
+impl<T: SubAssign + Clone + Debug + Default + PartialEq> SubAssign for Point<T> {
+    #[inline]
+    fn sub_assign(&mut self, other: Self) {
+        self.x -= other.x;
+        self.y -= other.y;
+    }
 }
 
 /// Constructs a new `Point<T>` with the given x and y coordinates.
@@ -390,7 +485,7 @@ impl<T: Clone + Debug + Default + PartialEq + Display> Display for Point<T> {
 ///
 /// This struct is generic over the type `T`, which can be any type that implements `Clone`, `Default`, and `Debug`.
 /// It is commonly used to specify dimensions for elements in a UI, such as a window or element.
-#[derive(Refineable, Default, Clone, Copy, PartialEq, Div, Hash, Serialize, Deserialize)]
+#[derive(Refineable, Default, Clone, Copy, PartialEq, Hash, Serialize, Deserialize)]
 #[refineable(Debug, PartialEq, Serialize, Deserialize)]
 #[repr(C)]
 pub struct Size<T: Clone + Debug + Default + PartialEq> {
@@ -592,6 +687,19 @@ where
                 self.height.clone()
             },
         }
+    }
+}
+
+impl<T, By> Div<By> for Size<T>
+where
+    T: Div<By, Output = T> + Clone + Debug + Default + PartialEq,
+    By: Copy,
+{
+    type Output = Self;
+
+    #[inline]
+    fn div(self, by: By) -> Self {
+        size(self.width / by, self.height / by)
     }
 }
 
@@ -2473,13 +2581,6 @@ impl From<Pixels> for Corners<Pixels> {
     Clone,
     Copy,
     Default,
-    Add,
-    AddAssign,
-    Sub,
-    SubAssign,
-    Neg,
-    Div,
-    DivAssign,
     PartialEq,
     Serialize,
     Deserialize,
@@ -2487,6 +2588,8 @@ impl From<Pixels> for Corners<Pixels> {
 )]
 #[repr(transparent)]
 pub struct Radians(pub f32);
+
+arithmetic!(Radians by f32, Neg);
 
 /// Create a `Radian` from a raw value
 pub fn radians(value: f32) -> Radians {
@@ -2498,13 +2601,6 @@ pub fn radians(value: f32) -> Radians {
     Clone,
     Copy,
     Default,
-    Add,
-    AddAssign,
-    Sub,
-    SubAssign,
-    Neg,
-    Div,
-    DivAssign,
     PartialEq,
     Serialize,
     Deserialize,
@@ -2512,6 +2608,8 @@ pub fn radians(value: f32) -> Radians {
 )]
 #[repr(transparent)]
 pub struct Percentage(pub f32);
+
+arithmetic!(Percentage by f32, Neg);
 
 /// Generate a `Radian` from a percentage of a full circle.
 pub fn percentage(value: f32) -> Percentage {
@@ -2554,19 +2652,14 @@ impl From<Percentage> for Radians {
     Clone,
     Copy,
     Default,
-    Add,
-    AddAssign,
-    Sub,
-    SubAssign,
-    Neg,
-    Div,
-    DivAssign,
     PartialEq,
     Serialize,
     Deserialize,
 )]
 #[repr(transparent)]
 pub struct Pixels(pub(crate) f32);
+
+arithmetic!(Pixels by f32, Neg);
 
 impl Div for Pixels {
     type Output = f32;
@@ -2842,24 +2935,21 @@ impl From<usize> for Pixels {
 /// affected by the device's scale factor, `DevicePixels` always correspond to real pixels on the
 /// display.
 #[derive(
-    Add,
-    AddAssign,
     Clone,
     Copy,
     Default,
-    Div,
     Eq,
     Hash,
     Ord,
     PartialEq,
     PartialOrd,
-    Sub,
-    SubAssign,
     Serialize,
     Deserialize,
 )]
 #[repr(transparent)]
 pub struct DevicePixels(pub i32);
+
+arithmetic!(DevicePixels by i32);
 
 impl DevicePixels {
     /// Converts the `DevicePixels` value to the number of bytes needed to represent it in memory.
@@ -2950,9 +3040,11 @@ impl From<usize> for DevicePixels {
 /// a single logical pixel may correspond to multiple physical pixels. By using `ScaledPixels`,
 /// dimensions and positions can be specified in a way that scales appropriately across different
 /// display resolutions.
-#[derive(Clone, Copy, Default, Add, AddAssign, Sub, SubAssign, Div, DivAssign, PartialEq)]
+#[derive(Clone, Copy, Default, PartialEq)]
 #[repr(transparent)]
 pub struct ScaledPixels(pub f32);
+
+arithmetic!(ScaledPixels by f32);
 
 impl ScaledPixels {
     /// Floors the `ScaledPixels` value to the nearest whole number.
@@ -3109,8 +3201,19 @@ impl MulAssign<f32> for ScaledPixels {
 /// For example, if the root element's font-size is `16px`, then `1rem` equals `16px`. A length of `2rems` would then be `32px`.
 ///
 /// [set_rem_size]: crate::Window::set_rem_size
-#[derive(Clone, Copy, Default, Add, Sub, Mul, Div, Neg, PartialEq)]
+#[derive(Clone, Copy, Default, PartialEq)]
 pub struct Rems(pub f32);
+
+arithmetic!(Rems by f32, Neg);
+
+impl Mul<f32> for Rems {
+    type Output = Self;
+
+    #[inline]
+    fn mul(self, by: f32) -> Self {
+        Self(self.0 * by)
+    }
+}
 
 impl Rems {
     /// Convert this Rem value to pixels.
@@ -3157,12 +3260,24 @@ impl TryFrom<&'_ str> for Rems {
 /// affected by the current font size, or a number of rems, which is relative to the font size of
 /// the root element. It is used for specifying dimensions that are either independent of or
 /// related to the typographic scale.
-#[derive(Clone, Copy, Neg, PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum AbsoluteLength {
     /// A length in pixels.
     Pixels(Pixels),
     /// A length in rems.
     Rems(Rems),
+}
+
+impl Neg for AbsoluteLength {
+    type Output = Self;
+
+    #[inline]
+    fn neg(self) -> Self {
+        match self {
+            Self::Pixels(length) => Self::Pixels(-length),
+            Self::Rems(length) => Self::Rems(-length),
+        }
+    }
 }
 
 impl AbsoluteLength {
@@ -3306,12 +3421,24 @@ impl Serialize for AbsoluteLength {
 /// This enum represents lengths that have a specific value, as opposed to lengths that are automatically
 /// determined by the context. It includes absolute lengths in pixels or rems, and relative lengths as a
 /// fraction of the parent's size.
-#[derive(Clone, Copy, Neg, PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum DefiniteLength {
     /// An absolute length specified in pixels or rems.
     Absolute(AbsoluteLength),
     /// A relative length specified as a fraction of the parent's size, between 0 and 1.
     Fraction(f32),
+}
+
+impl Neg for DefiniteLength {
+    type Output = Self;
+
+    #[inline]
+    fn neg(self) -> Self {
+        match self {
+            Self::Absolute(length) => Self::Absolute(-length),
+            Self::Fraction(length) => Self::Fraction(-length),
+        }
+    }
 }
 
 impl DefiniteLength {

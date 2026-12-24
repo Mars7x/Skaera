@@ -104,6 +104,9 @@ sampled.
 their data, rather than making a descriptor set for each. `bind` is split into
 `make_group` and `bind_group` for it.
 
+**No `hidden-trait`** (`src/vulkan/*.rs`): what its macro wrote, each trait's
+functions as the type's own, is written out. It brought an old `syn` with it.
+
 **Taken from newer Blade**, adapted by hand and cut to what Skaera needs:
 - `ContextDesc::ray_tracing` (upstream `c7edf7b`): off unless asked for.
   Before, every device that had ray tracing was opened with it.

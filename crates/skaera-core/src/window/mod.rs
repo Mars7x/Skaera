@@ -21,11 +21,8 @@ use crate::{
     WindowParams, WindowTextSystem, point, prelude::*, px, size, transparent_black,
 };
 use anyhow::{Context as _, Result, anyhow};
-use derive_more::{Deref, DerefMut};
 use futures::FutureExt;
 use futures::channel::oneshot;
-use itertools::FoldWhile::{Continue, Done};
-use itertools::Itertools;
 use parking_lot::RwLock;
 use raw_window_handle::{HandleError, HasDisplayHandle, HasWindowHandle};
 use slotmap::SlotMap;
@@ -606,17 +603,25 @@ impl HitboxId {
 
 /// A rectangular region that potentially blocks hitboxes inserted prior.
 /// See [Window::insert_hitbox] for more details.
-#[derive(Clone, Debug, Deref)]
+#[derive(Clone, Debug)]
 pub struct Hitbox {
     /// A unique identifier for the hitbox.
     pub id: HitboxId,
     /// The bounds of the hitbox.
-    #[deref]
     pub bounds: Bounds<Pixels>,
     /// The content mask when the hitbox was inserted.
     pub content_mask: ContentMask<Pixels>,
     /// Flags that specify hitbox behavior.
     pub behavior: HitboxBehavior,
+}
+
+impl std::ops::Deref for Hitbox {
+    type Target = Bounds<Pixels>;
+
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        &self.bounds
+    }
 }
 
 impl Hitbox {
@@ -891,16 +896,15 @@ impl Frame {
     }
 
     pub(crate) fn cursor_style(&self, window: &Window) -> Option<CursorStyle> {
-        self.cursor_styles
-            .iter()
-            .rev()
-            .fold_while(None, |style, request| match request.hitbox_id {
-                None => Done(Some(request.style)),
-                Some(hitbox_id) => Continue(
-                    style.or_else(|| hitbox_id.is_hovered(window).then_some(request.style)),
-                ),
-            })
-            .into_inner()
+        let mut style = None;
+        for request in self.cursor_styles.iter().rev() {
+            // One for the whole window wins over any hovered.
+            let Some(hitbox_id) = request.hitbox_id else {
+                return Some(request.style);
+            };
+            style = style.or_else(|| hitbox_id.is_hovered(window).then_some(request.style));
+        }
+        style
     }
 
     pub(crate) fn hit_test(&self, position: Point<Pixels>) -> HitTest {
@@ -6048,13 +6052,12 @@ impl From<u64> for WindowId {
 
 /// A handle to a window with a specific root view type.
 /// Note that this does not keep the window alive on its own.
-#[derive(Deref, DerefMut)]
 pub struct WindowHandle<V> {
-    #[deref]
-    #[deref_mut]
     pub(crate) any_handle: AnyWindowHandle,
     state_type: PhantomData<fn(V) -> V>,
 }
+
+crate::util::derefs!([V] WindowHandle<V> => any_handle: AnyWindowHandle);
 
 impl<V> Debug for WindowHandle<V> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

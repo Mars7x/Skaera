@@ -46,7 +46,6 @@ pub use accesskit::Action as AccessibleAction;
 pub use accesskit::{HasPopup, Live, Orientation, Role, Toggled};
 pub use anyhow::Result;
 pub use app::*;
-pub use ctor::ctor;
 pub use element::*;
 pub use executor::*;
 pub use images::*;

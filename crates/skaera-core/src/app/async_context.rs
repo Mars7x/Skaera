@@ -4,7 +4,6 @@ use crate::{
     Reservation, Result, Subscription, Task, VisualContext, Window, WindowHandle,
 };
 use anyhow::{Context as _, anyhow};
-use derive_more::{Deref, DerefMut};
 use futures::channel::oneshot;
 use std::{future::Future, rc::Weak};
 
@@ -262,13 +261,13 @@ impl AsyncApp {
 
 /// A cloneable, owned handle to the application context,
 /// composed with the window associated with the current task.
-#[derive(Clone, Deref, DerefMut)]
+#[derive(Clone)]
 pub struct AsyncWindowContext {
-    #[deref]
-    #[deref_mut]
     app: AsyncApp,
     window: AnyWindowHandle,
 }
+
+crate::util::derefs!([] AsyncWindowContext => app: AsyncApp);
 
 impl AsyncWindowContext {
     pub(crate) fn new_context(app: AsyncApp, window: AnyWindowHandle) -> Self {

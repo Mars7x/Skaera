@@ -13,7 +13,6 @@ use calloop::{
     timer::{TimeoutAction, Timer},
 };
 use calloop_wayland_source::WaylandSource;
-use filedescriptor::Pipe;
 use skaera_core::collections::HashMap;
 use skaera_core::platform::ResultExt;
 use url::Url;
@@ -3045,12 +3044,11 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                     state.drag.accepting = false;
                     set_drop_acceptance(&mut state, &data_offer);
 
-                    let pipe = Pipe::new().unwrap();
+                    let (fd, write) = std::io::pipe().unwrap();
                     data_offer.receive(FILE_LIST_MIME_TYPE.to_string(), unsafe {
-                        BorrowedFd::borrow_raw(pipe.write.as_raw_fd())
+                        BorrowedFd::borrow_raw(write.as_raw_fd())
                     });
-                    let fd = pipe.read;
-                    drop(pipe.write);
+                    drop(write);
 
                     if let Some(old) = state.drag.data_offer.take() {
                         state.data_offers.retain(|o| o.inner != old);
@@ -3062,7 +3060,7 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                     state.drag.ready = false;
                     state.drag.drop_pending = false;
                     let read_task = state.common.background_executor.spawn(async {
-                        let buffer = unsafe { read_fd(fd, crate::ReadLimits::BACKGROUND)? };
+                        let buffer = unsafe { read_fd(fd.into(), crate::ReadLimits::BACKGROUND)? };
                         let text = String::from_utf8(buffer)?;
                         anyhow::Ok(text)
                     });
