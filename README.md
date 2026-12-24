@@ -18,12 +18,12 @@ with it:
 
 - [Jellyfiche](https://github.com/Mars7x/Jellyfiche), a file manager
 - [Cubby](https://github.com/Mars7x/Cubby), a game launcher
-- Henday, a calendar
-- Luma, a wallpaper player
+- [Henday](https://github.com/Mars7x/Henday), a calendar
+- [Frogspawn](https://github.com/Mars7x/Frogspawn), a Minecraft launcher
 
 ## Features
 
-- Widgets for a whole app: header bars, sidebars, buttons, text fields, menus,
+- Widgets for a whole app: header bars, sidebars, tabs, buttons, text fields, menus,
   dialogs, lists, grids, calendars, settings pages and more
 - Layouts that change from desktop to phone size on their own
 - Light and dark styles that follow the desktop, with its accent colour
@@ -162,6 +162,7 @@ cargo run -p skaera-examples --example hello
 | `calendar` | A whole calendar of sample events: month, week and agenda, adding and changing events, narrowing to a phone's width |
 | `feedback` | A banner, tooltips, avatars, badges and tags, progress rows and a status page |
 | `text_input` | Two bare text fields, plain and password |
+| `game` | What a game's window needs: the pointer held, the screen kept on, files of one type and faces in a menu |
 | `backdrop_blur` | Frosted glass over busy art |
 | `window_shadow` | A window that draws its own frame and shadow |
 | `hdr` | HDR pictures beside the normal interface, to check on an HDR display |
@@ -172,8 +173,8 @@ cargo run -p skaera-examples --example hello
 
 - Skaera runs only on Linux with Wayland. There's no X11, macOS or Windows
   version.
-- There's no numbered release yet, so an update may change how something is
-  called. The [changelog](CHANGELOG.md) says what's different.
+- A new release may change how something is called. The [changelog](CHANGELOG.md)
+  says what's different.
 - Skaera started from [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui)
   0.2.2, the toolkit of the Zed editor. [Changes from GPUI](docs/fork-changes.md)
   lists what's different.

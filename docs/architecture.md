@@ -80,6 +80,18 @@ These help when looking into a problem:
 - Name a new widget plainly for what it is. Give it a screen-reader role and
   keys, and list it in [Widgets](widgets.md).
 
+### Making a release
+
+A release is numbered by its day, such as `2026.12.24`. Apps name its tag, so never
+move or reuse one.
+
+1. Give that version to every crate in `crates/` and to `examples/Cargo.toml`, then
+   run `cargo check` for `Cargo.lock`.
+2. Put it at the top of `CHANGELOG.md`, and in the install steps of `README.md`.
+3. Push, and wait for CI to pass.
+4. Tag that commit `v2026.12.24` and publish a GitHub release with it.
+5. Move each app to the new tag, and test it.
+
 ## How the code is organised
 
 | Crate | What it is |
@@ -193,6 +205,11 @@ reused. Cache whole pages rather than small parts.
 `kept` is for something that only moves, such as a page being swiped. It paints
 from a recording during the motion, then draws itself again when the motion
 stops or something is pressed. Everything the child shows must be in its key.
+
+What opens over a page, such as a menu, is painted once and moved as a picture
+(`Window::paint_floating`). What changes only its colour or shape, such as a
+highlight, is painted again alone (`Window::paint_moving`). Neither draws the rest of
+the window again, and the widgets use both.
 
 ## Contexts
 

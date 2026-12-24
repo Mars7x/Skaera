@@ -15,6 +15,7 @@ guidelines](hig.md).
 - [Calendars](#calendars)
 - [Feedback](#feedback)
 - [Pictures](#pictures)
+- [For games](#for-games)
 - [The focus ring](#the-focus-ring)
 - [Motion](#motion)
 - [The desktop's settings](#the-desktops-settings)
@@ -213,6 +214,7 @@ NavigationView::new("pages")
 - To have the next page follow the fingers too, set `forward_follows` and draw
   that page with `over` while `SwipeState::covered` is above 0.
 - A page with its own header (`header`) puts `navigation::back_button` in it.
+  `no_header` leaves the header out, and `bottom_bar` adds a bar along the foot.
 
 Keys: Alt+Left, Escape and the mouse's back button go back. Alt+Right and the
 forward button go forward. `pop_on_escape(false)` leaves Escape alone.
@@ -257,6 +259,7 @@ TabBar::new("folder-tabs", &self.tab_bar, width)
 - A tab's name stays its own as it moves.
 - The tabs share the width down to `TabBar::least`. Past that their icons go, the strip
   scrolls, and a button counts them. `on_list` opens a menu of them all from it.
+- `list_open` keeps that button lit while its menu is open.
 - `on_adopt` takes a tab dragged from another strip. Anything else can take one with
   `on_drop::<DraggedTab>`.
 - Show it only with more than one tab.
@@ -821,6 +824,7 @@ AlertDialog::new("confirm", "Uninstall Celeste?")
 ```
 
 - `choice` adds a tick box, and `extra_child` anything else.
+- `response_enabled` turns an answer off until it can be given.
 - `compare` shows two files side by side, each a `ComparedFile`.
 - If an answer is `Destructive`, the keyboard starts on the safe one
   (`close_response`).
@@ -922,7 +926,8 @@ A grid's `GridLayout` places its items:
 
 A table has `Column`s, each a set `width` or filling what is left. Its rows are
 made with `Item::row`. `on_sort` runs when a title is pressed, and the app does
-the sorting. `ColumnViewHeader` is the row of titles alone. Columns can't be
+the sorting. `sortable(false)` is for a column that can't be sorted by.
+`ColumnViewHeader` is the row of titles alone. Columns can't be
 resized.
 
 Keys:
@@ -1006,7 +1011,8 @@ holds that day and the event chosen on it.
 - A `CalendarColour` is one of Skaera's accents or any other colour. A
   [`ColourRow`](#colourrow) can choose one, and `CalendarColour::of` reads the
   choice.
-- `CalendarClock` writes times in 24 or 12 hours. Its `words` writes them the
+- `week_starts` is the day weeks start on, Monday unless said.
+- `CalendarClock` writes times in 24 or 12 hours, and `clock` gives it to a view. Its `words` writes them the
   same way elsewhere in the app.
 - `on_activate` gives a `CalendarOpened`, which says what was opened and where
   it is drawn, so that a `Popover` can open beside it.
@@ -1085,7 +1091,8 @@ toasts.update(cx, |toasts, cx| {
 - `failed` marks a failure, which stays until it is closed. `succeeded` adds a
   tick.
 - `detail`, `icon`, `picture` and `progress` add more to it.
-- `drain` shows the time it has left, in a ring round its close button.
+- `drain` shows the time it has left, in a ring round its close button. `timeout` gives
+  it a time of its own.
 - `ToastOverlay::on_action` runs when a button is pressed.
 - `ToastOverlay::live` shows work under way, drawn from the app's own state.
 - A new toast replaces the one showing. The time stops while the pointer is on
@@ -1239,6 +1246,24 @@ it. The names are the files in `crates/skaera-widgets/assets/icons`.
 
 Screen readers: nothing, so the control it is in needs a label.
 
+## For games
+
+A window that shows a game asks for these. The `game` example shows them.
+
+| Call | What it does |
+| --- | --- |
+| `Window::lock_pointer` | Holds the pointer in place, hidden, and says how far it moves (`PointerLockEvent`) |
+| `Window::unlock_pointer` | Lets it go, and says where in the window it comes back |
+| `Window::keep_screen_on` | Keeps the screen from dimming, blanking and locking while the window shows |
+| `App::prompt_for_paths_of` | Asks for files of the types you give, each a `FileType` |
+
+- `Moved` gives each move at the desktop's pointer speed (`by`), and before it
+  (`raw`).
+- The desktop lets the pointer go when another window takes the keyboard, and says so
+  with `Unlocked`. Call `lock_pointer` again to hold it again.
+- `lock_pointer` and `keep_screen_on` return false where the desktop can't do it.
+- The game's own frames go in a [`SurfaceView`](#surfaceview).
+
 ## The focus ring
 
 Each window keeps one `focus::Ring`, which shows where the keyboard is.
@@ -1273,6 +1298,7 @@ Widgets animate themselves. For an app's own content, use `widgets::motion`. The
 | `Presence`, `Phase` | Keep a closed dialog until it has faded out |
 | `Fade`, `ColourFade` | Ease a number or a colour |
 | `Glide` | Slides something large |
+| `SwitchSpring` | Moves something small between two places, with a bounce |
 
 For anything else, check `motion::animate(cx)`, read the time from
 `motion::now`, and call `motion::next_frame` only while something is moving. That
