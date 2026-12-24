@@ -2207,9 +2207,9 @@ impl Interactivity {
                 bounds,
                 max: scroll_max,
             };
-            let (at, more) = scrolling.place(scroll_to_bottom, window.scale_factor(), cx);
+            let (at, stretch, more) = scrolling.place(scroll_to_bottom, window.scale_factor(), cx);
             if let Some(told) = self.stretch.as_ref() {
-                told.set(self.tracked_scroll_handle.as_ref().map_or(Point::default(), ScrollHandle::stretch));
+                told.set(stretch);
             }
             // What's told of its stretch is drawn by it.
             let slides = self.stretch.is_none() && scrolling.motion.is_some();
