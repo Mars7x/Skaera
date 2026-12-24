@@ -250,6 +250,13 @@ impl WheelMotion {
         self.max = max;
     }
 
+    /// Whether there's nowhere for it to go: all of it shows, and it isn't
+    /// pulled. One round another that scrolls glided along with it for
+    /// nothing, and had the window drawn for each frame of that.
+    pub(crate) fn is_stuck(&self) -> bool {
+        self.max == Size::default() && !self.is_pulled()
+    }
+
     /// What of a precise `delta` from `offset` scrolls. Past the end it pulls,
     /// if it `gives` there.
     pub(crate) fn pulled_by(

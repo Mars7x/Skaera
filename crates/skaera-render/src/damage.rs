@@ -353,16 +353,15 @@ fn path_hash(path: &Path<ScaledPixels>) -> u64 {
     write_bounds(&mut hasher, path.bounds());
     write_mask(&mut hasher, path.content_mask());
     // `Background` is `repr(C)` of 4-byte fields too.
-    hasher.write_u64(hash_pod(path.color(), 0));
+    for (vertices, color) in path.fills() {
+        hasher.write_usize(vertices.end);
+        hasher.write_u64(hash_pod(color, 0));
+    }
+    // Two to a word: a drawing can have thousands.
+    let pair = |a: f32, b: f32| u64::from(a.to_bits()) << 32 | u64::from(b.to_bits());
     for vertex in path.vertices() {
-        for v in [
-            vertex.xy_position.x.0,
-            vertex.xy_position.y.0,
-            vertex.st_position.x,
-            vertex.st_position.y,
-        ] {
-            hasher.write_u32(v.to_bits());
-        }
+        hasher.write_u64(pair(vertex.xy_position.x.0, vertex.xy_position.y.0));
+        hasher.write_u64(pair(vertex.st_position.x, vertex.st_position.y));
     }
     hasher.finish()
 }

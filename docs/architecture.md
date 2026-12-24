@@ -138,7 +138,7 @@ The core reaches the desktop through traits in `skaera::platform`:
 | `PlatformWindow` | One window: its size, its input, and `draw`, which takes a `Scene` |
 | `PlatformDisplay` | A monitor |
 | `PlatformTextSystem` | Fonts and shaping. The core has one, `CosmicTextSystem` |
-| `PlatformAtlas` | The texture holding glyphs, icons and pictures |
+| `PlatformAtlas` | The texture holding glyphs, icons and pictures, which decoders put theirs in from their own threads |
 
 `skaera::Application::new` picks the platform: Wayland where there's a
 compositor (the program that puts windows on screen), otherwise a headless one
@@ -211,6 +211,12 @@ What opens over a page, such as a menu, is painted once and moved as a picture
 highlight, is painted again alone (`Window::paint_moving`). Neither draws the rest of
 the window again, and the widgets use both. A video is painted again when its next
 frame is due (`Window::paint_live` and `Window::live_on`).
+
+A scroll area slides the same way, with a screen more painted each way than can be
+seen. What follows it is painted by `Window::follow_scroll`. Asking for
+`ScrollHandle::offset` while drawing has the window drawn for every frame of the
+scroll, so a list that builds only what's near asks with `offset_as`, which draws it
+again only when its answer changes.
 
 ## Contexts
 

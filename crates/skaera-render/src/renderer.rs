@@ -127,6 +127,7 @@ struct ShaderShadowsData {
 struct ShaderPathRasterizationData {
     globals: GlobalParams,
     b_path_vertices: gpu::BufferPiece,
+    b_path_fills: gpu::BufferPiece,
 }
 
 #[derive(blade_macros::ShaderData)]
@@ -283,6 +284,15 @@ struct PathSprite {
 struct PathRasterizationVertex {
     xy_position: Point<ScaledPixels>,
     st_position: Point<f32>,
+    /// Which of the batch's fills it's in.
+    fill: u32,
+    pad: u32,
+}
+
+/// One colour of a path, and what its triangles share.
+#[derive(Clone, Debug)]
+#[repr(C)]
+struct PathFill {
     color: Background,
     /// Clip rectangle: the path bounds intersected with its content mask.
     bounds: Bounds<ScaledPixels>,
@@ -408,6 +418,7 @@ impl BladePipelines {
         shader.check_struct_size::<Quad>();
         shader.check_struct_size::<Shadow>();
         shader.check_struct_size::<PathRasterizationVertex>();
+        shader.check_struct_size::<PathFill>();
         shader.check_struct_size::<PathSprite>();
         shader.check_struct_size::<Underline>();
         shader.check_struct_size::<MonochromeSprite>();
@@ -1124,7 +1135,8 @@ impl BladeRenderer {
         ) {
             let mut encoder = pass.with(&pipelines.path_rasterization);
 
-            let mut vertices = Vec::new();
+            let mut vertices = Vec::with_capacity(paths.iter().map(|path| path.vertices().len()).sum());
+            let mut fills = Vec::new();
             for path in paths {
                 let mask = path.content_mask();
                 let content_mask = ContentMask {
@@ -1132,21 +1144,33 @@ impl BladeRenderer {
                     corner_radii: mask.corner_radii,
                     corner_bounds: shift(mask.corner_bounds),
                 };
-                vertices.extend(path.vertices().iter().map(|v| PathRasterizationVertex {
-                    xy_position: v.xy_position - origin,
-                    st_position: v.st_position,
-                    color: *path.color(),
-                    bounds: shift(path.clipped_bounds()),
-                    gradient_bounds: shift(*path.bounds()),
-                    content_mask: content_mask.clone(),
-                }));
+                let bounds = shift(path.clipped_bounds());
+                let gradient_bounds = shift(*path.bounds());
+                for (range, color) in path.fills() {
+                    let fill = fills.len() as u32;
+                    fills.push(PathFill {
+                        color: *color,
+                        bounds,
+                        gradient_bounds,
+                        content_mask: content_mask.clone(),
+                    });
+                    let own = path.vertices()[range].iter();
+                    vertices.extend(own.map(|v| PathRasterizationVertex {
+                        xy_position: v.xy_position - origin,
+                        st_position: v.st_position,
+                        fill,
+                        pad: 0,
+                    }));
+                }
             }
             let vertex_buf = unsafe { self.instance_belt.alloc_typed(&vertices, &self.gpu) };
+            let fill_buf = unsafe { self.instance_belt.alloc_typed(&fills, &self.gpu) };
             encoder.bind(
                 0,
                 &ShaderPathRasterizationData {
                     globals,
                     b_path_vertices: vertex_buf,
+                    b_path_fills: fill_buf,
                 },
             );
             encoder.draw(0, vertices.len() as u32, 0, 1);
@@ -1458,7 +1482,8 @@ impl BladeRenderer {
         };
         let started = std::time::Instant::now();
         let size = self.surface_config.size;
-        self.damage.frame(scene, size.width.max(1), size.height.max(1));
+        self.damage
+            .frame(scene, size.width.max(1), size.height.max(1));
         // Imports no producer has handed over for a while are done
         // on the GPU (it's never more than a frame behind): freed.
         {
@@ -1552,32 +1577,30 @@ impl BladeRenderer {
 
         profiling::scope!("render pass");
         let mut paths_drawn = false;
+        let mut quads_drawn = Drawn::of(scene.quads());
+        let mut shadows_drawn = Drawn::of(scene.shadows());
+        let mut underlines_drawn = Drawn::of(scene.underlines());
+        let mut mono_drawn = Drawn::of(scene.monochrome_sprites());
+        let mut poly_drawn = Drawn::of(scene.polychrome_sprites());
         for batch in scene.batches() {
             match batch {
                 PrimitiveBatch::Quads(quads) => {
-                    let instance_buf = unsafe { self.instance_belt.alloc_typed(quads, &self.gpu) };
+                    let (buffer, from) = quads_drawn.next(quads.len(), &mut self.instance_belt, &self.gpu);
                     let mut encoder = pass.with(&pipelines.quads);
-                    encoder.bind(
-                        0,
-                        &ShaderQuadsData {
-                            globals,
-                            b_quads: instance_buf,
-                        },
-                    );
-                    encoder.draw(0, 4, 0, quads.len() as u32);
+                    encoder.bind_kept(0, quads_drawn.group(None), || ShaderQuadsData {
+                        globals,
+                        b_quads: buffer,
+                    });
+                    encoder.draw(0, 4, from, quads.len() as u32);
                 }
                 PrimitiveBatch::Shadows(shadows) => {
-                    let instance_buf =
-                        unsafe { self.instance_belt.alloc_typed(shadows, &self.gpu) };
+                    let (buffer, from) = shadows_drawn.next(shadows.len(), &mut self.instance_belt, &self.gpu);
                     let mut encoder = pass.with(&pipelines.shadows);
-                    encoder.bind(
-                        0,
-                        &ShaderShadowsData {
-                            globals,
-                            b_shadows: instance_buf,
-                        },
-                    );
-                    encoder.draw(0, 4, 0, shadows.len() as u32);
+                    encoder.bind_kept(0, shadows_drawn.group(None), || ShaderShadowsData {
+                        globals,
+                        b_shadows: buffer,
+                    });
+                    encoder.draw(0, 4, from, shadows.len() as u32);
                 }
                 PrimitiveBatch::Paths(paths) => {
                     let Some(first_path) = paths.first() else {
@@ -1638,59 +1661,47 @@ impl BladeRenderer {
                     encoder.draw(0, 4, 0, sprites.len() as u32);
                 }
                 PrimitiveBatch::Underlines(underlines) => {
-                    let instance_buf =
-                        unsafe { self.instance_belt.alloc_typed(underlines, &self.gpu) };
+                    let (buffer, from) = underlines_drawn.next(underlines.len(), &mut self.instance_belt, &self.gpu);
                     let mut encoder = pass.with(&pipelines.underlines);
-                    encoder.bind(
-                        0,
-                        &ShaderUnderlinesData {
-                            globals,
-                            b_underlines: instance_buf,
-                        },
-                    );
-                    encoder.draw(0, 4, 0, underlines.len() as u32);
+                    encoder.bind_kept(0, underlines_drawn.group(None), || ShaderUnderlinesData {
+                        globals,
+                        b_underlines: buffer,
+                    });
+                    encoder.draw(0, 4, from, underlines.len() as u32);
                 }
                 PrimitiveBatch::MonochromeSprites {
                     texture_id,
                     sprites,
                 } => {
                     let tex_info = self.atlas.get_texture_info(texture_id);
-                    let instance_buf =
-                        unsafe { self.instance_belt.alloc_typed(sprites, &self.gpu) };
+                    let (buffer, from) = mono_drawn.next(sprites.len(), &mut self.instance_belt, &self.gpu);
                     let mut encoder = pass.with(&pipelines.mono_sprites);
-                    encoder.bind(
-                        0,
-                        &ShaderMonoSpritesData {
-                            globals,
-                            gamma_ratios: self.rendering_parameters.gamma_ratios,
-                            grayscale_enhanced_contrast: self
-                                .rendering_parameters
-                                .grayscale_enhanced_contrast,
-                            t_sprite: tex_info.raw_view,
-                            s_sprite: self.atlas_sampler,
-                            b_mono_sprites: instance_buf,
-                        },
-                    );
-                    encoder.draw(0, 4, 0, sprites.len() as u32);
+                    encoder.bind_kept(0, mono_drawn.group(Some(texture_id)), || ShaderMonoSpritesData {
+                        globals,
+                        gamma_ratios: self.rendering_parameters.gamma_ratios,
+                        grayscale_enhanced_contrast: self
+                            .rendering_parameters
+                            .grayscale_enhanced_contrast,
+                        t_sprite: tex_info.raw_view,
+                        s_sprite: self.atlas_sampler,
+                        b_mono_sprites: buffer,
+                    });
+                    encoder.draw(0, 4, from, sprites.len() as u32);
                 }
                 PrimitiveBatch::PolychromeSprites {
                     texture_id,
                     sprites,
                 } => {
                     let tex_info = self.atlas.get_texture_info(texture_id);
-                    let instance_buf =
-                        unsafe { self.instance_belt.alloc_typed(sprites, &self.gpu) };
+                    let (buffer, from) = poly_drawn.next(sprites.len(), &mut self.instance_belt, &self.gpu);
                     let mut encoder = pass.with(&pipelines.poly_sprites);
-                    encoder.bind(
-                        0,
-                        &ShaderPolySpritesData {
-                            globals,
-                            t_sprite: tex_info.raw_view,
-                            s_sprite: self.atlas_sampler,
-                            b_poly_sprites: instance_buf,
-                        },
-                    );
-                    encoder.draw(0, 4, 0, sprites.len() as u32);
+                    encoder.bind_kept(0, poly_drawn.group(Some(texture_id)), || ShaderPolySpritesData {
+                        globals,
+                        t_sprite: tex_info.raw_view,
+                        s_sprite: self.atlas_sampler,
+                        b_poly_sprites: buffer,
+                    });
+                    encoder.draw(0, 4, from, sprites.len() as u32);
                 }
                 PrimitiveBatch::Surfaces(surfaces) => {
                     for surface in surfaces {
@@ -1896,6 +1907,52 @@ impl BladeRenderer {
         if let Some(times) = self.frame_times.as_mut() {
             times.cpu(started.elapsed());
         }
+    }
+}
+
+/// The frame's shapes of one kind: uploaded together, and each batch of them
+/// draws its part of that, so what a batch binds is made once.
+struct Drawn<'a, T> {
+    all: &'a [T],
+    buffer: Option<gpu::BufferPiece>,
+    done: usize,
+    /// What's bound for them, for each texture they're from.
+    groups: Vec<(Option<skaera_core::platform::AtlasTextureId>, Option<gpu::KeptGroup>)>,
+}
+
+impl<'a, T> Drawn<'a, T> {
+    fn of(all: &'a [T]) -> Self {
+        Drawn {
+            all,
+            buffer: None,
+            done: 0,
+            groups: Vec::new(),
+        }
+    }
+
+    /// The next `count` of them: where they all are, and which is the first.
+    fn next(
+        &mut self,
+        count: usize,
+        belt: &mut BufferBelt,
+        gpu: &gpu::Context,
+    ) -> (gpu::BufferPiece, u32) {
+        let all = self.all;
+        let buffer = *self
+            .buffer
+            .get_or_insert_with(|| unsafe { belt.alloc_typed(all, gpu) });
+        let from = self.done as u32;
+        self.done += count;
+        (buffer, from)
+    }
+
+    fn group(&mut self, texture: Option<skaera_core::platform::AtlasTextureId>) -> &mut Option<gpu::KeptGroup> {
+        let at = self.groups.iter().position(|(of, _)| *of == texture);
+        let at = at.unwrap_or_else(|| {
+            self.groups.push((texture, None));
+            self.groups.len() - 1
+        });
+        &mut self.groups[at].1
     }
 }
 

@@ -1,7 +1,7 @@
 use crate::{
     AnyElement, AnyImageCache, App, Asset, AssetLogger, Bounds, DecodeTarget, DefiniteLength,
     DevicePixels, Element, ElementId, Entity, GlobalElementId, Hitbox, Image, ImageCache,
-    InteractiveElement, Interactivity, IntoElement, LayoutId, Length, ObjectFit, Pixels,
+    ContentMask, Corners, InteractiveElement, Interactivity, IntoElement, LayoutId, Length, ObjectFit, Pixels,
     RenderImage, Resource, SMOOTH_SVG_SCALE_FACTOR, SharedString, SharedUri, Size, Style,
     StyleRefinement, Styled, Task, Window, decode_image, decode_image_from, decode_trusted_image,
     images::loader::{Bucket, ImageLoader, LoadSource},
@@ -304,6 +304,7 @@ fn loader_data(
         .bounds
         .intersects(&bounds.dilate(PREFETCH_MARGIN));
     if !visible {
+        window.note_unseen();
         return None;
     }
     let size = style.decode_size.unwrap_or(bounds.size);
@@ -680,20 +681,22 @@ impl Element for Img {
                         .render_size(frame_index)
                         .map(|length| DevicePixels(length.0.round() as i32));
                     let new_bounds = self.style.object_fit.get_bounds(bounds, own_size);
-                    let corner_radii = style
-                        .corner_radii
-                        .to_pixels(window.rem_size())
-                        .clamp_radii_for_quad_size(new_bounds.size);
+                    let radii = style.corner_radii.to_pixels(window.rem_size());
+                    // Bigger than its box, as one that covers it is, it's
+                    // cropped to that, and the corners are the box's.
+                    let cropped = new_bounds.size.width > bounds.size.width + px(0.5)
+                        || new_bounds.size.height > bounds.size.height + px(0.5);
+                    let (mask, corner_radii) = match cropped {
+                        true => (Some(ContentMask::rounded(bounds, radii)), Corners::default()),
+                        false => (None, radii.clamp_radii_for_quad_size(new_bounds.size)),
+                    };
+                    let grayscale = self.style.grayscale;
                     window.with_element_opacity(layout_state.fade, |window| {
-                        window
-                            .paint_image(
-                                new_bounds,
-                                corner_radii,
-                                data,
-                                frame_index,
-                                self.style.grayscale,
-                            )
-                            .log_err();
+                        window.with_content_mask(mask, |window| {
+                            window
+                                .paint_image(new_bounds, corner_radii, data, frame_index, grayscale)
+                                .log_err();
+                        });
                     });
                 } else if let Some(replacement) = &mut layout_state.replacement {
                     replacement.paint(window, cx);

@@ -342,6 +342,10 @@ pub struct PipelineEncoder<'a, 'p> {
     update_data: &'a mut Vec<u8>,
 }
 
+/// What [`PipelineEncoder::bind_kept`] bound, to bind again.
+#[derive(Clone, Copy, Debug)]
+pub struct KeptGroup(vk::DescriptorSet);
+
 #[derive(Clone, Debug)]
 pub struct SyncPoint {
     progress: u64,

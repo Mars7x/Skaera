@@ -5,12 +5,46 @@ was made: year, month, day.
 
 ## Unreleased
 
-- The focus ring hides after three seconds with no key pressed, in every app that
-  passes `Window::focus_visible` to it. The focus stays where it was, and the next key
-  shows it again. An app with a timer of its own for this can drop it.
+### Added
+
 - `on_pinch` hears two fingers spread or close on a touchpad or a touchscreen, to zoom
   what's under them (`PinchEvent`). On a touchscreen, two fingers over anything without it
   scroll as before.
+
+### Speed
+
+- A scrolled page slides by itself, without the window being drawn for each
+  frame. What follows it, such as its scroll bar, is painted by
+  `Window::follow_scroll`. It's drawn each frame as before while something asks
+  where it's scrolled to with `ScrollHandle::offset`: use `offset_as` for what
+  changes only now and then, and `offset_now` for a listener.
+- Going to another page, choosing in a `ToggleGroup` and buttons lighting up
+  don't draw the window for each frame either.
+- Words and icons change colour by themselves (`Window::paint_coloured`).
+- A path can have several colours (`Path::fill`, `Path::push_quad` and
+  `Shapes::paint_filled_path`). `Path::fills` replaces `Path::color`.
+- Shapes of one kind are sent to the graphics card together.
+- A page being left is painted from the last frame instead of being made again
+  (`shown` and `last_shown`).
+- A picture is put on the graphics card by the thread that decodes it
+  (`PlatformAtlas::prepare`), so the first frame it's in no longer waits for
+  the driver.
+
+### Changed
+
+- The focus ring hides after three seconds with no key pressed, in every app that
+  passes `Window::focus_visible` to it. The focus stays where it was, and the next key
+  shows it again. An app with a timer of its own for this can drop it.
+- What the pointer passes over while a page scrolls no longer lights up. What's
+  under it lights once the page stops.
+
+### Fixed
+
+- A list in a dialog scrolls smoothly: an area with nowhere to scroll no longer
+  glides along with the one inside it.
+- A picture that covers its box (`ObjectFit::Cover`) is cut to the box and its
+  corners.
+- Pressing the chosen toggle of a `ToggleGroup` presses it in.
 
 ## 2026.12.24
 

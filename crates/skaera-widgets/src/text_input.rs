@@ -2348,6 +2348,54 @@ mod tests {
         (input, cx)
     }
 
+    /// A page with a field that has the focus slides as any other, and what's
+    /// typed still goes in it.
+    #[skaera::test]
+    fn a_page_its_typed_in_slides(cx: &mut TestAppContext) {
+        use skaera::{ScrollDelta, ScrollWheelEvent, StatefulInteractiveElement as _};
+        struct Page(Entity<TextInput>, skaera::ScrollHandle, usize);
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+                self.2 += 1;
+                let field = div().w(px(100.)).h(px(30.)).child(self.0.clone());
+                div()
+                    .id("page")
+                    .size(px(100.))
+                    .overflow_y_scroll()
+                    .track_scroll(&self.1)
+                    .child(field)
+                    .child(div().h(px(1000.)).flex_none())
+            }
+        }
+        cx.disable_accessibility();
+        let (page, cx) = cx.add_window_view(move |_, cx| {
+            let field = cx.new(|cx| TextInput::new("", "Search", cx));
+            Page(field, skaera::ScrollHandle::new(), 0)
+        });
+        let field = page.read_with(cx, |page, _| page.0.clone());
+        cx.update(|window, cx| window.focus(&field.read(cx).focus_handle(cx)));
+        cx.run_until_parked();
+        let wheel = |cx: &mut VisualTestContext| {
+            cx.simulate_event(ScrollWheelEvent {
+                position: skaera::point(px(50.), px(50.)),
+                delta: ScrollDelta::Pixels(skaera::point(px(0.), px(-3.))),
+                ..Default::default()
+            });
+            cx.update(|window, cx| window.run_next_frame(cx));
+            cx.run_until_parked();
+        };
+        wheel(cx);
+        wheel(cx);
+        let drawn = page.read_with(cx, |page, _| page.2);
+        for _ in 0..8 {
+            wheel(cx);
+        }
+        let (now, at) = page.read_with(cx, |page, _| (page.2, page.1.offset().y));
+        assert_eq!((now, at), (drawn, px(-30.)));
+        cx.simulate_input("sodium");
+        assert_eq!(state(&field, cx).0, "sodium");
+    }
+
     fn state(input: &Entity<TextInput>, cx: &mut VisualTestContext) -> (String, Range<usize>) {
         input.read_with(cx, |input, _| {
             (input.text().to_string(), input.selected_range())

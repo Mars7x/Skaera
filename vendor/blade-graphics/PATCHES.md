@@ -99,6 +99,11 @@ the GPU or the CPU (`skaera::SharedImage`, `skaera::MappedImagePool`;
 `src/vulkan/mod.rs`): the planes of a ten-bit video frame, imported to be
 sampled.
 
+**Bindings used again** (`src/vulkan/command.rs`, `src/vulkan/mod.rs`):
+`PipelineEncoder::bind_kept` binds a `KeptGroup` again for draws that share all of
+their data, rather than making a descriptor set for each. `bind` is split into
+`make_group` and `bind_group` for it.
+
 **Taken from newer Blade**, adapted by hand and cut to what Skaera needs:
 - `ContextDesc::ray_tracing` (upstream `c7edf7b`): off unless asked for.
   Before, every device that had ray tracing was opened with it.

@@ -344,7 +344,7 @@ impl TabBar {
             .map(|tab| (tab.name.clone(), active, shares.track as usize));
         if state.0.borrow().seen != seen {
             let first = state.0.borrow().seen.is_none();
-            let to = point(px(-shares.showing(active, -f32::from(scroll.offset().x))), px(0.));
+            let to = point(px(-shares.showing(active, -f32::from(scroll.offset_now().x))), px(0.));
             match first {
                 true => scroll.set_offset(to),
                 false => scroll.glide_to(to),
@@ -354,7 +354,7 @@ impl TabBar {
         let show = {
             let scroll = scroll.clone();
             move |index: usize| {
-                let now = -f32::from(scroll.offset().x);
+                let now = -f32::from(scroll.offset_now().x);
                 scroll.glide_to(point(px(-shares.showing(index, now)), px(0.)));
             }
         };

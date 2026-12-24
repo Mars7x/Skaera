@@ -256,12 +256,15 @@ mod tests {
         Context, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Render, TestAppContext,
     };
 
+    #[derive(Default)]
     struct Choice {
         chosen: usize,
+        drawn: usize,
     }
 
     impl Render for Choice {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            self.drawn += 1;
             let style = cx.global::<Style>().clone();
             let view = cx.entity().downgrade();
             div().w(px(300.)).child(
@@ -285,6 +288,49 @@ mod tests {
         }
     }
 
+    /// The fill slides, and the words' colours follow it, without the window
+    /// being drawn for each frame.
+    #[skaera::test]
+    fn the_fill_slides_without_the_window_being_drawn(cx: &mut TestAppContext) {
+        use crate::motion;
+        use std::time::Duration;
+        cx.update(|cx| {
+            cx.set_animations_enabled(true);
+            cx.set_global(Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT))
+        });
+        motion::freeze_clock(Some(motion::now()));
+        let (view, window) = cx.add_window_view(|_, _| Choice::default());
+        // Whether the fill is just where toggle `index` is.
+        let filled = |index: usize, window: &mut skaera::VisualTestContext| {
+            let name = ["segment-0", "segment-1", "segment-2"][index];
+            let place = window.debug_bounds(name).expect("a toggle");
+            window.update(|window, _| {
+                let place = place.scale(window.scale_factor());
+                let mut fills = window.rendered_scene().fills();
+                fills.any(|(at, _)| {
+                    (at.left().0 - place.left().0).abs() < 1.
+                        && (at.right().0 - place.right().0).abs() < 1.
+                })
+            })
+        };
+        window.run_until_parked();
+        assert!(filled(0, window));
+        view.update(window, |choice, cx| {
+            choice.chosen = 2;
+            cx.notify();
+        });
+        window.run_until_parked();
+        let drawn = view.update(window, |choice, _| choice.drawn);
+        assert!(!filled(2, window), "on its way");
+        for _ in 0..60 {
+            motion::advance(Duration::from_millis(16));
+            window.update(|window, cx| window.run_next_frame(cx));
+        }
+        assert!(filled(2, window) && !filled(0, window), "there");
+        assert_eq!(view.update(window, |choice, _| choice.drawn), drawn);
+        motion::freeze_clock(None);
+    }
+
     /// Choosing another slides the fill there over a few frames, then
     /// nothing moves; with the desktop's animations off it's simply there.
     #[skaera::test]
@@ -301,7 +347,7 @@ mod tests {
                 ))
             });
             motion::freeze_clock(Some(motion::now()));
-            let (view, window) = cx.add_window_view(|_, _| Choice { chosen: 0 });
+            let (view, window) = cx.add_window_view(|_, _| Choice::default());
             let draw = |window: &mut skaera::VisualTestContext| {
                 motion::advance(Duration::from_millis(16));
                 let before = motion::frames_requested();
@@ -337,7 +383,7 @@ mod tests {
                 crate::style::DEFAULT_ACCENT,
             ))
         });
-        let (view, window) = cx.add_window_view(|_, _| Choice { chosen: 0 });
+        let (view, window) = cx.add_window_view(|_, _| Choice::default());
         window.run_until_parked();
         let first = window.debug_bounds("segment-0").unwrap();
         let second = window.debug_bounds("segment-1").unwrap();
@@ -447,7 +493,7 @@ mod tests {
                 crate::style::DEFAULT_ACCENT,
             ))
         });
-        let (view, window) = cx.add_window_view(|_, _| Choice { chosen: 0 });
+        let (view, window) = cx.add_window_view(|_, _| Choice::default());
         window.run_until_parked();
         (view, window)
     }
@@ -526,7 +572,7 @@ mod tests {
                         .raised(),
                 );
             });
-            let (_, window) = cx.add_window_view(|_, _| Choice { chosen: 0 });
+            let (_, window) = cx.add_window_view(|_, _| Choice::default());
             window.run_until_parked();
             let track = window.debug_bounds("segment-0").unwrap();
             window.update(|window, cx| {
