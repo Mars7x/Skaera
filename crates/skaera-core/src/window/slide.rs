@@ -13,6 +13,9 @@
 //! ([`ScrollHandle::offset`]; [`ScrollHandle::offset_as`] says when that
 //! matters), or when what was painted runs out.
 //!
+//! A list that builds only the rows in view ([`crate::uniform_list`]) builds
+//! some more the way it's going, and slides until those run out.
+//!
 //! What the pointer had lit goes on with the page, and what's under it by then
 //! lights once it stops. Each thing lit for the moment it took to go by, the
 //! window was drawn for every one, and flickered.
@@ -24,6 +27,7 @@ use super::moving::{Moving, What};
 use crate::element::scrolling::Scrolling;
 use crate::{
     App, Bounds, ContentMask, EntityId, Pixels, Point, ScaledPixels, ScrollHandle, Shapes, Window,
+    px,
 };
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
@@ -107,6 +111,9 @@ pub(crate) struct Slide {
     /// painted.
     unseen: usize,
     whole: bool,
+    /// How far up and down it may be scrolled with what a list built of its
+    /// rows ([`Window::built_for`]).
+    built: Option<(Pixels, Pixels)>,
     /// Whether nothing drawn elsewhere goes by where something in it is.
     ready: bool,
     /// Whether it's to go on with the next frame.
@@ -166,6 +173,7 @@ impl Window {
             spots: Vec::new(),
             unseen: self.next_frame.scene.unseen,
             whole: false,
+            built: None,
             ready: false,
             asked: false,
             scrolling,
@@ -188,6 +196,28 @@ impl Window {
         }
         slide.ready = self.next_frame.deferred_draws.len() == over;
         result
+    }
+
+    /// The area at `offset`, if it's the one being laid out to slide: how far
+    /// it has gone since it was last drawn, 0 where that isn't known.
+    pub(crate) fn sliding_on(&self, offset: &Rc<RefCell<Point<Pixels>>>) -> Option<Pixels> {
+        let slide = &self.next_frame.slides[self.sliding?];
+        if !Rc::ptr_eq(&slide.scrolling.offset, offset) {
+            return None;
+        }
+        let mut before = self.rendered_frame.slides.iter();
+        let before = before.find(|before| Rc::ptr_eq(&before.scrolling.offset, offset));
+        Some(before.map_or(px(0.), |before| {
+            Pixels((slide.drawn.y - before.drawn.y).0 / self.scale_factor)
+        }))
+    }
+
+    /// The list being laid out to slide has built the rows seen while it's
+    /// scrolled from `from` to `to`, and no others.
+    pub(crate) fn built_for(&mut self, from: Pixels, to: Pixels) {
+        if let Some(ix) = self.sliding {
+            self.next_frame.slides[ix].built = Some((from, to));
+        }
     }
 
     /// Paints what's in the scroll area at `offset` by `f`: aside, if it was
@@ -309,6 +339,9 @@ impl Window {
         if handle.is_some_and(|handle| !handle.followed(|seen| seen.allows(drawing, offset))) {
             return false;
         }
+        if slide.built.is_some_and(|(from, last)| to.y < from || to.y > last) {
+            return false;
+        }
         let to = self.whole_pixels(to);
         let (gone, room) = (to - slide.drawn, slide.clip.bounds.size.scale(scale));
         if !slide.whole && (gone.x.0.abs() > room.width.0 || gone.y.0.abs() > room.height.0) {
@@ -351,7 +384,7 @@ mod tests {
     use crate::{
         self as skaera, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
         Render, ScrollDelta, ScrollWheelEvent, StatefulInteractiveElement as _, Styled as _,
-        TestAppContext, VisualTestContext, canvas, div, fill, kept, point, px, rgb, size,
+        TestAppContext, VisualTestContext, canvas, div, fill, kept, point, rgb, size,
     };
 
     /// Rows in a scrolled area, a bar that follows it, and what of the
@@ -535,19 +568,26 @@ mod tests {
             ..Page::default()
         };
         let (page, cx) = cx.add_window_view(|_, _| page);
-        for step in 1..60 {
-            wheel(cx, -7.);
-            let foot = cx.update(|window, _| {
+        for step in 1..120 {
+            wheel(cx, if step < 60 { -7. } else { 7. });
+            let mut rows = cx.update(|window, _| {
+                let scale = window.scale_factor();
                 let quads = window.rendered_frame.scene.quads.iter();
-                let ends = quads.map(|quad| {
-                    let shown = quad.bounds.intersect(&quad.content_mask.bounds);
-                    shown.bottom().0 / window.scale_factor()
-                });
-                ends.fold(0., f32::max)
+                let shown = quads.map(|quad| quad.bounds.intersect(&quad.content_mask.bounds));
+                shown
+                    .filter(|quad| quad.size.height.0 > 0.)
+                    .map(|quad| (quad.top().0 / scale, quad.bottom().0 / scale))
+                    .collect::<Vec<_>>()
+            });
+            rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+            // From the top to the foot, with no gap between.
+            let foot = rows.iter().fold(0., |foot: f32, (top, bottom)| {
+                assert!(*top <= foot + 0.01, "a gap from {foot} to {top} after {step}");
+                foot.max(*bottom)
             });
             assert_eq!(foot, 100., "after {step}");
         }
-        assert!(page.read_with(cx, |page, _| page.drawn) < 12);
+        assert!(page.read_with(cx, |page, _| page.drawn) < 24);
     }
 
     /// As a list in a dialog is, which scrolls itself when it's too tall.
@@ -617,6 +657,66 @@ mod tests {
         let pulled = foot(cx);
         crate::clock::freeze_clock(None);
         assert!(pulled < 99., "{pulled}");
+    }
+
+    /// A list of 200 rows, drawn as it's scrolled down by `steps` and then up
+    /// by as many: what's seen after each, and how often it was drawn.
+    fn listed(cx: &mut TestAppContext, asks: bool, steps: usize) -> (Vec<Vec<(i32, Hsla)>>, usize) {
+        struct List {
+            scroll: crate::UniformListScrollHandle,
+            drawn: usize,
+            asks: bool,
+        }
+        impl Render for List {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                self.drawn += 1;
+                if self.asks {
+                    self.scroll.0.borrow().base_handle.offset();
+                }
+                let row = |at: usize| div().h(px(20.)).w_full().bg(rgb(at as u32 + 1));
+                let rows = move |range: std::ops::Range<usize>, _: &mut Window, _: &mut App| {
+                    range.map(row).collect()
+                };
+                let list = crate::uniform_list("rows", 200, rows).track_scroll(self.scroll.clone());
+                div().size(px(100.)).child(list.size_full())
+            }
+        }
+        cx.disable_accessibility();
+        let (page, cx) = cx.add_window_view(|_, _| List {
+            scroll: Default::default(),
+            drawn: 0,
+            asks,
+        });
+        let mut seen = Vec::new();
+        for step in 0..steps * 2 {
+            wheel(cx, if step < steps { -7. } else { 7. });
+            let mut rows = cx.update(|window, _| {
+                let quads = window.rendered_frame.scene.quads.iter();
+                let rows = quads.filter_map(|quad| {
+                    let shown = quad.bounds.intersect(&quad.content_mask.bounds);
+                    let top = quad.bounds.top().0.round() as i32;
+                    (!shown.is_empty()).then_some((top, quad.background.solid))
+                });
+                rows.collect::<Vec<_>>()
+            });
+            rows.sort_by_key(|row| row.0);
+            seen.push(rows);
+        }
+        (seen, page.read_with(cx, |page, _| page.drawn))
+    }
+
+    #[skaera::test]
+    fn a_long_list_slides_as_it_would_be_drawn(cx: &mut TestAppContext) {
+        let (slid, drawn) = listed(cx, false, 60);
+        let (shown, every) = listed(cx, true, 60);
+        // Always full of rows, and the same ones.
+        assert!(slid.iter().all(|rows| rows.len() >= 5), "{slid:?}");
+        for (step, (slid, shown)) in slid.iter().zip(&shown).enumerate() {
+            assert_eq!(slid, shown, "step {step}");
+        }
+        // 840 there and back, half its height of 100 at a time.
+        assert!(every >= 120, "{every}");
+        assert!(drawn <= 24, "drawn {drawn} times");
     }
 
     #[skaera::test]

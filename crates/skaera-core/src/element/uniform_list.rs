@@ -20,6 +20,10 @@ use std::{
 
 use super::ListHorizontalSizingBehavior;
 
+/// How much of its height a list being scrolled builds rows for past what's in
+/// view, the way it's going.
+const AHEAD: f32 = 0.5;
+
 /// uniform_list provides lazy rendering for a set of items that are of uniform height.
 /// When rendered into a container with overflow-y: hidden and a fixed (or max) height,
 /// uniform_list will only render the visible subset of items.
@@ -376,6 +380,9 @@ impl Element for UniformList {
         let shared_scroll_offset = self.interactivity.scroll_offset.clone().unwrap();
         let stretch = Rc::new(Cell::new(Point::default()));
         self.interactivity.stretch = Some(stretch.clone());
+        // Rows are as wide as they're scrolled sideways, and a decoration is
+        // told where the list is.
+        self.interactivity.never_slides = can_scroll_horizontally || !self.decorations.is_empty();
         let item_height = longest_item_size.height;
         let shared_scroll_to_item = self.scroll_handle.as_mut().and_then(|handle| {
             let mut handle = handle.0.borrow_mut();
@@ -401,6 +408,7 @@ impl Element for UniformList {
                 };
 
                 // Its own place, until the rows are drawn.
+                let given = scroll_offset;
                 let stretch = stretch.get();
                 scroll_offset -= stretch;
                 if self.item_count > 0 {
@@ -497,8 +505,34 @@ impl Element for UniformList {
                         (((foot - scroll_offset.y) / item_height).ceil() as usize)
                             .max(first_visible_element_ix);
 
-                    let visible_range = first_visible_element_ix
+                    let mut visible_range = first_visible_element_ix
                         ..cmp::min(last_visible_element_ix, self.item_count);
+                    let slides = window.sliding_on(&shared_scroll_offset);
+                    if let Some(gone) = slides {
+                        if (scroll_offset.y - given.y).abs() < Pixels(0.01) {
+                            let ahead = (bounds.size.height * AHEAD / item_height).ceil() as usize;
+                            let (above, below) = match gone {
+                                gone if gone > Pixels::ZERO => (ahead, 1),
+                                gone if gone < Pixels::ZERO => (1, ahead),
+                                _ => (ahead.div_ceil(2), ahead.div_ceil(2)),
+                            };
+                            visible_range.start = visible_range.start.saturating_sub(above);
+                            visible_range.end = (visible_range.end + below).min(self.item_count);
+                            // As far as neither end of them comes into view.
+                            let from = match visible_range.end {
+                                end if end == self.item_count => Pixels::MIN,
+                                end => foot - item_height * end,
+                            };
+                            let to = match visible_range.start {
+                                0 => Pixels::MAX,
+                                start => -(item_height * start + padding.top),
+                            };
+                            window.built_for(from, to);
+                        } else {
+                            // It has gone elsewhere than it's to slide from.
+                            window.built_for(Pixels::MAX, Pixels::MIN);
+                        }
+                    }
 
                     let items = if y_flipped {
                         let flipped_range = self.item_count.saturating_sub(visible_range.end)
@@ -510,8 +544,9 @@ impl Element for UniformList {
                         (self.render_items)(visible_range.clone(), window, cx)
                     };
 
-                    let content_mask = ContentMask::new(bounds);
-                    window.with_content_mask(Some(content_mask), |window| {
+                    // More of what slides is painted than can be seen.
+                    let content_mask = slides.is_none().then(|| ContentMask::new(bounds));
+                    window.with_content_mask(content_mask, |window| {
                         for (mut item, ix) in items.into_iter().zip(visible_range.clone()) {
                             let item_origin = padded_bounds.origin
                                 + point(

@@ -22,7 +22,7 @@ won't show pictures from outside the app ([Sandboxing](sandboxing.md)).
 | To | Call |
 | --- | --- |
 | Choose how it fits its box | `.object_fit(...)` |
-| Show something while it loads | `.with_loading(...)`, shown after 200 ms |
+| Show something while it loads | `.with_loading(...)`, shown after 200 ms, or as `.loading_after(...)` says |
 | Show something if it fails | `.with_fallback(...)` |
 | Fade it in once loaded | `.fade_in(...)`, and `.fade_after(...)` for how slow a load must be |
 | Decode it for a bigger size, such as one it will grow to | `.decode_size(size)` |
