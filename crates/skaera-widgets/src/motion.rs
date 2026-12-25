@@ -19,7 +19,7 @@
 //! [`next_frame`], only while it's moving.
 
 use skaera::prelude::*;
-use skaera::{AnyElement, App, Bounds, ElementId, Float, GlobalElementId, Hsla};
+use skaera::{AnyElement, App, Bounds, Div, ElementId, Float, GlobalElementId, Hsla};
 use skaera::{LayoutId, Pixels, Point, SharedString, Window, div, point, px};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -1225,6 +1225,71 @@ impl RenderOnce for Crossfade {
     }
 }
 
+/// What follows a choice of what to show in one place of a page, such as its
+/// tabs' panes, so that what was there fades into what comes. Unlike
+/// [`crossfade`], which is for a page that fills its place, it's as tall as
+/// what comes. Draw the one before again with it while [`Swap::was`] says so.
+pub struct Swap<K> {
+    was: Option<(K, Instant)>,
+}
+
+impl<K: Copy + PartialEq + 'static> Swap<K> {
+    /// `key` is what's shown. One of an `id` in a window.
+    pub fn new(id: impl Into<ElementId>, key: K, window: &mut Window, cx: &mut App) -> Swap<K> {
+        let animate = animate(cx);
+        let state = window.use_keyed_state(id, cx, |_, _| (key, None::<(K, Instant)>));
+        let was = state.update(cx, |(shown, was), _| {
+            let before = std::mem::replace(shown, key);
+            if before != key {
+                *was = Some((before, now()));
+            }
+            *was = was.filter(|(_, since)| animate && progress(*since, ENTER).1);
+            *was
+        });
+        Swap { was }
+    }
+
+    /// What was shown before, while it's still on its way out.
+    pub fn was(&self) -> Option<K> {
+        self.was.map(|(key, _)| key)
+    }
+
+    /// `child` fading in over `old`, what [`Swap::was`] is, in `backing`, the
+    /// colour behind them. Nothing in `old` can be pressed.
+    pub fn draw(
+        self,
+        child: impl IntoElement,
+        old: Option<AnyElement>,
+        backing: Hsla,
+    ) -> Div {
+        let place = div().relative().flex().flex_col();
+        let (Some((_, since)), Some(old)) = (self.was, old) else {
+            return place.child(child);
+        };
+        let faded = |coming: bool| {
+            Rc::new(move || {
+                let (there, moving) = progress(since, ENTER);
+                Float {
+                    // What comes covers what was there, which goes only then,
+                    // where it was taller: both faded, it would go dark
+                    // between them.
+                    opacity: match coming {
+                        true => there,
+                        false => (2. - 2. * there).min(1.),
+                    },
+                    moving,
+                    ..Float::REST
+                }
+            })
+        };
+        let old = div().absolute().top_0().left_0().w_full().child(old);
+        let child = div().w_full().bg(backing).child(child);
+        place
+            .child(layer(old).carried(faded(false)).inert(true))
+            .child(layer(child).carried(faded(true)))
+    }
+}
+
 /// `child` while `shown`, easing in rising from its foot over [`RISE_IN`]
 /// and back out over [`RISE_OUT`]: a tile's name coming in under the
 /// pointer. Draw it every frame, shown or not; gone, it paints nothing and
@@ -1430,6 +1495,77 @@ mod tests {
         window.run_until_parked();
         assert!(shown(1, window) && !shown(0, window));
         let drawn = tabs.update(window, |tabs, _| tabs.1);
+        assert!(drawn <= 4, "not made for each frame: {drawn}");
+        freeze_clock(None);
+    }
+
+    /// Panes, each of its own height, one of them shown, and how many times
+    /// they were drawn.
+    #[derive(Default)]
+    struct Panes(usize, usize);
+
+    impl skaera::Render for Panes {
+        fn render(
+            &mut self,
+            window: &mut Window,
+            cx: &mut skaera::Context<Self>,
+        ) -> impl IntoElement {
+            self.1 += 1;
+            let pane = |shown: usize| {
+                let height = px(20. + 30. * shown as f32);
+                div().h(height).w_full().bg(skaera::rgb(PAGES[shown]))
+            };
+            let swap = Swap::new("panes", self.0, window, cx);
+            let old = swap.was().map(|was| pane(was).into_any_element());
+            div().size_full().child(
+                swap.draw(pane(self.0), old, skaera::black())
+                    .debug_selector(|| "panes".into()),
+            )
+        }
+    }
+
+    #[skaera::test]
+    fn a_pane_fades_in_as_the_one_before_goes(cx: &mut skaera::TestAppContext) {
+        cx.update(|cx| cx.set_animations_enabled(true));
+        freeze_clock(Some(now()));
+        let (panes, window) = cx.add_window_view(|_, _| Panes::default());
+        // How strong each one is.
+        let shown = |window: &mut skaera::VisualTestContext| {
+            [0, 1].map(|pane| {
+                let colour = Hsla::from(skaera::rgb(PAGES[pane]));
+                window.update(|window, _| {
+                    let fills = window.rendered_scene().fills();
+                    fills
+                        .filter(|(_, fill)| fill.opacity(1.) == colour)
+                        .map(|(_, fill)| fill.a)
+                        .fold(0., f32::max)
+                })
+            })
+        };
+        window.run_until_parked();
+        assert_eq!(shown(window), [1., 0.]);
+        panes.update(window, |panes, cx| {
+            panes.0 = 1;
+            cx.notify();
+        });
+        window.run_until_parked();
+        // As tall as what comes, from the first.
+        let tall = |window: &mut skaera::VisualTestContext| {
+            window.debug_bounds("panes").unwrap().size.height
+        };
+        assert_eq!(tall(window), px(50.));
+        let mut last = shown(window);
+        assert!(last[0] > 0.9 && last[1] < 0.1, "{last:?}");
+        for _ in 0..60 {
+            advance(Duration::from_millis(16));
+            window.update(|window, cx| window.run_next_frame(cx));
+            window.run_until_parked();
+            let now = shown(window);
+            assert!(now[0] <= last[0] && now[1] >= last[1], "{last:?} to {now:?}");
+            last = now;
+        }
+        assert_eq!((last, tall(window)), ([0., 1.], px(50.)));
+        let drawn = panes.update(window, |panes, _| panes.1);
         assert!(drawn <= 4, "not made for each frame: {drawn}");
         freeze_clock(None);
     }
