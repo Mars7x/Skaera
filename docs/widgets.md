@@ -267,7 +267,8 @@ TabBar::new("folder-tabs", &self.tab_bar, width)
 - `list_open` keeps that button lit while its menu is open.
 - `on_adopt` takes a tab dragged from another strip. Anything else can take one with
   `on_drop::<DraggedTab>`.
-- Show it only with more than one tab.
+- Build it always. It shows with more than one tab, and opens and closes by itself.
+- `below` is the room under it, which comes and goes with it.
 
 Keys: Left and Right move along the tabs, Home and End to the first and last. Enter or
 Space shows the one the keyboard is on, and Delete closes it.

@@ -20,6 +20,7 @@ pub mod sidebar;
 pub mod split_view;
 pub mod swipe;
 pub mod tab_bar;
+mod tab_spots;
 pub mod toolbar_view;
 pub mod view_switcher;
 

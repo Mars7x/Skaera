@@ -2,23 +2,29 @@
 //! [`ViewSwitcher`](super::ViewSwitcher)'s, they come and go: each closes,
 //! and more open beside them.
 //!
+//! A strip shows only with more than one tab, and takes no room with one: an
+//! app builds it always, and it opens and closes by itself. A new tab grows
+//! as the others make room, and a closed one shrinks away.
+//!
 //! The tabs share the strip's width. Once that would squeeze them past
 //! [`TabBar::least`], they keep that width, lose their icons, and the strip
 //! scrolls, its cut edges fading; a button then counts them, for the app to
 //! list them all ([`TabBar::on_list`]). The one shown is always scrolled to.
 //!
 //! A tab closes by its button (shown on the tab shown, and under the
-//! pointer), a middle click, or Delete. Dragged along the strip it moves
-//! there; dragged out, it's a [`DraggedTab`] that anything can take
-//! ([`TabBar::on_adopt`] for another strip's).
+//! pointer), a middle click, or Delete. Dragged along the strip it follows the
+//! pointer as the others step aside; dragged out, it's a [`DraggedTab`] that
+//! anything can take ([`TabBar::on_adopt`] for another strip's).
 //!
 //! Screen readers hear a tab list of tabs, each saying whether it's shown
 //! and its place. Each is a Tab stop: Left and Right move along them, Home
 //! and End to the first and last, and Enter or Space shows the one they're
 //! on.
 
+use super::tab_spots::{Held, Spots, Wanted};
 use crate::button::{Button, ButtonSize};
 use crate::icons::icon;
+use crate::motion;
 use crate::press::{Fill, press_fill};
 use crate::slide::Slide;
 use crate::style::{Style, radius, size, text};
@@ -32,8 +38,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 /// The room round the tabs in their track, and between them.
-const INSET: f32 = 3.;
-const GAP: f32 = 2.;
+pub(super) const INSET: f32 = 3.;
+pub(super) const GAP: f32 = 2.;
 /// How much of the tab beside the one shown stays in sight.
 const PEEK: f32 = 30.;
 /// How wide a cut edge's fade is.
@@ -74,8 +80,9 @@ pub struct DraggedTab {
     pub tab: Tab,
 }
 
-/// What follows the pointer.
+/// What follows the pointer once it's out of the strip.
 struct Ghost {
+    state: TabBarState,
     tab: Tab,
     grabbed: Point<Pixels>,
 }
@@ -83,6 +90,9 @@ struct Ghost {
 impl Render for Ghost {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = cx.global::<Style>();
+        if self.state.0.borrow().spots.holds(&self.tab.name) {
+            return div();
+        }
         div().pl(self.grabbed.x).pt(self.grabbed.y).child(
             div()
                 .debug_selector(|| "dragged-tab".into())
@@ -106,8 +116,8 @@ impl Render for Ghost {
     }
 }
 
-/// What a strip keeps between frames: how far it's scrolled, and the tab it
-/// last scrolled to.
+/// What a strip keeps between frames: how far it's scrolled, the tab it last
+/// scrolled to, and where its tabs are.
 #[derive(Clone, Default)]
 pub struct TabBarState(Rc<RefCell<Kept>>);
 
@@ -115,6 +125,7 @@ pub struct TabBarState(Rc<RefCell<Kept>>);
 struct Kept {
     scroll: ScrollHandle,
     seen: Option<(SharedString, usize, usize)>,
+    spots: Spots,
 }
 
 /// Which part of a strip [`TabBar::build_with`] is passing through.
@@ -129,17 +140,17 @@ pub enum TabPart {
 
 /// How the tabs share the strip.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Shares {
-    tab: f32,
+pub(super) struct Shares {
+    pub tab: f32,
     /// The track's own width, and how far it scrolls.
-    track: f32,
-    range: f32,
+    pub track: f32,
+    pub range: f32,
 }
 
 impl Shares {
     /// For `count` tabs of at least `least` in a track `alone` wide, or
     /// `beside` with the count beside it.
-    fn new(count: usize, least: f32, alone: f32, beside: f32) -> Shares {
+    pub fn new(count: usize, least: f32, alone: f32, beside: f32) -> Shares {
         let n = count.max(1) as f32;
         let between = 2. * INSET + (n - 1.) * GAP;
         let share = (alone - between) / n;
@@ -158,8 +169,13 @@ impl Shares {
         }
     }
 
-    fn left(&self, index: usize) -> f32 {
+    pub fn left(&self, index: usize) -> f32 {
         INSET + index as f32 * (self.tab + GAP)
+    }
+
+    /// How far `count` tabs reach, with the room round them.
+    pub fn whole(&self, count: usize) -> f32 {
+        self.left(count) - GAP + INSET
     }
 
     /// How far to scroll, from `now`, for tab `index` to be in sight with a
@@ -187,6 +203,7 @@ pub struct TabBar {
     active: usize,
     touch: bool,
     list_open: bool,
+    below: f32,
     on_activate: Option<On<usize>>,
     on_close: Option<On<usize>>,
     on_move: Option<On<(usize, usize)>>,
@@ -208,6 +225,7 @@ impl TabBar {
             active: 0,
             touch: false,
             list_open: false,
+            below: 0.,
             on_activate: None,
             on_close: None,
             on_move: None,
@@ -249,6 +267,12 @@ impl TabBar {
     /// The menu [`TabBar::on_list`] opens is open: its button stays lit.
     pub fn list_open(mut self, open: bool) -> Self {
         self.list_open = open;
+        self
+    }
+
+    /// Room under the strip, which comes and goes with it.
+    pub fn below(mut self, room: f32) -> Self {
+        self.below = room;
         self
     }
 
@@ -318,6 +342,7 @@ impl TabBar {
             active,
             touch,
             list_open,
+            below,
             on_activate,
             on_close,
             on_move,
@@ -360,15 +385,140 @@ impl TabBar {
         };
         let corners = radius::BUTTON - INSET;
         let on_track = style.on(style.inset);
-        let slide = Slide::new(count, active);
+        // Where each is by now.
+        let mut kept = state.0.borrow_mut();
+        let pulled = kept.spots.held.as_ref().filter(|held| held.inside).map(|held| {
+            held.pointer - held.grabbed - f32::from(scroll.bounds().left() + scroll.offset().x)
+        });
+        let wanted = Wanted {
+            tabs: &tabs,
+            shares,
+            over,
+            width,
+            pulled,
+        };
+        kept.spots.run(&wanted, motion::now());
+        let (open, icons) = (kept.spots.open.at, kept.spots.icons.at.clamp(0., 1.));
+        let (track_width, reach) = (kept.spots.track.at, kept.spots.extent());
+        // It scrolls as far as it will once they're all in their places, so
+        // that the scroll to a new one isn't cut short.
+        let closing_in = (track_width - shares.track).max(0.);
+        let extent_now = reach.max(shares.whole(count) + closing_in);
+        let spots = kept.spots.all.clone();
+        let held = tabs.iter().position(|tab| kept.spots.holds(&tab.name));
+        drop(kept);
+        let outer = {
+            let selector = id.clone();
+            let state = state.clone();
+            // Another frame while they move, and a tab let go is let go.
+            let drive = canvas(
+                move |_, window, cx| {
+                    let mut kept = state.0.borrow_mut();
+                    let spots = &mut kept.spots;
+                    spots.animate = motion::animate(cx);
+                    let dropped = spots.held.is_some() && !cx.is_dragging::<DraggedTab>();
+                    if dropped {
+                        spots.held = None;
+                    }
+                    // Held at the strip's end, it scrolls under the tab.
+                    let scrolls = over && spots.held.as_ref().is_some_and(|held| held.inside);
+                    if spots.moving || dropped || scrolls {
+                        motion::next_frame(window);
+                    }
+                },
+                |_, _, _, _| {},
+            );
+            div()
+                .id(id.clone())
+                .debug_selector(move || selector.to_string())
+                .relative()
+                .flex_none()
+                .w(px(width))
+                .h(px((height + below) * open))
+                .child(drive.absolute().size_0())
+        };
+        if open <= 0. {
+            return outer;
+        }
+
+        let chosen = tabs.get(active).map(|tab| tab.name.clone());
+        let place_of = |name: &SharedString| spots.iter().position(|spot| spot.tab.name == *name);
+        let slide = Slide::keyed(
+            spots.len(),
+            chosen.as_ref().and_then(place_of).unwrap_or(usize::MAX),
+            chosen.unwrap_or_default(),
+        );
         let filled = slide.fill(format!("{id}-slide"), style.selected, corners, style.rim);
-        let names: Rc<[SharedString]> = tabs.iter().map(|tab| tab.name.clone()).collect();
         let closes = if touch { 32. } else { 22. };
-        let tabs = tabs.into_iter().enumerate().map(|(index, tab)| {
+        // A tab's icon and words, wherever it is, and what closes it.
+        let words = |place: usize, close: Option<Stateful<Div>>| {
+            let spot = &spots[place];
+            let Tab { name, label, icon: symbol } = spot.tab.clone();
+            div()
+                .relative()
+                .flex_none()
+                .w(px(spot.whole.unwrap_or(spot.width.at)))
+                .h_full()
+                .pl(px(10.))
+                .pr(px(if on_close.is_some() { 4. } else { 10. }))
+                .flex()
+                .items_center()
+                .opacity(spot.opacity())
+                .children(symbol.filter(|_| icons > 0.).map(|symbol| {
+                    // Their room goes with them.
+                    slide.ink(
+                        place,
+                        name.to_string(),
+                        style.muted,
+                        style.text,
+                        div()
+                            .relative()
+                            .flex_none()
+                            .w(px(22. * icons))
+                            .overflow_hidden()
+                            .opacity((icons * 2. - 1.).max(0.))
+                            .child(icon(symbol, 16.)),
+                    )
+                }))
+                .child(
+                    div().relative().flex_1().min_w_0().child(slide.ink(
+                        place,
+                        name.to_string(),
+                        style.muted,
+                        style.text,
+                        div().w_full().text_center().truncate().child(label),
+                    )),
+                )
+                .child(div().flex_none().w(px(if on_close.is_some() { 6. } else { 0. })))
+                .children(match (close, on_close.is_some()) {
+                    (None, true) => Some(div().flex_none().size(px(closes)).into_any_element()),
+                    (close, _) => close.map(IntoElement::into_any_element),
+                })
+        };
+        let boxed = |place: usize| {
+            let spot = &spots[place];
+            div()
+                .absolute()
+                .top(px(INSET))
+                .bottom(px(INSET))
+                .left(px(spot.left.at))
+                .w(px(spot.width.at.max(0.)))
+                .rounded(px(corners))
+                .when(spot.whole.is_some(), |tab| tab.overflow_hidden())
+                .text_size(text::SECONDARY.px())
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(slide.place(place))
+        };
+        let leaving: Vec<Div> = (0..spots.len())
+            .filter(|place| spots[*place].leaving)
+            .map(|place| boxed(place).child(words(place, None)))
+            .collect();
+        let tabs = tabs.iter().enumerate().map(|(index, tab)| {
+            let place = place_of(&tab.name).expect("every tab has its place");
             let Tab {
                 name,
                 label,
-                icon: symbol,
+                icon: _,
             } = tab.clone();
             let chosen = index == active;
             let selector = name.clone();
@@ -411,55 +561,28 @@ impl TabBar {
                         close(&index, window, cx)
                     })
             });
-            let element = div()
+            let element = boxed(place)
                 .id(name.clone())
                 .debug_selector(move || selector.to_string())
                 .group(group)
                 .role(Role::Tab)
-                .aria_label(label.clone())
+                .aria_label(label)
                 .aria_selected(chosen)
                 .aria_position_in_set(index + 1)
                 .aria_size_of_set(count)
                 .tab_index(0)
-                .relative()
-                .flex_none()
-                .w(px(shares.tab))
-                .h_full()
-                .pl(px(10.))
-                .pr(px(if on_close.is_some() { 4. } else { 10. }))
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .rounded(px(corners))
-                .text_size(text::SECONDARY.px())
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(slide.place(index))
+                // Over those it's dragged past, which the pointer doesn't light.
+                .when(held == Some(index), |tab| {
+                    tab.occlude().when(!chosen, |tab| tab.bg(style.inset))
+                })
                 .child(slide.item(
-                    index,
+                    place,
                     name.to_string(),
                     on_track.hover,
                     on_track.pressed,
                     corners,
                 ))
-                .children(symbol.filter(|_| !over).map(|symbol| {
-                    slide.ink(
-                        index,
-                        name.to_string(),
-                        style.muted,
-                        style.text,
-                        div().relative().flex_none().child(icon(symbol, 16.)),
-                    )
-                }))
-                .child(
-                    div().relative().flex_1().min_w_0().child(slide.ink(
-                        index,
-                        name.to_string(),
-                        style.muted,
-                        style.text,
-                        div().w_full().text_center().truncate().child(label),
-                    )),
-                )
-                .children(close)
+                .child(words(place, close))
                 .when_some(on_activate.clone(), |tab, activate| {
                     tab.on_click(move |_, window, cx| activate(&index, window, cx))
                 })
@@ -494,35 +617,24 @@ impl TabBar {
                         show(to);
                     }
                 })
-                .when_some(on_move.clone(), |el, act| {
+                .when(on_move.is_some(), |el| {
                     let dragged = DraggedTab {
                         bar: id.clone(),
-                        tab,
+                        tab: tab.clone(),
                     };
-                    let (names, bar, view) = (names.clone(), id.clone(), scroll.clone());
-                    let show = show.clone();
-                    el.on_drag(dragged, |dragged, grabbed, _, cx| {
+                    let state = state.clone();
+                    el.on_drag(dragged, move |dragged, grabbed, window, cx| {
+                        state.0.borrow_mut().spots.held = Some(Held {
+                            name: dragged.tab.name.clone(),
+                            grabbed: grabbed.x.into(),
+                            pointer: window.mouse_position().x.into(),
+                            inside: true,
+                        });
                         cx.new(|_| Ghost {
+                            state: state.clone(),
                             tab: dragged.tab.clone(),
                             grabbed,
                         })
-                    })
-                    // Over another tab, it takes its place. They're all as
-                    // wide, so it's then under the pointer, and stays.
-                    .on_drag_move(move |event: &DragMoveEvent<DraggedTab>, window, cx| {
-                        let at = event.event.position;
-                        if !event.bounds.contains(&at) || !view.bounds().contains(&at) {
-                            return;
-                        }
-                        let dragged = event.drag(cx);
-                        if dragged.bar != bar {
-                            return;
-                        }
-                        let from = names.iter().position(|name| *name == dragged.tab.name);
-                        if let Some(from) = from.filter(|from| *from != index) {
-                            act(&(from, index), window, cx);
-                            show(index);
-                        }
                     })
                 });
             each(TabPart::Tab(index), element)
@@ -535,7 +647,9 @@ impl TabBar {
                     let at = -f32::from(scroll.offset().x);
                     let wide = extent(px(FADE), track.size.height);
                     let clear = colour.opacity(0.);
-                    let mut fade = |corner, angle| {
+                    // Coming in with what's cut off there.
+                    let mut fade = |corner, angle, cut: f32| {
+                        let colour = colour.opacity((cut / FADE).clamp(0., 1.));
                         window.paint_quad(fill(
                             skaera::Bounds::new(corner, wide),
                             linear_gradient(
@@ -546,21 +660,28 @@ impl TabBar {
                         ));
                     };
                     if at > 0.5 {
-                        fade(track.origin, 90.);
+                        fade(track.origin, 90., at);
                     }
-                    if at < shares.range - 0.5 {
-                        fade(point(track.right() - px(FADE), track.top()), 270.);
+                    let past = reach - f32::from(track.size.width) - at;
+                    if past > 0.5 {
+                        fade(point(track.right() - px(FADE), track.top()), 270., past);
                     }
                 },
             )
             .absolute()
             .inset_0()
         };
-        let tabs = tabs.collect::<Vec<_>>();
+        let mut tabs = tabs.collect::<Vec<_>>();
+        // The one that's held goes over the rest, the fill with it.
+        let held = held.map(|held| (held == active, tabs.remove(held)));
+        let (under, over_them) = match &held {
+            Some((true, _)) => (None, Some(filled)),
+            _ => (Some(filled), None),
+        };
         let row = div()
             .id(SharedString::from(format!("{id}-scroll")))
             .size_full()
-            .when(over, |row| row.overflow_x_scroll())
+            .when(over || extent_now > track_width + 0.5, |row| row.overflow_x_scroll())
             .track_scroll(&scroll)
             .flex()
             .child(
@@ -570,18 +691,19 @@ impl TabBar {
                     .aria_label(label)
                     .relative()
                     .flex_none()
+                    .w(px(extent_now))
                     .h_full()
-                    .p(px(INSET))
-                    .flex()
-                    .gap(px(GAP))
-                    .child(filled)
-                    .children(tabs),
+                    .children(under)
+                    .children(leaving)
+                    .children(tabs)
+                    .children(over_them)
+                    .children(held.map(|(_, tab)| tab)),
             );
         let track = div()
             .id(SharedString::from(format!("{id}-track")))
             .relative()
             .flex_none()
-            .w(px(shares.track))
+            .w(px(track_width))
             .h_full()
             .rounded(px(radius::BUTTON))
             .overflow_hidden()
@@ -589,6 +711,37 @@ impl TabBar {
             .map(|track| crate::button::rim(track, style))
             .child(row)
             .when(over, |track| track.child(edges))
+            .when_some(on_move, |track, act| {
+                let (bar, scroll) = (id.clone(), scroll.clone());
+                track.on_drag_move(move |event: &DragMoveEvent<DraggedTab>, window, cx| {
+                    if event.drag(cx).bar != bar {
+                        return;
+                    }
+                    let at = event.event.position;
+                    let mut kept = state.0.borrow_mut();
+                    let spots = &mut kept.spots;
+                    let Some(held) = spots.held.as_mut() else {
+                        return;
+                    };
+                    held.pointer = at.x.into();
+                    held.inside = event.bounds.contains(&at);
+                    if !held.inside {
+                        return;
+                    }
+                    let along = scroll.bounds().left() + scroll.offset().x;
+                    let left = held.pointer - held.grabbed - f32::from(along);
+                    let to = shares.place(left, count.saturating_sub(1));
+                    let from = spots.order.iter().position(|name| *name == held.name);
+                    // Half way over another, it takes its place.
+                    if let Some(from) = from.filter(|from| *from != to) {
+                        let name = spots.order.remove(from);
+                        spots.order.insert(to, name);
+                        drop(kept);
+                        act(&(from, to), window, cx);
+                        show(to);
+                    }
+                })
+            })
             .when_some(on_adopt, |track, adopt| {
                 let bar = id.clone();
                 track
@@ -603,7 +756,8 @@ impl TabBar {
                         adopt(&(dragged.clone(), shares.place(along, count)), window, cx);
                     })
             });
-        let list = on_list.filter(|_| over).map(|list| {
+        let list_room = (alone - track_width).max(0.);
+        let list = on_list.filter(|_| over || list_room > 0.5).map(|list| {
             let selector = format!("{id}-list");
             let button = Button::new(selector.clone())
                 .flat()
@@ -619,7 +773,13 @@ impl TabBar {
                 .flex_none()
                 .w(px(counting))
                 .px(px(8.));
-            each(TabPart::List, button)
+            // Uncovered as the track makes room.
+            div()
+                .flex_none()
+                .w(px(list_room))
+                .h_full()
+                .when(list_room < counting + beside - 0.5, |room| room.overflow_hidden())
+                .child(div().ml(px(beside)).child(each(TabPart::List, button)))
         });
         let new = on_new.map(|new| {
             let selector = format!("{id}-new");
@@ -633,21 +793,26 @@ impl TabBar {
                 .build(style)
                 .debug_selector(move || selector)
                 .aria_label("New tab")
-                .flex_none();
+                .flex_none()
+                .ml(px(beside));
             each(TabPart::New, button)
         });
-        let selector = id.clone();
-        div()
-            .id(id)
-            .debug_selector(move || selector.to_string())
-            .flex_none()
-            .w(px(width))
-            .h(px(height))
-            .flex()
-            .gap(px(beside))
-            .child(track)
-            .children(list)
-            .children(new)
+        outer.when(open < 1., |outer| outer.overflow_hidden()).child(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom(px(below))
+                .h(px(height))
+                .flex()
+                .child(track)
+                .children(list)
+                .children(new)
+                // Closing, with one tab left, it takes no more presses.
+                .when(count < 2, |strip| {
+                    strip.child(div().absolute().inset_0().occlude())
+                }),
+        )
     }
 }
 

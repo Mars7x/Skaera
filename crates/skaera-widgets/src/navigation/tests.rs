@@ -1514,7 +1514,7 @@ fn strips<'a>(
     cx: &'a mut TestAppContext,
     first: &[&'static str],
 ) -> (skaera::Entity<Strips>, &'a mut VisualTestContext) {
-    let tabs = [first.to_vec(), vec!["other"]];
+    let tabs = [first.to_vec(), vec!["other", "more"]];
     open(cx, 700., |_, _| Strips {
         tabs,
         active: [0, 0],
@@ -1526,7 +1526,7 @@ fn strips<'a>(
 
 #[skaera::test]
 fn a_strips_tabs_share_it_and_are_chosen_and_closed(cx: &mut TestAppContext) {
-    let (view, window) = strips(cx, &["one", "two", "three"]);
+    let (view, window) = strips(cx, &["one", "two", "three", "four"]);
     let at = |window: &mut VisualTestContext, name| window.debug_bounds(name).expect("a tab");
     let (one, three) = (at(window, "one"), at(window, "three"));
     assert_eq!(one.size, three.size);
@@ -1544,6 +1544,10 @@ fn a_strips_tabs_share_it_and_are_chosen_and_closed(cx: &mut TestAppContext) {
         assert_eq!(s.heard, ["close two", "close three", "new"]);
         assert_eq!(s.active[0], 1);
     });
+    // With one left, there's no strip.
+    click(window, "four-close");
+    assert!(window.debug_bounds("one").is_none());
+    assert_eq!(at(window, "first").size.height, px(0.));
 }
 
 #[skaera::test]
@@ -1581,6 +1585,34 @@ fn many_tabs_scroll_with_the_one_shown_in_sight(cx: &mut TestAppContext) {
     view.read_with(window, |s, _| assert_eq!(s.heard, ["close b", "list"]));
 }
 
+/// The strip narrows for the count as the one opened grows, and it's still
+/// scrolled to all the way.
+#[skaera::test]
+fn a_tab_opened_past_the_end_comes_whole_into_sight(cx: &mut TestAppContext) {
+    let (view, window) = strips(cx, &["a", "b", "c", "d"]);
+    assert!(window.debug_bounds("first-list").is_none(), "they all fit");
+    window.update(|_, cx| cx.set_animations_enabled(true));
+    crate::motion::freeze_clock(Some(crate::motion::now()));
+    view.update(window, |s, cx| {
+        s.tabs[0].push("e");
+        s.active[0] = 4;
+        cx.notify();
+    });
+    let mut widths = Vec::new();
+    for _ in 0..90 {
+        window.run_until_parked();
+        widths.push(window.debug_bounds("e").expect("it's opening").size.width);
+        crate::motion::advance(std::time::Duration::from_millis(16));
+        window.update(|window, _| window.refresh());
+    }
+    crate::motion::freeze_clock(None);
+    assert!(widths[1] < px(40.) && widths.is_sorted(), "{widths:?}");
+    assert_eq!(widths[89], px(TabBar::least(false)));
+    let (tab, list) = ("e", "first-list");
+    let [tab, list] = [tab, list].map(|name| window.debug_bounds(name).expect("it's there"));
+    assert!((list.left() - tab.right() - px(4. + 3.)).abs() < px(0.5), "{tab:?} {list:?}");
+}
+
 #[skaera::test]
 fn a_tab_is_dragged_along_its_strip_and_to_another(cx: &mut TestAppContext) {
     let (view, window) = strips(cx, &["one", "two", "three"]);
@@ -1592,9 +1624,16 @@ fn a_tab_is_dragged_along_its_strip_and_to_another(cx: &mut TestAppContext) {
     window.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
     window.simulate_mouse_move(from + point(px(9.), px(0.)), left, Modifiers::default());
     window.run_until_parked();
+    // In its strip, it's the tab itself that follows the pointer.
+    let part_way = from + point(px(40.), px(0.));
+    window.simulate_mouse_move(part_way, left, Modifiers::default());
+    window.run_until_parked();
+    // By where it was held once it was a drag, 9 along from its middle.
+    let held = centre(window, "one").x + px(9.);
+    assert!((held - part_way.x).abs() < px(0.5), "{held:?} {part_way:?}");
+    assert!(window.debug_bounds("dragged-tab").is_none());
     window.simulate_mouse_move(to, left, Modifiers::default());
     window.run_until_parked();
-    assert!(window.debug_bounds("dragged-tab").is_some());
     view.read_with(window, |s, _| assert_eq!(s.tabs[0], ["two", "three", "one"]));
     // It stays there under the pointer.
     window.simulate_mouse_move(to + point(px(2.), px(0.)), left, Modifiers::default());
@@ -1603,6 +1642,8 @@ fn a_tab_is_dragged_along_its_strip_and_to_another(cx: &mut TestAppContext) {
     let end = window.debug_bounds("other").unwrap().right() - px(8.);
     let other = point(end, centre(window, "other").y);
     window.simulate_mouse_move(other, left, Modifiers::default());
+    window.run_until_parked();
+    assert!(window.debug_bounds("dragged-tab").is_some(), "it's out of its strip");
     window.simulate_mouse_up(other, MouseButton::Left, Modifiers::default());
     window.run_until_parked();
     view.read_with(window, |s, _| {

@@ -117,7 +117,10 @@ its choices are one setting.
   button at its end lists them all.
 - A tab opened from a link or folder with the middle button opens behind. A new tab
   asked for from the keyboard or a menu opens in front.
-- Dragging a tab moves it along the strip, or to another strip.
+- A new tab grows in as the others make room, and a closed one shrinks away. The page
+  under them changes at once.
+- Dragging a tab moves it along the strip, or to another strip. In its strip it follows
+  the pointer, and the others step aside.
 - Closing a tab shows the one beside it.
 - Ctrl+T opens a tab, Ctrl+W closes it, and Ctrl+Tab and Ctrl+Shift+Tab go to the next
   and the one before.
