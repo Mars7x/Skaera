@@ -3,7 +3,7 @@
 //! A card with a picture leads to a page with the same picture, larger. The
 //! picture goes from one place to the other over both pages: the page left
 //! shrinks a little and fades behind it, and the page opened fades in after.
-//! Going back is the same, reversed.
+//! Going back is the same, reversed. The window's own buttons stay as they are.
 //!
 //! The app marks where each picture is ([`PictureSpot`]) and hands both to
 //! the view as the page changes ([`NavigationView::grows`]).
@@ -15,8 +15,8 @@ use crate::style::Style;
 use skaera::prelude::*;
 use skaera::{
     AnyElement, App, AvailableSpace, Bounds, Corner, Div, Element, ElementId, Float,
-    GlobalElementId, Hsla, IntoElement, LayoutId, Pixels, Size, Window, canvas, div, fill, point,
-    px, size,
+    GlobalElementId, Hsla, IntoElement, LayoutId, Pixels, Size, Stays, Window, canvas, div, fill,
+    point, px, size,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -261,6 +261,17 @@ pub(super) fn grown_stack(
         }))
     };
     let stack = div().relative().size_full().overflow_hidden();
+    // The window's own buttons stay as they are.
+    let coming = div()
+        .absolute()
+        .inset_0()
+        .child(skaera::with_staying(Stays::Over, coming));
+    let leaving = leaving.map(|old| {
+        div()
+            .absolute()
+            .inset_0()
+            .child(skaera::with_staying(Stays::Out, old))
+    });
     let stack = if opening {
         stack
             .children(leaving.map(|old| carried(old, &card, under).inert(true)))

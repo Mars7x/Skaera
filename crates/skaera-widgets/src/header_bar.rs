@@ -226,13 +226,19 @@ impl RenderOnce for HeaderBar {
         } else {
             Vec::new()
         };
-        let group = |buttons: Vec<AnyElement>| {
+        let group = |children: Vec<AnyElement>| {
             div()
                 .flex_none()
                 .flex()
                 .items_center()
                 .gap(px(4.))
-                .children(buttons)
+                .children(children)
+        };
+        // The window's, not the page's this is the header of: they stay as
+        // one page goes and another comes.
+        let windows = |buttons: Vec<AnyElement>| {
+            let any = !buttons.is_empty();
+            any.then(|| skaera::staying(group(buttons)).into_any_element())
         };
         let has_end = !end.is_empty() || self.trailing.is_some();
         // Back eight points after the start buttons, as the trailing
@@ -245,7 +251,7 @@ impl RenderOnce for HeaderBar {
                 .child(back)
                 .into_any_element()
         });
-        let start: Vec<AnyElement> = start.into_iter().chain(back).collect();
+        let start: Vec<AnyElement> = windows(start).into_iter().chain(back).collect();
         // The two sides share the room the title leaves equally (from no
         // width, never under their content's), so the title sits on the bar's
         // middle.
@@ -266,7 +272,7 @@ impl RenderOnce for HeaderBar {
                         .child(trailing)
                         .into_any_element()
                 });
-                side.child(group(trailing.into_iter().chain(end).collect()))
+                side.child(group(trailing.into_iter().chain(windows(end)).collect()))
             });
         let title = div()
             .flex_shrink()
