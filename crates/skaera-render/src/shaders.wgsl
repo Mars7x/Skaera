@@ -1554,7 +1554,8 @@ fn surface_color(input: SurfaceVarying, sample: vec4<f32>) -> vec4<f32> {
     if (surface_locals.alpha == 2u) {
         color.a = 1.0;
     }
-    let clipped = color * content_mask_coverage(input.position.xy, surface_locals.content_mask);
+    let clip = content_mask_coverage(input.position.xy, surface_locals.content_mask);
+    let clipped = color * surface_locals.opacity * clip;
     if (globals.premultiplied_alpha != 0u) {
         return clipped;
     }

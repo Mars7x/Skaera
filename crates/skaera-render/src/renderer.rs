@@ -2671,6 +2671,16 @@ mod tests {
             let near = |a: [u8; 4], b: [u8; 4]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 2);
             assert!(near(at(16), [10, 200, 30, 255]), "{transparent}: {:?}", at(16));
             assert!(near(at(48), [5, 200, 15, 255]), "{transparent}: {:?}", at(48));
+            // One fading in over another shows as much of it as it's faded.
+            let mut half = surface(&glass, 32., true);
+            half.opacity = 0.5;
+            renderer.draw(&Scene::of_surfaces([surface(&world, 0., true), half]));
+            let drawn = renderer.take_drawn().unwrap();
+            renderer.wait_for_gpu();
+            let pixels = renderer.frames().pixels(drawn.index).unwrap();
+            let start = (32 * 300 + 48) * 4;
+            let faded = <[u8; 4]>::try_from(&pixels[start..start + 4]).unwrap();
+            assert!(near(faded, [5, 150, 15, 255]), "{transparent}: {faded:?}");
             for texture in [world_texture, glass_texture] {
                 renderer.gpu.destroy_texture(texture);
             }

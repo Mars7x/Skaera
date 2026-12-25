@@ -438,7 +438,8 @@ least 4.5:1.
 ### Surfaces
 
 - Everything that floats is solid: menus, popovers, dialogs, toasts, tooltips,
-  `ItemStatus` and `ActionBar`. Nothing blurs what's under it.
+  `ItemStatus` and `ActionBar`. Nothing blurs what's under it, but for a button
+  that lies on a picture (`Button::glass`).
 - In the dark style they are a step lighter than the page (`Style::raised`).
 - Only floating things have a shadow.
 - HDR pictures can be brighter than the interface. Don't brighten interface
@@ -484,6 +485,8 @@ is under [Presses and highlights](#presses-and-highlights).
 | `HOVER_IN` | 40 ms | Lighting up under the pointer |
 | `FOCUS_IN` | 150 ms | Lighting up under the keyboard's focus, with its ring |
 | `HOVER_OUT` | 120 ms | Either light fading |
+| `LIGHT_IN` | 160 ms | A whole card or picture lighting up |
+| `LIGHT_OUT` | 260 ms | That light fading |
 | `RISE_IN` | 100 ms | A picture sinking in, a name coming in |
 | `RISE_OUT`, `QUICK` | 160 ms | Either going back, a press, a selection |
 | `MOVE` | 240 ms | Changing size or place |
@@ -536,7 +539,8 @@ What a control does under a press depends on what it is.
 - Every highlight fades in over 40 ms (`HOVER_IN`) and out over 120 ms
   (`HOVER_OUT`). Under the keyboard's focus it comes in over 150 ms
   (`FOCUS_IN`), as the focus ring opens. That includes menus, switches and drop
-  targets. Never change a colour at once with `.hover()` or `.active()`.
+  targets. A whole card or picture is so large that it lights over 160 ms
+  (`LIGHT_IN`) and fades over 260 ms (`LIGHT_OUT`). Never change a colour at once with `.hover()` or `.active()`.
 - A highlight is as clear on every surface. It is a set step lighter than what is
   behind it, or darker in the light style, measured by eye (CIE L*):
 
@@ -701,6 +705,6 @@ Look and words:
 
 - [ ] Light, dark, high contrast and large text all work.
 - [ ] Motion stops when the desktop's animations are off.
-- [ ] Everything that floats is solid, with no blur.
+- [ ] Everything that floats is solid. Only a button on a picture has blur.
 - [ ] Text is in sentence case and plain words, with no middle dots.
 - [ ] About has release notes, system details and credits.

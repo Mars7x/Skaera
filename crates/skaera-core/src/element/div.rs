@@ -2115,10 +2115,14 @@ impl Interactivity {
                                 None
                             };
 
-                            let (scroll_offset, scrolling, moves) =
+                            let (scroll_offset, stretch, scrolling, moves) =
                                 self.clamp_scroll_position(bounds, &style, window, cx);
                             let lay = |window: &mut Window, cx: &mut App| {
-                                f(&style, scroll_offset, hitbox, window, cx)
+                                let round = window.pulled_by;
+                                window.pulled_by = round + stretch;
+                                let result = f(&style, scroll_offset, hitbox, window, cx);
+                                window.pulled_by = round;
+                                result
                             };
                             let result = match scrolling {
                                 Some(scrolling) => {
@@ -2164,7 +2168,7 @@ impl Interactivity {
         style: &Style,
         window: &mut Window,
         cx: &mut App,
-    ) -> (Point<Pixels>, Option<Scrolling>, bool) {
+    ) -> (Point<Pixels>, Point<Pixels>, Option<Scrolling>, bool) {
         fn round_to_two_decimals(pixels: Pixels) -> Pixels {
             const ROUNDING_FACTOR: f32 = 100.0;
             (pixels * ROUNDING_FACTOR).round() / ROUNDING_FACTOR
@@ -2246,9 +2250,9 @@ impl Interactivity {
             if more || glides {
                 window.note_sliding(&scrolling.offset);
             }
-            (at, slides.then_some(scrolling), more || glides)
+            (at, stretch, slides.then_some(scrolling), more || glides)
         } else {
-            (Point::default(), None, false)
+            (Point::default(), Point::default(), None, false)
         }
     }
 

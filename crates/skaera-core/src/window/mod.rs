@@ -613,6 +613,9 @@ pub struct Hitbox {
     pub content_mask: ContentMask<Pixels>,
     /// Flags that specify hitbox behavior.
     pub behavior: HitboxBehavior,
+    /// How far what it's in is drawn past its end, on a scroll area pulled
+    /// there.
+    pub(crate) pulled: Point<Pixels>,
 }
 
 impl std::ops::Deref for Hitbox {
@@ -908,11 +911,30 @@ impl Frame {
     }
 
     pub(crate) fn hit_test(&self, position: Point<Pixels>) -> HitTest {
+        self.hit_test_by(|hitbox| {
+            let bounds = hitbox.bounds.intersect(&hitbox.content_mask.bounds);
+            bounds.contains(&position)
+        })
+    }
+
+    /// What `position` is over once all that's pulled past its end is back:
+    /// what lights goes by this, or it would light what the pull brought under
+    /// the pointer, only for that to go dark a moment later.
+    pub(crate) fn hit_test_at_rest(&self, position: Point<Pixels>) -> HitTest {
+        self.hit_test_by(|hitbox| {
+            // Where that is on it now. What clips it may be pulled along, or
+            // not, as the edge of the scroll area isn't.
+            let there = position + hitbox.pulled;
+            let clip = &hitbox.content_mask.bounds;
+            hitbox.bounds.contains(&there) && (clip.contains(&there) || clip.contains(&position))
+        })
+    }
+
+    fn hit_test_by(&self, is_over: impl Fn(&Hitbox) -> bool) -> HitTest {
         let mut set_hover_hitbox_count = false;
         let mut hit_test = HitTest::default();
         for hitbox in self.hitboxes.iter().rev() {
-            let bounds = hitbox.bounds.intersect(&hitbox.content_mask.bounds);
-            if bounds.contains(&position) {
+            if is_over(hitbox) {
                 hit_test.ids.push(hitbox.id);
                 if !set_hover_hitbox_count
                     && hitbox.behavior == HitboxBehavior::BlockMouseExceptScroll
@@ -1001,6 +1023,8 @@ pub struct Window {
     /// How many [`Window::with_inert`] scopes are open.
     inert_depth: usize,
     pub(crate) content_mask_stack: Vec<ContentMask<Pixels>>,
+    /// How far what's being laid out is pulled past its end.
+    pub(crate) pulled_by: Point<Pixels>,
     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
     /// The scroll areas round what's painting now, innermost last: where a
     /// stop the keyboard moved to is scrolled into view.
@@ -1523,6 +1547,7 @@ impl Window {
             rendered_entity_stack: Vec::new(),
             element_offset_stack: Vec::new(),
             content_mask_stack: Vec::new(),
+            pulled_by: Point::default(),
             element_opacity: 1.0,
             text_fade: None,
             pinched_at: Point::default(),
@@ -3142,7 +3167,10 @@ impl Window {
             tooltip_element = self.prepaint_tooltip(cx);
         }
 
-        self.mouse_hit_test = self.pointer_hit_test(&self.next_frame);
+        self.mouse_hit_test = match self.pointer_outside {
+            true => HitTest::default(),
+            false => self.next_frame.hit_test_at_rest(self.mouse_position),
+        };
 
         // Now actually paint the elements.
         self.invalidator.set_phase(DrawPhase::Paint);
@@ -4758,6 +4786,7 @@ impl Window {
             bounds,
             content_mask,
             behavior,
+            pulled: self.pulled_by,
         };
         // An inert hitbox is handed back but never hit-tested.
         if self.inert_depth == 0 {

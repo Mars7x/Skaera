@@ -43,6 +43,11 @@ pub const FOCUS_IN: f32 = 0.15;
 pub const HOVER_IN: f32 = 0.04;
 /// How long such hover takes to fade back.
 pub const HOVER_OUT: f32 = 0.12;
+/// The same for a whole card or picture ([`crate::press::whole_light`]): so
+/// much of the window lit as quickly as a row flashes.
+pub const LIGHT_IN: f32 = 0.16;
+/// How long that takes to fade back.
+pub const LIGHT_OUT: f32 = 0.26;
 /// How long what moves rather than only lighting takes: a picture sinking in
 /// under a press, a name coming in under the pointer.
 pub const RISE_IN: f32 = 0.1;

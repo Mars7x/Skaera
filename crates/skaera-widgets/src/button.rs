@@ -61,6 +61,8 @@ pub enum ButtonRole {
     /// No fill until the pointer is over it, or it's [`Button::chosen`]:
     /// chips, tabs and icon buttons.
     Flat,
+    /// On a picture, blurring it ([`Button::glass`]).
+    Glass,
 }
 
 /// Where a button sits, which sets its height and padding.
@@ -106,6 +108,9 @@ impl ButtonSize {
 /// A picture on a button ([`Button::picture`]), and how round its corners are.
 const PICTURE: f32 = 22.;
 const PICTURE_RADIUS: f32 = 6.;
+
+/// How much of a picture's detail a glass button on it blurs away.
+const GLASS_BLUR: f32 = 22.;
 
 type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
@@ -191,6 +196,12 @@ impl Button {
     /// An irreversible action.
     pub fn destructive(self) -> Self {
         self.role(ButtonRole::Destructive)
+    }
+
+    /// Lies on a picture, which shows through it blurred. Its words are white
+    /// in either style, as what's written on a picture is.
+    pub fn glass(self) -> Self {
+        self.role(ButtonRole::Glass)
     }
 
     /// Unfilled until the pointer is over it or it's chosen.
@@ -369,7 +380,7 @@ impl Button {
         match self.role {
             ButtonRole::Primary => style.on_accent.opacity(0.25),
             ButtonRole::Destructive => style.destructive.opacity(0.35),
-            ButtonRole::Neutral | ButtonRole::Flat => style.accent.opacity(0.55),
+            ButtonRole::Neutral | ButtonRole::Glass | ButtonRole::Flat => style.accent.opacity(0.55),
         }
     }
 
@@ -389,7 +400,7 @@ impl Button {
         // button's.
         // One with a shape at rest springs, at every size; a flat one, whose
         // shape only shows under the pointer, changes colour.
-        let spring = self.role != ButtonRole::Flat && self.progress.is_none();
+        let spring = !matches!(self.role, ButtonRole::Flat | ButtonRole::Glass) && self.progress.is_none();
         let (rest, hover, pressed, ink) = match self.role {
             ButtonRole::Primary => (
                 style.accent,
@@ -409,6 +420,10 @@ impl Button {
                 style.window_button_pressed,
                 style.text,
             ),
+            ButtonRole::Glass => {
+                let white = skaera::white();
+                (white.opacity(0.), white.opacity(0.1), white.opacity(0.18), white)
+            }
             // High contrast keeps the solid red: nothing is translucent.
             ButtonRole::Destructive if style.high_contrast => (
                 style.destructive,
@@ -517,7 +532,16 @@ impl Button {
         // accent or destructive, alike, so answers side by side match), and
         // round a flat one while chosen. Icon buttons have none. It's drawn
         // with the fill, so a press shrinks both together.
-        let rim = style.rim.and_then(|rim| match self.role {
+        if self.role == ButtonRole::Glass {
+            // Solid in high contrast: nothing is translucent.
+            let solid = style.high_contrast;
+            let glass: Hsla = skaera::rgb(0x1c1c1e).into();
+            button = button
+                .when(!solid, |button| button.backdrop_blur(px(GLASS_BLUR)))
+                .bg(glass.opacity(if solid { 1. } else { 0.45 }));
+        }
+        let glass = (self.role == ButtonRole::Glass).then(|| skaera::white().opacity(0.14));
+        let rim = style.rim.or(glass).and_then(|rim| match self.role {
             ButtonRole::Flat if !icon_only && self.lit() => Some(rim),
             ButtonRole::Flat => None,
             _ => Some(rim),
@@ -643,6 +667,17 @@ mod tests {
     };
     use std::cell::Cell;
     use std::rc::Rc;
+
+    #[test]
+    fn a_glass_button_is_white_on_the_picture() {
+        for light in [false, true] {
+            let style = Style::for_scheme("Inter".into(), light, 0x3584e4);
+            let (fill, ink) = Button::new("on-picture").glass().colours(&style);
+            assert_eq!(ink, skaera::white());
+            assert!(fill.rest.a == 0. && fill.hover.a > 0. && fill.pressed.a > fill.hover.a);
+            assert!(!fill.spring);
+        }
+    }
 
     struct Buttons {
         clicks: Rc<Cell<usize>>,
