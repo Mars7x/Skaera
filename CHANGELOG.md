@@ -3,58 +3,6 @@
 What changed in each release, newest first. A release's number is the day it
 was made: year, month, day.
 
-## Unreleased
-
-### Added
-
-- `on_pinch` hears two fingers spread or close on a touchpad or a touchscreen, to zoom
-  what's under them (`PinchEvent`). On a touchscreen, two fingers over anything without it
-  scroll as before.
-- `motion::Layer::scaled` draws something at any scale without moving what's round it.
-- `loading_after` sets how long a picture must take to load before `with_loading`'s
-  element shows. With none, it shows from the first frame.
-
-### Speed
-
-- A scrolled page slides by itself, without the window being drawn for each
-  frame. What follows it, such as its scroll bar, is painted by
-  `Window::follow_scroll`. It's drawn each frame as before while something asks
-  where it's scrolled to with `ScrollHandle::offset`: use `offset_as` for what
-  changes only now and then, and `offset_now` for a listener.
-- A long list slides too (`uniform_list`). It builds half a view more of its rows the way
-  it's going, and is drawn again only when those run out.
-- Going to another page, choosing in a `ToggleGroup` and buttons lighting up
-  don't draw the window for each frame either.
-- Words and icons change colour by themselves (`Window::paint_coloured`).
-- A path can have several colours (`Path::fill`, `Path::push_quad` and
-  `Shapes::paint_filled_path`). `Path::fills` replaces `Path::color`.
-- Shapes of one kind are sent to the graphics card together.
-- A page being left is painted from the last frame instead of being made again
-  (`shown` and `last_shown`).
-- A picture is put on the graphics card by the thread that decodes it
-  (`PlatformAtlas::prepare`), so the first frame it's in no longer waits for
-  the driver.
-
-### Changed
-
-- The focus ring hides after three seconds with no key pressed, in every app that
-  passes `Window::focus_visible` to it. The focus stays where it was, and the next key
-  shows it again. An app with a timer of its own for this can drop it.
-- What the pointer passes over while a page scrolls no longer lights up. What's
-  under it lights once the page stops.
-- Skaera brings 26 fewer packages with it. An app that used `skaera::ctor` adds the
-  `ctor` crate itself, and `ImageFormat::ALL` replaces `ImageFormat::iter`.
-
-### Fixed
-
-- A list in a dialog scrolls smoothly: an area with nowhere to scroll no longer
-  glides along with the one inside it.
-- A picture that covers its box (`ObjectFit::Cover`) is cut to the box and its
-  corners.
-- Pressing the chosen toggle of a `ToggleGroup` presses it in.
-- A picture no longer fails to load when the process about to decode it dies before
-  reading it. Another one decodes it.
-
 ## 2026.12.24
 
 The first release. With 0.1.0 below, this is everything changed since GPUI 0.2.2, the
@@ -200,6 +148,9 @@ UI framework Skaera began as a copy of.
 - `StatusIndicator::announced` tells screen readers as its words change.
 - An error under a field is announced as soon as it appears.
 - A screen reader can open a day from its heading in a week.
+- The focus ring hides after three seconds with no key pressed, in every app that
+  passes `Window::focus_visible` to it. The focus stays where it was, and the next key
+  shows it again. An app with a timer of its own for this can drop it.
 
 ### Buttons, fields and rows
 
@@ -226,6 +177,8 @@ UI framework Skaera began as a copy of.
   no track behind it. It's as easy to catch as before.
 - It slides in from the edge, springs wider, and squashes against its end as the page
   bounces (`ScrollHandle::stretch`).
+- A list in a dialog scrolls smoothly: an area with nowhere to scroll no longer
+  glides along with the one inside it.
 
 ### Presses and highlights
 
@@ -249,6 +202,9 @@ UI framework Skaera began as a copy of.
   along.
 - For an app's own parts: `preferences::row_fill`, `drop_glow`,
   `motion::reveal_still` and `App::is_dragging`.
+- What the pointer passes over while a page scrolls no longer lights up. What's
+  under it lights once the page stops.
+- Pressing the chosen toggle of a `ToggleGroup` presses it in.
 
 ### For games
 
@@ -311,6 +267,16 @@ UI framework Skaera began as a copy of.
 - An animated picture coming back on screen no longer races through the frames
   it missed.
 - `fade_after` sets how long a picture must take to load before it fades in.
+- Words and icons change colour by themselves (`Window::paint_coloured`).
+- A path can have several colours (`Path::fill`, `Path::push_quad` and
+  `Shapes::paint_filled_path`). `Path::fills` replaces `Path::color`.
+- `motion::Layer::scaled` draws something at any scale without moving what's round it.
+- `loading_after` sets how long a picture must take to load before `with_loading`'s
+  element shows. With none, it shows from the first frame.
+- A picture that covers its box (`ObjectFit::Cover`) is cut to the box and its
+  corners.
+- A picture no longer fails to load when the process about to decode it dies before
+  reading it. Another one decodes it.
 
 ### Speed
 
@@ -319,6 +285,21 @@ UI framework Skaera began as a copy of.
 - Pages of deeply nested boxes lay out in a fraction of the time.
 - `kept` redraws something that only moves, such as a swiped page, from a
   recording.
+- A scrolled page slides by itself, without the window being drawn for each
+  frame. What follows it, such as its scroll bar, is painted by
+  `Window::follow_scroll`. It's drawn each frame as before while something asks
+  where it's scrolled to with `ScrollHandle::offset`: use `offset_as` for what
+  changes only now and then, and `offset_now` for a listener.
+- A long list slides too (`uniform_list`). It builds half a view more of its rows the way
+  it's going, and is drawn again only when those run out.
+- Going to another page, choosing in a `ToggleGroup` and buttons lighting up
+  don't draw the window for each frame either.
+- Shapes of one kind are sent to the graphics card together.
+- A page being left is painted from the last frame instead of being made again
+  (`shown` and `last_shown`).
+- A picture is put on the graphics card by the thread that decodes it
+  (`PlatformAtlas::prepare`), so the first frame it's in no longer waits for
+  the driver.
 
 ### Keyboard and pointer
 
@@ -328,6 +309,9 @@ UI framework Skaera began as a copy of.
 - The arrow keys stay inside an open dialog or popover.
 - A list scrolling to its focused item leaves room for the focus ring.
 - Only links show the hand pointer.
+- `on_pinch` hears two fingers spread or close on a touchpad or a touchscreen, to zoom
+  what's under them (`PinchEvent`). On a touchscreen, two fingers over anything without it
+  scroll as before.
 
 ### What to change in your app
 
@@ -343,6 +327,11 @@ UI framework Skaera began as a copy of.
 - `PAGE_FADE`, `PAGE_PARALLAX` and `PARALLAX` are gone.
 - Rust 1.98 is enough to build the crates.
 - The repository is now `Mars7x/Skaera`, with a capital S.
+- Drop any timer of your own that hides the focus ring.
+- Ask for `ScrollHandle::offset_as` or `offset_now` in place of `offset` where the exact
+  position isn't needed as the page is drawn, or it's drawn for each frame of a scroll.
+- Skaera brings 26 fewer packages with it. An app that used `skaera::ctor` adds the
+  `ctor` crate itself, and `ImageFormat::ALL` replaces `ImageFormat::iter`.
 
 ## 0.1.0 (2026-12-16)
 
