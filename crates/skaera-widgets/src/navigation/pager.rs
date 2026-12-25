@@ -20,6 +20,9 @@
 //!   fingers that stay down and keep going take page after page with them.
 //!   Rows ([`PagerState::rows`]) fling on, and
 //!   stop on a whole one.
+//! - A page comes to rest on a spring. Let go, it goes on at the speed it had;
+//!   gone to by a key or a button it gathers speed from rest, or keeps what it
+//!   has from the one before.
 //! - A finger on a touchscreen does the same, and one put down on pages still
 //!   moving holds them.
 //! - A mouse wheel's notch along the pager's way is one page, or row.
@@ -58,8 +61,14 @@ const HARDER: f32 = 2000.;
 /// by several times that: what the first's speed counts for beside the other's.
 const ON_SCREEN: f32 = 2.;
 const MOST: f32 = 5.;
-/// How fast a page comes to rest, per second (exponential).
-const SETTLE: f32 = 13.;
+/// The spring a page comes to rest on: how fast it would swing, in radians a
+/// second (a stiffness of 260), and how much of that is damped. It gathers
+/// speed from rest, and goes on at the speed a page already has.
+const SETTLE: f32 = 16.1;
+const DAMPED: f32 = 0.95;
+/// How many times faster it may swing for a page that's nearly there and still
+/// fast, which would go well past its place.
+const FIRMER: f32 = 2.;
 /// How fast flung rows slow: a little sooner than a page of content does,
 /// having a row to stop on.
 const FLING: f32 = 4.;
@@ -69,6 +78,9 @@ const NOTCH: f32 = 3.;
 /// ones.
 const THERE: f32 = 0.002;
 const THERE_POINTS: f32 = 0.4;
+/// And slower than this, in pages a second and in points.
+const STILL: f32 = 0.03;
+const STILL_POINTS: f32 = 6.;
 
 type OnTurn = Rc<dyn Fn(&i32, &mut Window, &mut App)>;
 
@@ -84,13 +96,50 @@ enum Swipe {
     Theirs,
 }
 
+/// What brings pages to where they're heading.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Pull {
+    #[default]
+    None,
+    /// A spring, swinging this fast ([`SETTLE`], or slower to one further off).
+    Spring(f32),
+    /// Slowing as flung content does, by this rate a second.
+    Slowing(f32),
+}
+
+impl Pull {
+    /// Where something `left` short of its place, moving at `velocity`, is
+    /// after `t` seconds, and its velocity then.
+    fn after(self, left: f32, velocity: f32, t: f32) -> (f32, f32) {
+        match self {
+            Pull::None => (left, 0.),
+            Pull::Slowing(rate) => {
+                let left = left * (-rate * t).exp();
+                (left, left * rate)
+            }
+            Pull::Spring(swings) => {
+                let decay = DAMPED * swings;
+                let (sin, cos) = (swings * (1. - DAMPED * DAMPED).sqrt() * t).sin_cos();
+                let sin = sin / (swings * (1. - DAMPED * DAMPED).sqrt());
+                let faded = (-decay * t).exp();
+                (
+                    faded * (left * cos + (decay * left - velocity) * sin),
+                    faded * (velocity * cos + (swings * swings * left - decay * velocity) * sin),
+                )
+            }
+        }
+    }
+}
+
 /// How far off its place the current page is, and where that's heading.
 #[derive(Default)]
 struct Motion {
     /// In pages: at 0.25 a quarter of the next one shows.
     offset: f32,
     goal: Option<f32>,
-    rate: f32,
+    pull: Pull,
+    /// In pages a second, as they come to rest: kept by what comes next.
+    velocity: f32,
     /// Whether going past half a page makes the next one current: not when
     /// the app has already moved ([`PagerState::slide`]).
     turning: bool,
@@ -109,7 +158,8 @@ struct Motion {
     /// A finger is on a touchscreen, whose lifting is always told: however
     /// long it's still, the swipe isn't over.
     held: bool,
-    samples: Vec<(Instant, f32)>,
+    /// How far the fingers went, and the pages with them.
+    samples: Vec<(Instant, f32, f32)>,
     /// Wheel movement short of a notch.
     notches: f32,
     /// A page's length, as last drawn.
@@ -137,11 +187,12 @@ impl Motion {
         by as i32
     }
 
-    fn head_for(&mut self, goal: f32, rate: f32, now: Instant) {
+    /// Sets off for `goal`, at the speed it has.
+    fn head_for(&mut self, goal: f32, pull: Pull, now: Instant) {
         if self.animate {
-            (self.goal, self.rate, self.last) = (Some(goal), rate, Some(now));
+            (self.goal, self.pull, self.last) = (Some(goal), pull, Some(now));
         } else {
-            (self.offset, self.goal) = (goal, None);
+            (self.offset, self.goal, self.velocity) = (goal, None, 0.);
         }
     }
 
@@ -150,6 +201,7 @@ impl Motion {
         self.since = Some(now);
         self.home = goal.unwrap_or(self.offset).round();
         self.began = self.offset;
+        self.velocity = 0.;
         self.samples.clear();
     }
 
@@ -227,7 +279,7 @@ impl Motion {
         // Content goes with the fingers, so the next page comes from
         // moving back.
         let pages = -so_far / self.extent.max(1.);
-        self.samples.push((now, pages));
+        let from = self.offset;
         self.goal = None;
         self.turning = true;
         // Back while they run on to one further off: from where they've got to.
@@ -236,6 +288,7 @@ impl Motion {
         }
         let loose = self.loose(now);
         self.offset = self.followed(pages, loose);
+        self.samples.push((now, pages, self.offset - from));
         // Taken past a page, it goes on from that one.
         let gone = self.offset - self.home;
         if loose > 0. && gone.abs() >= 1. && gone * pages > 0. {
@@ -254,27 +307,24 @@ impl Motion {
         if !ours {
             return (false, 0);
         }
-        let recent = |at: &Instant| now.saturating_duration_since(*at) <= SPEED_OVER;
-        let speed = match self.samples.iter().find(|(at, _)| recent(at)) {
-            Some((first, _)) => {
-                let moved: f32 = self
-                    .samples
-                    .iter()
-                    .filter(|(at, _)| recent(at))
-                    .map(|(_, moved)| moved)
-                    .sum();
-                let took = now.saturating_duration_since(*first).as_secs_f32();
-                moved / took.max(0.016)
-            }
-            None => 0.,
-        };
+        let recent = |at: Instant| now.saturating_duration_since(at) <= SPEED_OVER;
+        let recent = self.samples.iter().filter(|(at, ..)| recent(*at));
+        let took = recent.clone().next().map_or(0., |(first, ..)| {
+            now.saturating_duration_since(*first).as_secs_f32()
+        });
+        let moved = recent.fold((0., 0.), |sum, (_, fingers, pages)| {
+            (sum.0 + fingers, sum.1 + pages)
+        });
+        let speed = moved.0 / took.max(0.016);
+        // They resist the fingers, so go slower than those do by the end.
+        self.velocity = moved.1 / took.max(0.016);
         self.samples.clear();
         let fast = speed.abs() * self.extent > TURNS;
-        let (goal, rate) = match self.rows {
+        let (goal, pull) = match self.rows {
             true if fast => {
                 let goal = (self.offset + speed / FLING).round();
                 let land = self.land.as_ref().map(|land| land(goal as i32) as f32);
-                (land.unwrap_or(goal), FLING)
+                (land.unwrap_or(goal), Pull::Slowing(FLING))
             }
             // Flicked the way it went, or back to where it was.
             false if fast => {
@@ -283,11 +333,18 @@ impl Motion {
                 let harder = (speed.abs() * self.extent * counts - HARD) / HARDER;
                 let by = if on { (harder.floor() + 2.).clamp(1., MOST) } else { 0. };
                 // Longer on the way to one further off, to be followed by eye.
-                (self.home + by * speed.signum(), SETTLE / by.max(1.).sqrt())
+                (self.home + by * speed.signum(), Pull::Spring(SETTLE / by.max(1.).sqrt()))
             }
-            _ => (self.offset.round(), SETTLE),
+            _ => (self.offset.round(), Pull::Spring(SETTLE)),
         };
-        self.head_for(goal, rate, now);
+        let pull = match pull {
+            Pull::Spring(swings) if (goal - self.offset) * self.velocity > 0. => {
+                let stops = self.velocity / (goal - self.offset);
+                Pull::Spring(stops.min(SETTLE * FIRMER).max(swings))
+            }
+            pull => pull,
+        };
+        self.head_for(goal, pull, now);
         (true, self.turn())
     }
 
@@ -301,7 +358,7 @@ impl Motion {
         }
         self.turning = true;
         let goal = (self.goal.unwrap_or(self.offset) + whole).round();
-        self.head_for(goal, SETTLE, now);
+        self.head_for(goal, Pull::Spring(SETTLE), now);
         self.turn()
     }
 
@@ -315,12 +372,17 @@ impl Motion {
         };
         // A frame that comes late goes no further than a slow one would.
         let since = self.last.map(|last| now.saturating_duration_since(last).as_secs_f32());
-        let left = (goal - self.offset) * (-self.rate * since.unwrap_or(0.).min(0.05)).exp();
+        let since = since.unwrap_or(0.).min(0.05);
+        let (left, velocity) = self.pull.after(goal - self.offset, self.velocity, since);
         self.last = Some(now);
-        if left.abs() < THERE.min(THERE_POINTS / self.extent.max(1.)) {
-            (self.offset, self.goal) = (goal, None);
+        let extent = self.extent.max(1.);
+        // A spring may be going past its place, and isn't there yet.
+        let slow = velocity.abs() < STILL.max(STILL_POINTS / extent);
+        let slow = slow || matches!(self.pull, Pull::Slowing(_));
+        if slow && left.abs() < THERE.min(THERE_POINTS / extent) {
+            (self.offset, self.goal, self.velocity) = (goal, None, 0.);
         } else {
-            self.offset = goal - left;
+            (self.offset, self.velocity) = (goal - left, velocity);
         }
         self.turn()
     }
@@ -373,13 +435,14 @@ impl PagerState {
         motion.offset = offset;
         motion.turning = false;
         motion.page += by.signum();
-        motion.head_for(0., SETTLE, motion::now());
+        motion.head_for(0., Pull::Spring(SETTLE), motion::now());
     }
 
     /// Puts the current page in its place at once.
     pub fn rest(&self) {
         let mut motion = self.0.borrow_mut();
         (motion.offset, motion.goal, motion.swipe) = (0., None, Swipe::None);
+        motion.velocity = 0.;
     }
 
     /// A page's length as last drawn, in points: nought before it has been.
@@ -644,6 +707,71 @@ mod tests {
         assert!(!motion.moving(), "it comes to rest");
         assert_eq!(motion.offset, 0., "in its place");
         turned
+    }
+
+    /// How far it goes in each of `frames` of 8 ms, in pages.
+    fn steps(motion: &mut Motion, mut now: Instant, frames: u32) -> Vec<f32> {
+        let mut step = || {
+            let from = motion.offset;
+            now += Duration::from_millis(8);
+            let turned = motion.step(now);
+            motion.offset + turned as f32 - from
+        };
+        (0..frames).map(|_| step()).collect()
+    }
+
+    #[test]
+    fn a_key_gathers_speed_and_another_keeps_it() {
+        let state = PagerState::default();
+        (state.0.borrow_mut().animate, state.0.borrow_mut().extent) = (true, WIDTH);
+        state.slide(1);
+        let last = state.0.borrow().last.unwrap();
+        let first = steps(&mut state.0.borrow_mut(), last, 8);
+        assert!(first[0] < 0.01, "from rest: {first:?}");
+        assert!(first.is_sorted(), "faster and faster: {first:?}");
+        // The next is pressed as this one's at its fastest.
+        state.slide(1);
+        let last = state.0.borrow().last.unwrap();
+        let next = steps(&mut state.0.borrow_mut(), last, 1);
+        assert!((next[0] / first[7] - 1.).abs() < 0.25, "{} then {}", first[7], next[0]);
+    }
+
+    #[test]
+    fn let_go_a_page_goes_on_at_the_speed_it_had() {
+        for each in [-8., -20., -40., 14.] {
+            let (mut motion, start) = motion(false);
+            let (end, _) = swipe(&mut motion, point(each, 0.), 4, start);
+            // The last of them, as far as it went on the screen.
+            let had = motion.samples.last().unwrap().2;
+            motion.lifted(end);
+            let goes = steps(&mut motion, end, 1)[0];
+            assert!((goes / had - 1.).abs() < 0.45, "{each}: {had} then {goes}");
+        }
+    }
+
+    #[test]
+    fn it_hardly_goes_past_its_place() {
+        for each in (-60..=60).step_by(4).filter(|each| *each != 0) {
+            for events in 1..20 {
+                let (mut motion, start) = motion(false);
+                let (end, _) = swipe(&mut motion, point(each as f32, 0.), events, start);
+                motion.lifted(end);
+                let Some(from) = motion.goal.map(|goal| goal - motion.offset) else {
+                    continue;
+                };
+                let gone: f32 = steps(&mut motion, end, 200).iter().sum();
+                assert!((gone - from).abs() < 0.01, "it comes to its place");
+                let (mut motion, start) = self::motion(false);
+                let (end, _) = swipe(&mut motion, point(each as f32, 0.), events, start);
+                motion.lifted(end);
+                let (mut gone, mut past) = (0., 0f32);
+                for step in steps(&mut motion, end, 200) {
+                    gone += step;
+                    past = past.max((gone - from) * from.signum());
+                }
+                assert!(past < 0.015, "{each} by {events}: {past} past");
+            }
+        }
     }
 
     /// However far and fast, and without a stop on the way: each bit further

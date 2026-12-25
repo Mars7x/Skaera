@@ -11,6 +11,12 @@ was made: year, month, day.
   (`truncate`) is laid out once, where it was laid out to be measured and again to be
   drawn.
 
+### Changed
+
+- `Pager`'s pages settle on a spring. Let go, a page goes on at the speed it had, and
+  one gone to with `PagerState::slide` or a wheel gathers speed from rest, or keeps what
+  it has part way through another.
+
 ### Fixed
 
 - A label in several fonts or weights is cut where its own letters end, where it was
