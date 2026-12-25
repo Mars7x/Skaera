@@ -35,6 +35,9 @@ was made: year, month, day.
 
 ### Changed
 
+- `TabBar`'s tabs grow, shrink and move smoothly as they open, close and are dragged,
+  where they jumped. The strip opens and closes by itself with the second tab, so build
+  it always. `TabBar::below` is the room under it.
 - The focus ring takes 250 ms to fade as it hides, where 70 ms looked like a cut.
 - `InlineViewSwitcher` has no strip behind its tabs, as `ViewSwitcher` has none. The
   count beside a tab's label is a plain number.
@@ -58,6 +61,9 @@ was made: year, month, day.
 
 ### Fixed
 
+- Closing or moving a tab before the one shown in a `TabBar` no longer sends its fill
+  sliding, and closing the first one while it's shown does.
+- The press that chooses a tab or a toggle no longer squeezes the fill on its way there.
 - The pointer reaches the edges of the screen in full screen. A window that had floated
   lost it in the outer 10 points.
 - The focus ring ends where its item does as a page scrolls it under the header. It
