@@ -18,9 +18,11 @@
 //!   and size bucket that drops the least recently shown first.
 
 pub(crate) mod loader;
+mod prepare;
 
 use crate::{ImageCacheError, RenderImage};
 pub use loader::ImageLoaderStats;
+pub use prepare::{ImagePreparer, PreparedImage};
 pub use skaera_decode::{
     DecodeError, DecodeTarget, DecodedImage, HdrFrame, HdrFrames, ImageColorSpace, ImageInfo, f16,
     hdr, sandbox,

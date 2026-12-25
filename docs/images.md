@@ -70,11 +70,36 @@ your own.
 
 ## Pictures an app makes
 
-For live previews drawn as fast as they change. Both are drawn like any other
-picture, with the same fit, clipping and rounded corners, and nothing is
-decoded.
+### Large pictures
 
-### SharedImage
+A `RenderImage` goes to the GPU in the first frame that draws it, which a large
+one holds up. `Window::image_preparer` does it from a background task instead.
+
+```rust
+let preparer = window.image_preparer();
+cx.spawn(async move |this, cx| {
+    let prepared = cx
+        .background_executor()
+        .spawn(async move { preparer.prepare(RenderImage::new([frame])) })
+        .await;
+    this.update(cx, |view, cx| {
+        view.picture = Some(prepared.take());
+        cx.notify();
+    })
+})
+```
+
+- A `PreparedImage` that's dropped, as when the task is cancelled, comes off the
+  GPU by itself. Once taken, call `cx.drop_image` when you're done with it.
+- It does nothing for animations and HDR pictures, which go in as they're drawn.
+
+### Live previews
+
+`SharedImage` and `MappedImagePool` are for previews drawn as fast as they
+change. Both are drawn like any other picture, with the same fit, clipping and
+rounded corners, and nothing is decoded.
+
+#### SharedImage
 
 An image that another Vulkan device in the same process draws into.
 
@@ -85,7 +110,7 @@ An image that another Vulkan device in the same process draws into.
 - Don't write to the image until every lease on it has been dropped. The safety
   notes on `SharedImage::new` give the exact rules.
 
-### MappedImagePool
+#### MappedImagePool
 
 Memory on the window's own GPU that the app writes pixels into.
 
