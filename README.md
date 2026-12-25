@@ -48,7 +48,7 @@ app's `Cargo.toml`:
 
 ```toml
 [dependencies]
-skaera = { git = "https://github.com/Mars7x/Skaera", tag = "v2026.12.24" }
+skaera = { git = "https://github.com/Mars7x/Skaera", tag = "v2026.12.25" }
 ```
 
 A release's number is the day it was made. Your app stays on the one you name until

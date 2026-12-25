@@ -1,6 +1,6 @@
 [package]
 name = "skaera-examples"
-version = "2026.12.24"
+version = "2026.12.25"
 edition = "2024"
 rust-version.workspace = true
 description = "Skaera's examples, one window each: `cargo run -p skaera-examples --example <name>`"
