@@ -368,7 +368,8 @@ Button::new("search")
     .build(&style)
 ```
 
-- Roles are `primary`, `destructive`, `flat` and, by default, neutral. Sizes are
+- Roles are `primary`, `destructive`, `flat`, `glass` and, by default, neutral. `glass` is
+  only for a button that lies on a picture. Sizes are
   `Large`, `Medium`, `Small` and `Icon`.
 - `circular` makes a square button for an icon alone. Its label is its tooltip,
   with its `shortcut` after it. `tooltip` gives the tooltip other words.
