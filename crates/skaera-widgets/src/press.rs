@@ -16,6 +16,7 @@
 //! settle without one: a button is a solid shape, with no picture to wobble.
 
 use crate::motion::{self, ColourFade};
+use crate::navigation::PictureSpot;
 use skaera::{
     BorderStyle, Bounds, Hsla, IntoElement, MouseButton, MouseDownEvent, MouseExitEvent,
     AnyElement, App, Element, ElementId, GlobalElementId, Hitbox, KeyDownEvent, LayoutId,
@@ -172,6 +173,8 @@ pub(crate) struct Drawn {
     /// keeps close behind ([`FOLLOW`]) rather than fading to each one in its
     /// own time. It fades on from there once that's over.
     pub follows: Option<Hsla>,
+    /// The picture it lights, which is told how lit it is.
+    pub spot: Option<PictureSpot>,
 }
 
 /// One press: when it went down, and when (and from where) it let go.
@@ -249,12 +252,16 @@ pub fn hover_fill(id: impl Into<String>, hover: Hsla, radius: f32) -> impl IntoE
 /// must be `relative`. `hover` is [`Style::on`] the card's own colour, or
 /// [`Style::picture_light`].
 ///
+/// A picture that a page grows out of says so with its `spot`: the light goes
+/// with it, and fades from as lit as it was.
+///
 /// [`Style::on`]: crate::Style::on
 /// [`Style::picture_light`]: crate::Style::picture_light
 pub fn whole_light(
     id: impl Into<String>,
     hover: Hsla,
     radius: f32,
+    spot: Option<PictureSpot>,
 ) -> (impl IntoElement, impl IntoElement) {
     let whole = Within::default();
     let lit = drawn_press_fill(
@@ -269,6 +276,7 @@ pub fn whole_light(
         Drawn {
             within: Some(whole.clone()),
             large: true,
+            spot,
             ..Drawn::default()
         },
     );
@@ -344,12 +352,18 @@ pub(crate) fn drawn_press_fill(
         across,
         scale: told,
         follows,
+        spot,
     } = drawn;
     let id: String = id.into();
     canvas(
         |bounds, window, _| window.insert_hitbox(bounds, skaera::HitboxBehavior::Normal),
         move |bounds, hitbox, window, cx| {
             let animate = motion::animate(cx);
+            // A page that's left no longer has a say in its light.
+            let spot = spot.filter(|_| !window.is_inert());
+            if let Some(spot) = &spot {
+                spot.back();
+            }
             let button = button_state(&id, window);
             let (state, fade) = (button.press, button.fade);
             let hitbox = within
@@ -462,7 +476,10 @@ pub(crate) fn drawn_press_fill(
                     fill.rest
                 };
                 let mut fill_fade = fade.get().unwrap_or(FillFade {
-                    colour: ColourFade::new(target),
+                    colour: match &spot {
+                        Some(spot) => spot.lit().unwrap_or(ColourFade::new(fill.rest)),
+                        None => ColourFade::new(target),
+                    },
                     rest: fill.rest,
                     at: motion::now(),
                 });
@@ -483,6 +500,9 @@ pub(crate) fn drawn_press_fill(
                 };
                 (fill_fade.rest, fill_fade.at) = (fill.rest, now);
                 fade.set(Some(fill_fade));
+                if let Some(spot) = &spot {
+                    spot.lights(fill_fade.colour, fill.hover);
+                }
                 let colour = fill_fade.colour.sample().0;
                 lights.set(hovered || held);
                 let moving = springing || fading;

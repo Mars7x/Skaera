@@ -24,7 +24,9 @@ was made: year, month, day.
 - The icons `view-fullscreen` and `view-restore`, for filling the screen and going back.
 - `staying` is for what a page draws that is the window's, and `with_staying` keeps it
   still as pages change.
-- `GrowEnd::lit` fades the light on a picture as a page grows out of it.
+- `GrowEnd::shared` is what both pictures have in the middle, drawn once over them.
+- `GrowEnd::shade` is the shade over a picture, which fades all the way as a page grows
+  out of it.
 - `Window::take_from_scrolling` has what fingers pulled past its end spring back, for
   what takes a swipe from it.
 
@@ -57,8 +59,8 @@ was made: year, month, day.
   lost it in the outer 10 points.
 - The focus ring ends where its item does as a page scrolls it under the header. It
   went on 6 points over the header.
-- The light on a picture fades over 260 ms as a page grows out of it. It was gone in a
-  frame or two, under the page's own picture.
+- The light on a picture goes with it as a page grows out of it, and fades over 260 ms
+  from as lit as it was. It was gone in a frame or two. Give `whole_light` its spot.
 - Another process's frame (`Shapes::paint_dma_buf`) fades with what it's in. It was always
   drawn whole.
 - Nothing new lights while a page is held past its end. What had come under the pointer
