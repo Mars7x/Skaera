@@ -438,7 +438,8 @@ To tell things apart, such as calendars or people, use Skaera's own ten colours
 Jade, Turquoise and Graphite. They don't change with the accent.
 
 The main action on a picture is white (`Button::white`), as the accent could be a colour
-the picture has too. Shade the picture under it and under what's written there.
+the picture has too. Shade the picture under it and under what's written there
+(`picture_shade`).
 
 An app may also take colour from its content, such as a game's art or a
 calendar's colour. Keep it on that content, and keep text at a contrast of at
