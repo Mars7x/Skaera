@@ -540,7 +540,8 @@ What a control does under a press depends on what it is.
   (`HOVER_OUT`). Under the keyboard's focus it comes in over 150 ms
   (`FOCUS_IN`), as the focus ring opens. That includes menus, switches and drop
   targets. A whole card or picture is so large that it lights over 160 ms
-  (`LIGHT_IN`) and fades over 260 ms (`LIGHT_OUT`). Never change a colour at once with `.hover()` or `.active()`.
+  (`LIGHT_IN`) and fades over 260 ms (`LIGHT_OUT`). Never change a colour at once
+  with `.hover()` or `.active()`.
 - A highlight is as clear on every surface. It is a set step lighter than what is
   behind it, or darker in the light style, measured by eye (CIE L*):
 
