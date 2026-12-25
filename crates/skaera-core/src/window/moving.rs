@@ -728,6 +728,9 @@ impl Window {
         for noted in &mut self.rendered_frame.shown {
             noted.moved(&moved);
         }
+        for place in &mut self.rendered_frame.staying {
+            place.moved(&moved);
+        }
         scene.replay(done..last.len(), &last);
         scene.finish();
         self.rendered_frame.scene = scene;

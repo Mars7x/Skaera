@@ -782,6 +782,8 @@ pub(crate) struct Frame {
     pub(crate) slides: Vec<slide::Slide>,
     /// Where what's noted for the next frame is in it.
     pub(crate) shown: Vec<shown::Noted>,
+    /// What in it stays with the window as its pages change.
+    pub(crate) staying: Vec<shown::Place>,
     pub(crate) hitboxes: Vec<Hitbox>,
     pub(crate) window_control_hitboxes: Vec<(WindowControlArea, Hitbox)>,
     pub(crate) deferred_draws: Vec<DeferredDraw>,
@@ -858,6 +860,7 @@ impl Frame {
             scene: Scene::default(),
             moving: Vec::new(),
             slides: Vec::new(),
+            staying: Vec::new(),
             shown: Vec::new(),
             moved: false,
             hitboxes: Vec::new(),
@@ -887,6 +890,7 @@ impl Frame {
         self.moved = false;
         self.slides.clear();
         self.shown.clear();
+        self.staying.clear();
         self.input_handlers.clear();
         self.tooltip_requests.clear();
         self.cursor_styles.clear();
@@ -1023,6 +1027,11 @@ pub struct Window {
     /// How many [`Window::with_inert`] scopes are open.
     inert_depth: usize,
     pub(crate) content_mask_stack: Vec<ContentMask<Pixels>>,
+    /// Where what stays with the window as its pages change is drawn, in what's
+    /// being laid out.
+    pub(crate) stays: crate::Stays,
+    /// Whether what was put off is what's being laid out: nothing more can be.
+    pub(crate) laying_deferred: bool,
     /// How far what's being laid out is pulled past its end.
     pub(crate) pulled_by: Point<Pixels>,
     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
@@ -1547,6 +1556,8 @@ impl Window {
             rendered_entity_stack: Vec::new(),
             element_offset_stack: Vec::new(),
             content_mask_stack: Vec::new(),
+            stays: crate::Stays::default(),
+            laying_deferred: false,
             pulled_by: Point::default(),
             element_opacity: 1.0,
             text_fade: None,
@@ -3277,6 +3288,7 @@ impl Window {
         assert_eq!(self.element_id_stack.len(), 0);
 
         let mut deferred_draws = mem::take(&mut self.next_frame.deferred_draws);
+        self.laying_deferred = true;
         for deferred_draw_ix in deferred_draw_indices {
             let deferred_draw = &mut deferred_draws[*deferred_draw_ix];
             self.element_id_stack
@@ -3301,6 +3313,7 @@ impl Window {
             let prepaint_end = self.prepaint_index();
             deferred_draw.prepaint_range = prepaint_start..prepaint_end;
         }
+        self.laying_deferred = false;
         assert_eq!(
             self.next_frame.deferred_draws.len(),
             0,

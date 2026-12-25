@@ -3,17 +3,25 @@
 
 use super::moving::{Moving, Picture};
 use crate::render::scene::Scene;
-use crate::{Bounds, ContentMask, Pixels, Point, ScaledPixels, SharedString, Size, Window};
+use crate::{
+    Bounds, ContentMask, Pixels, Point, ScaledPixels, SharedString, Size, Stays, Window,
+};
+use std::mem;
 use std::ops::Range;
 use std::rc::Rc;
 
-/// Where something noted is in a frame: its paint operations in the scene,
-/// and what moves by itself in it.
+/// Where something is in a frame: its paint operations in the scene, and what
+/// moves by itself in it.
+pub(crate) struct Place {
+    scene: Range<usize>,
+    moving: Range<usize>,
+}
+
+/// Something noted, and where it is in its frame.
 pub(crate) struct Noted {
     name: SharedString,
     bounds: Bounds<Pixels>,
-    scene: Range<usize>,
-    moving: Range<usize>,
+    place: Place,
 }
 
 /// Something noted, taken from its frame.
@@ -53,6 +61,12 @@ impl Moved {
 
 impl Noted {
     pub(super) fn moved(&mut self, moved: &Moved) {
+        self.place.moved(moved);
+    }
+}
+
+impl Place {
+    pub(super) fn moved(&mut self, moved: &Moved) {
         let start = moved.at(self.scene.start, self.moving.start);
         let end = moved.at(self.scene.end, self.moving.end);
         (self.scene, self.moving) = (start.0..end.0, start.1..end.1);
@@ -67,23 +81,56 @@ impl Window {
         bounds: Bounds<Pixels>,
         f: impl FnOnce(&mut Window),
     ) {
-        // In a picture, or changed as it's painted, it isn't in the frame as
-        // it is.
+        if let Some(place) = self.painted_in_place(f) {
+            self.next_frame.shown.push(Noted {
+                name,
+                bounds,
+                place,
+            });
+        }
+    }
+
+    /// Paints `f`, noted as what stays with the window as its pages change.
+    pub(crate) fn note_staying(&mut self, f: impl FnOnce(&mut Window)) {
+        if let Some(place) = self.painted_in_place(f) {
+            self.next_frame.staying.push(place);
+        }
+    }
+
+    /// Paints `f`: where that is in the frame, if it's there as it is.
+    fn painted_in_place(&mut self, f: impl FnOnce(&mut Window)) -> Option<Place> {
+        // In a picture, or changed as it's painted, it isn't.
         let plain = self.pictures_open == 0
             && self.element_zoom.is_none()
             && self.element_opacity() == 1.
             && self.sliding.is_none();
         let start = (self.next_frame.scene.len(), self.next_frame.moving.len());
         f(self);
-        if plain {
-            let frame = &mut self.next_frame;
-            frame.shown.push(Noted {
-                name,
-                bounds,
-                scene: start.0..frame.scene.len(),
-                moving: start.1..frame.moving.len(),
-            });
+        let frame = &self.next_frame;
+        plain.then(|| Place {
+            scene: start.0..frame.scene.len(),
+            moving: start.1..frame.moving.len(),
+        })
+    }
+
+    /// Where what stays with the window is drawn, in what's being laid out.
+    pub(crate) fn stays(&self) -> Stays {
+        match self.stays {
+            // Nothing more can be put off.
+            Stays::Over if self.laying_deferred => Stays::InPlace,
+            stays => stays,
         }
+    }
+
+    /// Lays out what `f` does, what stays with the window drawn as `stays`
+    /// says, unless what it's in says already.
+    pub(crate) fn with_stays(&mut self, stays: Stays, f: impl FnOnce(&mut Window)) {
+        let round = self.stays;
+        if round == Stays::InPlace {
+            self.stays = stays;
+        }
+        f(self);
+        self.stays = round;
     }
 
     /// What was shown under `name` in the last frame, if anything was.
@@ -100,10 +147,27 @@ impl Window {
         let mask = ContentMask::new(noted.bounds).scale(scale);
         let mut scene = Scene::default();
         let mut moving = Vec::new();
-        let mut from = noted.scene.start;
+        let Place {
+            scene: all,
+            moving: things,
+        } = noted.place;
+        // What stays with the window doesn't go with it.
+        let staying = mem::take(&mut frame.staying);
+        let mut staying = staying
+            .into_iter()
+            .filter(|place| all.start <= place.scene.start && place.scene.end <= all.end)
+            .peekable();
+        let mut from = all.start;
         let none = Point::<ScaledPixels>::default();
         let depth = frame.scene.depth();
-        for mut thing in frame.moving.drain(noted.moving) {
+        for (at, mut thing) in (things.start..).zip(frame.moving.drain(things)) {
+            while let Some(place) = staying.next_if(|place| place.moving.end <= at) {
+                scene.paint_moved(&frame.scene, from..place.scene.start, none, &mask, depth);
+                from = place.scene.end;
+            }
+            if staying.peek().is_some_and(|place| place.moving.contains(&at)) {
+                continue;
+            }
             scene.paint_moved(&frame.scene, from..thing.range.start, none, &mask, depth);
             from = thing.range.end;
             let start = scene.len();
@@ -112,7 +176,11 @@ impl Window {
             thing.slide = None;
             moving.push(thing);
         }
-        scene.paint_moved(&frame.scene, from..noted.scene.end, none, &mask, depth);
+        for place in staying {
+            scene.paint_moved(&frame.scene, from..place.scene.start, none, &mask, depth);
+            from = place.scene.end;
+        }
+        scene.paint_moved(&frame.scene, from..all.end, none, &mask, depth);
         Some(Shown {
             picture: Picture {
                 scene: Rc::new(scene),
