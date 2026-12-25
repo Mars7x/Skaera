@@ -90,9 +90,12 @@ All sizes are in points, which the desktop's scale turns into pixels.
 
 - A page has its title in the middle of its header and Back at the start, as an
   icon alone.
-- All pages slide the same way, through `NavigationView`. A deeper page slides
+- Pages slide the same way, through `NavigationView`. A deeper page slides
   in from the end over the one before, and going back uncovers it. The page
   behind stays where it is and dims. A page at the same depth fades in.
+- A page opened from a picture that it shows too, larger, grows out of that picture
+  instead (`NavigationView::grows`), and going back returns the picture to its place.
+  The page before shrinks a little and fades. A swipe back still slides.
 - A page keeps to the fingers that swipe it, but goes no faster than the eye can
   follow. What moves with it, such as the sidebar's highlight, glides close behind.
 - Back is also Alt+Left, the mouse's back button, Escape and a swipe. Where an
@@ -667,7 +670,7 @@ Window and pages:
 
 - [ ] The sidebar is flush and full height.
 - [ ] The main menu ends with Keyboard shortcuts, About, then Settings.
-- [ ] Pages slide through `NavigationView`.
+- [ ] Pages slide, or grow out of a picture, through `NavigationView`.
 - [ ] Everything works at 360 points wide, with dialogs as sheets.
 
 Controls:

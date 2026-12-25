@@ -8,7 +8,8 @@
 //! which stays where it is and dims; going back, the top page slides away,
 //! uncovering the one under it. A page that's neither deeper nor shallower
 //! fades in where it is. With the desktop's animations off, pages change at
-//! once. The page being left is drawn only if the app hands it over
+//! once. A page can grow out of a picture on the one before instead
+//! ([`NavigationView::grows`]). The page being left is drawn only if the app hands it over
 //! ([`NavigationView::leaving`]); otherwise the new page moves alone.
 //!
 //! Each page has a header bar ([`NavigationPage`]): its title centred, and
@@ -23,6 +24,7 @@
 //! Screen readers hear the page's title as a heading and Back as a button
 //! named "Back".
 
+use super::grow::{GrowEnd, grown_stack};
 use super::swipe::SwipeState;
 use super::toolbar_view::ToolbarView;
 use crate::button::{Button, ButtonSize};
@@ -39,7 +41,7 @@ use skaera::{
 };
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub(super) type Handler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
 
@@ -420,7 +422,36 @@ pub(super) struct Look {
 pub(super) struct Moves {
     tag: Option<SharedString>,
     depth: usize,
-    moving: Option<(Instant, f32)>,
+    moving: Option<Move>,
+}
+
+/// A move from one page to another.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Move {
+    /// When the page changed.
+    since: Instant,
+    /// When it would have set off to be where it is: earlier than that, for
+    /// one turned round part way, which goes on from there.
+    start: Instant,
+    side: f32,
+}
+
+/// When a page that has come `progress` of the way by now set off.
+fn set_off(progress: f32) -> Instant {
+    let now = motion::now();
+    let ago = |seconds: f32| {
+        now.checked_sub(Duration::from_secs_f32(seconds))
+            .unwrap_or(now)
+    };
+    let (mut least, mut most) = (0., motion::PAGE);
+    for _ in 0..16 {
+        let middle = (least + most) / 2.;
+        match motion::page_progress(ago(middle)).0 < progress {
+            true => least = middle,
+            false => most = middle,
+        }
+    }
+    ago(least)
 }
 
 impl Moves {
@@ -439,14 +470,20 @@ impl Moves {
                     std::cmp::Ordering::Less => -1.,
                     std::cmp::Ordering::Equal => 0.,
                 };
-                self.moving = Some((motion::now(), side));
+                let since = motion::now();
+                // Back again before it had arrived.
+                let turned = self.moving.filter(|was| was.side * side < 0.);
+                let start = turned.map_or(since, |was| {
+                    set_off(1. - motion::page_progress(was.start).0)
+                });
+                self.moving = Some(Move { since, start, side });
             } else {
                 self.moving = None;
             }
             self.tag = Some(tag.clone());
             self.depth = depth;
         }
-        let (start, side) = self.moving?;
+        let Move { start, side, .. } = self.moving?;
         let (progress, moving) = motion::page_progress(start);
         if !moving || !animate {
             self.moving = None;
@@ -609,7 +646,8 @@ fn carried_stack(
     id: &str,
     page: AnyElement,
     leaving: Option<AnyElement>,
-    (start, side): (Instant, f32),
+    Move { since, start, side }: Move,
+    grows: Option<(GrowEnd, GrowEnd)>,
     style: &Style,
 ) -> Div {
     let wide = Rc::new(Cell::new(px(0.)));
@@ -643,9 +681,12 @@ fn carried_stack(
     let coming = filled(layer("coming")).child(page);
     // As it was in the last frame, rather than made again.
     let leaving = leaving.map(|old| {
-        let old = skaera::last_shown(shown_name(id), start, old);
+        let old = skaera::last_shown(shown_name(id), since, old);
         filled(layer("leaving")).child(old)
     });
+    if let Some(ends) = grows.filter(|_| side != 0.) {
+        return grown_stack(coming, leaving, (start, side > 0.), ends, style);
+    }
     let dim = if style.light { DIM_LIGHT } else { DIM };
     let dim = div().absolute().inset_0().bg(skaera::black().opacity(dim));
     // Its shadow whole, as it is half way.
@@ -716,6 +757,7 @@ pub struct NavigationView {
     page: Option<NavigationPage>,
     depth: usize,
     leaving: Option<AnyElement>,
+    grows: Option<(GrowEnd, GrowEnd)>,
     transition: Option<Option<PageTransition>>,
     on_pop: Option<Handler>,
     on_forward: Option<Handler>,
@@ -741,6 +783,7 @@ impl NavigationView {
             page: None,
             depth: 0,
             leaving: None,
+            grows: None,
             transition: None,
             on_pop: None,
             on_forward: None,
@@ -772,6 +815,16 @@ impl NavigationView {
     /// What the page being left showed, drawn as the new one moves in.
     pub fn leaving(mut self, page: impl IntoElement) -> Self {
         self.leaving = Some(page.into_any_element());
+        self
+    }
+
+    /// Has the page grow out of a picture on the one before, or going back,
+    /// into it: from `card`, the smaller one there, to `page`, the same thing
+    /// on the page itself. Given while they move, as
+    /// [`NavigationView::leaving`] is, whichever way that goes. If either
+    /// isn't drawn, the pages only fade.
+    pub fn grows(mut self, card: GrowEnd, page: GrowEnd) -> Self {
+        self.grows = Some((card, page));
         self
     }
 
@@ -928,6 +981,7 @@ impl RenderOnce for NavigationView {
             page,
             depth,
             leaving,
+            grows,
             transition,
             on_pop,
             on_forward,
@@ -986,7 +1040,7 @@ impl RenderOnce for NavigationView {
         let listen =
             swipe.map(|swipe| swipe.listen(pop.clone(), on_forward.clone(), forward_follows));
         let pages = if let (Some(moving), true) = (carried, offset == 0.) {
-            carried_stack(&id, shown, leaving, moving, &look.style)
+            carried_stack(&id, shown, leaving, moving, grows, &look.style)
         } else if offset == 0. {
             stack(&id, shown, leaving, transition, &look.style)
         } else {
@@ -1011,4 +1065,25 @@ impl RenderOnce for NavigationView {
 /// for it.
 pub fn header_room(touch: bool) -> f32 {
     size::header_height(touch)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_turned_round_goes_on_from_where_it_is() {
+        motion::freeze_clock(Some(motion::now()));
+        let mut moves = Moves::default();
+        let (home, page) = (SharedString::from("home"), SharedString::from("page"));
+        moves.follow(&home, 0, true);
+        moves.follow(&page, 1, true);
+        motion::advance(Duration::from_millis(80));
+        let there = moves.follow(&page, 1, true).unwrap().progress;
+        assert!(there > 0.1 && there < 0.9, "{there}");
+        let back = moves.follow(&home, 0, true).unwrap();
+        assert_eq!(back.side, -1.);
+        assert!((back.progress - (1. - there)).abs() < 0.01, "{back:?}");
+        motion::freeze_clock(None);
+    }
 }

@@ -542,6 +542,74 @@ impl Render for Pages {
     }
 }
 
+/// A page that grows out of a card's picture on the one before.
+struct Growing {
+    open: bool,
+    card: PictureSpot,
+    page: PictureSpot,
+}
+
+impl Render for Growing {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let shown = |open: bool| {
+            let (name, spot, size) = match open {
+                true => ("World", &self.page, size(px(500.), px(200.))),
+                false => ("Home", &self.card, size(px(160.), px(90.))),
+            };
+            let picture = div().relative().w(size.width).h(size.height);
+            NavigationPage::new(name, name).content(picture.child(spot.mark()))
+        };
+        let left = NavigationView::new("left").page(shown(!self.open));
+        div().size_full().child(
+            NavigationView::new("nav")
+                .page(shown(self.open))
+                .depth(self.open as usize)
+                .leaving(left)
+                .grows(
+                    GrowEnd::new(&self.card, div().size_full())
+                        .corners(px(12.))
+                        .on(skaera::black()),
+                    GrowEnd::new(&self.page, div().size_full()).corners(px(20.)),
+                ),
+        )
+    }
+}
+
+#[skaera::test]
+fn a_page_grows_out_of_a_picture_and_back(cx: &mut TestAppContext) {
+    let (view, window) = open(cx, 600., |_, _| Growing {
+        open: false,
+        card: PictureSpot::default(),
+        page: PictureSpot::default(),
+    });
+    window.update(|_, cx| cx.set_animations_enabled(true));
+    crate::motion::freeze_clock(Some(std::time::Instant::now()));
+    for opens in [true, false] {
+        view.update(window, |pages, cx| {
+            pages.open = opens;
+            cx.notify();
+        });
+        window.run_until_parked();
+        crate::motion::advance(std::time::Duration::from_millis(60));
+        window.update(|window, _| window.refresh());
+        window.run_until_parked();
+        // Neither page slides: both are in place while the picture moves.
+        let coming = window.debug_bounds("nav-coming").unwrap();
+        assert_eq!((coming.left(), coming.size.width), (px(0.), px(600.)));
+        assert!(window.debug_bounds("nav-leaving").is_some());
+        view.read_with(window, |pages, _| {
+            assert_eq!(pages.card.bounds().unwrap().size.width, px(160.));
+            assert_eq!(pages.page.bounds().unwrap().size.width, px(500.));
+        });
+        crate::motion::advance(std::time::Duration::from_secs_f32(crate::motion::PAGE));
+        window.update(|window, _| window.refresh());
+        window.run_until_parked();
+        assert!(window.debug_bounds("nav-page").is_some());
+        assert!(window.debug_bounds("nav-coming").is_none());
+    }
+    crate::motion::freeze_clock(None);
+}
+
 /// Pages a swipe goes forward through, each drawn before it's gone to.
 struct Following {
     at: usize,

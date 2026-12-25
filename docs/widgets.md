@@ -206,6 +206,10 @@ NavigationView::new("pages")
 
 - The app keeps the stack. It gives the view the top page and its `depth`.
 - `leaving` is the page being left. Without it, the new page moves alone.
+- `grows` has the page grow out of a picture on the one before, rather than slide. Put
+  `PictureSpot::mark` in both pictures' boxes, and give the view a `GrowEnd` for each
+  while the pages move. `GrowEnd::on` is the colour of what a picture is on,
+  and `GrowEnd::over` what is drawn over it, such as a name.
 - `on_forward` goes forward, where the app can.
 - `swipe` takes a `SwipeState` that the app keeps, and lets two fingers on a
   touchpad, or one on a touchscreen, go back and forward. Draw the page beneath

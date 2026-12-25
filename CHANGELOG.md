@@ -5,6 +5,13 @@ was made: year, month, day.
 
 ## Unreleased
 
+### Navigation
+
+- A page can grow out of the picture that opened it, and go back into it, instead of
+  sliding (`NavigationView::grows`).
+- Going back while a page is still arriving turns it round where it is, where it
+  jumped to its place first.
+
 ### Speed
 
 - A page's first frame takes about a fifth less time. A label that may be cut short
@@ -19,6 +26,8 @@ was made: year, month, day.
 
 ### Fixed
 
+- A picture's round corners no longer go square in some frames as it's scaled within
+  a box that clips it.
 - A label in several fonts or weights is cut where its own letters end, where it was
   measured in the first font alone.
 

@@ -1688,6 +1688,13 @@ impl ContentMask<Pixels> {
     /// corners' radius rather than shrinking them to what still shows.
     pub fn intersect(&self, other: &Self) -> Self {
         let bounds = self.bounds.intersect(&other.bounds);
+        // Told with some give: a picture scaled part way through an animation
+        // ends with the box that clips it only to the last digits, and exactly
+        // compared, its corners went square in some frames.
+        let same = |a: Point<Pixels>, b: Point<Pixels>| {
+            const GIVE: f32 = 0.01;
+            (a.x.0 - b.x.0).abs() <= GIVE && (a.y.0 - b.y.0).abs() <= GIVE
+        };
         // The larger radius among masks with a corner here, and that mask: one
         // whose rounded shape ends here first, over one cut off here, whose
         // curve lies further out.
@@ -1696,9 +1703,11 @@ impl ContentMask<Pixels> {
             let here = at(&bounds);
             [self, other]
                 .into_iter()
-                .filter(|mask| at(&mask.bounds) == here && radius(&mask.corner_radii) > Pixels::ZERO)
+                .filter(|mask| {
+                    same(at(&mask.bounds), here) && radius(&mask.corner_radii) > Pixels::ZERO
+                })
                 .max_by(|a, b| {
-                    let whole = |mask: &Self| at(&mask.corner_bounds) == here;
+                    let whole = |mask: &Self| same(at(&mask.corner_bounds), here);
                     let radius = |mask: &Self| radius(&mask.corner_radii).0;
                     whole(a).cmp(&whole(b)).then(radius(a).total_cmp(&radius(b)))
                 })
@@ -1744,7 +1753,7 @@ impl ContentMask<Pixels> {
             let corner = at(&corner_bounds);
             [self, other]
                 .into_iter()
-                .filter(|mask| at(&mask.corner_bounds) == corner)
+                .filter(|mask| same(at(&mask.corner_bounds), corner))
                 .map(|mask| radius(&mask.corner_radii))
                 .fold(Pixels::ZERO, cmp::max)
         };
@@ -6622,6 +6631,28 @@ mod text_shadow_tests {
         // Blurring moves coverage around without adding or losing much.
         let total: u32 = blurred.iter().map(|&v| v as u32).sum();
         assert!((total as i32 - 4 * 255).abs() < 40, "{total}");
+    }
+
+    #[test]
+    fn a_picture_that_ends_with_its_clip_keeps_the_clips_corners() {
+        use crate::{Bounds, ContentMask, Corners, Pixels, Point, point, px, size};
+        // A picture growing with the rounded box it fills, in each frame: the
+        // box is worked out outright, the picture scaled about its centre.
+        let own = Bounds::new(point(px(113.5), px(57.)), size(px(640.), px(220.)));
+        for step in 0..240 {
+            let t = step as f32 / 240.;
+            let scale = 0.61 + 0.39 * t;
+            let centre = point(px(301.3 + 132.2 * t), px(612.7 - 445.7 * t));
+            let half = own.size.map(|side| side * scale / 2.);
+            let origin = point(centre.x - half.width, centre.y - half.height);
+            let clip = Bounds::new(origin, own.size.map(|side| side * scale));
+            let clip = ContentMask::rounded(clip, Corners::all(px(12. + 8. * t))).scale(2.);
+            let moved = own.center() * (1. - scale) + (centre - own.center());
+            let at = |along: Point<Pixels>| point(along.x * scale, along.y * scale) + moved;
+            let picture = Bounds::from_corners(at(own.origin), at(own.bottom_right()));
+            let drawn = ContentMask::new(picture).scale(2.).intersect(&clip);
+            assert_eq!(drawn.corner_radii, clip.corner_radii, "at {t}");
+        }
     }
 
     #[test]

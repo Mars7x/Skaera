@@ -46,6 +46,8 @@ pub struct Float {
     /// Seen only inside this, which its offset and scale leave be: words in a
     /// box that changes its size.
     pub clip: Option<Bounds<Pixels>>,
+    /// How round the corners of `clip` are.
+    pub clip_corners: Pixels,
     /// Whether it's still on its way.
     pub moving: bool,
 }
@@ -60,8 +62,15 @@ impl Float {
             y: Pixels::ZERO,
         },
         clip: None,
+        clip_corners: Pixels::ZERO,
         moving: false,
     };
+
+    /// What `clip` lets through.
+    fn mask(&self) -> Option<ContentMask<Pixels>> {
+        let corners = Corners::all(self.clip_corners);
+        Some(ContentMask::rounded(self.clip?, corners))
+    }
 
     fn zoom(&self, centre: Point<ScaledPixels>, scale_factor: f32) -> Zoom {
         let mut zoom = Zoom::about(centre, self.scale);
@@ -279,9 +288,9 @@ impl Moving {
             } => {
                 let now = now();
                 let zoom = within(now.zoom(*centre, self.scale_factor));
-                let mask = match now.clip {
+                let mask = match now.mask() {
                     Some(clip) => {
-                        let clip = ContentMask::new(clip).scale(self.scale_factor);
+                        let clip = clip.scale(self.scale_factor);
                         let clip = outer.map_or(clip.clone(), |(outer, _)| outer.mask(&clip));
                         clip.intersect(&mask)
                     }
@@ -517,7 +526,7 @@ impl Window {
             }
             let scale_factor = self.scale_factor();
             let zoom = float.zoom(centre.scale(scale_factor), scale_factor);
-            return self.with_content_mask(float.clip.map(ContentMask::new), |window| {
+            return self.with_content_mask(float.mask(), |window| {
                 window.with_element_opacity(Some(float.opacity), |window| {
                     match (float.scale, float.offset) == (1., Point::default()) {
                         true => f(window, cx),
