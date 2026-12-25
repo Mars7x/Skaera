@@ -147,6 +147,8 @@ pub struct WaylandWindowState {
     in_progress_window_controls: Option<WindowControls>,
     window_controls: WindowControls,
     client_inset: Option<Pixels>,
+    /// What that was when the window last floated.
+    floating_inset: Option<Pixels>,
     accesskit_adapter: Option<accesskit_unix::Adapter>,
     /// HDR: the display the window is on, and its frames' description
     /// (`colour.rs`); None without a colour manager.
@@ -456,6 +458,7 @@ impl WaylandWindowState {
             in_progress_window_controls: None,
             window_controls: WindowControls::default(),
             client_inset: None,
+            floating_inset: None,
             accesskit_adapter: None,
             colour,
         })
@@ -1009,6 +1012,14 @@ impl WaylandWindowStatePtr {
                     } else if configure.resizing {
                         state.resize_throttle = true;
                     }
+                    let floats =
+                        !configure.fullscreen && !configure.maximized && !configure.tiling.is_tiled();
+                    // Floating again, it has room for its shadow again. The app
+                    // says so only as it next draws, and by then its size would
+                    // have been worked out without that: it would shrink.
+                    let returns = floats && state.floating_inset.is_some_and(|inset| {
+                        state.client_inset.replace(inset) != Some(inset)
+                    });
                     if !configure.fullscreen && !configure.maximized {
                         configure.size = if got_unmaximized {
                             Some(state.window_bounds.size)
@@ -1025,6 +1036,9 @@ impl WaylandWindowStatePtr {
                     drop(state);
                     if let Some(size) = configure.size {
                         self.resize(size);
+                    }
+                    if returns {
+                        update_window(self.state.borrow_mut());
                     }
                 }
             }
@@ -1957,6 +1971,9 @@ impl PlatformWindow for WaylandWindow {
 
     fn set_client_inset(&self, inset: Pixels) {
         let mut state = self.borrow_mut();
+        if inset > px(0.) {
+            state.floating_inset = Some(inset);
+        }
         if Some(inset) != state.client_inset {
             state.client_inset = Some(inset);
             update_window(state);
