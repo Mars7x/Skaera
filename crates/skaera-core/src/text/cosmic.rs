@@ -55,6 +55,11 @@ struct CosmicTextSystemState {
     scratch: ShapeBuffer,
     /// Kept between lines for their allocations (`layout_line`).
     attrs_list: AttrsList,
+    /// The attributes of a line all in one font, by that font. Most lines
+    /// are, and a font's attributes never change. They're the list's
+    /// defaults, not a span over the line, so there's one fewer copy to
+    /// make and compare for each word.
+    font_attrs: HashMap<FontId, AttrsList>,
     shape_line: ShapeLine,
     layout_lines: Vec<cosmic_text::LayoutLine>,
     /// Lines laid out since cosmic-text's shaped words were last trimmed.
@@ -114,6 +119,7 @@ impl CosmicTextSystem {
             last_image: None,
             scratch: ShapeBuffer::default(),
             attrs_list,
+            font_attrs: HashMap::default(),
             shape_line,
             layout_lines: Vec::new(),
             lines_since_trim: 0,
@@ -356,6 +362,19 @@ impl CosmicTextSystemState {
                 .weight(loaded_font.weight)
                 .font_features(loaded_font.features.clone()),
         )
+    }
+
+    /// The attributes of a line all in `font_id`, taken from those kept (put
+    /// them back once the line is shaped). None for a font with fallbacks
+    /// of its own, which a line may change to partway.
+    fn whole_line_attrs(&mut self, font_id: FontId) -> Option<AttrsList> {
+        if let Some(kept) = self.font_attrs.remove(&font_id) {
+            return Some(kept);
+        }
+        if !self.loaded_font(font_id).ok()?.fallbacks.is_empty() {
+            return None;
+        }
+        self.attrs(font_id).map(|attrs| AttrsList::new(&attrs))
     }
 
     /// Adds `run`'s attributes to `attrs_list` over `range` of `text`: its
@@ -689,16 +708,25 @@ impl CosmicTextSystemState {
 
         // The attributes list, shaped line and laid-out lines are kept
         // between lines, so laying one out reuses their allocations.
-        let mut attrs_list = std::mem::replace(&mut self.attrs_list, AttrsList::new(&Attrs::new()));
-        attrs_list.clear_spans();
-        let mut offs = 0;
-        for run in font_runs {
-            let range = offs..(offs + run.len);
-            offs += run.len;
-            // A run in no font (see `loaded_font`) shapes in the default
-            // attributes.
-            self.add_run_attrs(&mut attrs_list, text, range, run.font_id);
-        }
+        let in_one_font = match font_runs {
+            [run] if run.len == text.len() => self.whole_line_attrs(run.font_id),
+            _ => None,
+        };
+        let whole = in_one_font.is_some();
+        let attrs_list = in_one_font.unwrap_or_else(|| {
+            let mut attrs_list =
+                std::mem::replace(&mut self.attrs_list, AttrsList::new(&Attrs::new()));
+            attrs_list.clear_spans();
+            let mut offs = 0;
+            for run in font_runs {
+                let range = offs..(offs + run.len);
+                offs += run.len;
+                // A run in no font (see `loaded_font`) shapes in the default
+                // attributes.
+                self.add_run_attrs(&mut attrs_list, text, range, run.font_id);
+            }
+            attrs_list
+        });
 
         self.shape_line.build(
             &mut self.font_system,
@@ -707,7 +735,11 @@ impl CosmicTextSystemState {
             cosmic_text::Shaping::Advanced,
             4,
         );
-        self.attrs_list = attrs_list;
+        if whole {
+            self.font_attrs.insert(font_runs[0].font_id, attrs_list);
+        } else {
+            self.attrs_list = attrs_list;
+        }
         let mut layout_lines = std::mem::take(&mut self.layout_lines);
         self.shape_line.layout_to_buffer(
             &mut self.scratch,
@@ -1222,6 +1254,30 @@ mod tests {
             );
             assert!(min >= laid_out.width - px(1.), "{scale}: {min:?}");
         }
+    }
+
+    /// A line all in one font is shaped with that font's kept attributes, and
+    /// comes out as one shaped with a span for each run does.
+    #[test]
+    fn a_line_in_one_font_lays_out_as_one_of_runs() {
+        let (text_system, id) = inter();
+        let text = "AV office, 12 kB";
+        let run = |len| FontRun { len, font_id: id };
+        let lay_out = |runs: &[FontRun]| {
+            let line = text_system.layout_line(text, px(14.), runs);
+            let glyphs: Vec<(FontId, GlyphId, f32, usize)> = line
+                .runs
+                .iter()
+                .flat_map(|run| run.glyphs.iter().map(|glyph| (run.font_id, glyph)))
+                .map(|(font, glyph)| (font, glyph.id, glyph.position.x.into(), glyph.index))
+                .collect();
+            (glyphs, line.width, line.ascent, line.descent)
+        };
+        let whole = lay_out(&[run(text.len())]);
+        assert_eq!(whole.0.len(), text.len());
+        // An empty run beside it has the line take the other way.
+        assert_eq!(lay_out(&[run(text.len()), run(0)]), whole);
+        assert_eq!(lay_out(&[run(text.len())]), whole);
     }
 
     /// Lines laid out one after another, reusing the shaper's buffers and
