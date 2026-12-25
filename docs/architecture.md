@@ -82,8 +82,10 @@ These help when looking into a problem:
 
 ### Making a release
 
-A release is numbered by its day, such as `2026.12.24`. Apps name its tag, so never
-move or reuse one.
+A release is numbered by its day, such as `2026.12.24`. Apps name its tag, so
+never move or delete one from an earlier day. A second release on the same day replaces
+the first: its tag moves to the new commit, and each app's `Cargo.lock` keeps the commit it
+named until the app is moved.
 
 1. Give that version to every crate in `crates/` and to `examples/Cargo.toml`, then
    run `cargo check` for `Cargo.lock`.
