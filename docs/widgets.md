@@ -306,11 +306,13 @@ selected.
 
 ### Pager
 
-One page of a run without an end, such as weeks or pictures, turned by a
-sideways swipe.
+One page of a run, such as weeks or pictures, turned by a sideways swipe.
 
 - Keep a `PagerState`, and make only the pages in `PagerState::in_sight`.
 - `on_turn` says how many pages to go on by.
+- The run has no end unless `PagerState::ends` says how many pages there are each way.
+  Say so each time the pages are drawn. A swipe then stops at the first and the last,
+  which give a little and spring back.
 - Call `PagerState::slide` when a button or key changes the page, so that it
   moves as a swipe does. `slide_through` passes every page on the way, and
   `rest` doesn't slide.
