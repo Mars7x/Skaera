@@ -3,6 +3,14 @@
 What changed in each release, newest first. A release's number is the day it
 was made: year, month, day.
 
+## Unreleased
+
+### Speed
+
+- What floats isn't drawn while it's faded out whole. A page growing out of a large
+  picture takes the GPU about 8 ms a frame, where it took 13 and missed frames on a
+  90 Hz display.
+
 ## 2026.12.25
 
 ### Navigation
