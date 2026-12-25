@@ -23,7 +23,7 @@ use crate::style::Style;
 use skaera::prelude::*;
 use skaera::{
     App, BorderStyle, Bounds, ContentMask, Corners, Div, Edges, ElementId,
-    FocusDirection, FocusHandle, Pixels, Shapes, Stateful, Window,
+    FocusDirection, FocusHandle, Pixels, Point, Shapes, Stateful, Window,
     canvas, point, px, quad, transparent_black,
 };
 use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Instant};
@@ -52,6 +52,8 @@ const MIDDLE: f32 = GAP + LINE / 2.;
 const JUMP: f32 = 420.;
 /// How far a key with nowhere to go moves the ring, in points.
 const BUMP: f32 = 5.;
+/// How long it takes to hide once the keyboard isn't in use, in seconds.
+const HIDE: f32 = 0.25;
 
 fn mix(a: f32, b: f32, k: f32) -> f32 {
     a + (b - a) * k
@@ -162,6 +164,17 @@ impl Line {
         })
     }
 
+    /// Hidden, `seconds` after it began to be: as [`Self::leaving`], but slow
+    /// enough to be seen to go, as nothing takes its place. None once it's gone.
+    fn hiding(self, seconds: f32) -> Option<Line> {
+        let k = easing(seconds, HIDE, 0.);
+        (k < 1.).then(|| Line {
+            gaps: self.gaps.map(|gap| gap - 0.7 * inset(0.) * k),
+            alpha: self.alpha * (1. - k),
+            ..self
+        })
+    }
+
     /// It `by` points toward `way`, as far as `window` has room: a key had
     /// nowhere to go.
     fn moved(self, way: FocusDirection, by: f32, window: Bounds<Pixels>) -> Line {
@@ -201,6 +214,33 @@ fn inset(pace: f32) -> f32 {
     MIDDLE * mix(1., 0.45, pace)
 }
 
+/// The page an item is in, and where that was scrolled to.
+#[derive(Clone)]
+struct Page {
+    scrolled: Rc<RefCell<Point<Pixels>>>,
+    at: Point<Pixels>,
+}
+
+/// A ring as it was when the focus left it, and when.
+struct Left {
+    line: Line,
+    start: Instant,
+    page: Option<Page>,
+}
+
+impl Left {
+    /// It at `now`, gone on with its page and `going` as that says, so many
+    /// seconds in. None once it's gone.
+    fn at(&self, now: Instant, going: impl Fn(Line, f32) -> Option<Line>) -> Option<Line> {
+        let gone = now.saturating_duration_since(self.start).as_secs_f32();
+        let mut line = going(self.line, gone)?;
+        if let Some(page) = &self.page {
+            line.item = line.item + (*page.scrolled.borrow() - page.at);
+        }
+        Some(line)
+    }
+}
+
 /// The ring at its item, its gap opening, and those before it leaving. It's
 /// on its item from its first frame: nothing travels between two.
 struct Glide {
@@ -213,12 +253,22 @@ struct Glide {
     /// where there was no ring before it.
     came: Option<(FocusDirection, f32)>,
     /// The rings before it, as each was when the focus left it.
-    leaving: Vec<(Line, Instant)>,
-    /// As last drawn.
+    leaving: Vec<Left>,
+    /// As last drawn, and the page it was in then.
     seen: Line,
+    page: Option<Page>,
 }
 
 impl Glide {
+    /// It as last drawn, the focus leaving it at `now`.
+    fn left(&self, now: Instant) -> Left {
+        Left {
+            line: self.seen,
+            start: now,
+            page: self.page.clone(),
+        }
+    }
+
     /// The ring at `now`, and whether it still moves.
     fn sample(&mut self, now: Instant) -> (Line, bool) {
         let mut line = self.to.drawn();
@@ -328,7 +378,9 @@ struct State {
     /// The last arrow with nowhere to go, and when.
     bump: Option<(FocusDirection, Instant)>,
     /// A ring fading away because the keyboard went idle.
-    fading: Option<(Line, Instant)>,
+    fading: Option<Left>,
+    /// Where what the target is in is scrolled to.
+    scrolled: Option<Rc<RefCell<Point<Pixels>>>>,
     /// Whether a focused tab stop no control marked takes the ring too
     /// ([`Ring::follow_focus`]).
     follow_focus: bool,
@@ -344,6 +396,7 @@ impl Ring {
     pub fn begin(&self) {
         let mut state = self.0.borrow_mut();
         state.target = None;
+        state.scrolled = None;
         state.layer = 0;
         state.handles.retain(|_, (_, used)| std::mem::take(used));
     }
@@ -413,20 +466,26 @@ impl Ring {
         handle: Option<FocusHandle>,
     ) -> impl IntoElement + use<> {
         let ring = self.clone();
+        let (page, held) = (self.clone(), handle.clone());
         canvas(
             move |bounds, w, _| {
                 if handle.as_ref().is_some_and(|h| !h.is_focused(w)) {
                     return;
                 }
-                let visible = bounds.intersect(&w.content_mask().bounds);
+                let clip = w.ring_here();
+                let visible = bounds.intersect(&clip);
                 if visible.size.width <= px(0.) || visible.size.height <= px(0.) {
                     return;
                 }
                 let layer = ring.0.borrow().layer;
-                let shape = Shape::new(bounds, w.content_mask().bounds, Corners::all(px(radius)), layer);
+                let shape = Shape::new(bounds, clip, Corners::all(px(radius)), layer);
                 ring.0.borrow_mut().target = Some((id, shape));
             },
-            |_, _, _, _| {},
+            move |_, _, w, _| {
+                if held.is_none_or(|h| h.is_focused(w)) {
+                    page.0.borrow_mut().scrolled = w.scrolled_here();
+                }
+            },
         )
         .absolute()
         .inset_0()
@@ -534,11 +593,10 @@ impl Ring {
                     let Some((id, to)) = target.clone() else {
                         // Hidden, it goes in under its item.
                         if let Some(glide) = s.glide.take().filter(|_| animations) {
-                            s.fading = Some((glide.seen, now));
+                            s.fading = Some(glide.left(now));
                         }
-                        if let Some((line, start)) = s.fading {
-                            let gone = now.saturating_duration_since(start).as_secs_f32();
-                            match line.leaving(gone, 0.) {
+                        if let Some(left) = &s.fading {
+                            match left.at(now, Line::hiding) {
                                 Some(line) => {
                                     paint(shapes, line, true);
                                     return true;
@@ -549,6 +607,10 @@ impl Ring {
                         return false;
                     };
                     s.fading = None;
+                    let page = s.scrolled.as_ref().map(|scrolled| Page {
+                        at: *scrolled.borrow(),
+                        scrolled: scrolled.clone(),
+                    });
                     if !animations {
                         paint(shapes, to.drawn(), false);
                         s.glide = Some(Glide {
@@ -559,12 +621,14 @@ impl Ring {
                             came: None,
                             leaving: Vec::new(),
                             seen: to.drawn(),
+                            page,
                         });
                         return false;
                     }
                     let mut glide = match s.glide.take() {
                         Some(mut glide) if glide.id == id => {
                             glide.to = to;
+                            glide.page = page;
                             glide
                         }
                         // Not from under a dialog, nor back out of one.
@@ -573,8 +637,9 @@ impl Ring {
                             let pace = s.pace.moves(now);
                             let came = before.as_ref().map(|b| Glide::came(&b.to, &to));
                             let leaving = before.map_or_else(Vec::new, |before| {
+                                let left = before.left(now);
                                 let mut leaving = before.leaving;
-                                leaving.push((before.seen, now));
+                                leaving.push(left);
                                 leaving
                             });
                             Glide {
@@ -585,13 +650,13 @@ impl Ring {
                                 came,
                                 leaving,
                                 seen: to.drawn(),
+                                page,
                             }
                         }
                     };
                     let pace = glide.pace;
-                    glide.leaving.retain(|(line, start)| {
-                        let gone = now.saturating_duration_since(*start).as_secs_f32();
-                        line.leaving(gone, pace)
+                    glide.leaving.retain(|left| {
+                        left.at(now, |line, gone| line.leaving(gone, pace))
                             .map(|line| paint(shapes, line, true))
                             .is_some()
                     });
@@ -639,8 +704,7 @@ impl Ring {
     #[cfg(any(test, feature = "test-support"))]
     pub fn leaving(&self) -> Option<Bounds<Pixels>> {
         let state = self.0.borrow();
-        let (line, _) = state.glide.as_ref()?.leaving.last()?;
-        Some(line.outer())
+        Some(state.glide.as_ref()?.leaving.last()?.line.outer())
     }
 }
 
@@ -665,6 +729,7 @@ mod tests {
             came: from.map(|from| Glide::came(&from, &to)),
             leaving: Vec::new(),
             seen: to.drawn(),
+            page: None,
         }
     }
 
@@ -737,6 +802,18 @@ mod tests {
         assert!(was.leaving(0.051, 1.).is_none(), "sooner with a key held");
     }
 
+    /// Hidden with nothing to go to, it's seen to fade: there after a few
+    /// frames, and gone within a quarter of a second.
+    #[test]
+    fn it_fades_as_it_hides() {
+        let was = shape(0., 0., 100., 40.).drawn();
+        let alpha = |seconds| was.hiding(seconds).map(|line| line.alpha);
+        assert!(alpha(0.05).unwrap() > 0.9);
+        let half = alpha(HIDE / 2.).unwrap();
+        assert!((half - 0.5).abs() < 0.01, "{half}");
+        assert!(alpha(HIDE).is_none());
+    }
+
     /// Its item moving as it opens (a page scrolling) has it along.
     #[test]
     fn it_stays_on_an_item_that_scrolls() {
@@ -785,5 +862,117 @@ mod tests {
         assert!(pace.at(now) > 0.99);
         assert!(pace.at(now + Duration::from_millis(100)) > 0.99);
         assert!(pace.at(now + Duration::from_millis(500)) < 0.05);
+    }
+
+    /// Rows that take the ring, in a page that's scrolled.
+    struct Rows {
+        ring: Ring,
+        scroll: skaera::ScrollHandle,
+        drawn: usize,
+        animations: bool,
+    }
+
+    impl skaera::Render for Rows {
+        fn render(&mut self, _: &mut Window, cx: &mut skaera::Context<Self>) -> impl IntoElement {
+            self.drawn += 1;
+            self.ring.begin();
+            let rows = (0..50usize).map(|at| {
+                let row = skaera::div().id(at).h(px(20.)).w_full().flex_none();
+                self.ring.control(row, ElementId::from(("row", at)), 4., cx)
+            });
+            let page = skaera::div()
+                .id("page")
+                .size_full()
+                .overflow_y_scroll()
+                .track_scroll(&self.scroll)
+                .children(rows);
+            // Something over the page, which the ring stays under.
+            skaera::div()
+                .relative()
+                .size(px(100.))
+                .pt(px(20.))
+                .child(page)
+                .child(self.ring.overlay(true, self.animations))
+        }
+    }
+
+    #[skaera::test]
+    fn it_goes_with_the_page_its_item_is_in(cx: &mut skaera::TestAppContext) {
+        // Nothing slides by itself while a screen reader listens.
+        cx.disable_accessibility();
+        cx.update(|cx| {
+            let accent = crate::style::DEFAULT_ACCENT;
+            cx.set_global(Style::for_scheme("Inter".into(), false, accent));
+        });
+        let (page, cx) = cx.add_window_view(|_, _| Rows {
+            ring: Ring::default(),
+            scroll: skaera::ScrollHandle::new(),
+            drawn: 0,
+            animations: false,
+        });
+        cx.run_until_parked();
+        let ring = page.read_with(cx, |page, _| page.ring.clone());
+        let step = |cx: &mut skaera::VisualTestContext| {
+            cx.simulate_event(skaera::ScrollWheelEvent {
+                position: point(px(50.), px(50.)),
+                delta: skaera::ScrollDelta::Pixels(point(px(0.), px(-7.))),
+                ..Default::default()
+            });
+            cx.update(|window, cx| window.run_next_frame(cx));
+            cx.run_until_parked();
+            page.read_with(cx, |page, _| (page.drawn, page.scroll.offset_now().y))
+        };
+        // With no ring, it slides by itself.
+        step(cx);
+        let (before, _) = step(cx);
+        assert_eq!(step(cx).0, before);
+        cx.update(|window, cx| {
+            window.set_focus_visible(true);
+            ring.handle(ElementId::from(("row", 5usize)), cx).focus(window);
+        });
+        cx.run_until_parked();
+        for _ in 0..12 {
+            let (_, offset) = step(cx);
+            let (now, _) = ring.trajectory().expect("a ring");
+            let row = px(20. + 5. * 20. + 10.) + offset;
+            assert!((now.center().y - row).abs() < px(1.), "at {now:?}, its row at {row:?}");
+            let clip = ring.0.borrow().target.as_ref().map(|(_, shape)| shape.clip);
+            assert!(clip.unwrap().top() >= px(20. - REACH - 1.), "over the header: {clip:?}");
+        }
+    }
+
+    /// Down to a row that has the page scroll: the ring on the one before goes
+    /// up with that as it fades, not left over what comes there instead.
+    #[skaera::test]
+    fn the_one_leaving_goes_with_its_page_too(cx: &mut skaera::TestAppContext) {
+        cx.update(|cx| {
+            let accent = crate::style::DEFAULT_ACCENT;
+            cx.set_global(Style::for_scheme("Inter".into(), false, accent));
+        });
+        let start = Instant::now();
+        motion::freeze_clock(Some(start));
+        let (page, cx) = cx.add_window_view(|_, _| Rows {
+            ring: Ring::default(),
+            scroll: skaera::ScrollHandle::new(),
+            drawn: 0,
+            animations: true,
+        });
+        let (ring, scroll) = page.read_with(cx, |page, _| (page.ring.clone(), page.scroll.clone()));
+        let to = |cx: &mut skaera::VisualTestContext, row: usize, scrolled: f32| {
+            cx.update(|window, cx| {
+                window.set_focus_visible(true);
+                ring.handle(ElementId::from(("row", row)), cx).focus(window);
+                scroll.set_offset(point(px(0.), px(scrolled)));
+                window.refresh();
+            });
+            cx.run_until_parked();
+        };
+        to(cx, 2, 0.);
+        to(cx, 3, -30.);
+        let state = ring.0.borrow();
+        let left = state.glide.as_ref().unwrap().leaving.last().expect("the one before");
+        let line = left.at(start, |line, gone| line.leaving(gone, 0.)).expect("still fading");
+        motion::freeze_clock(None);
+        assert_eq!(line.item.top(), px(20. + 2. * 20. - 30.));
     }
 }

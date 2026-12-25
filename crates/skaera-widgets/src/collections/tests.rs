@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::a11y_tests::{all, find};
+use crate::focus::Ring;
 use crate::input::CheckButton;
 use crate::style::Style;
 use skaera::prelude::*;
@@ -31,6 +32,7 @@ struct Files {
     scroll: UniformListScrollHandle,
     bar: ScrollBar,
     focus: FocusHandle,
+    ring: Ring,
     built: Rc<RefCell<Vec<usize>>>,
     activated: Vec<usize>,
     sorted: Option<(usize, SortOrder)>,
@@ -61,6 +63,7 @@ impl Files {
             scroll: UniformListScrollHandle::default(),
             bar: ScrollBar::default(),
             focus: cx.focus_handle(),
+            ring: Ring::default(),
             built: Rc::default(),
             activated: Vec::new(),
             sorted: Some((0, SortOrder::Ascending)),
@@ -134,6 +137,7 @@ impl Render for Files {
                     .cursor(cursor)
                     .has_selection(!self.selection.is_empty())
                     .focus(&self.focus)
+                    .focus_ring(&self.ring)
                     .names(move |at| names[at].clone())
                     .on_activate(on_activate);
                 let list = if self.selects {
@@ -155,6 +159,7 @@ impl Render for Files {
             .cursor(cursor)
             .has_selection(!self.selection.is_empty())
             .focus(&self.focus)
+            .focus_ring(&self.ring)
             .names(move |at| names[at].clone())
             .on_select(on_select)
             .on_activate(on_activate)
@@ -176,6 +181,7 @@ impl Render for Files {
             .cursor(cursor)
             .has_selection(!self.selection.is_empty())
             .focus(&self.focus)
+            .focus_ring(&self.ring)
             .sorted(self.sorted)
             .on_sort(move |column, window, cx| on_sort(&column, window, cx))
             .on_select(on_select)
@@ -593,10 +599,15 @@ fn the_keyboard_moves_selects_and_activates(cx: &mut TestAppContext) {
 struct Beside {
     files: Entity<Files>,
     places: Vec<FocusHandle>,
+    /// Where the focus ring was, each frame it was drawn.
+    rings: Rc<RefCell<Vec<skaera::Bounds<skaera::Pixels>>>>,
 }
 
 impl Render for Beside {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let ring = self.files.read(cx).ring.clone();
+        ring.begin();
+        let (rings, seen) = (self.rings.clone(), ring.clone());
         let places = self.places.iter().map(|place| {
             div().track_focus(place).h(px(60.)).w_full().flex_none()
         });
@@ -605,6 +616,10 @@ impl Render for Beside {
             .flex()
             .child(div().w(px(100.)).h_full().flex().flex_col().children(places))
             .child(div().flex_1().h_full().child(self.files.clone()))
+            .child(ring.overlay(true, false))
+            .child(skaera::deferred(skaera::canvas(|_, _, _| {}, move |_, _, _, _| {
+                rings.borrow_mut().extend(seen.trajectory().map(|(now, _)| now));
+            })).with_priority(2))
     }
 }
 
@@ -618,6 +633,7 @@ fn arrows_come_and_go_level_with_the_item(cx: &mut TestAppContext) {
             files
         }),
         places: (0..8).map(|_| cx.focus_handle().tab_stop(true).tab_index(0)).collect(),
+        rings: Rc::default(),
     });
     window.simulate_resize(size(px(700.), px(500.)));
     window.run_until_parked();
@@ -651,6 +667,18 @@ fn arrows_come_and_go_level_with_the_item(cx: &mut TestAppContext) {
     window.update(|window, _| window.focus_toward(skaera::FocusDirection::Right));
     assert_eq!(cursor(window), Some(4));
     assert_eq!(chosen(window, &files), selected);
+    // Its ring is on that item from its first frame, never on the one the
+    // keyboard was on here last.
+    let rings = page.read_with(window, |page, _| page.rings.clone());
+    page.update_in(window, |page, window, _| page.places[0].focus(window));
+    window.run_until_parked();
+    rings.borrow_mut().clear();
+    window.update(|window, _| window.focus_toward(skaera::FocusDirection::Right));
+    let to = cursor(window).unwrap();
+    assert_ne!(to, 4);
+    let rings = rings.borrow();
+    let middle = item_at(window, &files, to);
+    assert!(rings.len() > 1 && rings.iter().all(|ring| ring.contains(&middle)), "{rings:?}");
 }
 
 #[skaera::test]

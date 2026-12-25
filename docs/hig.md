@@ -634,8 +634,8 @@ Everything can be reached from the keyboard.
 - On a card, the ring goes round the whole row that lights, following the card's
   corners at its ends.
 - The ring shows only while the keyboard is in use. It hides after 3 seconds with
-  no key pressed, and at a press of the pointer. The focus stays where it was, and
-  the next key shows the ring again. Escape doesn't bring it back.
+  no key pressed, and at a press of the pointer, fading over 250 ms. The focus stays
+  where it was, and the next key shows the ring again. Escape doesn't bring it back.
 - It doesn't travel. It is on the new item at once, at full strength, and its gap
   opens from the side it came in by over 150 ms. The old one fades in 70 ms.
 - A long jump starts with a thicker line, up to 4.5 points. A key held down makes
