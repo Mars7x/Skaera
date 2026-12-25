@@ -172,6 +172,7 @@ impl Way {
                 // The page's comes in over the card's: soon, or if it would
                 // have to be enlarged to fill the card, only once they're
                 // nearly the same size: sooner, what's on them shows twice.
+                // The card's stays under it, as the page's may still be loading.
                 let opacity = match (piece.page, cover(page.size, card.size) > 1.) {
                     (false, _) => 1.,
                     (true, false) => motion::stage(t, 0., 0.6),

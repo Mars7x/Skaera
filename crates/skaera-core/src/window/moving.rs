@@ -287,6 +287,12 @@ impl Moving {
                 ..
             } => {
                 let now = now();
+                let opacity = opacity * now.opacity;
+                // Faded out whole, it would only cost the GPU its time: a page
+                // that waits, unseen, under the one still fading.
+                if opacity <= 0. {
+                    return now.moving;
+                }
                 let zoom = within(now.zoom(*centre, self.scale_factor));
                 let mask = match now.mask() {
                     Some(clip) => {
@@ -296,7 +302,7 @@ impl Moving {
                     }
                     None => mask,
                 };
-                picture.paint(scene, zoom, &mask, opacity * now.opacity) | now.moving
+                picture.paint(scene, zoom, &mask, opacity) | now.moving
             }
             What::Kept(picture, by) => {
                 if outer.is_none() && opacity == 1. {
@@ -912,6 +918,34 @@ mod tests {
         page.update(cx, |_, cx| cx.notify());
         cx.run_until_parked();
         assert_eq!(lines(cx), [green, green.opacity(0.5), red]);
+    }
+
+    #[skaera::test]
+    fn what_has_faded_out_is_not_drawn_until_it_shows_again(cx: &mut TestAppContext) {
+        let gone = Float {
+            opacity: 0.,
+            moving: true,
+            ..REST
+        };
+        let (at, within) = (Rc::new(Cell::new(gone)), Rc::new(Cell::new(REST)));
+        let page = Page {
+            drawn: 0,
+            at: at.clone(),
+            within,
+        };
+        let (_, cx) = cx.add_window_view(|_, _| page);
+        cx.run_until_parked();
+        let widths = |cx: &mut skaera::VisualTestContext| cx.update(|window, _| seen(window));
+        let whole = |wide: f32| (ScaledPixels(wide), 1.);
+        assert_eq!(widths(cx), [whole(10.)]);
+        // The frames go on, for it to come back in one of them.
+        cx.update(|window, _| assert!(!window.rendered_frame.moving.is_empty()));
+        at.set(Float {
+            moving: true,
+            ..REST
+        });
+        cx.update(|window, cx| window.move_on(cx));
+        assert_eq!(widths(cx), [whole(100.), whole(50.), whole(10.)]);
     }
 
     #[skaera::test]
