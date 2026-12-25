@@ -63,6 +63,8 @@ pub enum ButtonRole {
     Flat,
     /// On a picture, blurring it ([`Button::glass`]).
     Glass,
+    /// The main action on a picture ([`Button::white`]).
+    White,
 }
 
 /// Where a button sits, which sets its height and padding.
@@ -202,6 +204,12 @@ impl Button {
     /// in either style, as what's written on a picture is.
     pub fn glass(self) -> Self {
         self.role(ButtonRole::Glass)
+    }
+
+    /// The main action on a picture: white in either style, with black text.
+    /// The accent could be a colour the picture has too.
+    pub fn white(self) -> Self {
+        self.role(ButtonRole::White)
     }
 
     /// Unfilled until the pointer is over it or it's chosen.
@@ -380,6 +388,7 @@ impl Button {
         match self.role {
             ButtonRole::Primary => style.on_accent.opacity(0.25),
             ButtonRole::Destructive => style.destructive.opacity(0.35),
+            ButtonRole::White => skaera::black().opacity(0.2),
             ButtonRole::Neutral | ButtonRole::Glass | ButtonRole::Flat => style.accent.opacity(0.55),
         }
     }
@@ -424,6 +433,12 @@ impl Button {
                 let white = skaera::white();
                 (white.opacity(0.), white.opacity(0.1), white.opacity(0.18), white)
             }
+            ButtonRole::White => (
+                skaera::white(),
+                skaera::rgb(0xe8e8e8).into(),
+                skaera::rgb(0xd4d4d4).into(),
+                skaera::rgb(0x141414).into(),
+            ),
             // High contrast keeps the solid red: nothing is translucent.
             ButtonRole::Destructive if style.high_contrast => (
                 style.destructive,
@@ -667,6 +682,21 @@ mod tests {
     };
     use std::cell::Cell;
     use std::rc::Rc;
+
+    #[test]
+    fn a_white_button_is_the_same_in_either_style() {
+        for light in [true, false] {
+            let appearance = match light {
+                true => skaera::WindowAppearance::Light,
+                false => skaera::WindowAppearance::Dark,
+            };
+            let style = Style::new("Inter".into(), appearance, 0x3584e4);
+            let (fill, ink) = Button::new("on-picture").white().colours(&style);
+            assert_eq!(fill.rest, skaera::white());
+            assert!(fill.pressed.l < fill.hover.l && fill.hover.l < fill.rest.l);
+            assert!(ink.l < 0.1);
+        }
+    }
 
     #[test]
     fn a_glass_button_is_white_on_the_picture() {
