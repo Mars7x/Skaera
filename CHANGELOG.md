@@ -9,6 +9,7 @@ was made: year, month, day.
 
 - `MenuButton::picture` and `Button::picture` put a small picture before the label, such
   as an account's face.
+- `Button::white` is the main action on a picture.
 - `Tag::indicator` puts a status dot before a tag's words, as `Button::indicator` does.
 - `motion::crossfade` fades what a tab shows in over what was there.
 - `progress::FINISH` is how long a bar takes to its end, for an app to wait for it before
