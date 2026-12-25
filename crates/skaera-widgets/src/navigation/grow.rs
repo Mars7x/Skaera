@@ -10,7 +10,7 @@
 //!
 //! [`NavigationView::grows`]: super::NavigationView::grows
 
-use crate::motion;
+use crate::motion::{self, ColourFade};
 use crate::style::Style;
 use skaera::prelude::*;
 use skaera::{
@@ -29,15 +29,27 @@ const BEHIND: f32 = 0.965;
 /// begins to show.
 const HALF: f32 = 0.5;
 
-/// Where a picture was last drawn. Clones share it.
+/// Where a picture was last drawn, and the light on it. Clones share it.
 #[derive(Clone, Debug, Default)]
-pub struct PictureSpot(Rc<Cell<Option<Bounds<Pixels>>>>);
+pub struct PictureSpot {
+    at: Rc<Cell<Option<Bounds<Pixels>>>>,
+    light: Rc<Cell<Option<Light>>>,
+    /// Whether its page is left: its light is on its way out.
+    left: Rc<Cell<bool>>,
+}
+
+/// The light on a picture, on its way or there, and what it is at its fullest.
+#[derive(Clone, Copy, Debug)]
+struct Light {
+    now: ColourFade,
+    full: Hsla,
+}
 
 impl PictureSpot {
     /// What finds it out: a child of the picture's own box, which has to be
     /// `relative` (or `absolute`).
     pub fn mark(&self) -> impl IntoElement + use<> {
-        let spot = self.0.clone();
+        let spot = self.at.clone();
         canvas(move |bounds, _, _| spot.set(Some(bounds)), |_, _, _, _| {})
             .absolute()
             .inset_0()
@@ -45,12 +57,52 @@ impl PictureSpot {
 
     /// Where it was last drawn, in the window.
     pub fn bounds(&self) -> Option<Bounds<Pixels>> {
-        self.0.get()
+        self.at.get()
+    }
+
+    /// Notes the light drawn on it ([`crate::press::whole_light`]).
+    pub(crate) fn lights(&self, now: ColourFade, full: Hsla) {
+        // A page that's left is drawn as it was, which says it's still lit.
+        if !self.left.get() {
+            self.light.set(Some(Light { now, full }));
+        }
+    }
+
+    /// The page it's on is there to use, and says how lit it is.
+    pub(crate) fn back(&self) {
+        self.left.set(false);
+    }
+
+    /// The light drawn on it last, for one drawn anew to go on from.
+    pub(crate) fn lit(&self) -> Option<ColourFade> {
+        self.light.get().map(|light| light.now)
+    }
+
+    /// The page it's on is left: its light goes out, from as lit as it was.
+    fn left(&self) {
+        self.left.set(true);
+        if let Some(mut light) = self.light.get() {
+            let out = light.full.opacity(0.);
+            light.now.retarget_over(out, motion::LIGHT_OUT);
+            self.light.set(Some(light));
+        }
+    }
+
+    /// The light on it at its fullest, how much of that there is by now, and
+    /// whether it's changing. It fades in its own time even while the picture
+    /// isn't drawn.
+    pub fn light(&self) -> Option<(Hsla, f32, bool)> {
+        let light = self.light.get()?;
+        let (now, fading) = light.now.sample();
+        let part = if light.full.a > 0. { now.a / light.full.a } else { 0. };
+        Some((light.full, part, fading))
     }
 
     /// It's no longer drawn.
     pub fn forget(&self) {
-        self.0.set(None);
+        self.at.set(None);
+        self.light.set(None);
+        self.left.set(false);
     }
 }
 
@@ -61,7 +113,8 @@ pub struct GrowEnd {
     over: Vec<(Corner, AnyElement)>,
     corners: Pixels,
     on: Option<Hsla>,
-    light: Option<Hsla>,
+    shade: Option<AnyElement>,
+    shared: Option<AnyElement>,
 }
 
 impl GrowEnd {
@@ -74,7 +127,8 @@ impl GrowEnd {
             over: Vec::new(),
             corners: px(0.),
             on: None,
-            light: None,
+            shade: None,
+            shared: None,
         }
     }
 
@@ -92,10 +146,20 @@ impl GrowEnd {
         self
     }
 
-    /// What it was lit with as it was pressed ([`Style::picture_light`]),
-    /// which fades as it leaves for a page.
-    pub fn lit(mut self, light: Hsla) -> Self {
-        self.light = Some(light);
+    /// What's in the middle of both pictures and looks the same in each. Don't
+    /// draw it in the picture: that fades a part at a time as the one gives
+    /// way to the other, and what's behind this would show through it.
+    pub fn shared(mut self, shared: impl IntoElement) -> Self {
+        self.shared = Some(shared.into_any_element());
+        self
+    }
+
+    /// The shade over it, for a name to be read on, which fills it as the
+    /// picture does. Don't draw it in the picture: if the other has none, it
+    /// fades all the way there, and in the picture it would go at once, as the
+    /// other came in.
+    pub fn shade(mut self, shade: impl IntoElement) -> Self {
+        self.shade = Some(shade.into_any_element());
         self
     }
 
@@ -121,6 +185,7 @@ struct End {
     spot: PictureSpot,
     corners: Pixels,
     named: bool,
+    shaded: bool,
 }
 
 /// What's drawn on the way.
@@ -128,10 +193,21 @@ struct End {
 struct Piece {
     /// The page's, not the card's.
     page: bool,
-    /// The corner it keeps to; a picture fills the place instead.
-    keeps: Option<Corner>,
-    /// The light on the picture, which goes as it leaves.
-    light: bool,
+    is: Is,
+}
+
+#[derive(Clone, Copy)]
+enum Is {
+    Picture,
+    /// What both pictures have in the middle.
+    Shared,
+    /// The shade over the picture.
+    Shade,
+    /// The light on it.
+    Light,
+    /// Something over it, which keeps to this corner. All else fills the place
+    /// the pictures share.
+    Over(Corner),
 }
 
 /// How much `own` has to grow to fill `place`.
@@ -169,35 +245,46 @@ impl Way {
                 between(card.size.height, page.size.height),
             ),
         );
-        let (scale, offset, opacity) = match piece.keeps {
-            Some(corner) => {
-                let both = self.card.named && self.page.named;
-                let opacity = match (both, piece.page) {
-                    (true, page) => ((t >= HALF) == page) as u8 as f32,
-                    (false, true) => motion::stage(t, 0.6, 1.),
-                    (false, false) => 1. - motion::stage(t, 0., 0.4),
-                };
-                (1., here.corner(corner) - own.corner(corner), opacity)
+        let mut changing = moving;
+        // Where both have the same, the one is there till the other is.
+        let either = ((t >= HALF) == piece.page) as u8 as f32;
+        let opacity = match piece.is {
+            Is::Over(_) => match (self.card.named && self.page.named, piece.page) {
+                (true, _) => either,
+                (false, true) => motion::stage(t, 0.6, 1.),
+                (false, false) => 1. - motion::stage(t, 0., 0.4),
+            },
+            // The larger all the way: it's as sharp at either end.
+            Is::Shared => ((cover(page.size, card.size) <= 1.) == piece.page) as u8 as f32,
+            // All the way, as the picture goes: it's a large part of how
+            // bright that is.
+            Is::Shade => match (self.card.shaded && self.page.shaded, piece.page) {
+                (true, _) => either,
+                (false, true) => t,
+                (false, false) => 1. - t,
+            },
+            // As it is where the picture was: from as lit as that had got.
+            Is::Light => {
+                let end = if piece.page { &self.page } else { &self.card };
+                let light = end.spot.light();
+                changing |= light.is_some_and(|(_, _, fading)| fading);
+                light.map_or(0., |(_, part, _)| part)
             }
-            None => {
+            Is::Picture => {
                 // The page's comes in over the card's: soon, or if it would
                 // have to be enlarged to fill the card, only once they're
                 // nearly the same size: sooner, what's on them shows twice.
                 // The card's stays under it, as the page's may still be loading.
-                let opacity = match (piece.page, cover(page.size, card.size) > 1.) {
-                    // In its own time, as it would with the pointer gone: the
-                    // picture is most of the way there in a few frames.
-                    _ if piece.light => {
-                        let gone = motion::elapsed(self.start).as_secs_f32();
-                        1. - motion::stage(gone, 0., motion::LIGHT_OUT)
-                    }
+                match (piece.page, cover(page.size, card.size) > 1.) {
                     (false, _) => 1.,
                     (true, false) => motion::stage(t, 0., 0.6),
                     (true, true) => motion::stage(t, 0.88, 1.),
-                };
-                let scale = cover(own.size, here.size);
-                (scale, here.center() - own.center(), opacity)
+                }
             }
+        };
+        let (scale, offset) = match piece.is {
+            Is::Over(corner) => (1., here.corner(corner) - own.corner(corner)),
+            _ => (cover(own.size, here.size), here.center() - own.center()),
         };
         Float {
             scale,
@@ -205,7 +292,7 @@ impl Way {
             offset,
             clip: Some(here),
             clip_corners: between(self.card.corners, self.page.corners),
-            moving,
+            moving: changing,
         }
     }
 }
@@ -223,7 +310,11 @@ pub(super) fn grown_stack(
         spot: end.spot.clone(),
         corners: end.corners,
         named: !end.over.is_empty(),
+        shaded: end.shade.is_some(),
     };
+    let (left, back) = if opening { (&card, &page) } else { (&page, &card) };
+    left.spot.left();
+    back.spot.back();
     let way = Way {
         start,
         opening,
@@ -287,28 +378,30 @@ pub(super) fn grown_stack(
             .children(leaving.map(|old| carried(old, &page, over).inert(true)))
     };
     let mut pieces = Vec::new();
+    let mut shared = Vec::new();
+    let mut shades = Vec::new();
     let mut lights = Vec::new();
     let mut names = Vec::new();
     for (end, page) in [(card, false), (page, true)] {
-        let piece = |keeps| Piece {
-            page,
-            keeps,
-            light: false,
-        };
-        pieces.push((end.spot.clone(), end.picture, piece(None)));
-        if let Some(light) = end.light.filter(|_| opening && !page) {
-            let light = div().size_full().bg(light).into_any_element();
-            let lit = Piece {
-                light: true,
-                ..piece(None)
-            };
-            lights.push((end.spot.clone(), light, lit));
+        let piece = |is| Piece { page, is };
+        pieces.push((end.spot.clone(), end.picture, piece(Is::Picture)));
+        if let Some(both) = end.shared {
+            shared.push((end.spot.clone(), both, piece(Is::Shared)));
+        }
+        if let Some(shade) = end.shade {
+            shades.push((end.spot.clone(), shade, piece(Is::Shade)));
+        }
+        if let Some((full, ..)) = end.spot.light() {
+            let light = div().size_full().bg(full).into_any_element();
+            lights.push((end.spot.clone(), light, piece(Is::Light)));
         }
         for (corner, child) in end.over {
-            names.push((end.spot.clone(), child, piece(Some(corner))));
+            names.push((end.spot.clone(), child, piece(Is::Over(corner))));
         }
     }
-    // Over both pictures: under the page's, it would go as that came in.
+    // Over both pictures: under the page's, they would go as that came in.
+    pieces.append(&mut shared);
+    pieces.append(&mut shades);
     pieces.append(&mut lights);
     pieces.append(&mut names);
     stack.child(film).child(Flying { pieces, way })
@@ -467,19 +560,17 @@ mod tests {
 
     const CARD: Piece = Piece {
         page: false,
-        keeps: None,
-        light: false,
+        is: Is::Picture,
     };
     const PAGE: Piece = Piece {
         page: true,
-        keeps: None,
-        light: false,
+        is: Is::Picture,
     };
 
     fn way(opening: bool) -> Way {
         let end = |x: f32, y: f32, width: f32, height: f32, corners: f32| {
             let spot = PictureSpot::default();
-            spot.0.set(Some(Bounds::new(
+            spot.at.set(Some(Bounds::new(
                 point(px(x), px(y)),
                 size(px(width), px(height)),
             )));
@@ -487,6 +578,7 @@ mod tests {
                 spot,
                 corners: px(corners),
                 named: false,
+                shaded: false,
             }
         };
         motion::freeze_clock(Some(Instant::now()));
@@ -543,24 +635,84 @@ mod tests {
         motion::freeze_clock(None);
     }
 
+    /// A tap opens the page before the light has got far: it doesn't jump to
+    /// its fullest, and goes from where it was.
     #[test]
-    fn its_light_fades_as_it_leaves() {
+    fn its_light_goes_on_from_as_lit_as_it_was() {
         let way = way(true);
         let own = way.card.spot.bounds().unwrap();
         let light = Piece {
-            light: true,
-            ..CARD
+            page: false,
+            is: Is::Light,
         };
+        assert_eq!(way.float(own, light).opacity, 0.);
+        let full = skaera::white().opacity(0.08);
+        let mut fade = ColourFade::new(full.opacity(0.));
+        fade.retarget_over(full, motion::LIGHT_IN);
+        motion::advance(Duration::from_millis(16));
+        let was = fade.sample().0.a / full.a;
+        assert!(was > 0. && was < 0.5, "{was}");
+        way.card.spot.lights(fade, full);
+        way.card.spot.left();
         let mut last = way.float(own, light).opacity;
-        assert_eq!(last, 1.);
+        assert!((last - was).abs() < 0.01, "{was} to {last}");
         for _ in 0..30 {
             motion::advance(Duration::from_millis(16));
+            // As its page does, which is drawn as it was.
+            way.card.spot.lights(fade, full);
             let now = way.float(own, light).opacity;
-            // Never gone at once.
             assert!(now <= last && last - now < 0.2, "{last} to {now}");
             last = now;
         }
         assert_eq!(last, 0.);
+        way.card.spot.back();
+        way.card.spot.lights(fade, full);
+        assert_eq!(way.float(own, light).opacity, 1.);
+        motion::freeze_clock(None);
+    }
+
+    /// Two of it, each half there, would show what's behind them.
+    #[test]
+    fn what_both_have_is_there_once_and_whole() {
+        for opening in [true, false] {
+            let way = way(opening);
+            for _ in 0..60 {
+                let both = [(&way.card, false), (&way.page, true)].map(|(end, page)| {
+                    let own = end.spot.bounds().unwrap();
+                    let is = Is::Shared;
+                    way.float(own, Piece { page, is }).opacity
+                });
+                assert!(both == [1., 0.] || both == [0., 1.], "{both:?}");
+                motion::advance(Duration::from_millis(11));
+            }
+            motion::freeze_clock(None);
+        }
+    }
+
+    /// The shade goes as the picture does, and not as the other comes in.
+    #[test]
+    fn a_shade_fades_all_the_way() {
+        let mut way = way(true);
+        way.card.shaded = true;
+        let own = way.card.spot.bounds().unwrap();
+        let shade = |page| Piece { page, is: Is::Shade };
+        let mut last = way.float(own, shade(false)).opacity;
+        assert_eq!(last, 1.);
+        for _ in 0..60 {
+            motion::advance(Duration::from_millis(11));
+            let now = way.float(own, shade(false)).opacity;
+            assert!(now <= last && last - now < 0.1, "{last} to {now}");
+            last = now;
+        }
+        assert_eq!(last, 0.);
+        // With one on both, there's always just the one.
+        way.page.shaded = true;
+        way.start = motion::now();
+        for _ in 0..60 {
+            let both = [false, true].map(|page| way.float(own, shade(page)).opacity);
+            assert_eq!(both[0] + both[1], 1.);
+            motion::advance(Duration::from_millis(11));
+        }
         motion::freeze_clock(None);
     }
 
@@ -579,8 +731,7 @@ mod tests {
         let own = way.page.spot.bounds().unwrap();
         let name = Piece {
             page: true,
-            keeps: Some(Corner::BottomLeft),
-            light: false,
+            is: Is::Over(Corner::BottomLeft),
         };
         for _ in 0..30 {
             let float = way.float(own, name);

@@ -153,7 +153,7 @@ impl PictureCard {
         let selector = self.id.clone();
         let fill = self.fill.unwrap_or(style.inset);
         let hover = style.on(fill).hover;
-        let (lit, over) = whole_light(format!("{}-lit", self.id), hover, radius::SURFACE);
+        let (lit, over) = whole_light(format!("{}-lit", self.id), hover, radius::SURFACE, None);
         let over = self.on_click.is_some().then_some(over);
         // What's pressed lies under the rest, not round it: a button within a
         // button is one that a screen reader can't reach.
