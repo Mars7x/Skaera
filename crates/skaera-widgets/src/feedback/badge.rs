@@ -189,6 +189,7 @@ pub struct Tag {
     label: Option<SharedString>,
     max_width: Option<f32>,
     over_picture: Option<Hsla>,
+    indicator: Option<Hsla>,
 }
 
 /// The words of a tag over a picture, in both themes: its fill is a dark
@@ -233,6 +234,7 @@ impl Tag {
             label: None,
             max_width: None,
             over_picture: None,
+            indicator: None,
         }
     }
 
@@ -291,7 +293,18 @@ impl Tag {
         self
     }
 
+    /// A status dot in `colour` before its words
+    /// ([`crate::feedback::status_dot`]): what's going on now. The words must
+    /// say the same.
+    pub fn indicator(mut self, colour: impl Into<Hsla>) -> Self {
+        self.indicator = Some(colour.into());
+        self
+    }
+
     pub fn build(self, style: &Style) -> Div {
+        let dot = self.indicator.map(|colour| {
+            super::status_dot(SharedString::from(format!("{}-indicator", self.text)), colour)
+        });
         let over = self.over_picture.map(picture_fill);
         let (fill, ink) = match over {
             Some(fill) => (fill, Hsla::from(skaera::rgb(PICTURE_TEXT))),
@@ -341,6 +354,7 @@ impl Tag {
             .font_weight(FontWeight::SEMIBOLD)
             .whitespace_nowrap()
             .when_some(self.max_width, |tag, width| tag.max_w(px(width)))
+            .children(dot)
             .children(self.icon.map(|name| icon(name, 12.).text_color(ink)))
             .child(div().min_w_0().truncate().child(self.text))
             .children(node)

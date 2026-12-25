@@ -55,9 +55,11 @@ pub fn floating(window: &Window) -> bool {
 /// tiles and places the window by its visible edge (`xdg_surface`'s window
 /// geometry). Call it every frame, with [`floating`]; it only sends a
 /// change.
+///
+/// Full screen has none either: with the room it had before, the pointer was
+/// lost at the edges of the screen.
 pub fn set_inset(floating: bool, window: &mut Window) {
-    let client_side = matches!(window.window_decorations(), Decorations::Client { .. })
-        && !window.is_fullscreen();
+    let client_side = matches!(window.window_decorations(), Decorations::Client { .. });
     let inset = px(if floating { RESIZE_INSET } else { 0. });
     if client_side && window.client_inset() != Some(inset) {
         window.set_client_inset(inset);
@@ -643,6 +645,21 @@ mod tests {
         assert_eq!(A::parse("'none'"), A::Nothing);
         assert_eq!(A::parse("'lower'"), A::Nothing);
         assert_eq!(A::default(), A::ToggleMaximize);
+    }
+
+    /// Kept from when it floated, the pointer was lost at the screen's edges.
+    #[skaera::test]
+    fn full_screen_leaves_no_room_for_a_shadow(cx: &mut skaera::TestAppContext) {
+        let window = cx.add_empty_window();
+        window.update(|window, _| {
+            window.request_decorations(skaera::WindowDecorations::Client);
+            set_inset(true, window);
+            assert_eq!(window.client_inset(), Some(px(RESIZE_INSET)));
+            window.toggle_fullscreen();
+            assert!(!floating(window));
+            set_inset(floating(window), window);
+            assert_eq!(window.client_inset(), Some(px(0.)));
+        });
     }
 
     #[test]

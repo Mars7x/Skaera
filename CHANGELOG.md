@@ -9,6 +9,7 @@ was made: year, month, day.
 
 - `MenuButton::picture` and `Button::picture` put a small picture before the label, such
   as an account's face.
+- `Tag::indicator` puts a status dot before a tag's words, as `Button::indicator` does.
 - `motion::crossfade` fades what a tab shows in over what was there.
 - `press::whole_light` lights a whole card or picture, buttons on it included, and
   `Style::picture_light` is the light over a picture.
@@ -18,6 +19,7 @@ was made: year, month, day.
 - `Button::glass` is a button that lies on a picture, which shows through it blurred.
 - `motion::Swap` fades what a page's tabs show into what the next one does, in a page
   that scrolls.
+- The icons `view-fullscreen` and `view-restore`, for filling the screen and going back.
 - `staying` is for what a page draws that is the window's, and `with_staying` keeps it
   still as pages change.
 - `GrowEnd::lit` fades the light on a picture as a page grows out of it.
@@ -47,6 +49,12 @@ was made: year, month, day.
 
 ### Fixed
 
+- The pointer reaches the edges of the screen in full screen. A window that had floated
+  lost it in the outer 10 points.
+- The focus ring ends where its item does as a page scrolls it under the header. It
+  went on 6 points over the header.
+- The light on a picture fades over 260 ms as a page grows out of it. It was gone in a
+  frame or two, under the page's own picture.
 - Another process's frame (`Shapes::paint_dma_buf`) fades with what it's in. It was always
   drawn whole.
 - Nothing new lights while a page is held past its end. What had come under the pointer

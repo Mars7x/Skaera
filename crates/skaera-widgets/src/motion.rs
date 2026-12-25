@@ -1233,25 +1233,25 @@ pub struct Swap<K> {
     was: Option<(K, Instant)>,
 }
 
-impl<K: Copy + PartialEq + 'static> Swap<K> {
+impl<K: Clone + PartialEq + 'static> Swap<K> {
     /// `key` is what's shown. One of an `id` in a window.
     pub fn new(id: impl Into<ElementId>, key: K, window: &mut Window, cx: &mut App) -> Swap<K> {
         let animate = animate(cx);
-        let state = window.use_keyed_state(id, cx, |_, _| (key, None::<(K, Instant)>));
+        let state = window.use_keyed_state(id, cx, |_, _| (key.clone(), None::<(K, Instant)>));
         let was = state.update(cx, |(shown, was), _| {
-            let before = std::mem::replace(shown, key);
-            if before != key {
+            if *shown != key {
+                let before = std::mem::replace(shown, key);
                 *was = Some((before, now()));
             }
-            *was = was.filter(|(_, since)| animate && progress(*since, ENTER).1);
-            *was
+            was.take_if(|(_, since)| !animate || !progress(*since, ENTER).1);
+            was.clone()
         });
         Swap { was }
     }
 
     /// What was shown before, while it's still on its way out.
     pub fn was(&self) -> Option<K> {
-        self.was.map(|(key, _)| key)
+        self.was.as_ref().map(|(key, _)| key.clone())
     }
 
     /// `child` fading in over `old`, what [`Swap::was`] is, in `backing`, the

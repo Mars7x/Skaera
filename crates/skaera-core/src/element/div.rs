@@ -2338,11 +2338,13 @@ impl Interactivity {
                     if self.tab_index.is_some() && focus_handle.is_focused(window) {
                         let corners = style.corner_radii.to_pixels(window.rem_size());
                         let clip = window.ring_here();
+                        let ring_edge = window.ring_edge();
                         window.next_frame.focused_tab_stop = Some(crate::FocusedTabStop {
                             focus: focus_handle.id,
                             bounds,
                             corners,
                             clip,
+                            ring_edge,
                         });
                     }
                 }

@@ -150,9 +150,11 @@ impl Assets {
             "usb-stick",
             "video",
             "view-conceal",
+            "view-fullscreen",
             "view-month",
             "view-more",
             "view-refresh",
+            "view-restore",
             "view-reveal",
             "view-week",
             "volume",
@@ -219,7 +221,7 @@ mod tests {
                 checked += 1;
             }
         }
-        assert_eq!(checked, 102);
+        assert_eq!(checked, 104);
         assert!(Assets.load("no-such-icon").unwrap().is_none());
     }
 

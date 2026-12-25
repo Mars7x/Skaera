@@ -185,7 +185,12 @@ impl Way {
                 // nearly the same size: sooner, what's on them shows twice.
                 // The card's stays under it, as the page's may still be loading.
                 let opacity = match (piece.page, cover(page.size, card.size) > 1.) {
-                    _ if piece.light => 1. - motion::stage(t, 0., HALF),
+                    // In its own time, as it would with the pointer gone: the
+                    // picture is most of the way there in a few frames.
+                    _ if piece.light => {
+                        let gone = motion::elapsed(self.start).as_secs_f32();
+                        1. - motion::stage(gone, 0., motion::LIGHT_OUT)
+                    }
                     (false, _) => 1.,
                     (true, false) => motion::stage(t, 0., 0.6),
                     (true, true) => motion::stage(t, 0.88, 1.),
@@ -282,6 +287,7 @@ pub(super) fn grown_stack(
             .children(leaving.map(|old| carried(old, &page, over).inert(true)))
     };
     let mut pieces = Vec::new();
+    let mut lights = Vec::new();
     let mut names = Vec::new();
     for (end, page) in [(card, false), (page, true)] {
         let piece = |keeps| Piece {
@@ -296,12 +302,14 @@ pub(super) fn grown_stack(
                 light: true,
                 ..piece(None)
             };
-            pieces.push((end.spot.clone(), light, lit));
+            lights.push((end.spot.clone(), light, lit));
         }
         for (corner, child) in end.over {
             names.push((end.spot.clone(), child, piece(Some(corner))));
         }
     }
+    // Over both pictures: under the page's, it would go as that came in.
+    pieces.append(&mut lights);
     pieces.append(&mut names);
     stack.child(film).child(Flying { pieces, way })
 }
@@ -549,7 +557,7 @@ mod tests {
             motion::advance(Duration::from_millis(16));
             let now = way.float(own, light).opacity;
             // Never gone at once.
-            assert!(now <= last && last - now < 0.5, "{last} to {now}");
+            assert!(now <= last && last - now < 0.2, "{last} to {now}");
             last = now;
         }
         assert_eq!(last, 0.);

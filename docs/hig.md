@@ -654,7 +654,8 @@ Everything can be reached from the keyboard.
   control. What takes the arrows itself calls `Window::stop_focus` at its end. The item
   stays still.
 - With animations off, it moves at once, with no bump.
-- It stays on its item as the page scrolls.
+- It stays on its item as the page scrolls, and goes out of sight with it at the
+  page's edge, never over a header.
 - Leave at least 6 points clear round an item, so the ring isn't cut off.
 
 [Set up the focus ring](widgets.md#the-focus-ring) once for each window.
