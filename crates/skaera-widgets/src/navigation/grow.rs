@@ -286,12 +286,15 @@ impl Way {
             Is::Over(corner) => (1., here.corner(corner) - own.corner(corner)),
             _ => (cover(own.size, here.size), here.center() - own.center()),
         };
+        // The shade reaches a pixel past the picture, to be whole at its edge
+        // ([`crate::collections::picture_shade`]).
+        let past = if matches!(piece.is, Is::Shade) { px(1.) } else { px(0.) };
         Float {
             scale,
             opacity,
             offset,
-            clip: Some(here),
-            clip_corners: between(self.card.corners, self.page.corners),
+            clip: Some(here.dilate(past)),
+            clip_corners: between(self.card.corners, self.page.corners) + past,
             moving: changing,
         }
     }
@@ -668,6 +671,22 @@ mod tests {
         way.card.spot.back();
         way.card.spot.lights(fade, full);
         assert_eq!(way.float(own, light).opacity, 1.);
+        motion::freeze_clock(None);
+    }
+
+    /// Cut off just where the picture is, both would be half there along the
+    /// corners, with a bright line of the picture between.
+    #[test]
+    fn its_shade_reaches_past_its_soft_edge() {
+        let way = way(true);
+        let own = way.card.spot.bounds().unwrap();
+        let clip = |is| {
+            let float = way.float(own, Piece { page: false, is });
+            (float.clip.unwrap(), float.clip_corners)
+        };
+        let (picture, corners) = clip(Is::Picture);
+        assert_eq!(clip(Is::Shade), (picture.dilate(px(1.)), corners + px(1.)));
+        assert_eq!(clip(Is::Light), (picture, corners));
         motion::freeze_clock(None);
     }
 

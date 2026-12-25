@@ -37,7 +37,7 @@ pub use grid_view::GridView;
 pub use lazy::{LazyLayout, LazyRows};
 pub use press_in::{PressIn, press_in};
 pub use list_view::ListView;
-pub use picture_card::PictureCard;
+pub use picture_card::{PictureCard, picture_shade};
 pub use scrollbar::{ScrollBar, Scrolled, autoscroll_speed};
 pub use scrolled_window::{REVEAL_ROOM, ScrolledWindow, reveal, reveal_offset};
 pub use selection::{

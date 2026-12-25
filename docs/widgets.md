@@ -982,6 +982,8 @@ PictureCard::new("open-pond", "Pond")
 - It lights under the pointer, where it stays still, and sinks in under a press. In a
   `GridView`, use the grid's `fill(None)`.
 - It is as wide as what it is in. Its picture has `PictureCard::PADDING` round it.
+- For words on a picture, put `picture_shade` over it. Round the picture and the shade
+  each, and clip neither to those corners.
 
 **Screen readers** hear a button with its name and `description`. The button on it is
 heard apart.

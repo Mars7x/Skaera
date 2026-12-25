@@ -13,9 +13,33 @@ use crate::style::{Style, radius, space, text};
 use skaera::prelude::*;
 use skaera::{
     AnyElement, App, ClickEvent, ElementId, FocusHandle, FontWeight, Hsla, Rgba, SharedString,
-    Stateful, Window, div, px,
+    Stateful, Window, black, canvas, div, fill, linear_color_stop, linear_gradient, px,
 };
 use std::rc::Rc;
+
+/// The shade over a picture with these corners, for white words on it to be
+/// read: from nothing, `from` of the way down it, to `most` black at its foot.
+///
+/// It reaches a pixel past the picture. Rounded just as that is, both would be
+/// half there along the corners, where the picture would shine out as a bright
+/// line. So don't clip it to those corners either: round the picture itself.
+pub fn picture_shade(corners: f32, from: f32, most: f32) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let past = px(1. / window.scale_factor());
+            let radius = if corners > 0. { px(corners) + past } else { px(0.) };
+            let shade = linear_gradient(
+                180.,
+                linear_color_stop(black().opacity(0.), from),
+                linear_color_stop(black().opacity(most), 1.),
+            );
+            window.paint_quad(fill(bounds.dilate(past), shade).corner_radii(radius));
+        },
+    )
+    .absolute()
+    .inset_0()
+}
 
 type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
