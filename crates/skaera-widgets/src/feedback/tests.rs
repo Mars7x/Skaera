@@ -677,6 +677,7 @@ impl Render for Marks {
                     .icon("object-select")
                     .build(&style),
             )
+            .child(Tag::new("Open").indicator(style.success).build(&style))
     }
 }
 
@@ -686,6 +687,9 @@ fn badges_and_tags_are_heard_only_with_an_id(cx: &mut TestAppContext) {
     let nodes = window.a11y_tree();
     let labels = all(&nodes, Role::Label);
     assert_eq!(labels.len(), 4, "{labels:?}");
+    // The dot before a tag's words is as tall as any, in the middle of it.
+    let dot = window.debug_bounds("Open-indicator").unwrap();
+    assert_eq!(dot.size.height, px(super::status_indicator::DOT));
     find(&nodes, Role::Label, "3 waiting");
     find(&nodes, Role::Label, "99+");
     find(&nodes, Role::Label, "40% off");

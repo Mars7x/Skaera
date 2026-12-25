@@ -165,6 +165,15 @@ impl Window {
         Some(self.scroll_areas.last()?.scroll.offset.clone())
     }
 
+    /// What cuts off a focus ring round what's being painted, in the scroll
+    /// areas that's in: their edges, and [`RING_ROOM`](crate::RING_ROOM) past
+    /// one there's no more to scroll to. None outside any.
+    pub fn ring_edge(&self) -> Option<Bounds<Pixels>> {
+        let room = px(crate::RING_ROOM);
+        let edges = self.scroll_areas.iter().map(|area| area.ring_edge(room));
+        edges.reduce(|edge, inner| edge.intersect(&inner))
+    }
+
     /// Something isn't painted, as it can't be seen where it is.
     pub(crate) fn note_unseen(&mut self) {
         self.next_frame.scene.unseen += 1;

@@ -802,12 +802,32 @@ pub(crate) struct Frame {
 pub(crate) struct ScrollArea {
     pub bounds: Bounds<Pixels>,
     pub scroll: keyboard::Scrolling,
+    /// How far it scrolls.
+    pub most: Size<Pixels>,
 }
 
 impl ScrollArea {
     /// What tells it from other areas, from frame to frame.
     pub fn id(&self) -> usize {
         Rc::as_ptr(&self.scroll.offset) as usize
+    }
+
+    /// What a focus ring in it is cut off by, `room` wider where nothing is
+    /// scrolled out of sight. As something goes, its ring goes with it, and
+    /// not on over what's beside the area.
+    fn ring_edge(&self, room: Pixels) -> Bounds<Pixels> {
+        let at = *self.scroll.offset.borrow();
+        let left = |hidden: Pixels| (room - hidden.max(px(0.))).max(px(0.));
+        Bounds::from_corners(
+            point(
+                self.bounds.left() - left(-at.x),
+                self.bounds.top() - left(-at.y),
+            ),
+            point(
+                self.bounds.right() + left(self.most.width + at.x),
+                self.bounds.bottom() + left(self.most.height + at.y),
+            ),
+        )
     }
 }
 
@@ -823,7 +843,12 @@ pub struct FocusedTabStop {
     pub corners: Corners<Pixels>,
     /// What it was clipped to, from its ancestors.
     pub clip: Bounds<Pixels>,
+    /// What cuts its ring off ([`Window::ring_edge`]).
+    pub ring_edge: Option<Bounds<Pixels>>,
 }
+
+/// How far a focus ring may reach outside its item, in points.
+pub const RING_ROOM: f32 = 6.5;
 
 #[derive(Clone, Default)]
 pub(crate) struct PrepaintStateIndex {

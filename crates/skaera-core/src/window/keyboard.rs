@@ -643,6 +643,7 @@ impl Window {
                 offset: offset.clone(),
                 motion: motion.cloned(),
             },
+            most,
         };
         if !self.is_inert() {
             let pane = ScrollPane {

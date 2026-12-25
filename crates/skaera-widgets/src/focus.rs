@@ -90,10 +90,18 @@ impl Shape {
         Shape {
             item,
             // Clipped like its item, plus room for the ring outside it.
-            clip: clip.dilate(px(REACH + 1.)),
+            clip: clip.dilate(px(skaera::RING_ROOM)),
             radius: radius.map(|r| (*r).min(item.size.height / 2.).min(item.size.width / 2.)),
             layer,
         }
+    }
+
+    /// Cut off by the edge of what it scrolls in, too.
+    fn cut(mut self, edge: Option<Bounds<Pixels>>) -> Self {
+        if let Some(edge) = edge {
+            self.clip = self.clip.intersect(&edge);
+        }
+        self
     }
 
     fn drawn(self) -> Line {
@@ -381,6 +389,8 @@ struct State {
     fading: Option<Left>,
     /// Where what the target is in is scrolled to.
     scrolled: Option<Rc<RefCell<Point<Pixels>>>>,
+    /// What cuts it off there.
+    edge: Option<Bounds<Pixels>>,
     /// Whether a focused tab stop no control marked takes the ring too
     /// ([`Ring::follow_focus`]).
     follow_focus: bool,
@@ -397,6 +407,7 @@ impl Ring {
         let mut state = self.0.borrow_mut();
         state.target = None;
         state.scrolled = None;
+        state.edge = None;
         state.layer = 0;
         state.handles.retain(|_, (_, used)| std::mem::take(used));
     }
@@ -483,7 +494,9 @@ impl Ring {
             },
             move |_, _, w, _| {
                 if held.is_none_or(|h| h.is_focused(w)) {
-                    page.0.borrow_mut().scrolled = w.scrolled_here();
+                    let mut state = page.0.borrow_mut();
+                    state.scrolled = w.scrolled_here();
+                    state.edge = w.ring_edge();
                 }
             },
         )
@@ -571,12 +584,13 @@ impl Ring {
                         };
                         (
                             ElementId::FocusHandle(stop.focus),
-                            Shape::new(stop.bounds, stop.clip, radius, top),
+                            Shape::new(stop.bounds, stop.clip, radius, top)
+                                .cut(stop.ring_edge),
                         )
                     });
-                let target = s
-                    .target
-                    .clone()
+                let edge = s.edge;
+                let marked = s.target.clone().map(|(id, shape)| (id, shape.cut(edge)));
+                let target = marked
                     .or(unmarked)
                     .filter(|(_, shape)| keyboard && shape.layer == top);
                 if target.as_ref().map(|(id, _)| id) != s.glide.as_ref().map(|glide| &glide.id) {
@@ -938,7 +952,28 @@ mod tests {
             assert!((now.center().y - row).abs() < px(1.), "at {now:?}, its row at {row:?}");
             let clip = ring.0.borrow().target.as_ref().map(|(_, shape)| shape.clip);
             assert!(clip.unwrap().top() >= px(20. - REACH - 1.), "over the header: {clip:?}");
+            // With more out of sight above, its ring ends where its row does.
+            assert_eq!(drawn_in(&ring).top(), px(20.));
         }
+        // With nothing there, the ring has room past the edge.
+        let scroll = page.read_with(cx, |page, _| page.scroll.clone());
+        cx.update(|window, cx| {
+            scroll.set_offset(point(px(0.), px(0.)));
+            ring.handle(ElementId::from(("row", 1usize)), cx).focus(window);
+            window.refresh();
+        });
+        cx.run_until_parked();
+        assert_eq!(drawn_in(&ring).top(), px(20. - skaera::RING_ROOM));
+    }
+
+    /// What the ring is cut off by, as last drawn.
+    fn drawn_in(ring: &Ring) -> Bounds<Pixels> {
+        ring.0.borrow().glide.as_ref().expect("a ring").to.clip
+    }
+
+    #[test]
+    fn there_is_room_for_it() {
+        assert!(REACH + 1. <= skaera::RING_ROOM);
     }
 
     /// Down to a row that has the page scroll: the ring on the one before goes
