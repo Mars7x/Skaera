@@ -826,6 +826,150 @@ fn the_scrollbar_shows_while_scrolling_and_its_track_takes_the_area_there(cx: &m
     assert!(offset < px(-15_000.), "{offset:?}");
 }
 
+/// A finger held on the thumb drags it, and beneath it nothing's touched. One
+/// that taps or scrolls there is the list's.
+#[skaera::test]
+fn a_finger_held_on_the_scrollbar_drags_it(cx: &mut TestAppContext) {
+    use skaera::{MouseExitEvent, ScrollDelta, ScrollWheelEvent};
+    use skaera::{TouchHold, TouchHoldEvent, TouchPhase};
+    let (files, window) = open(cx, Shown::List, 500, false);
+    let bar = files.read_with(window, |files, _| files.bar.clone());
+    let strip = window.debug_bounds("area-scrollbar").expect("a scrollbar");
+    // Beside the thumb, over the rows: a finger isn't exact.
+    let at = point(strip.right() - px(24.), strip.top() + px(20.));
+    let none = Modifiers::default();
+    let scroll = |window: &mut VisualTestContext, touch_phase, dy: f32| {
+        window.simulate_event(ScrollWheelEvent {
+            position: at,
+            delta: ScrollDelta::Pixels(point(px(0.), px(dy))),
+            modifiers: none,
+            touch_phase,
+        });
+        redraw(window);
+    };
+    let hold = |window: &mut VisualTestContext, phase| {
+        window.simulate_event(TouchHoldEvent { position: at, phase });
+        let taken = window.update(|window, _| window.default_prevented());
+        redraw(window);
+        taken
+    };
+    let offset = |window: &mut VisualTestContext| {
+        files.read_with(window, |files, _| {
+            files.scroll.0.borrow().base_handle.offset().y
+        })
+    };
+    // Hidden, there's nothing to take hold of.
+    scroll(window, TouchPhase::Started, 0.);
+    assert!(!hold(window, TouchHold::Held));
+    window.simulate_event(MouseExitEvent::default());
+    scroll(window, TouchPhase::Moved, -40.);
+    assert!(bar.opacity() > 0., "scrolling shows it");
+
+    // A tap is the row's.
+    std::thread::sleep(std::time::Duration::from_millis(80));
+    scroll(window, TouchPhase::Started, 0.);
+    window.simulate_click(at, none);
+    window.simulate_event(MouseExitEvent::default());
+    let tapped = chosen(window, &files);
+    assert_eq!(tapped.len(), 1, "the row beneath took it");
+    // So is a finger that scrolls before it has hold.
+    scroll(window, TouchPhase::Started, 0.);
+    scroll(window, TouchPhase::Moved, -10.);
+    assert!(!hold(window, TouchHold::Held));
+    window.simulate_event(MouseExitEvent::default());
+
+    // Held, it widens. Held on, no menu opens, and it can still be dragged.
+    let before = offset(window);
+    scroll(window, TouchPhase::Started, 0.);
+    assert!(hold(window, TouchHold::Held));
+    assert!(bar.is_wide());
+    window.simulate_mouse_down(at, MouseButton::Right, none);
+    window.simulate_mouse_up(at, MouseButton::Right, none);
+    assert!(hold(window, TouchHold::Pulled));
+    window.simulate_mouse_down(at, MouseButton::Left, none);
+    let drag = |window: &mut VisualTestContext, dy: f32| {
+        let to = at + point(px(-60.), px(dy));
+        window.simulate_mouse_move(to, MouseButton::Left, none);
+        assert!(window.update(|window, _| window.default_prevented()));
+        redraw(window);
+    };
+    drag(window, 10.);
+    assert_eq!(offset(window), before, "it sets off without a jump");
+    drag(window, 60.);
+    let far = offset(window);
+    assert!(far < before - px(1000.), "{far:?}");
+    drag(window, 10.);
+    assert_eq!(offset(window), before);
+    drag(window, 5000.);
+    window.simulate_mouse_up(at, MouseButton::Left, none);
+    window.simulate_event(MouseExitEvent::default());
+    redraw(window);
+    assert!(!bar.is_wide() && !bar.is_dragging());
+    assert_eq!(chosen(window, &files), tapped, "nothing beneath was touched");
+    files.read_with(window, |files, _| assert!(files.activated.is_empty()));
+}
+
+/// Put down on the thumb of a list that's flinging, a finger stops it, and can
+/// still take hold.
+#[skaera::test]
+fn a_finger_takes_hold_of_a_moving_scrollbar(cx: &mut TestAppContext) {
+    use skaera::{MouseExitEvent, ScrollDelta, ScrollWheelEvent};
+    use skaera::{TouchHold, TouchHoldEvent, TouchPhase};
+    let (files, window) = open(cx, Shown::List, 500, true);
+    let strip = window.debug_bounds("area-scrollbar").expect("a scrollbar");
+    let at = point(strip.right() - px(24.), strip.top() + px(20.));
+    let touch = |window: &mut VisualTestContext, touch_phase, dy: f32| {
+        window.simulate_event(ScrollWheelEvent {
+            position: at,
+            delta: ScrollDelta::Pixels(point(px(0.), px(dy))),
+            modifiers: Modifiers::default(),
+            touch_phase,
+        });
+    };
+    let offset = |window: &mut VisualTestContext| {
+        files.read_with(window, |files, _| {
+            files.scroll.0.borrow().base_handle.offset().y
+        })
+    };
+    let wait = |window: &mut VisualTestContext| {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        redraw(window);
+    };
+    let fling = |window: &mut VisualTestContext| {
+        for _ in 0..5 {
+            touch(window, TouchPhase::Moved, -20.);
+        }
+        touch(window, TouchPhase::Ended, 0.);
+        let lifted = offset(window);
+        wait(window);
+        wait(window);
+        assert!(offset(window) < lifted, "it flings");
+    };
+    fling(window);
+    touch(window, TouchPhase::Started, 0.);
+    assert!(
+        !window.update(|window, _| window.default_prevented()),
+        "the finger isn't spent on stopping it"
+    );
+    redraw(window);
+    let stopped = offset(window);
+    wait(window);
+    assert_eq!(offset(window), stopped);
+    window.simulate_event(TouchHoldEvent {
+        position: at,
+        phase: TouchHold::Held,
+    });
+    assert!(window.update(|window, _| window.default_prevented()));
+    window.simulate_event(MouseExitEvent::default());
+
+    // Lifted at once, it only stopped it: no row takes a tap.
+    fling(window);
+    touch(window, TouchPhase::Started, 0.);
+    window.simulate_click(at, Modifiers::default());
+    window.simulate_event(MouseExitEvent::default());
+    assert!(chosen(window, &files).is_empty());
+}
+
 /// A bar shown by scrolling waits to fade without drawing: no frames while
 /// it waits, one wake when the wait is over.
 #[skaera::test]

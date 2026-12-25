@@ -995,6 +995,9 @@ ScrolledWindow::new("area", &self.scroll, &self.bar)
 - `ScrollHandle::glide_by` and `glide_to` scroll smoothly from code.
   `collections::reveal` brings something into view.
 - `ScrollHandle::stretch` is how far past its end the content is bouncing.
+- On a touchscreen, a finger held on the bar while it shows drags it, wherever the
+  finger goes. A tap or a swipe there is still the content's.
+- What scrolls elsewhere (`Scrolled`) can give `halt`, so a finger on its bar stops it.
 
 Keys: with `keyboard`, the arrows, Page Up, Page Down, Space, Home and End
 scroll.

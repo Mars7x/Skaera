@@ -11,6 +11,10 @@
 //! shows when everything fits. With animations off, it comes, widens and goes
 //! at once.
 //!
+//! A finger held on the thumb while it shows takes hold of it, and drags it
+//! from there. It needn't hit it exactly. Until it has hold, the finger is
+//! what's beneath's: it taps that, or scrolls the area.
+//!
 //! Merged from Cubby's `scrollbar.rs` and Jellyfiche's `scrollbar.rs` and
 //! `SmoothScroll::scrollbar`. What it scrolls is anything [`Scrolled`]:
 //! a Skaera scroll area (a [`ScrollHandle`]), or something scrolled
@@ -24,8 +28,10 @@ use crate::motion::{self, Fade, SwitchSpring};
 use crate::style::{Style, radius};
 use skaera::prelude::*;
 use skaera::{
-    BorderStyle, Bounds, Div, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ScrollHandle, SharedString, Stateful, canvas, div, point, px, quad, size, transparent_black,
+    BorderStyle, Bounds, DispatchPhase, Div, Hitbox, HitboxBehavior, Hsla, MouseButton,
+    MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, ScrollHandle, ScrollWheelEvent,
+    SharedString, Stateful, TouchHold, TouchHoldEvent, TouchPhase, canvas, div, point, px, quad,
+    size, transparent_black,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -51,6 +57,12 @@ const SLIDE: f32 = THIN + THIN_INSET;
 /// The strip along the edge that takes the pointer: easy to catch, however
 /// thin the thumb (wider, it covered the edge of Jellyfiche's tiles).
 pub const HIT_WIDTH: f32 = 12.;
+/// How far in from the edge a finger can take hold of the thumb, and the
+/// least it can be along it.
+pub const TOUCH_WIDTH: f32 = 32.;
+const TOUCH_LENGTH: f32 = 56.;
+/// Content that moved this lately is still moving, to a finger put down.
+const MOVING: Duration = Duration::from_millis(60);
 /// The track stops this far short of the area's top and bottom: where a
 /// window's corner starts to curve, so scrolled to the end, the thumb's round
 /// foot sits the same distance in from the corner as from the edge.
@@ -122,6 +134,12 @@ impl Geometry {
         let top = (y - self.thumb / 2.).clamp(0., self.travel);
         -(top / self.travel) * self.range
     }
+
+    /// Whether a finger `y` down the track is on the thumb, or near enough.
+    fn in_reach(self, y: f32) -> bool {
+        let spare = (TOUCH_LENGTH - self.thumb).max(16.) / 2.;
+        (self.top - spare..=self.top + self.thumb + spare).contains(&y)
+    }
 }
 
 /// How fast to scroll, in points a second, while the pointer is at `y`
@@ -164,6 +182,8 @@ pub trait Scrolled: Clone + 'static {
     fn offset(&self) -> f32;
     /// Scrolls it there at once.
     fn set_offset(&self, offset: f32);
+    /// Stops it where it is, if it's scrolling on by itself.
+    fn halt(&self) {}
     /// How far past its end it's drawn, bouncing there: positive past the
     /// top.
     fn stretch(&self) -> f32 {
@@ -199,6 +219,9 @@ impl Scrolled for ScrollHandle {
         let at = self.offset_now();
         ScrollHandle::set_offset(self, point(at.x, px(offset)));
     }
+    fn halt(&self) {
+        self.glide_to(self.offset_now());
+    }
     fn stretch(&self) -> f32 {
         f32::from(ScrollHandle::stretch(self).y)
     }
@@ -223,9 +246,23 @@ impl Scrolled for skaera::UniformListScrollHandle {
     fn set_offset(&self, offset: f32) {
         Scrolled::set_offset(&self.0.borrow().base_handle, offset)
     }
+    fn halt(&self) {
+        self.0.borrow().base_handle.halt()
+    }
     fn stretch(&self) -> f32 {
         Scrolled::stretch(&self.0.borrow().base_handle)
     }
+}
+
+/// A finger that went down on the thumb.
+#[derive(Clone, Copy, Debug)]
+struct Finger {
+    /// It stopped what was still moving, so it isn't a tap.
+    stopped: bool,
+    /// It has stayed long enough to have hold of the thumb.
+    holds: bool,
+    /// It has set off with it, but not yet moved it.
+    sets_off: bool,
 }
 
 /// A bar's state between frames.
@@ -242,6 +279,9 @@ struct Bar {
     hovered: bool,
     /// A thumb drag: where the pointer and the offset started.
     drag: Option<(f32, f32)>,
+    finger: Option<Finger>,
+    /// When the area was last seen to scroll.
+    moved: Option<Instant>,
     /// While dragged, Escape lets go of the thumb, where it is: the
     /// keystroke's taken before the focused element's keys (the bar isn't
     /// on the focus's way), and given up once the drag ends.
@@ -270,6 +310,8 @@ impl Default for Bar {
             active_until: None,
             hovered: false,
             drag: None,
+            finger: None,
+            moved: None,
             escape: None,
             glide: None,
             range: None,
@@ -288,12 +330,31 @@ impl Bar {
         if (last - reported).abs() > 0.01 || scrolled.stretch() != 0. {
             self.offset = Some(reported);
             self.active_until = Some(now + ACTIVE);
+            self.moved = Some(now);
+        }
+    }
+
+    /// Whether a finger has hold of the thumb.
+    fn is_held(&self) -> bool {
+        self.finger.is_some_and(|finger| finger.holds)
+    }
+
+    /// Whether it's wide: under the pointer, dragged, or held by a finger.
+    fn is_wide(&self) -> bool {
+        self.hovered || self.drag.is_some() || self.is_held()
+    }
+
+    /// The finger went. What it had hold of lingers before it fades.
+    fn let_go(&mut self) {
+        if self.finger.take().is_some_and(|finger| finger.holds) {
+            self.drag = None;
+            self.active_until = Some(motion::now() + LINGER);
         }
     }
 
     /// Heads for how it should show now.
     fn show(&mut self, now: Instant, animate: bool) {
-        let wide = self.hovered || self.drag.is_some();
+        let wide = self.is_wide();
         let active = self.active_until.is_some_and(|until| until > now);
         let target = match (wide, active) {
             (true, _) => HOVER_OPACITY,
@@ -371,10 +432,10 @@ impl ScrollBar {
         self.0.borrow().fade.sample().0
     }
 
-    /// Whether the thumb is wide (under the pointer or dragged), for tests.
+    /// Whether the thumb is wide (under the pointer, dragged or held by a
+    /// finger), for tests.
     pub fn is_wide(&self) -> bool {
-        let bar = self.0.borrow();
-        bar.hovered || bar.drag.is_some()
+        self.0.borrow().is_wide()
     }
 
     /// Whether the thumb is being dragged.
@@ -411,6 +472,7 @@ impl ScrollBar {
             )));
         };
         let (hover, press, paint) = (self.0.clone(), self.0.clone(), self.0.clone());
+        let reach = self.0.clone();
         let (pager, painted) = (scrolled.clone(), scrolled);
         let ink = style.text;
         let debug = selector.clone();
@@ -471,8 +533,20 @@ impl ScrollBar {
                 )
                 .child(
                     canvas(
-                        |_, _, _| {},
-                        move |bounds, _, window, cx| {
+                        move |bounds, window, _| {
+                            // Held, it has the finger wherever that goes: nothing
+                            // lights, opens or is picked up beneath it.
+                            if reach.borrow().is_held() {
+                                let whole = Bounds::new(Default::default(), window.viewport_size());
+                                return window.insert_hitbox(whole, HitboxBehavior::BlockMouse);
+                            }
+                            let mut area = bounds;
+                            area.origin.x = bounds.right() - px(TOUCH_WIDTH);
+                            area.size.width = px(TOUCH_WIDTH);
+                            window.insert_hitbox(area, HitboxBehavior::Normal)
+                        },
+                        move |bounds, reach, window, cx| {
+                            follow_finger(&paint, &painted, reach, window);
                             paint_bar(&paint, &painted, geometry, bounds, ink, window, cx)
                         },
                     )
@@ -480,6 +554,85 @@ impl ScrollBar {
                 ),
         )
     }
+}
+
+/// Follows a finger put down within `reach` of the thumb: held there, it takes
+/// hold of it.
+fn follow_finger<S: Scrolled>(
+    state: &Rc<RefCell<Bar>>,
+    scrolled: &S,
+    reach: Hitbox,
+    window: &mut skaera::Window,
+) {
+    // Only a touchscreen says a scroll has started: a finger went down.
+    let (bar, area) = (state.clone(), scrolled.clone());
+    window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
+        let mut bar = bar.borrow_mut();
+        if event.touch_phase != TouchPhase::Started {
+            // It scrolls what's beneath.
+            if !bar.is_held() {
+                bar.finger = None;
+            }
+            return;
+        }
+        if phase == DispatchPhase::Capture {
+            let y = f32::from(event.position.y) - area.top() - TRACK_INSET;
+            let on_it = bar.fade.sample().0 > 0.
+                && reach.is_hovered(window)
+                && Geometry::new(area.viewport(), area.range(), area.offset())
+                    .is_some_and(|geometry| geometry.in_reach(y));
+            let now = motion::now();
+            let moving = |at: Instant| now.saturating_duration_since(at) < MOVING;
+            bar.finger = on_it.then(|| Finger {
+                stopped: bar.moved.is_some_and(moving),
+                holds: false,
+                sets_off: false,
+            });
+        } else if bar.finger.is_some_and(|finger| finger.stopped) {
+            // Stopped here, and not by the area, whose finger could do no more.
+            cx.stop_propagation();
+            bar.glide = None;
+            area.halt();
+            window.refresh();
+        }
+    });
+    let bar = state.clone();
+    window.on_mouse_event(move |event: &TouchHoldEvent, phase, window, cx| {
+        let mut bar = bar.borrow_mut();
+        let Some(finger) = bar.finger.as_mut().filter(|_| phase == DispatchPhase::Capture) else {
+            return;
+        };
+        match event.phase {
+            TouchHold::Held => finger.holds = true,
+            TouchHold::Pulled => finger.sets_off = true,
+        }
+        window.prevent_default();
+        cx.stop_propagation();
+        window.refresh();
+    });
+    let (bar, area) = (state.clone(), scrolled.clone());
+    window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+        let mut bar = bar.borrow_mut();
+        let Some(finger) = bar.finger.filter(|_| phase == DispatchPhase::Capture) else {
+            return;
+        };
+        if finger.sets_off && event.button == MouseButton::Left {
+            bar.drag = Some((f32::from(event.position.y), area.offset()));
+        }
+        // Neither a tap nor a menu for what's beneath.
+        if finger.holds || finger.stopped {
+            cx.stop_propagation();
+            window.refresh();
+        }
+    });
+    let bar = state.clone();
+    window.on_mouse_event(move |_: &MouseExitEvent, _, window, _| {
+        let mut bar = bar.borrow_mut();
+        if bar.finger.is_some() {
+            bar.let_go();
+            window.refresh();
+        }
+    });
 }
 
 /// Paints the thumb (and the track behind a wide one), moving any glide on
@@ -578,8 +731,18 @@ fn paint_bar<S: Scrolled>(
     window.on_mouse_event(move |event: &MouseMoveEvent, _, window, _| {
         let mut bar = moved.borrow_mut();
         if let Some((pointer, start)) = bar.drag {
+            if let Some(finger) = bar.finger.as_mut() {
+                // Said to have come, or the finger would let go of it.
+                window.prevent_default();
+                // Off from where it is by now, so the thumb doesn't jump.
+                if std::mem::take(&mut finger.sets_off) {
+                    bar.drag = Some((f32::from(event.position.y), start));
+                    return;
+                }
+            }
             let delta = f32::from(event.position.y) - pointer;
-            if delta == 0. {
+            // Not moved yet, a press on the track glides on.
+            if delta == 0. && bar.glide.is_some() {
                 return;
             }
             bar.glide = None;
@@ -587,9 +750,13 @@ fn paint_bar<S: Scrolled>(
             window.refresh();
         }
     });
-    window.on_mouse_event(move |_: &MouseUpEvent, _, window, _| {
+    window.on_mouse_event(move |event: &MouseUpEvent, _, window, _| {
         let mut bar = released.borrow_mut();
         if bar.drag.take().is_some() {
+            window.refresh();
+        }
+        if event.button == MouseButton::Left && bar.finger.is_some() {
+            bar.let_go();
             window.refresh();
         }
         let escape = bar.escape.take();

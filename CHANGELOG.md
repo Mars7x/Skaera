@@ -11,6 +11,16 @@ was made: year, month, day.
   picture takes the GPU about 8 ms a frame, where it took 13 and missed frames on a
   90 Hz display.
 
+### Scrolling
+
+- A finger held on the scrollbar while it shows drags it, to go through a long page
+  quickly.
+
+### Fixed
+
+- A scrollbar's thumb dragged back to just where it was picked up brings the page back
+  with it.
+
 ## 2026.12.25
 
 ### Navigation
