@@ -12,10 +12,13 @@ pub struct LineWrapper {
     pub(crate) scale_factor: f32,
     cached_ascii_char_widths: [Option<Pixels>; 128],
     cached_other_char_widths: HashMap<char, Pixels>,
-    /// Where each line was cut, by its text, width and suffix. A
-    /// label is truncated again every frame it's drawn, and shaping it each
-    /// time made pages of long names (Recent's) slow on every frame.
-    truncations: HashMap<(SharedString, u32, String), Option<usize>>,
+    /// Where each line was cut, by its text, width and suffix, and how
+    /// wide it is laid out in its own fonts, if it was. A label is truncated
+    /// again every frame it's drawn, and shaping it each time made pages of
+    /// long names (Recent's) slow on every frame.
+    truncations: HashMap<(SharedString, u32, String, Option<u32>), Option<usize>>,
+    /// How wide the suffix last measured is, as every label has the same.
+    suffix_width: Option<(String, Pixels)>,
     /// Lines shaped to truncate them, for tests.
     #[cfg(test)]
     shaped: usize,
@@ -42,6 +45,7 @@ impl LineWrapper {
             cached_ascii_char_widths: [None; 128],
             cached_other_char_widths: HashMap::default(),
             truncations: HashMap::default(),
+            suffix_width: None,
             #[cfg(test)]
             shaped: 0,
         }
@@ -177,16 +181,18 @@ impl LineWrapper {
         truncation_suffix: &str,
         runs: &mut Vec<TextRun>,
     ) -> SharedString {
-        self.truncate_from(line, 0, truncate_width, truncation_suffix, runs)
+        self.truncate_from(line, 0, None, truncate_width, truncation_suffix, runs)
     }
 
     /// Truncate wrapped `text` after the line that starts at byte `start`,
     /// cutting that line to the given width. The lines before it stay whole.
     /// Text goes on past it if it's too wide, or if a newline ends it.
+    /// `laid_out` is all of `text` on one line, if that's known already.
     pub(crate) fn truncate_from(
         &mut self,
         text: SharedString,
         start: usize,
+        laid_out: Option<&LineLayout>,
         truncate_width: Pixels,
         truncation_suffix: &str,
         runs: &mut Vec<TextRun>,
@@ -202,11 +208,12 @@ impl LineWrapper {
             line.clone(),
             f32::from(truncate_width).to_bits(),
             truncation_suffix.to_owned(),
+            laid_out.map(|layout| f32::from(layout.width).to_bits()),
         );
         let truncate_ix = match self.truncations.get(&key) {
             Some(ix) => *ix,
             None => {
-                let ix = self.truncation_index(&line, truncate_width, truncation_suffix);
+                let ix = self.truncation_index(&line, laid_out, truncate_width, truncation_suffix);
                 if self.truncations.len() >= TRUNCATIONS_KEPT {
                     self.truncations.clear();
                 }
@@ -230,29 +237,48 @@ impl LineWrapper {
     fn truncation_index(
         &mut self,
         line: &str,
+        laid_out: Option<&LineLayout>,
         truncate_width: Pixels,
         truncation_suffix: &str,
     ) -> Option<usize> {
-        #[cfg(test)]
-        {
-            self.shaped += 1;
-        }
         // Measured as one laid-out line, where letters sit at their
         // positions on the line. Summing each letter laid out alone added
         // the whole-pixel rounding of a line's end once per letter, a pixel
         // each, and cut labels that fit.
-        let layout = self.layout(&line);
-        let suffix_width = if truncation_suffix.is_empty() {
-            px(0.)
-        } else {
-            self.layout(truncation_suffix).width
+        let shaped;
+        let layout = match laid_out {
+            Some(layout) => layout,
+            None => {
+                #[cfg(test)]
+                {
+                    self.shaped += 1;
+                }
+                shaped = self.layout(line);
+                &shaped
+            }
         };
+        let suffix_width = self.width_of_suffix(truncation_suffix);
         truncation_point(
             layout.width,
-            line.char_indices().map(|(ix, _)| (ix, layout.x_for_index(ix))),
+            line.char_indices()
+                .map(|(ix, _)| (ix, layout.x_for_index(ix))),
             truncate_width,
             suffix_width,
         )
+    }
+
+    fn width_of_suffix(&mut self, suffix: &str) -> Pixels {
+        if suffix.is_empty() {
+            return px(0.);
+        }
+        if let Some((last, width)) = &self.suffix_width
+            && last == suffix
+        {
+            return *width;
+        }
+        let width = self.layout(suffix).width;
+        self.suffix_width = Some((suffix.to_owned(), width));
+        width
     }
 
     #[inline(always)]
@@ -728,6 +754,22 @@ mod tests {
         cut(&mut wrapper, 2000., "…");
         assert_eq!(cut(&mut wrapper, 2000., "…"), text);
         assert_eq!(wrapper.shaped, 4);
+    }
+
+    /// A label laid out already is cut by that, not laid out again.
+    #[test]
+    fn a_label_already_laid_out_is_cut_without_another() {
+        let mut wrapper = build_wrapper();
+        let text = SharedString::from("aa bbb cccc ddddd eeee ffff gggg");
+        let laid_out = wrapper.layout(&text);
+        let mut cut = |laid_out: Option<&LineLayout>| {
+            let mut runs = generate_test_runs(&[text.len()]);
+            let cut = wrapper.truncate_from(text.clone(), 0, laid_out, px(220.), "…", &mut runs);
+            (cut, runs[0].len, wrapper.shaped)
+        };
+        let (first, len, shaped) = cut(Some(&laid_out));
+        assert_eq!((first.as_ref(), shaped), ("aa bbb cccc ddddd eee…", 0));
+        assert_eq!(cut(None), (first, len, 1));
     }
 
     #[test]

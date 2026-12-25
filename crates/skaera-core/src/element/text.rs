@@ -743,7 +743,26 @@ impl TextLayout {
         // rest of the text drawn in the default weight.
         let shaped_from = runs.clone();
         let mut runs = runs.clone();
-        let text = if let Some(truncate_width) = truncate_width.filter(|_| !fades) {
+        // Laid out whole first, on its one line: a label that fits is drawn so,
+        // and one that doesn't is cut by where its letters are. It was laid
+        // out only to be measured, and again to be drawn.
+        let whole = truncate_width
+            .filter(|_| !fades && wrap_width.is_none() && !text.contains('\n'))
+            .and_then(|_| {
+                let lines = window
+                    .text_system()
+                    .shape_text(text.clone(), font_size, &runs, None, None)
+                    .log_err()?;
+                Some(lines.into_iter().next()?.layout.unwrapped_layout.clone())
+            });
+        let fits = |width: &Pixels| {
+            whole
+                .as_ref()
+                .is_some_and(|layout| layout.width.floor() <= *width)
+        };
+        let text = if let Some(truncate_width) =
+            truncate_width.filter(|width| !fades && !fits(width))
+        {
             // Text that wraps is cut on the last line it may have, once it's
             // known where that starts: a line wrapped at a word leaves room at
             // its end that the next can't use.
@@ -761,6 +780,7 @@ impl TextLayout {
                     let text = line_wrapper(window).truncate_from(
                         text.clone(),
                         start,
+                        whole.as_deref(),
                         truncate_width,
                         &truncation_suffix,
                         &mut cut,

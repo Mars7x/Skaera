@@ -3,6 +3,19 @@
 What changed in each release, newest first. A release's number is the day it
 was made: year, month, day.
 
+## Unreleased
+
+### Speed
+
+- A page's first frame takes about a fifth less time. A label that may be cut short
+  (`truncate`) is laid out once, where it was laid out to be measured and again to be
+  drawn.
+
+### Fixed
+
+- A label in several fonts or weights is cut where its own letters end, where it was
+  measured in the first font alone.
+
 ## 2026.12.24
 
 The first release. With 0.1.0 below, this is everything changed since GPUI 0.2.2, the
