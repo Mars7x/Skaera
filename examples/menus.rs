@@ -355,7 +355,6 @@ impl Render for Gallery {
             .child(header)
             .child(
                 ContextMenuArea::new("files")
-                    .long_press(true)
                     .on_request(request)
                     .flex_1()
                     .p(px(20.))
