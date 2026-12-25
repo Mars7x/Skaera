@@ -9,13 +9,13 @@
 //! pictures arrive.
 
 use super::{
-    DecodeTarget, ImageInfo, decode_image_from, decode_trusted_image, probe_image_from,
-    probe_trusted_image, sandbox,
+    DecodeTarget, ImageInfo, decode_image_from, decode_trusted_image, prepare::only_tile,
+    probe_image_from, probe_trusted_image, sandbox,
 };
 use crate::collections::{HashMap, HashSet};
 use crate::{
     App, AssetSource, AtlasKey, BackgroundExecutor, EntityId, Global, Image, ImageCacheError,
-    PlatformAtlas, RenderImage, RenderImageParams, Resource, Task, Window, WindowId, hash,
+    PlatformAtlas, RenderImage, Resource, Task, Window, WindowId, hash,
 };
 use parking_lot::Mutex;
 use smallvec::SmallVec;
@@ -869,26 +869,16 @@ struct Prepared {
 }
 
 impl Prepared {
-    /// An animation's frames go in as each is shown, and which of an HDR
-    /// picture's two is wanted is for the window to say.
     fn new(outcome: &Outcome, windows: &[WindowId], atlases: &Atlases) -> Option<Self> {
         let Outcome::Image(Ok((image, _))) = outcome else {
             return None;
         };
-        if image.frame_count() != 1 || image.hdr_peak().is_some() || image.surface.is_some() {
-            return None;
-        }
-        let bytes = image.as_bytes(0)?;
+        let (key, bytes) = only_tile(image)?;
         let atlases: SmallVec<[Arc<dyn PlatformAtlas>; 1]> = {
             let atlases = atlases.lock();
             let each = windows.iter().filter_map(|window| atlases.get(window));
             each.filter_map(Weak::upgrade).collect()
         };
-        let key = AtlasKey::from(RenderImageParams {
-            image_id: image.id,
-            frame_index: 0,
-            hdr: false,
-        });
         for atlas in &atlases {
             atlas.prepare(&key, image.size(0), bytes);
         }

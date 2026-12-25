@@ -28,6 +28,8 @@ was made: year, month, day.
 - `GrowEnd::shared` is what both pictures have in the middle, drawn once over them.
 - `GrowEnd::shade` is the shade over a picture, which fades all the way as a page grows
   out of it.
+- `Window::image_preparer` puts large pictures an app makes on the GPU from a background
+  thread, so the first frame with one isn't held up.
 - `Window::take_from_scrolling` has what fingers pulled past its end spring back, for
   what takes a swipe from it.
 
