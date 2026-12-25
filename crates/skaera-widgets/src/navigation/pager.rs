@@ -1,5 +1,5 @@
-//! Pages one after another with no first or last, turned by a swipe: weeks,
-//! months, pictures. [`Pager`] shows one page at a time; a view that draws
+//! Pages one after another, turned by a swipe: weeks, months, pictures. They
+//! have no first or last, unless the app says so ([`PagerState::ends`]). [`Pager`] shows one page at a time; a view that draws
 //! its own rows endlessly takes the same swipes from [`PagerState::listen`].
 //!
 //! The app keeps what's current and is told to go on or back
@@ -26,6 +26,8 @@
 //! - A finger on a touchscreen does the same, and one put down on pages still
 //!   moving holds them.
 //! - A mouse wheel's notch along the pager's way is one page, or row.
+//! - At the first or the last, the pages give a little under the fingers and
+//!   spring back, and nothing sends them further, however hard.
 //! - With animations off everything arrives at once.
 
 use crate::motion;
@@ -61,6 +63,10 @@ const HARDER: f32 = 2000.;
 /// by several times that: what the first's speed counts for beside the other's.
 const ON_SCREEN: f32 = 2.;
 const MOST: f32 = 5.;
+/// The most the first or last page is pulled off its place, in pages: short of
+/// the half that would turn it. And how much of the fingers' way it goes.
+const GIVES: f32 = 0.25;
+const GIVES_BY: f32 = 0.5;
 /// The spring a page comes to rest on: how fast it would swing, in radians a
 /// second (a stiffness of 260), and how much of that is damped. It gathers
 /// speed from rest, and goes on at the speed a page already has.
@@ -165,6 +171,9 @@ struct Motion {
     /// A page's length, as last drawn.
     extent: f32,
     rows: bool,
+    /// How many pages there are back from the current one, and on from it,
+    /// where there's an end ([`PagerState::ends`]).
+    ends: [Option<i32>; 2],
     /// Where flung rows stop, given where they would ([`PagerState::land`]).
     land: Option<Rc<dyn Fn(i32) -> i32>>,
     animate: bool,
@@ -178,13 +187,44 @@ impl Motion {
         if !self.turning {
             return 0;
         }
-        let by = self.offset.round();
+        let by = self.within(self.offset.round());
         self.offset -= by;
         self.home -= by;
         self.began -= by;
         self.page += by as i32;
         self.goal = self.goal.map(|goal| goal - by);
+        let [back, on] = &mut self.ends;
+        *back = back.map(|back| back + by as i32);
+        *on = on.map(|on| on - by as i32);
         by as i32
+    }
+
+    /// `at`, or the first or last page if that's nearer than it.
+    fn within(&self, at: f32) -> f32 {
+        let [back, on] = self.ends;
+        let at = on.map_or(at, |on| at.min(on as f32));
+        back.map_or(at, |back| at.max(-back as f32))
+    }
+
+    /// How a page comes to rest at `goal`, on a spring no slower than `swings`:
+    /// firm enough that one that's fast and nearly there doesn't go well past.
+    fn spring(&self, goal: f32, swings: f32) -> Pull {
+        let left = goal - self.offset;
+        if left * self.velocity <= 0. {
+            return Pull::Spring(swings);
+        }
+        Pull::Spring((self.velocity / left).min(SETTLE * FIRMER).max(swings))
+    }
+
+    /// Heads for the first or last page if it was going past that.
+    fn stop_at_ends(&mut self) {
+        let Some(goal) = self.goal else {
+            return;
+        };
+        let end = self.within(goal);
+        if end != goal {
+            (self.goal, self.pull) = (Some(end), self.spring(end, SETTLE));
+        }
     }
 
     /// Sets off for `goal`, at the speed it has.
@@ -210,11 +250,22 @@ impl Motion {
     /// `loose`. Back from there they keep to the fingers.
     fn followed(&self, pages: f32, loose: f32) -> f32 {
         let gone = self.offset - self.home;
-        if self.rows || gone * pages < 0. {
-            return self.offset + pages;
+        let to = if self.rows || gone * pages < 0. {
+            self.offset + pages
+        } else {
+            let resisted = self.home + (gone.clamp(-0.999, 0.999).atanh() + pages).tanh();
+            resisted + (self.offset + pages - resisted) * loose
+        };
+        // Past the first or last, and going further.
+        let end = self.within(to);
+        if (to - end) * pages <= 0. {
+            return to;
         }
-        let resisted = self.home + (gone.clamp(-0.999, 0.999).atanh() + pages).tanh();
-        resisted + (self.offset + pages - resisted) * loose
+        let way = pages.signum();
+        let past = ((self.offset - end) * way).max(0.);
+        let further = (to - end) * way - past;
+        let pulled = (past / GIVES).min(0.999).atanh() + further * GIVES_BY / GIVES;
+        end + way * (GIVES * pulled.tanh()).max(past)
     }
 
     /// How little the pages resist by now, from 0 to 1.
@@ -332,18 +383,24 @@ impl Motion {
                 let counts = if on_screen { ON_SCREEN } else { 1. };
                 let harder = (speed.abs() * self.extent * counts - HARD) / HARDER;
                 let by = if on { (harder.floor() + 2.).clamp(1., MOST) } else { 0. };
+                let goal = self.within(self.home + by * speed.signum());
+                let by = (goal - self.home).abs();
                 // Longer on the way to one further off, to be followed by eye.
-                (self.home + by * speed.signum(), Pull::Spring(SETTLE / by.max(1.).sqrt()))
+                (goal, Pull::Spring(SETTLE / by.max(1.).sqrt()))
             }
             _ => (self.offset.round(), Pull::Spring(SETTLE)),
         };
+        // Pulled past the first or last, it goes no further.
+        if self.within(self.offset) != self.offset {
+            self.velocity = 0.;
+        }
+        let end = self.within(goal);
         let pull = match pull {
-            Pull::Spring(swings) if (goal - self.offset) * self.velocity > 0. => {
-                let stops = self.velocity / (goal - self.offset);
-                Pull::Spring(stops.min(SETTLE * FIRMER).max(swings))
-            }
+            Pull::Spring(swings) => self.spring(end, swings),
+            _ if end != goal => self.spring(end, SETTLE),
             pull => pull,
         };
+        let goal = end;
         self.head_for(goal, pull, now);
         (true, self.turn())
     }
@@ -357,7 +414,7 @@ impl Motion {
             return 0;
         }
         self.turning = true;
-        let goal = (self.goal.unwrap_or(self.offset) + whole).round();
+        let goal = self.within((self.goal.unwrap_or(self.offset) + whole).round());
         self.head_for(goal, Pull::Spring(SETTLE), now);
         self.turn()
     }
@@ -410,6 +467,17 @@ impl PagerState {
     /// some that are better to stop on, as a month's first is.
     pub fn land(&self, land: impl Fn(i32) -> i32 + 'static) {
         self.0.borrow_mut().land = Some(Rc::new(land));
+    }
+
+    /// How many pages there are `back` from the current one, and `on` from it:
+    /// `Some(0)` for `on` at the last. A swipe stops at the end, and pulls it only a
+    /// little past. `None` is for no end, or one the app doesn't know of yet.
+    /// Say so each time the pages are drawn.
+    pub fn ends(&self, back: Option<usize>, on: Option<usize>) {
+        let count = |pages: usize| i32::try_from(pages).unwrap_or(i32::MAX / 2);
+        let mut motion = self.0.borrow_mut();
+        motion.ends = [back.map(count), on.map(count)];
+        motion.stop_at_ends();
     }
 
     /// Slides from where things were to a page the app has just gone to, `by`
@@ -578,7 +646,8 @@ impl PagerState {
     }
 }
 
-/// One page at a time of a run with no ends, turned sideways by a swipe.
+/// One page at a time of a run, turned sideways by a swipe. The run has no
+/// ends unless [`PagerState::ends`] says so.
 ///
 /// Make the pages in sight ([`PagerState::in_sight`]) and give each with how
 /// far it is from the current one. The current one is laid out as itself,
@@ -869,6 +938,89 @@ mod tests {
         let (end, turned) = swipe(&mut motion, point(-10., 0.), 8, start);
         let still = end + Duration::from_millis(200);
         assert_eq!(turned + motion.lifted(still).1 + settle(&mut motion, still), 0);
+    }
+
+    /// However hard it's flicked, or however many notches a wheel turns.
+    #[test]
+    fn nothing_goes_past_the_first_or_last() {
+        for (left, each) in [(0, -400.), (0, -8.), (1, -400.), (2, -90.), (3, -400.), (9, -400.)] {
+            for (way, on_screen) in [(1, false), (1, true), (-1, false)] {
+                let (mut motion, start) = motion(false);
+                motion.ends = [Some(left), Some(left)];
+                if on_screen {
+                    motion.touched(start);
+                }
+                let each = point(each * way as f32, 0.);
+                let (end, turned) = swipe(&mut motion, each, 8, start);
+                let mut turned = turned + motion.lifted(end).1;
+                let (mut now, mut furthest) = (end, 0f32);
+                for _ in 0..600 {
+                    now += Duration::from_millis(8);
+                    turned += motion.step(now);
+                    furthest = furthest.max((turned as f32 + motion.offset) * way as f32);
+                }
+                assert_eq!(motion.offset, 0.);
+                let most = left.min(if each.x.abs() < 9. { 1 } else { 5 });
+                assert_eq!(turned * way, most, "{left} left, by {}", each.x);
+                assert!(furthest < left as f32 + 0.3, "{furthest} of {left}");
+                assert_eq!(motion.ends, [Some(left + turned), Some(left - turned)]);
+            }
+        }
+        let (mut motion, now) = motion(false);
+        motion.ends = [None, Some(2)];
+        assert_eq!(motion.wheeled(-NOTCH * 6., now) + settle(&mut motion, now), 2);
+        assert_eq!(motion.wheeled(NOTCH * 6., now) + settle(&mut motion, now), -6);
+        // Rows flung stop there too.
+        let (mut motion, start) = self::motion(true);
+        motion.ends = [None, Some(2)];
+        let (end, turned) = swipe(&mut motion, point(-300., 0.), 4, start);
+        assert_eq!(turned + motion.lifted(end).1 + settle(&mut motion, end), 2);
+    }
+
+    #[test]
+    fn the_last_page_gives_a_little_and_springs_back() {
+        let (mut motion, start) = motion(false);
+        motion.ends = [None, Some(0)];
+        let mut last = 0.;
+        for event in 0..60 {
+            let now = start + Duration::from_millis(8) * event;
+            assert_eq!(motion.swiped(point(-10., 0.), Axis::Horizontal, now), (true, 0));
+            assert!(motion.offset >= last && motion.offset <= GIVES, "{}", motion.offset);
+            last = motion.offset;
+        }
+        assert!(last > GIVES * 0.9, "{last}");
+        let end = start + Duration::from_millis(8) * 60;
+        // Back the other way, it keeps to the fingers.
+        motion.swiped(point(10., 0.), Axis::Horizontal, end);
+        assert!((last - motion.offset - 10. / WIDTH).abs() < 0.001);
+        assert_eq!(motion.lifted(end).1, 0);
+        let steps = steps(&mut motion, end, 60);
+        assert!(steps.iter().all(|step| *step < 0.002), "straight back: {steps:?}");
+    }
+
+    /// An app may know of the end only once it's there.
+    #[test]
+    fn an_end_found_on_the_way_stops_them() {
+        let state = PagerState::default();
+        let (motion, start) = motion(false);
+        *state.0.borrow_mut() = motion;
+        let mut turned = 0;
+        let end = {
+            let mut motion = state.0.borrow_mut();
+            let (end, by) = swipe(&mut motion, point(-400., 0.), 8, start);
+            turned += by + motion.lifted(end).1;
+            end
+        };
+        let mut now = end;
+        let mut furthest = 0f32;
+        for _ in 0..600 {
+            state.ends(None, (turned >= 2).then_some(0));
+            now += Duration::from_millis(8);
+            turned += state.0.borrow_mut().step(now);
+            furthest = furthest.max(turned as f32 + state.offset());
+        }
+        assert_eq!((turned, state.offset()), (2, 0.));
+        assert!(furthest < 2.3, "{furthest}");
     }
 
     #[test]

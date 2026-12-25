@@ -13,6 +13,8 @@ was made: year, month, day.
 - `press::whole_light` lights a whole card or picture, buttons on it included, and
   `Style::picture_light` is the light over a picture.
 - `PictureCard::inside` is the style for the button on a card, which goes lighter with it.
+- `PagerState::ends` says how many pages there are each way. A swipe stops at the first
+  and the last, which give a little and spring back.
 - `Window::take_from_scrolling` has what fingers pulled past its end spring back, for
   what takes a swipe from it.
 
