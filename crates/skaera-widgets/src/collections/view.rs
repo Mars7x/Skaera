@@ -516,8 +516,13 @@ pub(crate) fn build(
         state.fades.retain(|_, fade| fade.frame + 1 >= frame);
         state.animate = motion::animate(cx);
     }
+    let mut config = config;
+    if let Some(to) = arrive(&config, &state, window, cx) {
+        // From this frame on: the app hears of it only after, and the ring
+        // would be seen on the item it had before.
+        config.cursor = Some(to);
+    }
     let config = Rc::new(config);
-    arrive(&config, &state, window, cx);
     let style = style.clone();
     let rows = config.layout.rows(config.count);
     let role = match config.kind {
@@ -690,17 +695,14 @@ fn origin(config: &Config, state: &Shared) -> Point<Pixels> {
 }
 
 /// An arrow has just brought the focus to the view: its cursor goes to the
-/// item in sight nearest where that came from, and nothing selected changes.
-fn arrive(config: &Rc<Config>, state: &Shared, window: &mut Window, cx: &mut App) {
-    let (Some(focus), Some(on_select)) = (config.focus.as_ref(), config.on_select.clone()) else {
-        return;
-    };
+/// item in sight nearest where that came from, which is returned and the app
+/// told of, and nothing selected changes.
+fn arrive(config: &Config, state: &Shared, window: &mut Window, cx: &mut App) -> Option<usize> {
+    let (focus, on_select) = (config.focus.as_ref()?, config.on_select.clone()?);
     if !config.keys {
-        return;
+        return None;
     }
-    let Some(arrival) = window.take_focus_arrival(focus) else {
-        return;
-    };
+    let arrival = window.take_focus_arrival(focus)?;
     let (layout, view) = (config.layout, scroll_of(config).bounds());
     let start = origin(config, state);
     let width = layout.cell_width.unwrap_or(f32::from(view.size.width));
@@ -709,9 +711,7 @@ fn arrive(config: &Rc<Config>, state: &Shared, window: &mut Window, cx: &mut App
         let bounds = Bounds::new(start + at, size(px(width), px(layout.cell_height)));
         (index, bounds)
     });
-    let Some(to) = arrival.nearest(items.filter(|(_, at)| view.contains(&at.center()))) else {
-        return;
-    };
+    let to = arrival.nearest(items.filter(|(_, at)| view.contains(&at.center())))?;
     if config.cursor != Some(to) {
         // Not while the app is drawing.
         window.defer(cx, move |window, cx| {
@@ -719,6 +719,7 @@ fn arrive(config: &Rc<Config>, state: &Shared, window: &mut Window, cx: &mut App
             window.refresh();
         });
     }
+    Some(to)
 }
 
 /// The scroll the view moves through.

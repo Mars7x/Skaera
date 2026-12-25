@@ -20,6 +20,7 @@ was made: year, month, day.
 
 ### Changed
 
+- The focus ring takes 250 ms to fade as it hides, where 70 ms looked like a cut.
 - A `PictureCard` lights under the pointer, its button included. It still doesn't rise.
 
 ### Speed
@@ -37,6 +38,10 @@ was made: year, month, day.
 
 - A page swiped away goes straight across. The start of the swipe pulled what's on it
   down a little, where it stayed until the fingers lifted.
+- An arrow into a list or grid puts the focus ring on its item at once. For a frame it
+  was on the item the keyboard was on there last, and it jumped.
+- The focus ring stays on its item while its page scrolls, and so does the one fading
+  from the item before. They were left behind.
 - A scrollbar's thumb dragged back to just where it was picked up brings the page back
   with it.
 

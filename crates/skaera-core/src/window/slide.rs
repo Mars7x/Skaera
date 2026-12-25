@@ -116,6 +116,9 @@ pub(crate) struct Slide {
     built: Option<(Pixels, Pixels)>,
     /// Whether nothing drawn elsewhere goes by where something in it is.
     ready: bool,
+    /// Whether the focus ring is round something in it, drawn over the window
+    /// ([`Window::ring_here`]).
+    ringed: bool,
     /// Whether it's to go on with the next frame.
     asked: bool,
 }
@@ -138,6 +141,27 @@ impl Window {
     pub(super) fn slides(&self, offset: &Rc<RefCell<Point<Pixels>>>) -> bool {
         let mut slides = self.next_frame.slides.iter();
         slides.any(|slide| slide.ready && Rc::ptr_eq(&slide.scrolling.offset, offset))
+    }
+
+    /// A focus ring drawn over the window goes round what's being laid out or
+    /// painted here: what that's clipped to. A scroll area it's in is drawn
+    /// each frame it's scrolled while the focus shows, as the ring wouldn't
+    /// slide with it.
+    pub fn ring_here(&mut self) -> Bounds<Pixels> {
+        let clip = self.content_mask().bounds;
+        let Some(ix) = self.sliding else {
+            return clip;
+        };
+        let slide = &mut self.next_frame.slides[ix];
+        slide.ringed |= self.focus_visible;
+        // More of it is laid out than can be seen.
+        clip.intersect(&slide.clip.bounds)
+    }
+
+    /// Where the scroll area being painted, the innermost, is scrolled to, now
+    /// and as it goes on: for a focus ring leaving something in it.
+    pub fn scrolled_here(&self) -> Option<Rc<RefCell<Point<Pixels>>>> {
+        Some(self.scroll_areas.last()?.scroll.offset.clone())
     }
 
     /// Something isn't painted, as it can't be seen where it is.
@@ -175,6 +199,7 @@ impl Window {
             whole: false,
             built: None,
             ready: false,
+            ringed: false,
             asked: false,
             scrolling,
         };
@@ -233,19 +258,14 @@ impl Window {
         let Some(ix) = found.filter(|_| !aside) else {
             return f(self);
         };
-        let focused = self.next_frame.focused_tab_stop.take();
         self.content_mask_stack
             .push(self.next_frame.slides[ix].painted());
         self.sliding = Some(ix);
         let picture = self.painted_aside(f);
         self.sliding = None;
         self.content_mask_stack.pop();
-        // The focus ring is put round what has the focus. (An input method's
-        // window goes there too, once it stops.)
-        let within = self.next_frame.focused_tab_stop.is_some() && self.focus_visible;
-        self.next_frame.focused_tab_stop = self.next_frame.focused_tab_stop.take().or(focused);
         let slide = &mut self.next_frame.slides[ix];
-        slide.ready &= !within;
+        slide.ready &= !slide.ringed;
         let unseen = picture.scene.unseen + self.next_frame.scene.unseen;
         // What moves by itself doesn't say what of it was cut off.
         slide.whole = unseen == slide.unseen && picture.moving.is_empty();
