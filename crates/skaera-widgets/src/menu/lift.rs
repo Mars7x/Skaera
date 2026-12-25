@@ -297,7 +297,8 @@ impl Element for Lift {
         window.on_mouse_event({
             let (held, hitbox) = (held.clone(), hitbox.clone());
             move |event: &TouchHoldEvent, phase, window, cx| {
-                if !phase.capture() {
+                // What's over it, such as a scrollbar, may take the hold.
+                if phase.capture() == (event.phase == TouchHold::Held) {
                     return;
                 }
                 match event.phase {

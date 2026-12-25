@@ -1325,6 +1325,51 @@ fn a_held_item_drags_and_its_menu_goes(cx: &mut TestAppContext) {
     assert!(!window.update(|window, _| window.default_prevented()));
 }
 
+/// An item with something over it that may take a finger's hold, as a
+/// scrollbar does.
+struct Covered(bool);
+
+impl Render for Covered {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let takes = self.0;
+        let cover = skaera::canvas(
+            |_, _, _| {},
+            move |_, _, window, _| {
+                window.on_mouse_event(move |_: &skaera::TouchHoldEvent, phase, _, cx| {
+                    if takes && phase.capture() {
+                        cx.stop_propagation();
+                    }
+                });
+            },
+        );
+        div()
+            .size_full()
+            .p(px(50.))
+            .child(Lift::new("lift", div().id("photo").size(px(100.))))
+            .child(cover)
+    }
+}
+
+#[skaera::test]
+fn an_item_does_not_lift_for_a_hold_taken_over_it(cx: &mut TestAppContext) {
+    for takes in [false, true] {
+        let (_, window) = open(cx, 800., 600., |_, _| Covered(takes));
+        window.update(|_, cx| cx.set_animations_enabled(true));
+        let at = point(px(90.), px(90.));
+        finger(window, at, TouchPhase::Started);
+        window.run_until_parked();
+        let before = crate::motion::frames_requested();
+        window.simulate_event(skaera::TouchHoldEvent {
+            position: at,
+            phase: skaera::TouchHold::Held,
+        });
+        window.run_until_parked();
+        let lifts = crate::motion::frames_requested() > before;
+        assert_eq!(lifts, !takes);
+        window.simulate_event(skaera::MouseExitEvent::default());
+    }
+}
+
 #[skaera::test]
 fn a_finger_that_scrolls_lifts_nothing(cx: &mut TestAppContext) {
     let (view, window) = open(cx, 800., 600., |_, _| Held {

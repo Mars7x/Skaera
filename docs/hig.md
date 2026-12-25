@@ -616,6 +616,8 @@ Everything can be reached from the keyboard.
 - A finger that holds an item for 300 ms can drag it. At 500 ms the item's menu
   opens, and moving still drags the item and closes the menu. A finger that moves
   sooner scrolls.
+- A finger that holds the scrollbar for 300 ms while it shows takes hold of it, and
+  drags through the page quickly. This is built in.
 - What zooms does so with a pinch, on a touchpad or a touchscreen, about the point
   between the fingers or under the pointer.
 - A swipe or a pinch is never the only way to do something. Give it a button too.
