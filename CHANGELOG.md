@@ -5,6 +5,21 @@ was made: year, month, day.
 
 ## Unreleased
 
+### Added
+
+- `MenuButton::picture` and `Button::picture` put a small picture before the label, such
+  as an account's face.
+- `motion::crossfade` fades what a tab shows in over what was there.
+- `press::whole_light` lights a whole card or picture, buttons on it included, and
+  `Style::picture_light` is the light over a picture.
+- `PictureCard::inside` is the style for the button on a card, which goes lighter with it.
+- `Window::take_from_scrolling` has what fingers pulled past its end spring back, for
+  what takes a swipe from it.
+
+### Changed
+
+- A `PictureCard` lights under the pointer, its button included. It still doesn't rise.
+
 ### Speed
 
 - What floats isn't drawn while it's faded out whole. A page growing out of a large
@@ -18,6 +33,8 @@ was made: year, month, day.
 
 ### Fixed
 
+- A page swiped away goes straight across. The start of the swipe pulled what's on it
+  down a little, where it stayed until the fingers lifted.
 - A scrollbar's thumb dragged back to just where it was picked up brings the page back
   with it.
 

@@ -241,6 +241,44 @@ pub fn hover_fill(id: impl Into<String>, hover: Hsla, radius: f32) -> impl IntoE
     rimmed_hover_fill(id, hover, radius, None)
 }
 
+/// What lights a whole card or picture under the pointer, and keeps it lit
+/// over a button on it. The first goes under what's on it, and the second
+/// last, over it all: it draws nothing, and takes no presses. What they're in
+/// must be `relative`. `hover` is [`Style::on`] the card's own colour, or
+/// [`Style::picture_light`].
+///
+/// [`Style::on`]: crate::Style::on
+/// [`Style::picture_light`]: crate::Style::picture_light
+pub fn whole_light(
+    id: impl Into<String>,
+    hover: Hsla,
+    radius: f32,
+) -> (impl IntoElement, impl IntoElement) {
+    let whole = Within::default();
+    let lit = drawn_press_fill(
+        id,
+        Fill {
+            rest: hover.opacity(0.),
+            hover,
+            pressed: hover,
+            radius,
+            spring: false,
+        },
+        Drawn {
+            within: Some(whole.clone()),
+            ..Drawn::default()
+        },
+    );
+    let over = canvas(
+        move |bounds, window, _| {
+            let hitbox = window.insert_hitbox(bounds, skaera::HitboxBehavior::Normal);
+            *whole.borrow_mut() = Some(hitbox);
+        },
+        |_, _, _, _| {},
+    );
+    (lit, over.absolute().inset_0())
+}
+
 /// [`hover_fill`] with a hairline `rim` that fades in and out with it, for
 /// rows on glass (a menu's): a rim on the row itself would show at once,
 /// an outline alone while the fill eased in under it.

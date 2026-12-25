@@ -557,6 +557,8 @@ What a control does under a press depends on what it is.
   the same press.
 - The keyboard's focus lights a control as the pointer does.
 - If a click anywhere on a row works, the whole row lights.
+- A card or a large picture that opens something lights whole, and stays lit while the
+  pointer is on a button on it. Over a picture the light is `Style::picture_light`.
 - A tick fades in and out. A press on its label or its row presses the box too.
 - In a toggle group and in tabs, the chosen fill slides to the next one. The edge
   in front goes ahead, the fill thins as it goes, and each label brightens as the
@@ -567,6 +569,7 @@ What a control does under a press depends on what it is.
 | --- | --- |
 | `press_fill` | A button's or row's fill, with its hover and press |
 | `hover_fill` | A fill that only lights |
+| `whole_light` | A card or a large picture that lights, and stays lit over a button on it |
 | `preferences::row_fill` | A whole row in a `PreferencesGroup` |
 | `press_in` | A picture that sinks in under a press. It stays still under the pointer |
 | `drop_glow` | A row that takes a drop |

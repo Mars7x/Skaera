@@ -15,6 +15,9 @@
 //! - It's a swipe once it's plainly sideways, and to where there's a page.
 //!   Anything else is left to what's inside. Something inside that scrolls
 //!   sideways itself never gets these, so don't give a state over one.
+//! - Until it's plain, what's inside hears only of fingers going more up or
+//!   down than sideways, and as it becomes a swipe what they pulled past its
+//!   end springs back. The page swiped away goes straight across.
 //! - The page keeps to the fingers, but goes no faster than can be seen
 //!   going (`FASTEST`): fingers may cross a narrow window in a frame or two,
 //!   and a page that did as well only flashed.
@@ -182,13 +185,15 @@ impl Motion {
                     total.x += before.x;
                     total.y += before.y;
                 }
-                if total.x.abs().max(total.y.abs()) < DECIDED {
-                    self.swipe = Swipe::Undecided(total);
-                    return false;
-                }
                 let somewhere = if total.x > 0. { self.back } else { self.forward };
                 // One that's still on its way is caught either way.
-                if total.x.abs() <= total.y.abs() || !(somewhere || self.goal.is_some()) {
+                let sideways =
+                    total.x.abs() > total.y.abs() && (somewhere || self.goal.is_some());
+                if total.x.abs().max(total.y.abs()) < DECIDED {
+                    self.swipe = Swipe::Undecided(total);
+                    return sideways;
+                }
+                if !sideways {
                     self.swipe = Swipe::Theirs;
                     return false;
                 }
@@ -402,6 +407,7 @@ impl SwipeState {
                         }
                         return;
                     }
+                    let was = state.0.borrow().swipe;
                     let (taken, go) = {
                         let mut motion = state.0.borrow_mut();
                         match event.delta {
@@ -414,6 +420,9 @@ impl SwipeState {
                     };
                     if !taken {
                         return;
+                    }
+                    if was != Swipe::Ours && state.0.borrow().swipe == Swipe::Ours {
+                        window.take_from_scrolling(cx);
                     }
                     cx.stop_propagation();
                     window.set_moving();
@@ -589,6 +598,20 @@ mod tests {
         let at = swipe(&mut motion, (-15., 0.), 5, at + EVENT * 500);
         assert_eq!(motion.lifted(at), (true, Some(Go::Forward)));
         assert_eq!(motion.offset(), 0.);
+    }
+
+    #[test]
+    fn whats_inside_hears_only_of_fingers_going_up_or_down() {
+        let (mut motion, at) = motion(true, false);
+        // Sideways, to where there's a page: held back till it's plain.
+        assert!(motion.swiped(point(3., 2.), at));
+        assert_eq!(motion.swipe, Swipe::Undecided(point(3., 2.)));
+        assert_eq!(motion.offset(), 0.);
+        // More down than that by now.
+        assert!(!motion.swiped(point(0., 4.), at + EVENT));
+        // The other way, where there's none.
+        motion.lifted(at + EVENT * 2);
+        assert!(!motion.swiped(point(-3., 1.), at + EVENT * 3));
     }
 
     #[test]
