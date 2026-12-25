@@ -160,6 +160,8 @@ pub(crate) struct Drawn {
     pub lit: Option<bool>,
     /// Lit and pressed from anywhere in here.
     pub within: Option<Within>,
+    /// It's a whole card or picture, which lights more slowly.
+    pub large: bool,
     /// A disc this far across in the middle of its button: a window's.
     pub across: Option<f32>,
     /// Told how far a press has shrunk it, for what's drawn elsewhere to
@@ -266,6 +268,7 @@ pub fn whole_light(
         },
         Drawn {
             within: Some(whole.clone()),
+            large: true,
             ..Drawn::default()
         },
     );
@@ -337,6 +340,7 @@ pub(crate) fn drawn_press_fill(
         rim,
         lit,
         within,
+        large,
         across,
         scale: told,
         follows,
@@ -466,11 +470,13 @@ pub(crate) fn drawn_press_fill(
                 let fading = if follows.is_some() && animate {
                     fill_fade.follow(target, now)
                 } else {
-                    let seconds = match animate {
-                        true => {
+                    let seconds = match (animate, large) {
+                        (false, _) => 0.,
+                        (true, true) if target == fill.hover => motion::LIGHT_IN,
+                        (true, true) => motion::LIGHT_OUT,
+                        (true, false) => {
                             fill.seconds(target, &fill_fade.colour, fill_fade.rest, by_keyboard)
                         }
-                        false => 0.,
                     };
                     fill_fade.colour.retarget_over(target, seconds);
                     fill_fade.colour.sample().1

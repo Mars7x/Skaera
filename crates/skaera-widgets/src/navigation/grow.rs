@@ -61,6 +61,7 @@ pub struct GrowEnd {
     over: Vec<(Corner, AnyElement)>,
     corners: Pixels,
     on: Option<Hsla>,
+    light: Option<Hsla>,
 }
 
 impl GrowEnd {
@@ -73,6 +74,7 @@ impl GrowEnd {
             over: Vec::new(),
             corners: px(0.),
             on: None,
+            light: None,
         }
     }
 
@@ -87,6 +89,13 @@ impl GrowEnd {
     /// How round its corners are in its place.
     pub fn corners(mut self, corners: impl Into<Pixels>) -> Self {
         self.corners = corners.into();
+        self
+    }
+
+    /// What it was lit with as it was pressed ([`Style::picture_light`]),
+    /// which fades as it leaves for a page.
+    pub fn lit(mut self, light: Hsla) -> Self {
+        self.light = Some(light);
         self
     }
 
@@ -121,6 +130,8 @@ struct Piece {
     page: bool,
     /// The corner it keeps to; a picture fills the place instead.
     keeps: Option<Corner>,
+    /// The light on the picture, which goes as it leaves.
+    light: bool,
 }
 
 /// How much `own` has to grow to fill `place`.
@@ -174,6 +185,7 @@ impl Way {
                 // nearly the same size: sooner, what's on them shows twice.
                 // The card's stays under it, as the page's may still be loading.
                 let opacity = match (piece.page, cover(page.size, card.size) > 1.) {
+                    _ if piece.light => 1. - motion::stage(t, 0., HALF),
                     (false, _) => 1.,
                     (true, false) => motion::stage(t, 0., 0.6),
                     (true, true) => motion::stage(t, 0.88, 1.),
@@ -261,8 +273,20 @@ pub(super) fn grown_stack(
     let mut pieces = Vec::new();
     let mut names = Vec::new();
     for (end, page) in [(card, false), (page, true)] {
-        let piece = |keeps| Piece { page, keeps };
+        let piece = |keeps| Piece {
+            page,
+            keeps,
+            light: false,
+        };
         pieces.push((end.spot.clone(), end.picture, piece(None)));
+        if let Some(light) = end.light.filter(|_| opening && !page) {
+            let light = div().size_full().bg(light).into_any_element();
+            let lit = Piece {
+                light: true,
+                ..piece(None)
+            };
+            pieces.push((end.spot.clone(), light, lit));
+        }
         for (corner, child) in end.over {
             names.push((end.spot.clone(), child, piece(Some(corner))));
         }
@@ -425,10 +449,12 @@ mod tests {
     const CARD: Piece = Piece {
         page: false,
         keeps: None,
+        light: false,
     };
     const PAGE: Piece = Piece {
         page: true,
         keeps: None,
+        light: false,
     };
 
     fn way(opening: bool) -> Way {
@@ -499,6 +525,27 @@ mod tests {
     }
 
     #[test]
+    fn its_light_fades_as_it_leaves() {
+        let way = way(true);
+        let own = way.card.spot.bounds().unwrap();
+        let light = Piece {
+            light: true,
+            ..CARD
+        };
+        let mut last = way.float(own, light).opacity;
+        assert_eq!(last, 1.);
+        for _ in 0..30 {
+            motion::advance(Duration::from_millis(16));
+            let now = way.float(own, light).opacity;
+            // Never gone at once.
+            assert!(now <= last && last - now < 0.5, "{last} to {now}");
+            last = now;
+        }
+        assert_eq!(last, 0.);
+        motion::freeze_clock(None);
+    }
+
+    #[test]
     fn without_a_place_to_go_it_is_not_seen() {
         let way = way(true);
         let own = way.card.spot.bounds().unwrap();
@@ -514,6 +561,7 @@ mod tests {
         let name = Piece {
             page: true,
             keeps: Some(Corner::BottomLeft),
+            light: false,
         };
         for _ in 0..30 {
             let float = way.float(own, name);

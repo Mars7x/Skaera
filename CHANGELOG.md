@@ -15,13 +15,16 @@ was made: year, month, day.
 - `PictureCard::inside` is the style for the button on a card, which goes lighter with it.
 - `PagerState::ends` says how many pages there are each way. A swipe stops at the first
   and the last, which give a little and spring back.
+- `Button::glass` is a button that lies on a picture, which shows through it blurred.
+- `GrowEnd::lit` fades the light on a picture as a page grows out of it.
 - `Window::take_from_scrolling` has what fingers pulled past its end spring back, for
   what takes a swipe from it.
 
 ### Changed
 
 - The focus ring takes 250 ms to fade as it hides, where 70 ms looked like a cut.
-- A `PictureCard` lights under the pointer, its button included. It still doesn't rise.
+- A `PictureCard` lights under the pointer, its button included, over 160 ms, and fades
+  over 260 ms. It still doesn't rise.
 
 ### Speed
 
@@ -36,6 +39,10 @@ was made: year, month, day.
 
 ### Fixed
 
+- Another process's frame (`Shapes::paint_dma_buf`) fades with what it's in. It was always
+  drawn whole.
+- Nothing new lights while a page is held past its end. What had come under the pointer
+  lit once the fingers paused, and went dark again when the page was back.
 - A page swiped away goes straight across. The start of the swipe pulled what's on it
   down a little, where it stayed until the fingers lifted.
 - An arrow into a list or grid puts the focus ring on its item at once. For a frame it

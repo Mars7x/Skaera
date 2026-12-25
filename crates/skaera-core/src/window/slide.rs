@@ -18,7 +18,8 @@
 //!
 //! What the pointer had lit goes on with the page, and what's under it by then
 //! lights once it stops. Each thing lit for the moment it took to go by, the
-//! window was drawn for every one, and flickered.
+//! window was drawn for every one, and flickered. While it's pulled past its
+//! end, what lights is what's under the pointer once it's back.
 //!
 //! As with [`crate::kept`], once it stops, or a button or key is pressed, or
 //! the pointer moves, the window is drawn itself again.
@@ -792,5 +793,64 @@ mod tests {
             .advance_clock(std::time::Duration::from_secs(1));
         cx.run_until_parked();
         assert_eq!(seen(cx).0, Some(44.));
+    }
+
+    #[skaera::test]
+    fn nothing_new_lights_while_its_pulled_past_its_end(cx: &mut TestAppContext) {
+        cx.disable_accessibility();
+        let mut now = crate::clock::now();
+        crate::clock::freeze_clock(Some(now));
+        let page = Page {
+            lights: true,
+            ..Page::default()
+        };
+        let (_, cx) = cx.add_window_view(|_, _| page);
+        // How far down the window the lit row is.
+        let lit = |cx: &mut VisualTestContext| {
+            cx.update(|window, _| {
+                let quads = &window.rendered_frame.scene.quads;
+                let lit = quads.iter().find(|quad| quad.background.solid.l > 0.99);
+                lit.map(|quad| (quad.bounds.origin.y.0 / window.scale_factor()).round())
+            })
+        };
+        let wait = |cx: &mut VisualTestContext| {
+            cx.executor().advance_clock(std::time::Duration::from_millis(500));
+            cx.run_until_parked();
+        };
+        // Near the top of the row from 40 to 60.
+        let pointer = point(px(50.), px(42.));
+        let scroll = |cx: &mut VisualTestContext, by: f32, touch_phase| {
+            cx.simulate_event(ScrollWheelEvent {
+                position: pointer,
+                delta: ScrollDelta::Pixels(point(px(0.), px(by))),
+                touch_phase,
+                ..Default::default()
+            });
+            cx.update(|window, cx| window.run_next_frame(cx));
+            cx.run_until_parked();
+        };
+        cx.simulate_mouse_move(pointer, None, crate::Modifiers::default());
+        cx.run_until_parked();
+        assert_eq!(lit(cx), Some(40.));
+        for _ in 0..12 {
+            scroll(cx, 20., crate::TouchPhase::Moved);
+        }
+        // Held there, the row before it is under the pointer, and the window
+        // drawn for something else.
+        wait(cx);
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let held = lit(cx);
+        scroll(cx, 0., crate::TouchPhase::Ended);
+        for _ in 0..200 {
+            now += std::time::Duration::from_millis(8);
+            crate::clock::freeze_clock(Some(now));
+            cx.update(|window, cx| window.run_next_frame(cx));
+            cx.run_until_parked();
+        }
+        wait(cx);
+        let home = lit(cx);
+        crate::clock::freeze_clock(None);
+        assert_eq!((held, home), (Some(46.), Some(40.)));
     }
 }
