@@ -3,7 +3,7 @@
 What changed in each release, newest first. A release's number is the day it
 was made: year, month, day.
 
-## Unreleased
+## 2026.12.25
 
 ### Navigation
 

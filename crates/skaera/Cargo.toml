@@ -1,6 +1,6 @@
 [package]
 name = "skaera"
-version = "2026.12.24"
+version = "2026.12.25"
 edition = "2024"
 rust-version.workspace = true
 description = "Skaera, a Wayland UI toolkit: the core and the widget set behind one name"

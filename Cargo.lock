@@ -2468,7 +2468,7 @@ checksum = "56199f7ddabf13fe5074ce809e7d3f42b42ae711800501b5b16ea82ad029c39d"
 
 [[package]]
 name = "skaera"
-version = "2026.12.24"
+version = "2026.12.25"
 dependencies = [
  "skaera-core",
  "skaera-wayland",
@@ -2477,7 +2477,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-core"
-version = "2026.12.24"
+version = "2026.12.25"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -2516,7 +2516,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-decode"
-version = "2026.12.24"
+version = "2026.12.25"
 dependencies = [
  "bytemuck",
  "fast_image_resize",
@@ -2540,7 +2540,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-examples"
-version = "2026.12.24"
+version = "2026.12.25"
 dependencies = [
  "env_logger",
  "image",
@@ -2550,7 +2550,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-macros"
-version = "2026.12.24"
+version = "2026.12.25"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2561,7 +2561,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-render"
-version = "2026.12.24"
+version = "2026.12.25"
 dependencies = [
  "anyhow",
  "blade-graphics",
@@ -2580,7 +2580,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-wayland"
-version = "2026.12.24"
+version = "2026.12.25"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -2610,7 +2610,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-widgets"
-version = "2026.12.24"
+version = "2026.12.25"
 dependencies = [
  "ashpd",
  "futures-lite",
