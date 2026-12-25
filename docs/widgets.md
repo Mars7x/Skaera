@@ -722,7 +722,8 @@ subtitle.
 ### ContextMenuArea
 
 Wraps something that has a context menu. `on_request` says where to open it.
-`long_press` also opens it with a long touch.
+A finger held on it opens it too. For an item, such as a file, wrap that in a `Lift`,
+so that it rises as it is held.
 
 Keys: the Menu key or Ctrl+M.
 

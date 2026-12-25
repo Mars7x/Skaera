@@ -21,6 +21,11 @@ was made: year, month, day.
 - A scrollbar's thumb dragged back to just where it was picked up brings the page back
   with it.
 
+### Removed
+
+- `ContextMenuArea::long_press`. A finger held on a touchscreen opens its menu without
+  it, and `Lift` has an item rise as it's held.
+
 ## 2026.12.25
 
 ### Navigation
