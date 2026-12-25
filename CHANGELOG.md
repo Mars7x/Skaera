@@ -16,6 +16,10 @@ was made: year, month, day.
 - `PagerState::ends` says how many pages there are each way. A swipe stops at the first
   and the last, which give a little and spring back.
 - `Button::glass` is a button that lies on a picture, which shows through it blurred.
+- `motion::Swap` fades what a page's tabs show into what the next one does, in a page
+  that scrolls.
+- `staying` is for what a page draws that is the window's, and `with_staying` keeps it
+  still as pages change.
 - `GrowEnd::lit` fades the light on a picture as a page grows out of it.
 - `Window::take_from_scrolling` has what fingers pulled past its end spring back, for
   what takes a swipe from it.
@@ -23,6 +27,10 @@ was made: year, month, day.
 ### Changed
 
 - The focus ring takes 250 ms to fade as it hides, where 70 ms looked like a cut.
+- `InlineViewSwitcher` has no strip behind its tabs, as `ViewSwitcher` has none. The
+  count beside a tab's label is a plain number.
+- The window's buttons stay still while a page grows out of a picture. They faded out
+  and came back.
 - A `PictureCard` lights under the pointer, its button included, over 160 ms, and fades
   over 260 ms. It still doesn't rise.
 

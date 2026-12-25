@@ -228,7 +228,7 @@ Screen readers: the page's title as a heading, and a Back button.
 ### View switchers
 
 Tabs for the few views a page has. Each is a `ViewSwitcherItem` with an icon, a
-label and an optional count (`badge`).
+label and an optional count (`badge`), a plain number beside the label.
 
 | Widget | Where it goes |
 | --- | --- |

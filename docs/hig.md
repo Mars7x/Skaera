@@ -96,6 +96,7 @@ All sizes are in points, which the desktop's scale turns into pixels.
 - A page opened from a picture that it shows too, larger, grows out of that picture
   instead (`NavigationView::grows`), and going back returns the picture to its place.
   The page before shrinks a little and fades. A swipe back still slides.
+- The window's own buttons stay still as one page fades into another.
 - A page keeps to the fingers that swipe it, but goes no faster than the eye can
   follow. What moves with it, such as the sidebar's highlight, glides close behind.
 - Back is also Alt+Left, the mouse's back button, Escape and a swipe. Where an
@@ -106,7 +107,9 @@ All sizes are in points, which the desktop's scale turns into pixels.
 ### Tabs
 
 Tabs are for places kept open side by side, such as folders (`TabBar`). For the few
-views a page has, use a view switcher.
+views a page has, use a view switcher. It has no strip behind it, in a header or in a
+page: only the chosen tab is filled. A toggle group keeps its strip, which shows that
+its choices are one setting.
 
 - They are a strip under the header, shown only with more than one tab. Leave them out
   at a phone's width.
@@ -316,7 +319,7 @@ name, a one-line description and the version. Under them are three rows:
 | `Toast` | The result of an action. A failure stays until it is closed |
 | `StatusPage` | An empty view: an icon, a title and what to do next |
 | `ProgressRow` | Work under way in a list |
-| `Badge` | A count, always neutral grey |
+| `Badge` | A count, always neutral grey. Beside a view tab's label it is a plain number |
 | `Tag` | A word or two beside text, such as a file type |
 
 - Say why something failed and what to do about it.
@@ -568,6 +571,8 @@ What a control does under a press depends on what it is.
 - In a toggle group and in tabs, the chosen fill slides to the next one. The edge
   in front goes ahead, the fill thins as it goes, and each label brightens as the
   fill passes over it.
+- What a tab shows fades out as what the next one shows fades in. It doesn't slide: the
+  fill says which way.
 - Sliders, scroll bars and text fields have no press of their own.
 
 | Use | For |

@@ -1,17 +1,19 @@
 //! View switchers: tabs choosing which of a few views a page shows.
 //!
-//! Each tab is its icon and label in a pill. The one shown is filled in
-//! place, the fill fading in where it is: nothing slides from tab to tab.
-//! A tab lights under the pointer and darkens as it's pressed. A tab can
-//! carry a count ([`ViewSwitcherItem::badge`]), a neutral pill after its
-//! label.
+//! Each tab is its icon and label in a pill. The fill of the one shown
+//! slides from one to the next (`crate::slide`). A tab lights under the
+//! pointer and darkens as it's pressed. A tab can carry a count
+//! ([`ViewSwitcherItem::badge`]), a plain number after its label: in a pill
+//! of its own it got in the way of the fill as that went by. Over its icon,
+//! along the window's foot, it's a [`Badge`].
 //!
 //! - [`ViewSwitcher`]: in a header bar, the tabs side by side.
 //! - [`ViewSwitcherBar`]: along the window's foot, the tabs sharing its
 //!   width, shown on narrow windows in place of the header's switcher
 //!   ([`ViewSwitcherBar::reveal`], from [`super::breakpoints`]).
-//! - [`InlineViewSwitcher`]: inside a page, the tabs in a rounded track, as
-//!   a [`ToggleGroup`](crate::ToggleGroup) is drawn.
+//! - [`InlineViewSwitcher`]: inside a page, a size smaller. No track is
+//!   behind them, as there is a [`ToggleGroup`](crate::ToggleGroup)'s, which
+//!   is one control: the fill stands out more on the page itself.
 //!
 //! Screen readers hear a tab list (named by its `label`) of tabs, each
 //! saying whether it's the one shown, its place among them, and its count
@@ -135,12 +137,10 @@ impl Switcher {
             Look::Bar => size::header_height(touch) - 2. * BAR_INSET,
             Look::Header => size::control_height(touch),
         };
-        // Inline, concentric with the track round it, inside its 3 points.
         let corners = match look {
-            Look::Inline => radius::BUTTON - 3.,
-            // And along the foot, with the window's corners.
+            // Along the foot, concentric with the window's corners.
             Look::Bar => radius::SURFACE - BAR_INSET,
-            Look::Header => radius::BUTTON,
+            Look::Header | Look::Inline => radius::BUTTON,
         };
         // The shown tab's fill slides from one to the next.
         let slide = Slide::new(count, active);
@@ -233,7 +233,7 @@ impl Switcher {
                 .children(
                     badge
                         .filter(|_| !stacked)
-                        .map(|n| Badge::new(n).on_fill(chosen).build(style)),
+                        .map(|n| inked(div().relative().flex_none().child(Badge::text(n)))),
                 );
             if disabled {
                 tab = tab.opacity(0.5).aria_disabled(true);
@@ -280,20 +280,16 @@ impl Switcher {
             .child(filled);
         match look {
             Look::Header => list.gap(px(4.)).children(tabs.collect::<Vec<_>>()),
+            Look::Inline => list
+                .flex_none()
+                .gap(px(4.))
+                .children(tabs.collect::<Vec<_>>()),
             Look::Bar => list
                 .flex_none()
                 .w_full()
                 .h(px(size::header_height(touch)))
                 .px(px(BAR_INSET))
                 .gap(px(2.))
-                .children(tabs.collect::<Vec<_>>()),
-            Look::Inline => list
-                .flex_none()
-                .p(px(3.))
-                .gap(px(2.))
-                .rounded(px(radius::BUTTON))
-                .bg(style.inset)
-                .map(|track| crate::button::rim(track, style))
                 .children(tabs.collect::<Vec<_>>()),
         }
     }
@@ -395,7 +391,7 @@ switcher!(
 );
 
 switcher!(
-    /// The tabs in a rounded track inside a page.
+    /// The tabs inside a page.
     InlineViewSwitcher,
     Look::Inline
 );
