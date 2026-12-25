@@ -499,6 +499,8 @@ is under [Presses and highlights](#presses-and-highlights).
 | `SNAP` | 300 ms | A dialog, popover or search field opening |
 | `SHEET` | 420 ms | A sheet rising from the foot |
 | `PAGE` | 500 ms | A page sliding over another, most of the way by 200 ms |
+| `progress::GLIDE` | 800 ms | A bar going to each new figure |
+| `progress::FINISH` | 350 ms | A bar going to its end, before what comes next |
 
 - Something fading in may rise 10 points (`RISE`). A dialog grows from 80% of
   its size (`GROW_FROM`). A menu, a popover or a pill in a corner grows from 60%

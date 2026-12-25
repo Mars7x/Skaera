@@ -11,6 +11,8 @@ was made: year, month, day.
   as an account's face.
 - `Tag::indicator` puts a status dot before a tag's words, as `Button::indicator` does.
 - `motion::crossfade` fades what a tab shows in over what was there.
+- `progress::FINISH` is how long a bar takes to its end, for an app to wait for it before
+  it shows what comes next.
 - `press::whole_light` lights a whole card or picture, buttons on it included, and
   `Style::picture_light` is the light over a picture.
 - `PictureCard::inside` is the style for the button on a card, which goes lighter with it.
@@ -35,6 +37,8 @@ was made: year, month, day.
   and came back.
 - A `PictureCard` lights under the pointer, its button included, over 160 ms, and fades
   over 260 ms. It still doesn't rise.
+- A bar that glides goes to its end in 0.35 seconds once the work is done, where it took
+  0.8 as for any other figure.
 
 ### Speed
 

@@ -14,6 +14,9 @@ use skaera::{AnimationExt, App, Div, ElementId, Hsla, Pixels, SharedString, Wind
 /// How long a bar takes to glide to a new figure: long enough that a figure
 /// coming in every second or so reads as steady movement, not steps.
 pub const GLIDE: f32 = 0.8;
+/// How long it takes to its end, once the work is done. Work done in a moment
+/// is seen to be done if its bar stays for as long before what comes next.
+pub const FINISH: f32 = 0.35;
 
 /// A spinner: a three-quarter ring turning once a second, `size` points
 /// square, in `colour`. Its id must be unique in the window.
@@ -97,8 +100,8 @@ impl RenderOnce for Spinner {
 /// corners have `radius` ([`ROUND`] for a pill), clipped to that shape: a
 /// sliver at the start follows the track's curve, rather than showing as a
 /// circle, and the end meeting the track's own end rounds with it. With an
-/// `id`, it glides to each new figure over [`GLIDE`], keeping its place
-/// between frames under that id.
+/// `id`, it glides to each new figure over [`GLIDE`], and to its end over
+/// [`FINISH`], keeping its place between frames under that id.
 pub fn progress_fill(
     id: Option<ElementId>,
     fraction: f32,
@@ -113,6 +116,7 @@ pub fn progress_fill(
                 Some(id) => window.with_global_id(id, |global, window| {
                     window.with_element_state(global, |fade: Option<Fade>, _| {
                         let mut fade = fade.unwrap_or(Fade::new(GLIDE, target));
+                        fade = gliding(fade, target);
                         fade.head_for(target, motion::animate(cx));
                         (fade, fade)
                     })
@@ -133,6 +137,14 @@ pub fn progress_fill(
         },
     )
     .size_full()
+}
+
+/// `fade` as it goes for `target`: sooner there when that's the end.
+fn gliding(fade: Fade, target: f32) -> Fade {
+    if fade.to() == target {
+        return fade;
+    }
+    Fade::new(if target == 1. { FINISH } else { GLIDE }, fade.sample().0)
 }
 
 /// The shape a fill is clipped to: corners of `radius`, a pill's at most.
@@ -340,6 +352,19 @@ mod tests {
                 )
                 .child(ProgressBar::new(0.5).build(&style))
         }
+    }
+
+    #[test]
+    fn a_bar_gets_to_its_end_sooner() {
+        let mut fade = gliding(Fade::new(GLIDE, 0.2), 0.6);
+        assert_eq!((fade.seconds, fade.sample().0), (GLIDE, 0.2));
+        fade.head_for(0.6, true);
+        // Nothing new to go for: it goes on as it was.
+        assert_eq!(gliding(fade, 0.6).seconds, GLIDE);
+        let end = gliding(fade, 1.);
+        assert_eq!(end.seconds, FINISH);
+        // From where it was, not from where it was heading.
+        assert!(end.sample().0 < 0.3, "{}", end.sample().0);
     }
 
     #[skaera::test]
