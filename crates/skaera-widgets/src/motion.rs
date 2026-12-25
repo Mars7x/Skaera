@@ -20,7 +20,7 @@
 
 use skaera::prelude::*;
 use skaera::{AnyElement, App, Bounds, ElementId, Float, GlobalElementId, Hsla};
-use skaera::{LayoutId, Pixels, Point, Window, point, px};
+use skaera::{LayoutId, Pixels, Point, SharedString, Window, div, point, px};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Instant;
@@ -1160,6 +1160,66 @@ impl Element for Appear {
     }
 }
 
+/// `child`, fading in over what was in its place whenever `key` changes: the
+/// page a tab shows, in a window whose header stays. It fills what it's in,
+/// in `backing`, the colour behind it. What was there isn't made again, and
+/// neither is `child` for each frame. One of an `id` in a window.
+pub fn crossfade(
+    id: impl Into<SharedString>,
+    key: impl std::hash::Hash,
+    backing: Hsla,
+    child: impl IntoElement,
+) -> Crossfade {
+    use std::hash::BuildHasher as _;
+    let hasher = std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default();
+    Crossfade {
+        id: id.into(),
+        key: hasher.hash_one(key),
+        backing,
+        child: child.into_any_element(),
+    }
+}
+
+/// See [`crossfade`].
+#[derive(IntoElement)]
+pub struct Crossfade {
+    id: SharedString,
+    key: u64,
+    backing: Hsla,
+    child: AnyElement,
+}
+
+impl RenderOnce for Crossfade {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let animate = animate(cx);
+        let key = self.key;
+        let state = window.use_keyed_state(self.id.clone(), cx, |_, _| (key, None::<Instant>));
+        let since = state.update(cx, |(shown, since), _| {
+            if std::mem::replace(shown, key) != key {
+                *since = Some(now());
+            }
+            *since = since.filter(|since| animate && progress(*since, ENTER).1);
+            *since
+        });
+        let place = || div().absolute().inset_0().flex().flex_col();
+        let stack = div().relative().size_full().overflow_hidden();
+        let Some(since) = since else {
+            return stack.child(place().child(skaera::shown(self.id, self.child)));
+        };
+        let coming = Rc::new(move || {
+            let (opacity, moving) = progress(since, ENTER);
+            Float {
+                opacity,
+                moving,
+                ..Float::REST
+            }
+        });
+        stack
+            .child(place().child(skaera::last_shown(self.id, since, div())))
+            .child(layer(place().bg(self.backing).child(self.child)).carried(coming))
+    }
+}
+
 /// `child` while `shown`, easing in rising from its foot over [`RISE_IN`]
 /// and back out over [`RISE_OUT`]: a tile's name coming in under the
 /// pointer. Draw it every frame, shown or not; gone, it paints nothing and
@@ -1316,6 +1376,58 @@ mod tests {
 
     use super::*;
     use std::time::Duration;
+
+    /// A tab, and how often it's been drawn.
+    #[derive(Default)]
+    struct Tabs(usize, usize);
+
+    const PAGES: [u32; 2] = [0x112233, 0x445566];
+
+    impl skaera::Render for Tabs {
+        fn render(
+            &mut self,
+            _: &mut Window,
+            _: &mut skaera::Context<Self>,
+        ) -> impl IntoElement {
+            self.1 += 1;
+            let page = div().size_full().bg(skaera::rgb(PAGES[self.0]));
+            div().size_full().child(crossfade("tabs", self.0, skaera::black(), page))
+        }
+    }
+
+    /// What was there stays under what fades in over it, so that there's
+    /// never a frame of neither, and is gone at the end.
+    #[skaera::test]
+    fn a_tab_fades_in_over_the_one_before(cx: &mut skaera::TestAppContext) {
+        cx.disable_accessibility();
+        cx.update(|cx| cx.set_animations_enabled(true));
+        freeze_clock(Some(now()));
+        let (tabs, window) = cx.add_window_view(|_, _| Tabs::default());
+        let shown = |page: usize, window: &mut skaera::VisualTestContext| {
+            let colour = Hsla::from(skaera::rgb(PAGES[page]));
+            window.update(|window, _| {
+                let mut fills = window.rendered_scene().fills();
+                fills.any(|(_, fill)| fill == colour)
+            })
+        };
+        window.run_until_parked();
+        assert!(shown(0, window) && !shown(1, window));
+        tabs.update(window, |tabs, cx| {
+            tabs.0 = 1;
+            cx.notify();
+        });
+        window.run_until_parked();
+        assert!(shown(0, window), "the one before is still there");
+        for _ in 0..60 {
+            advance(Duration::from_millis(16));
+            window.update(|window, cx| window.run_next_frame(cx));
+        }
+        window.run_until_parked();
+        assert!(shown(1, window) && !shown(0, window));
+        let drawn = tabs.update(window, |tabs, _| tabs.1);
+        assert!(drawn <= 4, "not made for each frame: {drawn}");
+        freeze_clock(None);
+    }
 
     #[test]
     fn a_layer_is_drawn_at_the_scale_its_given() {

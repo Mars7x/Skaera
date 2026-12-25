@@ -367,6 +367,54 @@ fn fingers_take_a_page_away_and_bring_it_back(cx: &mut TestAppContext) {
     assert_eq!(window.debug_bounds("about-page-Credits"), Some(page));
 }
 
+/// Fingers never go quite straight: a page they swipe away stays as high as
+/// it was, however far down they drift, and one they'd pulled goes back.
+#[skaera::test]
+fn a_page_swiped_away_goes_straight_across(cx: &mut TestAppContext) {
+    use skaera::{ScrollDelta, ScrollWheelEvent, TouchPhase, point, px};
+    let (_, window) = open(cx);
+    click(window, "about-credits");
+    // Too short for it all, so that it scrolls.
+    window.simulate_resize(skaera::size(px(480.), px(130.)));
+    skaera::clock::freeze_clock(Some(std::time::Instant::now()));
+    window.update(|_, cx| cx.set_animations_enabled(true));
+    window.run_until_parked();
+    let top = |window: &mut VisualTestContext| {
+        // What's scrolled slides without being laid out again.
+        window.update(|window, _| window.refresh());
+        window.run_until_parked();
+        window.debug_bounds("about-page-Credits").unwrap().top()
+    };
+    let at = window.debug_bounds("about").unwrap().center();
+    let send = |window: &mut VisualTestContext, x: f32, y: f32, touch_phase| {
+        window.simulate_event(ScrollWheelEvent {
+            position: at,
+            delta: ScrollDelta::Pixels(point(px(x), px(y))),
+            touch_phase,
+            ..Default::default()
+        });
+        window.run_until_parked();
+    };
+    let rest = top(window);
+    // Down alone, it's pulled.
+    send(window, 0., 30., TouchPhase::Moved);
+    let pulled = top(window);
+    assert!(pulled > rest, "{pulled:?}");
+    send(window, 0., 0., TouchPhase::Ended);
+    for _ in 0..60 {
+        crate::motion::advance(std::time::Duration::from_millis(16));
+        window.update(|window, _| window.refresh());
+        window.run_until_parked();
+    }
+    assert_eq!(top(window), rest);
+
+    for _ in 0..20 {
+        send(window, 4., 3., TouchPhase::Moved);
+        assert_eq!(top(window), rest);
+    }
+    skaera::clock::freeze_clock(None);
+}
+
 #[skaera::test]
 fn a_problem_is_reported_from_the_system_details(cx: &mut TestAppContext) {
     let (_, window) = open(cx);

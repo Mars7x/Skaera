@@ -450,6 +450,7 @@ MenuButton::new("main-menu")
 ```
 
 - With an `icon` it is an icon alone. With only a `label` it has an arrow.
+- `picture` puts a small square picture before the label, such as an account's face.
 - It keeps track of whether it is open. To do that in the app, use `open` and
   `on_toggle`.
 
@@ -970,9 +971,11 @@ PictureCard::new("open-pond", "Pond")
 
 - `picture` goes across the card, as tall as you say. `picture_beside` goes before the
   words, for a narrow window. The card rounds its corners.
-- `end` holds one button, for what is most often done without opening it.
+- `end` holds one button, for what is most often done without opening it. Build it in
+  `PictureCard::inside(&style)`, so that it goes lighter with the card.
 - `fill` is a colour of its own, such as one from its picture.
-- It sinks in under a press, and stays still under the pointer. In a `GridView`, use the grid's `fill(None)`.
+- It lights under the pointer, where it stays still, and sinks in under a press. In a
+  `GridView`, use the grid's `fill(None)`.
 - It is as wide as what it is in. Its picture has `PictureCard::PADDING` round it.
 
 **Screen readers** hear a button with its name and `description`. The button on it is
@@ -1332,6 +1335,7 @@ Widgets animate themselves. For an app's own content, use `widgets::motion`. The
 | Call | What it does |
 | --- | --- |
 | `appear(id, key, child)` | Fades something in at first and whenever `key` changes. `rise` lifts it too |
+| `crossfade(id, key, backing, child)` | Fades what a tab shows in over what was there. The header stays |
 | `arrive(id, ready, child)` | Fades in content once it has loaded |
 | `reveal(id, shown, child)` | Eases something in and out, such as a name under the pointer |
 | `Presence`, `Phase` | Keep a closed dialog until it has faded out |

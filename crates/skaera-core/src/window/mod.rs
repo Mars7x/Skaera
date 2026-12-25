@@ -2897,6 +2897,20 @@ impl Window {
         }
     }
 
+    /// The fingers scrolling turned out to be doing something else, such as
+    /// swiping a page away: what they pulled past its end until then springs
+    /// back, and doesn't wait for them to lift. For whatever takes a swipe
+    /// from what's under it.
+    pub fn take_from_scrolling(&mut self, cx: &mut App) {
+        for (motion, _) in &self.pulled_scrolls {
+            if let Some(motion) = motion.upgrade() {
+                // They were never going on that way.
+                motion.borrow_mut().press();
+            }
+        }
+        self.let_go_of_pulled(cx);
+    }
+
     /// Determine whether the given action is available along the dispatch path to the currently focused element.
     pub fn is_action_available(&self, action: &dyn Action, _cx: &mut App) -> bool {
         let node_id = self.focus_node_id_in_rendered_frame(self.focus);

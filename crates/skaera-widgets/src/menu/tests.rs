@@ -672,7 +672,9 @@ impl Render for Players {
             .item(MenuItem::new("help", "Help"));
         div()
             .size_full()
-            .child(MenuButton::new("players").label("Players").menu(menu))
+            .flex()
+            .items_start()
+            .child(MenuButton::new("players").label("Players").picture(self.0.clone()).menu(menu))
     }
 }
 
@@ -682,6 +684,12 @@ impl Render for Players {
 fn an_items_picture_goes_where_its_icon_would(cx: &mut TestAppContext) {
     let face = Arc::new(Image::from_bytes(ImageFormat::Png, Vec::new()));
     let (_, window) = open(cx, 800., 600., |_, _| Players(face));
+    // The button's own is inside it, clear of its edges.
+    let button = window.debug_bounds("players").expect("a button");
+    let face = window.debug_bounds("button-picture").expect("drawn");
+    assert_eq!(face.size, size(px(22.), px(22.)));
+    assert_eq!(face.center().y, button.center().y);
+    assert_eq!(face.left() - button.left(), px(8.));
     click(window, "players");
     let picture = window.debug_bounds("menu-picture").expect("drawn");
     assert_eq!(picture.size, size(px(16.), px(16.)));

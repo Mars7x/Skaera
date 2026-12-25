@@ -608,6 +608,11 @@ impl Style {
         }
     }
 
+    /// What lights a picture under the pointer, over it all.
+    pub fn picture_light(&self) -> Hsla {
+        self.text.opacity(0.09)
+    }
+
     /// The palette beside a web page's own colours: always dark, as sites
     /// are, the page and header in the site's top bar's colour (`page`,
     /// `0xRRGGBB`), the sidebar in the colour the site gives it (`behind`)

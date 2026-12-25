@@ -1,17 +1,19 @@
 //! A picture on a card, with a name and a line under it: a game, a world, an
-//! album. Pressing the card opens what it's of, and it sinks in
-//! under the press ([`press_in`]). It can hold one button of its own, for the
-//! thing most often done without opening it (Play).
+//! album. The card lights under the pointer, where it stays still. Pressing it
+//! opens what it's of, and it sinks in under the press ([`press_in`]). It can
+//! hold one button of its own, for the thing most often done without opening
+//! it (Play).
 //!
 //! From Cubby's library and Frogspawn's first page.
 
 use super::press_in;
 use crate::focus::Ring;
+use crate::press::whole_light;
 use crate::style::{Style, radius, space, text};
 use skaera::prelude::*;
 use skaera::{
-    AnyElement, App, ClickEvent, ElementId, FocusHandle, FontWeight, Hsla, SharedString, Stateful,
-    Window, div, px,
+    AnyElement, App, ClickEvent, ElementId, FocusHandle, FontWeight, Hsla, Rgba, SharedString,
+    Stateful, Window, div, px,
 };
 use std::rc::Rc;
 
@@ -82,6 +84,22 @@ impl PictureCard {
         self
     }
 
+    /// `style` for the button on it ([`PictureCard::end`]): its fill is seen
+    /// through, as light as ever at rest, so that it goes lighter with the
+    /// card under the pointer.
+    pub fn inside(style: &Style) -> Style {
+        let (card, fill) = (Rgba::from(style.inset), Rgba::from(style.fill));
+        if style.high_contrast || card.a < 1. || fill.a < 1. {
+            return style.clone();
+        }
+        // White or black over the card that comes out as the fill.
+        let over = if style.light { 0. } else { 1. };
+        let share = (fill.g - card.g) / (over - card.g);
+        let mut inside = style.clone();
+        inside.fill = skaera::hsla(0., 0., over, share.clamp(0., 1.));
+        inside
+    }
+
     /// What's under the name, small and muted.
     pub fn line(mut self, line: impl IntoElement) -> Self {
         self.line = Some(line.into_any_element());
@@ -89,7 +107,7 @@ impl PictureCard {
     }
 
     /// A button at the end of the words. Under the pointer it lights, and
-    /// the card doesn't.
+    /// the card stays lit.
     pub fn end(mut self, end: impl IntoElement) -> Self {
         self.end = Some(end.into_any_element());
         self
@@ -133,6 +151,10 @@ impl PictureCard {
         let part = |part: &str| ElementId::Name(format!("{}-{part}", self.id).into());
         let id = ElementId::Name(self.id.clone());
         let selector = self.id.clone();
+        let fill = self.fill.unwrap_or(style.inset);
+        let hover = style.on(fill).hover;
+        let (lit, over) = whole_light(format!("{}-lit", self.id), hover, radius::SURFACE);
+        let over = self.on_click.is_some().then_some(over);
         // What's pressed lies under the rest, not round it: a button within a
         // button is one that a screen reader can't reach.
         let press = div()
@@ -146,6 +168,7 @@ impl PictureCard {
             .when_some(self.description, |press, said| press.aria_description(said))
             .when_some(self.on_click, |press, click| {
                 press
+                    .child(lit)
                     .tab_index(0)
                     .on_click(move |event, window, cx| click(event, window, cx))
             });
@@ -207,7 +230,7 @@ impl PictureCard {
             .relative()
             .w_full()
             .rounded(px(radius::SURFACE))
-            .bg(self.fill.unwrap_or(style.inset))
+            .bg(fill)
             .child(press)
             .child(
                 div()
@@ -220,7 +243,8 @@ impl PictureCard {
                     })
                     .children(picture)
                     .child(foot),
-            );
+            )
+            .children(over);
         div()
             .id(part("card"))
             .w_full()
@@ -234,6 +258,19 @@ mod tests {
     use crate::{Button, init};
     use skaera::{Context, Modifiers, Render, Role, TestAppContext};
     use std::cell::Cell;
+
+    /// The button on a card looks as it does anywhere, till the card lights.
+    #[test]
+    fn the_button_on_it_is_as_light_as_any_at_rest() {
+        for light in [false, true] {
+            let style = Style::for_scheme("Inter".into(), light, crate::style::DEFAULT_ACCENT);
+            let (card, over) = (Rgba::from(style.inset), PictureCard::inside(&style).fill);
+            let on = |card: Rgba| Rgba::from(over).g * over.a + card.g * (1. - over.a);
+            assert!((on(card) - Rgba::from(style.fill).g).abs() < 0.003);
+            let lit = Rgba::from(style.on(style.inset).hover);
+            assert_eq!(on(lit) > lit.g, !light, "it still stands out");
+        }
+    }
 
     #[derive(Default)]
     struct Shelf {
@@ -305,6 +342,31 @@ mod tests {
         assert_eq!((node.role(), node.label()), (Role::Button, Some("Pond")));
         window.simulate_keystrokes("enter");
         assert_eq!(counts(window), (2, 1));
+    }
+
+    #[skaera::test]
+    fn the_card_stays_lit_with_the_pointer_on_its_button(cx: &mut TestAppContext) {
+        let (_, window) = shelf(false, cx);
+        let lit = |window: &mut skaera::VisualTestContext| {
+            window.run_until_parked();
+            window.update(|window, cx| {
+                let style = cx.global::<Style>();
+                let hover = style.on(style.inset).hover;
+                let mut fills = window.rendered_scene().fills();
+                fills.any(|(_, colour)| colour == hover)
+            })
+        };
+        let lit_at = |at, window: &mut skaera::VisualTestContext| {
+            window.simulate_mouse_move(at, None, Modifiers::default());
+            lit(window)
+        };
+        let away = skaera::point(px(210.), px(400.));
+        assert!(!lit_at(away, window));
+        for part in ["picture", "end"] {
+            let at = window.debug_bounds(part).unwrap().center();
+            assert!(lit_at(at, window), "over the {part}");
+        }
+        assert!(!lit_at(away, window));
     }
 
     #[skaera::test]

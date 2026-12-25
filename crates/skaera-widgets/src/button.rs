@@ -103,6 +103,10 @@ impl ButtonSize {
 
 }
 
+/// A picture on a button ([`Button::picture`]), and how round its corners are.
+const PICTURE: f32 = 22.;
+const PICTURE_RADIUS: f32 = 6.;
+
 type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
 /// A button: give it a label or an icon (or both), a role and a size, and
@@ -119,6 +123,7 @@ pub struct Button {
     role: ButtonRole,
     size: ButtonSize,
     icon: Option<SharedString>,
+    picture: Option<skaera::ImageSource>,
     busy: bool,
     label: Option<SharedString>,
     chevron: bool,
@@ -152,6 +157,7 @@ impl Button {
             role: ButtonRole::default(),
             size: ButtonSize::default(),
             icon: None,
+            picture: None,
             busy: false,
             label: None,
             chevron: false,
@@ -200,6 +206,13 @@ impl Button {
     /// The icon before its label, or the icon alone on an icon button.
     pub fn icon(mut self, name: impl Into<SharedString>) -> Self {
         self.icon = Some(name.into());
+        self
+    }
+
+    /// A small square picture before its label, its corners a little round,
+    /// such as an account's face.
+    pub fn picture(mut self, picture: impl Into<skaera::ImageSource>) -> Self {
+        self.picture = Some(picture.into());
         self
     }
 
@@ -487,8 +500,19 @@ impl Button {
         button = if icon_only {
             button.w(px(height))
         } else {
-            button.px(px(padding))
+            // A picture has as much room at its side as over it, or nearly.
+            let before = self.picture.as_ref().map(|_| (height - PICTURE) / 2. + 2.);
+            button.pl(px(before.unwrap_or(padding))).pr(px(padding))
         };
+        let picture = self.picture.clone().map(|picture| {
+            skaera::img(picture)
+                .debug_selector(|| "button-picture".into())
+                .relative()
+                .flex_none()
+                .size(px(PICTURE))
+                .rounded(px(PICTURE_RADIUS))
+                .object_fit(skaera::ObjectFit::Cover)
+        });
         // A rim in high contrast: round every filled button (neutral,
         // accent or destructive, alike, so answers side by side match), and
         // round a flat one while chosen. Icon buttons have none. It's drawn
@@ -562,6 +586,7 @@ impl Button {
             .child(rimmed_press_fill(id.to_string(), fill, rim))
             .children(progress)
             .children(dot)
+            .children(picture)
             .children(leading)
             .when(!icon_only, |button| {
                 button.children(

@@ -54,6 +54,7 @@ struct MenuButtonState {
 pub struct MenuButton {
     id: SharedString,
     icon: Option<SharedString>,
+    picture: Option<skaera::ImageSource>,
     label: Option<SharedString>,
     menu_label: Option<SharedString>,
     content: Content,
@@ -78,6 +79,7 @@ impl MenuButton {
         MenuButton {
             id: id.into(),
             icon: None,
+            picture: None,
             label: None,
             menu_label: None,
             content: Content::None,
@@ -108,6 +110,13 @@ impl MenuButton {
     /// screen readers say.
     pub fn icon(mut self, name: impl Into<SharedString>) -> Self {
         self.icon = Some(name.into());
+        self
+    }
+
+    /// A small square picture before its label, as [`Button::picture`]: whose
+    /// account it is.
+    pub fn picture(mut self, picture: impl Into<skaera::ImageSource>) -> Self {
+        self.picture = Some(picture.into());
         self
     }
 
@@ -266,6 +275,9 @@ impl MenuButton {
         }
         if let Some(icon) = self.icon.clone() {
             button = button.icon(icon);
+        }
+        if let Some(picture) = self.picture.clone() {
+            button = button.picture(picture);
         }
         // An icon alone goes by its menu's name, if it has no other.
         let name = self.label.clone().or_else(|| self.menu_label.clone().filter(|_| icon_only));

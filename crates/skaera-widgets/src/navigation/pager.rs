@@ -542,6 +542,7 @@ impl PagerState {
                         }
                         return;
                     }
+                    let was = state.0.borrow().swipe;
                     let (taken, turned) = {
                         let mut motion = state.0.borrow_mut();
                         match event.delta {
@@ -561,6 +562,9 @@ impl PagerState {
                     };
                     if !taken {
                         return;
+                    }
+                    if was != Swipe::Ours && state.0.borrow().swipe == Swipe::Ours {
+                        window.take_from_scrolling(cx);
                     }
                     cx.stop_propagation();
                     window.set_moving();
