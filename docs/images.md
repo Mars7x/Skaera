@@ -49,11 +49,13 @@ Colour profiles are converted to sRGB. [HDR](hdr.md) covers HDR pictures.
 The decoders are all Rust: the `image` crate for PNG, JPEG, WebP, GIF, ICO and
 BMP, `jxl` for JPEG XL and `resvg` for SVG.
 
-JPEG XL is on by default. An app that never shows one is about 900 KB smaller
-without it:
+JPEG XL and words in SVGs are on by default. An app that never shows a JPEG XL
+is about 900 KB smaller without it. One whose SVGs have no words in them, icons
+included, is 0.2 MB smaller without those, and its picture workers start without
+loading the fonts. Name the ones to keep:
 
 ```toml
-skaera = { …, default-features = false }
+skaera = { …, default-features = false, features = ["svg-text"] } # or "jpeg-xl"
 ```
 
 ## Decoding a picture yourself
