@@ -568,8 +568,8 @@ Screen readers: a spin button with its value, limits and step.
 A slider, on an `Adjustment` as well. `format` writes the value, and `mark` puts
 a tick and a word under the track.
 
-Keys: the arrow keys change it by a step, Page Up and Page Down by a page, Home
-and End go to the limits.
+Keys: Left and Right change it by a step, Page Up and Page Down by a page, Home
+and End go to the limits. Up and Down go on to what's over and under it.
 
 Screen readers: a slider with its value, limits and step.
 

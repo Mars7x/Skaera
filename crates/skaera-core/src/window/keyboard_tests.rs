@@ -470,3 +470,50 @@ fn an_idle_keyboard_hides_the_ring_and_keeps_the_focus(cx: &mut TestAppContext) 
     wait(cx, 200);
     assert!(!seen(cx));
 }
+
+/// A row that's a stop by itself, on a page another takes the place of.
+struct Rows {
+    shown: bool,
+}
+
+impl Render for Rows {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let row = |id: &'static str| {
+            div().id(id).role(skaera::Role::Button).aria_label(id).tab_index(0).h(px(30.))
+        };
+        div().size_full().map(|page| match self.shown {
+            true => page.child(row("one")).child(row("two")),
+            false => page.child(row("other")),
+        })
+    }
+}
+
+#[skaera::test]
+fn a_page_shown_again_gives_the_focus_back(cx: &mut TestAppContext) {
+    let (rows, cx) = cx.add_window_view(|_, _| Rows { shown: true });
+    let show = |cx: &mut VisualTestContext, shown: bool| {
+        rows.update(cx, |rows, cx| {
+            rows.shown = shown;
+            cx.notify();
+        });
+        cx.run_until_parked();
+    };
+    let focused = |cx: &mut VisualTestContext| {
+        cx.a11y_focused().and_then(|node| node.label().map(str::to_owned))
+    };
+    cx.update(|window, _| {
+        window.focus_next();
+        window.focus_next();
+    });
+    cx.run_until_parked();
+    assert_eq!(focused(cx).as_deref(), Some("two"));
+    let kept = cx.update(|window, cx| window.keep_focus(cx)).unwrap();
+    show(cx, false);
+    cx.update(|window, _| window.focus_next());
+    show(cx, true);
+    assert_ne!(focused(cx).as_deref(), Some("two"), "not by itself");
+    show(cx, false);
+    cx.update(|window, _| window.return_focus(&kept));
+    show(cx, true);
+    assert_eq!(focused(cx).as_deref(), Some("two"));
+}

@@ -685,6 +685,7 @@ mod tests {
             clip: screen,
             area: (section == 3).then_some((9, screen)),
             section: (section != 0).then_some(section),
+            bar: None,
         };
         map.insert_at(&handles[9], Some(place(100., 100., 2)));
         let mut painting = 0;

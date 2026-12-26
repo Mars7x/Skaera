@@ -600,7 +600,7 @@ Everything can be reached from the keyboard.
 
 | Key | What it does |
 | --- | --- |
-| Tab, Shift+Tab | Move between sections: the sidebar, the header, the page, a bottom bar |
+| Tab, Shift+Tab | Move between sections: the sidebar, the header, each part of the page, a bottom bar |
 | Arrow keys | Move to the nearest control that way on screen |
 | Page Up, Page Down | Move by a page, the focus with it |
 | Home, End | Go to the start or end of the page or list |
@@ -621,6 +621,14 @@ Everything can be reached from the keyboard.
   focus is on the next one.
 - Escape undoes one thing at a time, the last one first.
 - Shortcuts do nothing to the page behind an open dialog.
+- A page with more than one part marks each as a section (`focus_section`), such as a
+  group of cards or a row of tabs, so Tab goes from one to the next.
+- A page opens with the focus on what it's for, such as Play, not on Back.
+- Down from a card goes to the button at its foot, and Up goes back to the card. Right
+  from a row goes to its buttons, and Left back to the row.
+- From something as wide as its page, Up and Down take each row in turn, the button at
+  the end of a heading included.
+- Up and Down leave a slider. Only Left and Right change it.
 - An arrow goes to what is level with the item it leaves, even past something
   nearer. Right from a sidebar's header goes on along the page's header. Left
   from a file goes to the place beside that file, and Right goes back to it.

@@ -6,9 +6,9 @@
 //! the drag lasts. Marks (`marks`) put ticks under the track, with words
 //! under the ones that have them.
 //!
-//! Keys, while it has the keyboard: Left and Down a step less, Right and
-//! Up a step more, Page Up and Page Down a page, Home and End the least
-//! and most.
+//! Keys, while it has the keyboard: Left a step less, Right a step more,
+//! Page Up and Page Down a page, Home and End the least and most. Up and
+//! Down go on to what's over and under it.
 //!
 //! Screen readers hear a slider named by its label, with its number,
 //! least, most and step, and the number as words ("62%"); they can step it
@@ -312,7 +312,8 @@ impl Scale {
             })
             .on_key_down(move |event, window, cx| {
                 let keys = &event.keystroke;
-                if keys.modifiers.modified() {
+                // Up and down go on to what's over and under it.
+                if keys.modifiers.modified() || matches!(keys.key.as_str(), "up" | "down") {
                     return;
                 }
                 if let Some(to) = adjustment.for_key(&keys.key, true) {
