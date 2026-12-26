@@ -76,6 +76,16 @@ impl Scene {
         scene
     }
 
+    /// A scene of `quads` alone, as [`Scene::of_surfaces`] is of surfaces.
+    pub fn of_quads(quads: impl IntoIterator<Item = Quad>) -> Self {
+        let mut scene = Self::default();
+        for quad in quads {
+            scene.insert_primitive(quad);
+        }
+        scene.finish();
+        scene
+    }
+
     pub(crate) fn insert_primitive(&mut self, primitive: impl Into<Primitive>) {
         let primitive = primitive.into();
         let clipped_bounds = primitive
