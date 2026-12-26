@@ -1,10 +1,9 @@
 use crate::{
     AnyView, AnyWindowHandle, App, AppCell, AppContext, BackgroundExecutor, BorrowAppContext,
-    Entity, EventEmitter, Focusable, ForegroundExecutor, Global, PromptButton, PromptLevel, Render,
+    Entity, EventEmitter, Focusable, ForegroundExecutor, Global, Render,
     Reservation, Result, Subscription, Task, VisualContext, Window, WindowHandle,
 };
 use anyhow::{Context as _, anyhow};
-use futures::channel::oneshot;
 use std::{future::Future, rc::Weak};
 
 use super::{Context, WeakEntity};
@@ -205,35 +204,6 @@ impl AsyncApp {
         Ok(read(app.global(), &app))
     }
 
-    /// Reads the global state of the specified type, passing it to the given callback.
-    ///
-    /// Similar to [`AsyncApp::read_global`], but returns an error instead of panicking
-    /// if no state of the specified type has been assigned.
-    ///
-    /// Returns an error if no state of the specified type has been assigned the `App` has been dropped.
-    pub fn try_read_global<G: Global, R>(&self, read: impl FnOnce(&G, &App) -> R) -> Option<R> {
-        let app = self.app.upgrade()?;
-        let app = app.borrow_mut();
-        Some(read(app.try_global()?, &app))
-    }
-
-    /// Reads the global state of the specified type, passing it to the given callback.
-    /// A default value is assigned if a global of this type has not yet been assigned.
-    ///
-    /// # Errors
-    /// If the app has ben dropped this returns an error.
-    pub fn try_read_default_global<G: Global + Default, R>(
-        &self,
-        read: impl FnOnce(&G, &App) -> R,
-    ) -> Result<R> {
-        let app = self.app.upgrade().context("app was released")?;
-        let mut app = app.borrow_mut();
-        app.update(|cx| {
-            cx.default_global::<G>();
-        });
-        Ok(read(app.try_global().context("app was released")?, &app))
-    }
-
     /// A convenience method for [`App::update_global`](BorrowAppContext::update_global)
     /// for updating the global state of the specified type.
     pub fn update_global<G: Global, R>(
@@ -285,14 +255,6 @@ impl AsyncWindowContext {
             .update_window(self.window, |_, window, cx| update(window, cx))
     }
 
-    /// A convenience method for [`App::update_window`].
-    pub fn update_root<R>(
-        &mut self,
-        update: impl FnOnce(AnyView, &mut Window, &mut App) -> R,
-    ) -> Result<R> {
-        self.app.update_window(self.window, update)
-    }
-
     /// A convenience method for [`Window::on_next_frame`].
     pub fn on_next_frame(&mut self, f: impl FnOnce(&mut Window, &mut App) + 'static) {
         self.window
@@ -334,26 +296,6 @@ impl AsyncWindowContext {
         let mut cx = self.clone();
         self.foreground_executor
             .spawn(async move { f(&mut cx).await })
-    }
-
-    /// Present a platform dialog.
-    /// The provided message will be presented, along with buttons for each answer.
-    /// When a button is clicked, the returned Receiver will receive the index of the clicked button.
-    pub fn prompt<T>(
-        &mut self,
-        level: PromptLevel,
-        message: &str,
-        detail: Option<&str>,
-        answers: &[T],
-    ) -> oneshot::Receiver<usize>
-    where
-        T: Clone + Into<PromptButton>,
-    {
-        self.window
-            .update(self, |_, window, cx| {
-                window.prompt(level, message, detail, answers, cx)
-            })
-            .unwrap_or_else(|_| oneshot::channel().1)
     }
 }
 

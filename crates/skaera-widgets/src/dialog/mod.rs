@@ -40,7 +40,6 @@ pub use shortcuts::{ShortcutsDialog, ShortcutsItem, ShortcutsSection};
 use crate::button::{Button, ButtonSize};
 use crate::collections::{ScrollBar, ScrolledWindow};
 use crate::focus::Ring;
-use crate::icons::icon;
 use crate::motion::{self, Phase};
 use crate::navigation::breakpoints;
 use crate::scrim::{Scrim, keep_presses};
@@ -136,23 +135,6 @@ pub fn footer() -> Div {
         .flex_wrap()
         .justify_end()
         .gap(px(space::S))
-}
-
-/// A tick box, ticked or not: an outline, or the accent with a tick.
-pub fn tick_box(on: bool, style: &Style) -> Div {
-    div()
-        .size(px(18.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(5.))
-        .border_1()
-        .border_color(if on { style.accent } else { style.control_edge })
-        .when(on, |tick| {
-            tick.bg(style.accent)
-                .child(icon("object-select", 14.).text_color(style.on_accent))
-        })
 }
 
 /// A sheet's handle, a short bar centred at its top.

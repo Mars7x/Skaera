@@ -2,7 +2,7 @@ use crate::collections::VecDeque;
 use crate::{
     AnyWindowHandle, BackgroundExecutor, ClipboardItem, CursorStyle, DummyKeyboardMapper,
     ForegroundExecutor, NoopTextSystem, Platform, PlatformDisplay, PlatformKeyboardLayout,
-    PlatformKeyboardMapper, PlatformTextSystem, PromptButton, TestDisplay, TestWindow,
+    PlatformKeyboardMapper, PlatformTextSystem, TestDisplay, TestWindow,
     WindowAppearance, WindowParams,
 };
 use anyhow::Result;
@@ -31,16 +31,8 @@ pub(crate) struct TestPlatform {
     weak: Weak<Self>,
 }
 
-struct TestPrompt {
-    msg: String,
-    detail: Option<String>,
-    answers: Vec<String>,
-    tx: oneshot::Sender<usize>,
-}
-
 #[derive(Default)]
 pub(crate) struct TestPrompts {
-    multiple_choice: VecDeque<TestPrompt>,
     new_path: VecDeque<(PathBuf, oneshot::Sender<Result<Option<PathBuf>>>)>,
 }
 
@@ -77,61 +69,8 @@ impl TestPlatform {
         tx.send(Ok(select_path(&path))).ok();
     }
 
-    #[track_caller]
-    pub(crate) fn simulate_prompt_answer(&self, response: &str) {
-        let prompt = self
-            .prompts
-            .borrow_mut()
-            .multiple_choice
-            .pop_front()
-            .expect("no pending multiple choice prompt");
-        self.background_executor().set_waiting_hint(None);
-        let Some(ix) = prompt.answers.iter().position(|a| a == response) else {
-            panic!(
-                "PROMPT: {}\n{:?}\n{:?}\nCannot respond with {}",
-                prompt.msg, prompt.detail, prompt.answers, response
-            )
-        };
-        prompt.tx.send(ix).ok();
-    }
-
     pub(crate) fn cursor_style(&self) -> CursorStyle {
         *self.active_cursor.lock()
-    }
-
-    pub(crate) fn has_pending_prompt(&self) -> bool {
-        !self.prompts.borrow().multiple_choice.is_empty()
-    }
-
-    pub(crate) fn pending_prompt(&self) -> Option<(String, String)> {
-        let prompts = self.prompts.borrow();
-        let prompt = prompts.multiple_choice.front()?;
-        Some((
-            prompt.msg.clone(),
-            prompt.detail.clone().unwrap_or_default(),
-        ))
-    }
-
-    pub(crate) fn prompt(
-        &self,
-        msg: &str,
-        detail: Option<&str>,
-        answers: &[PromptButton],
-    ) -> oneshot::Receiver<usize> {
-        let (tx, rx) = oneshot::channel();
-        let answers: Vec<String> = answers.iter().map(|s| s.label().to_string()).collect();
-        self.background_executor()
-            .set_waiting_hint(Some(format!("PROMPT: {:?} {:?}", msg, detail)));
-        self.prompts
-            .borrow_mut()
-            .multiple_choice
-            .push_back(TestPrompt {
-                msg: msg.to_string(),
-                detail: detail.map(|s| s.to_string()),
-                answers,
-                tx,
-            });
-        rx
     }
 
     pub(crate) fn set_active_window(&self, window: Option<TestWindow>) {

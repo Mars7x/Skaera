@@ -8,12 +8,12 @@
 //! If all of your elements are the same height, see [`crate::UniformList`] for a simpler API
 
 use crate::collections::VecDeque;
-use crate::sum_tree::{Bias, Dimensions, SumTree};
+use crate::sum_tree::{Bias, SumTree};
 use crate::util::refineable::Refineable as _;
 use crate::{
     AnyElement, App, AvailableSpace, Bounds, ContentMask, DispatchPhase, Edges, Element, EntityId,
     FocusHandle, GlobalElementId, Hitbox, HitboxBehavior, IntoElement, Overflow, Pixels, Point,
-    ScrollDelta, ScrollWheelEvent, Size, Style, StyleRefinement, Styled, Window, point, px, size,
+    ScrollDelta, ScrollWheelEvent, Size, Style, StyleRefinement, Styled, Window, px, size,
 };
 use std::{cell::RefCell, ops::Range, rc::Rc};
 
@@ -41,11 +41,6 @@ pub struct List {
 }
 
 impl List {
-    /// Set the sizing behavior for the list.
-    pub fn with_sizing_behavior(mut self, behavior: ListSizingBehavior) -> Self {
-        self.sizing_behavior = behavior;
-        self
-    }
 }
 
 /// The list state that views must hold on behalf of the list element.
@@ -227,14 +222,6 @@ impl ListState {
         this
     }
 
-    /// Set the list to measure all items in the list in the first layout phase.
-    ///
-    /// This is useful for ensuring that the scrollbar size is correct instead of based on only rendered elements.
-    pub fn measure_all(self) -> Self {
-        self.0.borrow_mut().measuring_behavior = ListMeasuringBehavior::Measure(false);
-        self
-    }
-
     /// Reset this instantiation of the list state.
     ///
     /// Note that this will cause scroll events to be dropped until the next paint.
@@ -302,14 +289,6 @@ impl ListState {
         }
     }
 
-    /// Set a handler that will be called when the list is scrolled.
-    pub fn set_scroll_handler(
-        &self,
-        handler: impl FnMut(&ListScrollEvent, &mut Window, &mut App) + 'static,
-    ) {
-        self.0.borrow_mut().scroll_handler = Some(Box::new(handler))
-    }
-
     /// Get the current scroll offset, in terms of the list's items.
     pub fn logical_scroll_top(&self) -> ListOffset {
         self.0.borrow().logical_scroll_top()
@@ -350,68 +329,6 @@ impl ListState {
         }
 
         state.logical_scroll_top = Some(scroll_top);
-    }
-
-    /// Scroll the list to the given item, such that the item is fully visible.
-    pub fn scroll_to_reveal_item(&self, ix: usize) {
-        let state = &mut *self.0.borrow_mut();
-
-        let mut scroll_top = state.logical_scroll_top();
-        let height = state
-            .last_layout_bounds
-            .map_or(px(0.), |bounds| bounds.size.height);
-        let padding = state.last_padding.unwrap_or_default();
-
-        if ix <= scroll_top.item_ix {
-            scroll_top.item_ix = ix;
-            scroll_top.offset_in_item = px(0.);
-        } else {
-            let mut cursor = state.items.cursor::<ListItemSummary>(());
-            cursor.seek(&Count(ix + 1), Bias::Right);
-            let bottom = cursor.start().height + padding.top;
-            let goal_top = px(0.).max(bottom - height + padding.bottom);
-
-            cursor.seek(&Height(goal_top), Bias::Left);
-            let start_ix = cursor.start().count;
-            let start_item_top = cursor.start().height;
-
-            if start_ix >= scroll_top.item_ix {
-                scroll_top.item_ix = start_ix;
-                scroll_top.offset_in_item = goal_top - start_item_top;
-            }
-        }
-
-        state.logical_scroll_top = Some(scroll_top);
-    }
-
-    /// Get the bounds for the given item in window coordinates, if it's
-    /// been rendered.
-    pub fn bounds_for_item(&self, ix: usize) -> Option<Bounds<Pixels>> {
-        let state = &*self.0.borrow();
-
-        let bounds = state.last_layout_bounds.unwrap_or_default();
-        let scroll_top = state.logical_scroll_top();
-        if ix < scroll_top.item_ix {
-            return None;
-        }
-
-        let mut cursor = state.items.cursor::<Dimensions<Count, Height>>(());
-        cursor.seek(&Count(scroll_top.item_ix), Bias::Right);
-
-        let scroll_top = cursor.start().1.0 + scroll_top.offset_in_item;
-
-        cursor.seek_forward(&Count(ix), Bias::Right);
-        if let Some(&ListItem::Measured { size, .. }) = cursor.item() {
-            let &Dimensions(Count(count), Height(top), _) = cursor.start();
-            if count == ix {
-                let top = bounds.top() + top - scroll_top;
-                return Some(Bounds::from_corners(
-                    point(bounds.left(), top),
-                    point(bounds.right(), top + size.height),
-                ));
-            }
-        }
-        None
     }
 
     /// Return the bounds of the viewport in pixels.

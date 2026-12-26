@@ -144,11 +144,6 @@ impl TestAppContext {
         Self::build(dispatcher, None)
     }
 
-    /// The name of the test function that created this `TestAppContext`
-    pub fn test_function_name(&self) -> Option<&'static str> {
-        self.fn_name
-    }
-
     /// Checks whether there have been any new path prompts received by the platform.
     pub fn did_prompt_for_new_path(&self) -> bool {
         self.test_platform.did_prompt_for_new_path()
@@ -204,27 +199,6 @@ impl TestAppContext {
     pub fn read<R>(&self, f: impl FnOnce(&App) -> R) -> R {
         let cx = self.app.borrow();
         f(&cx)
-    }
-
-    /// Adds a new window. The Window will always be backed by a `TestWindow` which
-    /// can be retrieved with `self.test_window(handle)`
-    pub fn add_window<F, V>(&mut self, build_window: F) -> WindowHandle<V>
-    where
-        F: FnOnce(&mut Window, &mut Context<V>) -> V,
-        V: 'static + Render,
-    {
-        let mut cx = self.app.borrow_mut();
-
-        // Some tests rely on the window size matching the bounds of the test display
-        let bounds = Bounds::maximized(None, &cx);
-        cx.open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                ..Default::default()
-            },
-            |window, cx| cx.new(|cx| build_window(window, cx)),
-        )
-        .unwrap()
     }
 
     /// Adds a new window with no content.
@@ -306,22 +280,6 @@ impl TestAppContext {
         self.test_platform.simulate_new_path_selection(select_path);
     }
 
-    /// Simulates clicking a button in an platform-level alert dialog.
-    #[track_caller]
-    pub fn simulate_prompt_answer(&self, button: &str) {
-        self.test_platform.simulate_prompt_answer(button);
-    }
-
-    /// Returns true if there's an alert dialog open.
-    pub fn has_pending_prompt(&self) -> bool {
-        self.test_platform.has_pending_prompt()
-    }
-
-    /// Returns true if there's an alert dialog open.
-    pub fn pending_prompt(&self) -> Option<(String, String)> {
-        self.test_platform.pending_prompt()
-    }
-
     /// All the urls that have been opened with cx.open_url() during this test.
     pub fn opened_url(&self) -> Option<String> {
         self.test_platform.opened_url.borrow().clone()
@@ -358,12 +316,6 @@ impl TestAppContext {
     pub fn read_global<G: Global, R>(&self, read: impl FnOnce(&G, &App) -> R) -> R {
         let app = self.app.borrow();
         read(app.global(), &app)
-    }
-
-    /// runs the given closure with a reference to the global (if set)
-    pub fn try_read_global<G: Global, R>(&self, read: impl FnOnce(&G, &App) -> R) -> Option<R> {
-        let lock = self.app.borrow();
-        Some(read(lock.try_global()?, &lock))
     }
 
     /// sets the global in this context.
@@ -569,11 +521,6 @@ impl VisualTestContext {
         A: Action,
     {
         self.cx.dispatch_action(self.window, action)
-    }
-
-    /// Read the title off the window (set by `Window#set_window_title`)
-    pub fn window_title(&mut self) -> Option<String> {
-        self.cx.test_window(self.window).0.lock().title.clone()
     }
 
     /// Types a sequence of keys, each pressed and let go:
@@ -820,35 +767,6 @@ impl VisualTestContext {
             self.test_platform.set_active_window(None)
         }
         self.background_executor.run_until_parked();
-    }
-
-    /// Simulates the user closing the window.
-    /// Returns true if the window was closed.
-    pub fn simulate_close(&mut self) -> bool {
-        let handler = self
-            .cx
-            .update_window(self.window, |_, window, _| {
-                window
-                    .platform_window
-                    .as_test()
-                    .unwrap()
-                    .0
-                    .lock()
-                    .should_close_handler
-                    .take()
-            })
-            .unwrap();
-        if let Some(mut handler) = handler {
-            let should_close = handler();
-            self.cx
-                .update_window(self.window, |_, window, _| {
-                    window.platform_window.on_should_close(handler);
-                })
-                .unwrap();
-            should_close
-        } else {
-            false
-        }
     }
 
     /// Get an &mut VisualTestContext (which is mostly what you need to pass to other methods).

@@ -3,7 +3,7 @@ use crate::{
     ActiveTooltip, AnyView, App, Bounds, DispatchPhase, Element, ElementId, GlobalElementId,
     HighlightStyle, Hitbox, HitboxBehavior, IntoElement, LayoutId, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, Pixels, Point, SharedString, Size, TextOverflow, TextRun, TextStyle, TooltipId,
-    WhiteSpace, Window, WrappedLine, WrappedLineLayout, px, register_tooltip_mouse_handlers,
+    WhiteSpace, Window, WrappedLine, px, register_tooltip_mouse_handlers,
     set_tooltip_on_window,
 };
 use anyhow::Context as _;
@@ -13,7 +13,6 @@ use std::{
     mem,
     ops::{Deref, DerefMut, Range},
     rc::Rc,
-    sync::Arc,
 };
 
 /// An [`Element`] that renders text.
@@ -991,36 +990,6 @@ impl TextLayout {
         None
     }
 
-    /// Retrieve the layout for the line containing the given byte index.
-    pub fn line_layout_for_index(&self, index: usize) -> Option<Arc<WrappedLineLayout>> {
-        let element_state = self.0.borrow();
-        let element_state = element_state
-            .as_ref()
-            .expect("measurement has not been performed");
-        let bounds = element_state
-            .bounds
-            .expect("prepaint has not been performed");
-        let line_height = element_state.line_height;
-
-        let mut line_origin = bounds.origin;
-        let mut line_start_ix = 0;
-
-        for line in &element_state.lines {
-            let line_end_ix = line_start_ix + line.len();
-            if index < line_start_ix {
-                break;
-            } else if index > line_end_ix {
-                line_origin.y += line.size(line_height).height;
-                line_start_ix = line_end_ix + 1;
-                continue;
-            } else {
-                return Some(line.layout.clone());
-            }
-        }
-
-        None
-    }
-
     /// The bounds of this layout.
     pub fn bounds(&self) -> Bounds<Pixels> {
         self.0.borrow().as_ref().unwrap().bounds.unwrap()
@@ -1047,25 +1016,6 @@ impl TextLayout {
             .map(|s| s.text.to_string())
             .collect::<Vec<_>>()
             .join("\n")
-    }
-
-    /// The text for this layout (with soft-wraps as newlines)
-    pub fn wrapped_text(&self) -> String {
-        let mut lines = Vec::new();
-        for wrapped in self.0.borrow().as_ref().unwrap().lines.iter() {
-            let mut seen = 0;
-            for boundary in wrapped.layout.wrap_boundaries.iter() {
-                let index = wrapped.layout.unwrapped_layout.runs[boundary.run_ix].glyphs
-                    [boundary.glyph_ix]
-                    .index;
-
-                lines.push(wrapped.text[seen..index].to_string());
-                seen = index;
-            }
-            lines.push(wrapped.text[seen..].to_string());
-        }
-
-        lines.join("\n")
     }
 }
 

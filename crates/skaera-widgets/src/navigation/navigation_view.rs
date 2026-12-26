@@ -31,7 +31,7 @@ use crate::button::{Button, ButtonSize};
 use crate::focus::Ring;
 use crate::motion;
 use crate::pixels::{Snapped, snapped};
-use crate::style::{Style, radius, size, text};
+use crate::style::{Style, radius, text};
 use crate::{HeaderBar, TEXT_INPUT_CONTEXT};
 use skaera::prelude::*;
 use skaera::{
@@ -1059,12 +1059,6 @@ impl RenderOnce for NavigationView {
             .children(listen)
             .child(pages)
     }
-}
-
-/// A header's height, for content under a frosted header to keep room
-/// for it.
-pub fn header_room(touch: bool) -> f32 {
-    size::header_height(touch)
 }
 
 #[cfg(test)]

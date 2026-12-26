@@ -10,7 +10,6 @@ use calloop::{
     timer::{TimeoutAction, Timer},
 };
 
-use futures::channel::oneshot::Receiver;
 use skaera_core::collections::HashMap;
 use skaera_render::gpu;
 
@@ -41,7 +40,7 @@ use skaera_core::platform::{PlatformAtlas, PlatformInputHandler, PlatformWindow}
 use skaera_core::platform::{RequestFrameOptions, WindowParams};
 use skaera_core::{
     AnyWindowHandle, Bounds, Decorations, DevicePixels, GpuSpecs, Modifiers, Pixels, PlatformDisplay,
-    PlatformInput, Point, PromptButton, PromptLevel, ResizeEdge, Size, Tiling, WindowAppearance,
+    PlatformInput, Point, ResizeEdge, Size, Tiling, WindowAppearance,
     WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowControls, WindowDecorations,
     px, size,
 };
@@ -1674,16 +1673,6 @@ impl PlatformWindow for WaylandWindow {
 
     fn take_input_handler(&mut self) -> Option<PlatformInputHandler> {
         self.borrow_mut().input_handler.take()
-    }
-
-    fn prompt(
-        &self,
-        _level: PromptLevel,
-        _msg: &str,
-        _detail: Option<&str>,
-        _answers: &[PromptButton],
-    ) -> Option<Receiver<usize>> {
-        None
     }
 
     fn activate(&self) {
