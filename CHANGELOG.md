@@ -85,6 +85,8 @@ was made: year, month, day.
 
 ### Fixed
 
+- A faint light on a dark page fades in with no steps. The noise that hides them was up to
+  four times too weak, and twice too strong in a soft shadow on a light page.
 - What an app saves in `on_app_quit` has 10 seconds to finish, not 100 ms, which a busy
   disk could take longer than.
 - An app's windows go as soon as it quits. They stayed until it was done with what it

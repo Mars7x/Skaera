@@ -749,21 +749,9 @@ pub fn linear_gradient(
 pub fn dithered_fill(color: impl Into<Hsla>, page: impl Into<Hsla>) -> Background {
     let (color, page): (Hsla, Hsla) = (color.into(), page.into());
     let stop = |percentage| linear_color_stop(color, percentage);
-    let lightest = |of: Hsla| {
-        let of = Rgba::from(of);
-        linear_light(of.r.max(of.g).max(of.b))
-    };
-    let (full, under) = (lightest(color), lightest(page));
-    // Where it is between the two, and one level on from there.
-    let light = under + (full - under) * color.a;
-    let shade = match light <= 0.0031308 {
-        true => light * 12.92,
-        false => 1.055 * light.powf(1. / 2.4) - 0.055,
-    };
-    let step = linear_light(shade + 1. / 255.) - light;
     Background {
         solid: color,
-        dither: (step / (full - under).abs().max(0.001)).min(0.08),
+        dither: one_level(lightest(color) - lightest(page)),
         ..linear_gradient(0., stop(0.), stop(1.))
     }
 }
@@ -780,12 +768,16 @@ pub fn radial_light(color: impl Into<Hsla>, page: impl Into<Hsla>) -> Background
     }
 }
 
-/// An sRGB channel's value as linear light.
-fn linear_light(v: f32) -> f32 {
-    match v <= 0.04045 {
-        true => v / 12.92,
-        false => ((v + 0.055) / 1.055).powf(2.4),
-    }
+/// The lightest of a colour's channels.
+fn lightest(of: Hsla) -> f32 {
+    let of = Rgba::from(of);
+    of.r.max(of.g).max(of.b)
+}
+
+/// How much more of a colour is one 8-bit level, over one that's `apart` from
+/// it. Colours are blended as they're encoded, not as linear light.
+fn one_level(apart: f32) -> f32 {
+    (1. / 255. / apart.abs().max(0.001)).min(0.08)
 }
 
 /// A color stop in a linear gradient.
@@ -826,10 +818,7 @@ impl Background {
     /// dark page has only a few shades to go through, and showed them as
     /// bands. An HDR window has enough shades, and none is added.
     pub fn dithered_over(mut self, page: Hsla) -> Self {
-        let page = Rgba::from(page);
-        let light = page.r.max(page.g).max(page.b);
-        let step = linear_light(light + 1. / 255.) - linear_light(light);
-        self.dither = (step / linear_light(light).max(0.001)).min(0.08);
+        self.dither = one_level(lightest(page));
         self
     }
 
@@ -898,33 +887,32 @@ mod tests {
         assert!(light.opacity(0.).is_transparent());
     }
 
-    /// Its noise is one level where it is, whatever it's over: more of a
-    /// faint fill's own colour the nearer that is to the page's.
+    /// Its noise is one level once it's blended, whatever it's over: more of a
+    /// fill's own colour the nearer that is to the page's.
     #[test]
     fn a_fills_noise_is_one_level() {
-        let level = |color: u32, alpha: f32, page: u32| {
-            let color = Hsla::from(rgb(color)).opacity(alpha);
-            let fill = dithered_fill(color, rgb(page));
-            assert_eq!(fill.solid, color);
-            let linear = |of: u32| linear_light((of & 0xff) as f32 / 255.);
-            let at = |alpha: f32| linear(page) + (linear(color_of(fill)) - linear(page)) * alpha;
-            let shade = |light: f32| match light <= 0.0031308 {
-                true => light * 12.92,
-                false => 1.055 * light.powf(1. / 2.4) - 0.055,
-            };
-            (shade(at(alpha + fill.dither)) - shade(at(alpha))).abs() * 255.
+        // As the GPU blends it.
+        let blended = |color: u32, alpha: f32, page: u32| {
+            let (color, page) = ((color & 0xff) as f32, (page & 0xff) as f32);
+            page + (color - page) * alpha
         };
-        fn color_of(fill: Background) -> u32 {
-            (Rgba::from(fill.solid).r * 255.).round() as u32
-        }
         for (color, alpha, page) in [
             (0xffffff, 0.01, 0x0c0c0c),
             (0xffffff, 0.1, 0x0c0c0c),
             (0xffffff, 0.05, 0x000000),
             (0x000000, 0.08, 0xf0f0f0),
+            (0x000000, 0.1, 0x1e1e1e),
         ] {
-            let level = level(color, alpha, page);
-            assert!((level - 1.).abs() < 0.1, "{color:x} {alpha}: {level}");
+            let faint = Hsla::from(rgb(color)).opacity(alpha);
+            let fill = dithered_fill(faint, rgb(page));
+            assert_eq!(fill.solid, faint);
+            let shadow = linear_gradient(0., linear_color_stop(faint, 0.), linear_color_stop(faint, 1.))
+                .dithered_over(rgb(page).into());
+            let noises = [Some(fill.dither), (color == 0).then_some(shadow.dither)];
+            for noise in noises.into_iter().flatten() {
+                let level = blended(color, alpha + noise, page) - blended(color, alpha, page);
+                assert!((level.abs() - 1.).abs() < 0.1, "{color:x} {alpha} {page:x}: {level}");
+            }
         }
     }
 
