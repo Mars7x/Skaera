@@ -7,6 +7,8 @@ was made: year, month, day.
 
 ### Added
 
+- `SaveTurn` has an app that's opened again wait for the last copy to finish saving.
+  `Application::with_save_turn` takes the turn as an app quits.
 - `MenuButton::picture` and `Button::picture` put a small picture before the label, such
   as an account's face.
 - `Button::white` is the main action on a picture.
@@ -73,6 +75,8 @@ was made: year, month, day.
 
 ### Fixed
 
+- What an app saves in `on_app_quit` has 10 seconds to finish, not 100 ms, which a busy
+  disk could take longer than.
 - An app's windows go as soon as it quits. They stayed until it was done with what it
   was writing, which takes a while when the disk is busy.
 - Closing or moving a tab before the one shown in a `TabBar` no longer sends its fill

@@ -137,6 +137,8 @@ git log upstream/gpui-0.2.2..main
 - `Window::display_colour` and `Application::with_platform`.
 - `Window::lock_pointer`, `Window::unlock_pointer` and `Window::keep_screen_on`, for
   games (the `game` example).
+- `SaveTurn`, for an app opened again while the last copy saves. An app that quits has
+  10 seconds to save, not 100 ms, and its windows go first.
 - `App::prompt_for_paths_of` and `FileType`, for files of one type.
 - `VisualTestContext::a11y_nodes` and `a11y_tree`.
 - In tests, `simulate_keystrokes` and `simulate_input` release each key as well

@@ -233,6 +233,26 @@ again only when its answer changes.
 `Window` isn't a context. Functions that need one take `&mut Window` and a
 context side by side.
 
+## Closing
+
+Every app closes in the same order:
+
+1. It asks only if work would be lost, such as files still being copied.
+2. Its windows go. `App::quit` does this before anything else. An app that quits
+   with its last window calls it from `App::on_window_closed`.
+3. It saves what's left in `App::on_app_quit`, on a background task. It has 10
+   seconds (`SHUTDOWN_TIMEOUT`). This should be little: save as things change, and
+   write nothing that hasn't.
+4. It ends.
+
+An app opened again during step 3 would read what's old. `SaveTurn::wait_in`, called
+before anything saved is read, waits for the last copy, and
+`Application::with_save_turn` has this one take its turn as it quits. Copies that stay
+open don't wait for each other.
+
+Don't save on the main thread as a window closes: on a busy disk the window stays until
+it's written.
+
 ## Keys and focus
 
 An action is a named command, declared with `actions!` or `#[derive(Action)]`
