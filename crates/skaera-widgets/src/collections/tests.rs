@@ -595,6 +595,49 @@ fn the_keyboard_moves_selects_and_activates(cx: &mut TestAppContext) {
     assert!(chosen(window, &files).is_empty());
 }
 
+/// Files, and the focus ring over them.
+struct Ringed(Entity<Files>);
+
+impl Render for Ringed {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let ring = self.0.read(cx).ring.clone();
+        ring.begin();
+        div().size_full().child(self.0.clone()).child(ring.overlay(true, true))
+    }
+}
+
+/// From one item to the next the ring opens round the one and fades on the
+/// other, as between any two controls.
+#[skaera::test]
+fn the_ring_moves_from_item_to_item(cx: &mut TestAppContext) {
+    use crate::motion;
+    set_style(cx, false, false);
+    motion::freeze_clock(Some(motion::now()));
+    for shown in [Shown::Grid, Shown::List] {
+        let (page, window) =
+            cx.add_window_view(|_, cx| Ringed(cx.new(|cx| Files::new(shown, 40, cx))));
+        let files = page.read_with(window, |page, _| page.0.clone());
+        let (focus, ring) = files.read_with(window, |f, _| (f.focus.clone(), f.ring.clone()));
+        window.update(|window, _| window.focus(&focus));
+        window.run_until_parked();
+        window.simulate_keystrokes("down");
+        window.run_until_parked();
+        for _ in 0..30 {
+            motion::advance(std::time::Duration::from_millis(16));
+            window.update(|window, cx| window.run_next_frame(cx));
+        }
+        let (now, there) = ring.trajectory().expect("a ring");
+        assert_eq!((now, ring.leaving()), (there, None), "at rest");
+        window.simulate_keystrokes("down");
+        window.run_until_parked();
+        let (now, there) = ring.trajectory().expect("a ring");
+        assert!(now.size.height < there.size.height, "its gap opens");
+        let left = ring.leaving().expect("the one before fades");
+        assert!(left.center().y < now.center().y);
+    }
+    motion::freeze_clock(None);
+}
+
 /// Places down the left, one to each 60 points, and files beside them.
 struct Beside {
     files: Entity<Files>,

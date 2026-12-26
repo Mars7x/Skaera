@@ -446,6 +446,20 @@ impl Ring {
             .child(crate::preferences::lit_place().child(marker))
     }
 
+    /// [`Ring::control`] for a toggle of a [`crate::ToggleGroup`]: the line
+    /// lies in the track's edge, close round the toggle, rather than across the
+    /// track and the toggle beside it.
+    pub fn toggle(&self, el: Stateful<Div>, id: ElementId, cx: &App) -> Stateful<Div> {
+        use crate::toggle_group::{EDGE, INNER};
+        // As far in as the ring reaches past the track.
+        let within = REACH - EDGE;
+        let handle = self.handle(id.clone(), cx);
+        let marker = self.marker(id, INNER - within, Some(handle.clone()));
+        el.track_focus(&handle)
+            .relative()
+            .child(skaera::div().absolute().inset(px(within)).child(marker))
+    }
+
     /// The focus handle kept for `id`, if a control has asked for one.
     pub fn existing(&self, id: &ElementId) -> Option<FocusHandle> {
         self.0
@@ -1009,5 +1023,40 @@ mod tests {
         let line = left.at(start, |line, gone| line.leaving(gone, 0.)).expect("still fading");
         motion::freeze_clock(None);
         assert_eq!(line.item.top(), px(20. + 2. * 20. - 30.));
+    }
+
+    struct Chosen(Ring);
+
+    impl skaera::Render for Chosen {
+        fn render(&mut self, _: &mut Window, cx: &mut skaera::Context<Self>) -> impl IntoElement {
+            self.0.begin();
+            let style = cx.global::<Style>().clone();
+            let group = crate::ToggleGroup::new("arms")
+                .toggle(crate::Toggle::new("wide", "Wide"))
+                .toggle(crate::Toggle::new("slim", "Slim"))
+                .on_activate(|_, _, _| {})
+                .build_with(&style, |at, toggle| self.0.toggle(toggle, ("arm", at).into(), cx))
+                .debug_selector(|| "track".into());
+            let page = skaera::div().size_full().p(px(20.)).flex().items_start().child(group);
+            page.child(self.0.overlay(true, false))
+        }
+    }
+
+    #[skaera::test]
+    fn round_a_toggle_it_stays_in_the_track(cx: &mut skaera::TestAppContext) {
+        cx.update(|cx| {
+            let accent = crate::style::DEFAULT_ACCENT;
+            cx.set_global(Style::for_scheme("Inter".into(), false, accent));
+        });
+        let (view, cx) = cx.add_window_view(|_, _| Chosen(Ring::default()));
+        cx.run_until_parked();
+        cx.update(|window, _| window.focus_next());
+        cx.run_until_parked();
+        let ring = view.read_with(cx, |view, _| view.0.clone());
+        let track = cx.debug_bounds("track").unwrap();
+        let (at, _) = ring.trajectory().expect("a ring");
+        assert_eq!((at.origin, at.bottom()), (track.origin, track.bottom()));
+        let round = px(ring.corners().unwrap() + REACH);
+        assert_eq!(round, px(crate::style::radius::BUTTON), "as round as the track");
     }
 }

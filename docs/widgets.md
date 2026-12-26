@@ -207,8 +207,8 @@ NavigationView::new("pages")
 - The app keeps the stack. It gives the view the top page and its `depth`.
 - `leaving` is the page being left. Without it, the new page moves alone.
 - `grows` has the page grow out of a picture on the one before, rather than slide. Put
-  `PictureSpot::mark` in both pictures' boxes, and give the view a `GrowEnd` for each
-  while the pages move. `GrowEnd::on` is the colour of what a picture is on,
+  each picture, and all that is on it, in `PictureSpot::holds`, and give the view a
+  `GrowEnd` for each while the pages move. Neither page draws its picture meanwhile.
   `GrowEnd::shared` what both have in the middle, `GrowEnd::shade` the shade over it,
   and `GrowEnd::over` what is drawn over that, such as a name.
 - `on_forward` goes forward, where the app can.
@@ -413,7 +413,11 @@ Its track is a shade of whatever it's on, so it shows on a card as well as on th
 page. `round` gives it round ends. The chosen fill slides to the next one, as it does
 in tabs.
 
-Keys: Left and Right choose the next one, Home and End the first and last.
+Give each toggle the focus ring with `build_with` and `Ring::toggle`, which keeps it in
+the track.
+
+Keys: Left and Right move along it, and Home and End to the first and last. Enter or
+Space chooses the one the focus is on.
 
 Screen readers: a group of radio buttons, each with its place.
 

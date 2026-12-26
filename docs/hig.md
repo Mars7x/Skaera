@@ -628,8 +628,8 @@ Everything can be reached from the keyboard.
   page, which stays where it was scrolled.
 - Left and Right go along a header bar to its far end before leaving it. Going
   straight back returns to the control just left.
-- The arrows move along tabs without opening them. Enter or Space opens one, and
-  each tab keeps its place.
+- The arrows move along tabs, toggle groups and radio buttons without choosing any.
+  Enter or Space chooses one, and each tab keeps its place.
 - An arrow scrolls a page when only text is left that way, so nothing is out of
   reach. In a sidebar it never scrolls the page beside it.
 - The pointer stays an arrow over buttons, rows and sliders. Only links show a
@@ -650,6 +650,7 @@ Everything can be reached from the keyboard.
   its item. It follows the item's corners.
 - The item also shows its hover state.
 - A search field shows its caret and no ring. Every other control has the ring.
+- In a toggle group, the ring lies in the track's edge, close round its toggle.
 - On a card, the ring goes round the whole row that lights, following the card's
   corners at its ends.
 - The ring shows only while the keyboard is in use. It hides after 3 seconds with

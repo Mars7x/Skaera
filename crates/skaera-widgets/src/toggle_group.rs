@@ -8,17 +8,19 @@
 //! Screen readers hear a radio group (named by [`ToggleGroup::label`]) of
 //! radio buttons, each saying whether it's the active one and its place in the
 //! group. Each toggle is a Tab stop; with [`ToggleGroup::on_activate`], Left
-//! and Right move to the toggle before or after (past either end, and Up and
-//! Down, on to what's beside the group, as every arrow not taken) and make it
-//! active, and Home and End go to the first and last. Enter and Space activate
-//! the focused toggle.
+//! and Right move the focus to the toggle before or after (past either end, and
+//! Up and Down, on to what's beside the group, as every arrow not taken), and
+//! Home and End to the first and last. Only Enter and Space activate the focused
+//! toggle: passing one by changes nothing.
 
 use crate::button::rim;
 use crate::press::ROUND;
 use crate::slide::Slide;
 
-/// A toggle's corners: concentric with its track's, inside its 3 points.
-const INNER: f32 = radius::BUTTON - 3.;
+/// Between the track's edge and its toggles.
+pub(crate) const EDGE: f32 = 3.;
+/// A toggle's corners: concentric with its track's, inside its edge.
+pub(crate) const INNER: f32 = radius::BUTTON - EDGE;
 use crate::style::{Style, radius, text};
 use skaera::prelude::*;
 use skaera::{App, Div, SharedString, Stateful, Window, div, px};
@@ -92,10 +94,9 @@ impl ToggleGroup {
         self
     }
 
-    /// What activating a toggle does (a click, Enter or Space, or an arrow
-    /// key moving to it): called with its index. Taken by reference, so
-    /// `cx.listener` makes one. Without it, the arrow keys are left to the
-    /// app.
+    /// What activating a toggle does (a click, Enter or Space): called with
+    /// its index. Taken by reference, so `cx.listener` makes one. Without it,
+    /// the arrow keys are left to the app.
     pub fn on_activate(
         mut self,
         handler: impl Fn(&usize, &mut Window, &mut App) + 'static,
@@ -111,7 +112,7 @@ impl ToggleGroup {
 
     /// The group drawn in `style`, each toggle passed through `each` (with
     /// its index) on its way in: for an app to give it a focus ring
-    /// ([`crate::focus::Ring::control`]), a width, or a handler of its own.
+    /// ([`crate::focus::Ring::toggle`]), a width, or a handler of its own.
     pub fn build_with(
         self,
         style: &Style,
@@ -190,7 +191,6 @@ impl ToggleGroup {
                     div().relative().truncate().child(label),
                 ))
                 .when_some(on_activate.clone(), |toggle, activate| {
-                    let keys = activate.clone();
                     toggle
                         .on_click(move |_, window, cx| activate(&index, window, cx))
                         .on_key_down(move |event, window, cx| {
@@ -209,8 +209,7 @@ impl ToggleGroup {
                                 _ => return,
                             };
                             cx.stop_propagation();
-                            move_focus(index, to, window);
-                            keys(&to, window, cx);
+                            crate::navigation::move_focus(index, to, window);
                         })
                 });
             each(index, element)
@@ -220,7 +219,7 @@ impl ToggleGroup {
             .role(skaera::Role::RadioGroup)
             .when_some(label, |group, label| group.aria_label(label))
             .relative()
-            .p(px(3.))
+            .p(px(EDGE))
             .flex()
             .gap(px(2.))
             .map(|track| rounded(track, outer))
@@ -228,18 +227,6 @@ impl ToggleGroup {
             .map(|track| rim(track, style))
             .child(filled)
             .children(toggles.collect::<Vec<_>>())
-    }
-}
-
-/// Moves the keyboard focus from the toggle at `from` to the one at `to`.
-/// The toggles are Tab stops one after another, so it steps through the
-/// window's tab order, whatever focus handles the app has given them (its
-/// focus ring's, say).
-fn move_focus(from: usize, to: usize, window: &mut Window) {
-    if to > from {
-        (from..to).for_each(|_| window.focus_next());
-    } else {
-        (to..from).for_each(|_| window.focus_prev());
     }
 }
 
@@ -525,7 +512,7 @@ mod tests {
     }
 
     #[skaera::test]
-    fn arrows_move_along_the_group_and_activate(cx: &mut TestAppContext) {
+    fn arrows_move_along_the_group_and_activate_nothing(cx: &mut TestAppContext) {
         use crate::a11y_tests::focused;
         use skaera::Role;
         let (view, window) = open_choice(cx);
@@ -537,28 +524,29 @@ mod tests {
             Some((Role::RadioButton, "Single click".into()))
         );
         window.simulate_keystrokes("right");
-        assert_eq!(chosen(window), 1);
+        assert_eq!(chosen(window), 0);
         assert_eq!(
             focused(window),
             Some((Role::RadioButton, "Double click".into()))
         );
+        window.simulate_keystrokes("enter");
+        assert_eq!(chosen(window), 1);
         window.simulate_keystrokes("right");
-        assert_eq!(chosen(window), 2);
+        assert_eq!(chosen(window), 1);
         assert_eq!(focused(window), Some((Role::RadioButton, "Hover".into())));
         // Past the last, and up or down, the arrow isn't the group's: it
         // goes on to what's beside it (nothing, here), choosing nothing.
         window.simulate_keystrokes("right");
         window.simulate_keystrokes("down");
-        assert_eq!(chosen(window), 2);
+        assert_eq!(chosen(window), 1);
         assert_eq!(focused(window), Some((Role::RadioButton, "Hover".into())));
         window.simulate_keystrokes("home");
-        assert_eq!(chosen(window), 0);
+        assert_eq!(focused(window), Some((Role::RadioButton, "Single click".into())));
         window.simulate_keystrokes("end");
-        assert_eq!(chosen(window), 2);
-        // Space on another toggle, reached by Tab, activates it.
-        window.update(|window, _| window.focus_prev());
-        window.simulate_keystrokes("space");
+        assert_eq!(focused(window), Some((Role::RadioButton, "Hover".into())));
         assert_eq!(chosen(window), 1);
+        window.simulate_keystrokes("space");
+        assert_eq!(chosen(window), 2);
     }
 
     /// The track shows on whatever the group is on: a dialog's card, whose

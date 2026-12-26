@@ -249,7 +249,7 @@ impl PictureCard {
             .px(px(2.))
             .when(beside, |foot| foot.flex_1())
             .child(words)
-            .children(self.end.map(|end| div().flex_none().occlude().child(end)));
+            .children(self.end.map(|end| div().flex_none().block_mouse_except_scroll().child(end)));
         let card = div()
             .relative()
             .w_full()
@@ -406,5 +406,38 @@ mod tests {
         let end = window.debug_bounds("end").unwrap();
         assert!(end.right() <= px(216. - PictureCard::PADDING));
         assert!(end.left() > picture.right());
+    }
+
+    /// Cards down a page that scrolls.
+    struct Page(skaera::Entity<Shelf>, skaera::ScrollHandle);
+
+    impl Render for Page {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .id("page")
+                .size_full()
+                .overflow_y_scroll()
+                .track_scroll(&self.1)
+                .child(div().h(px(300.)).flex_none().child(self.0.clone()))
+                .child(div().h(px(3000.)).flex_none())
+        }
+    }
+
+    #[skaera::test]
+    fn a_page_scrolls_with_the_pointer_on_its_button(cx: &mut TestAppContext) {
+        cx.update(|cx| init(cx, crate::Desktop::default()));
+        let scroll = skaera::ScrollHandle::new();
+        let handle = scroll.clone();
+        let (_, window) = cx.add_window_view(|_, cx| Page(cx.new(|_| Shelf::default()), handle));
+        window.run_until_parked();
+        let at = window.debug_bounds("end").unwrap().center();
+        window.simulate_mouse_move(at, None, Modifiers::default());
+        window.simulate_event(skaera::ScrollWheelEvent {
+            position: at,
+            delta: skaera::ScrollDelta::Pixels(skaera::point(px(0.), px(-40.))),
+            ..Default::default()
+        });
+        window.run_until_parked();
+        assert!(scroll.offset().y < px(0.), "{:?}", scroll.offset());
     }
 }
