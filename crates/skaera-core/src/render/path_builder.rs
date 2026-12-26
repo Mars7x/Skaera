@@ -1,6 +1,6 @@
 use anyhow::Error;
-use etagere::euclid::{Point2D, Vector2D};
 use lyon::geom::Angle;
+use lyon::geom::euclid::{Point2D, Vector2D};
 use lyon::math::{Vector, vector};
 use lyon::path::traits::SvgPathBuilder;
 use lyon::path::{ArcFlags, Polygon};

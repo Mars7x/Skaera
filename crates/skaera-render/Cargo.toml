@@ -21,7 +21,6 @@ blade-graphics = { path = "../../vendor/blade-graphics" }
 blade-macros = { path = "../../vendor/blade-macros" }
 blade-util = { path = "../../vendor/blade-util" }
 bytemuck = "1"
-etagere = "0.2"
 libc = "0.2"
 log = "0.4.16"
 parking_lot = "0.12.1"

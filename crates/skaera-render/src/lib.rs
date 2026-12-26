@@ -24,6 +24,7 @@ mod mapped_images;
 mod renderer;
 mod shaders;
 mod shared_images;
+mod shelves;
 
 /// Blade's GPU types, as the renderer's API uses them.
 pub use blade_graphics as gpu;

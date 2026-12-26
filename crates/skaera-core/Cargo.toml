@@ -35,7 +35,6 @@ arrayvec = "0.7.1"
 async-channel = "2"
 async-task = "4.7"
 backtrace = { version = "0.3", optional = true }
-etagere = "0.2"
 futures = { version = "0.3", default-features = false, features = ["std"] }
 skaera-macros = { path = "../skaera-macros" }
 # The picture decoders, and the sandboxed workers they run in.

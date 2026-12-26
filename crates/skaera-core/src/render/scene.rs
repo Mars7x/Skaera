@@ -349,13 +349,13 @@ impl Scene {
             (
                 PrimitiveKind::MonochromeSprite,
                 sort_tracking(&mut self.monochrome_sprites, |sprite| {
-                    (sprite.order, sprite.tile.tile_id)
+                    (sprite.order, sprite.tile.texture_id.index)
                 }),
             ),
             (
                 PrimitiveKind::PolychromeSprite,
                 sort_tracking(&mut self.polychrome_sprites, |sprite| {
-                    (sprite.order, sprite.tile.tile_id)
+                    (sprite.order, sprite.tile.texture_id.index)
                 }),
             ),
             (
@@ -1767,7 +1767,7 @@ impl PathVertex<Pixels> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::size;
+    use crate::{AtlasTextureKind, TileId, size};
 
     fn rect(x: f32, y: f32, w: f32, h: f32) -> Bounds<ScaledPixels> {
         Bounds {
@@ -1828,6 +1828,42 @@ mod tests {
                 assert!((got.0 - wanted.0).abs() < 0.001 && (got.1 - wanted.1).abs() < 0.001);
             }
         }
+    }
+
+    #[test]
+    fn a_layers_sprites_are_drawn_once_for_each_texture() {
+        let sprite = |x: f32, index: u32, tile: u32| PolychromeSprite {
+            bounds: rect(x, 0., 10., 10.),
+            content_mask: mask(),
+            tile: AtlasTile {
+                texture_id: AtlasTextureId {
+                    index,
+                    kind: AtlasTextureKind::Polychrome,
+                },
+                tile_id: TileId(tile),
+                padding: 0,
+                bounds: Bounds::default(),
+            },
+            order: 0,
+            hdr_peak: 0.,
+            grayscale: false,
+            corner_radii: Corners::default(),
+            opacity: 1.,
+            angle: 0.,
+            pad: 0,
+        };
+        let mut scene = Scene::default();
+        for at in 0..6 {
+            scene.insert_primitive(sprite(at as f32 * 20., at % 2, at));
+        }
+        scene.finish();
+        let drawn = scene.batches().map(|batch| match batch {
+            PrimitiveBatch::PolychromeSprites { sprites, .. } => {
+                sprites.iter().map(|sprite| sprite.tile.tile_id.0).collect::<Vec<_>>()
+            }
+            _ => panic!("only sprites were put in"),
+        });
+        assert_eq!(drawn.collect::<Vec<_>>(), [[0, 2, 4], [1, 3, 5]]);
     }
 
     #[test]

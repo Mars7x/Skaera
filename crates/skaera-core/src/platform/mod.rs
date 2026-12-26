@@ -903,18 +903,6 @@ pub enum AtlasTextureKind {
 /// A tile's allocation within its texture.
 pub struct TileId(pub u32);
 
-impl From<etagere::AllocId> for TileId {
-    fn from(id: etagere::AllocId) -> Self {
-        Self(id.serialize())
-    }
-}
-
-impl From<TileId> for etagere::AllocId {
-    fn from(id: TileId) -> Self {
-        Self::deserialize(id.0)
-    }
-}
-
 /// The focused text input, as the platform sees it: what typed text, an
 /// input method's preedit and its candidate window's position go through.
 /// Each call reaches the element's [`InputHandler`] with its window.

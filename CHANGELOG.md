@@ -118,6 +118,11 @@ was made: year, month, day.
 - The system's fonts are looked into on several threads, and each once: 7 ms where it was
   21. Text in a weight or style that's new to an app no longer opens every font file
   again, which held up a frame by 3 ms.
+- Pictures and letters of a layer are drawn once for each atlas texture they're in. They
+  went back and forth between textures, with a draw for each turn, once an app had shown
+  many pictures.
+- Room in an atlas is used again as soon as one tile leaves it, not once all beside it
+  have.
 - A window makes its second and third image only as it's drawn again, so resizing one
   makes a third of the images, and a menu or a dialog takes less memory.
 - The desktop's settings are read in one call before the first window, where it took six.
