@@ -9,10 +9,15 @@
 //! ([`Switch::row_hover`]), the track takes a faint tint of the text colour;
 //! the row itself stays plain.
 //!
+//! The knob can be slid across too, by a pointer or a finger: it goes as far as
+//! that does, and turns the switch over if it's let go on the other side. One
+//! that a row draws is slid from the switch, not from the rest of the row.
+//!
 //! The switch keeps its spring in Skaera's element state, under its id: an
 //! app only says whether it's on.
 
 use crate::motion::{self, SwitchSpring, Track};
+use crate::slide::{KNOB_TRAVEL, Knob};
 use crate::style::Style;
 use skaera::prelude::*;
 use skaera::{
@@ -84,6 +89,7 @@ pub struct Switch {
     hover: Option<SwitchHover>,
     label: Option<SharedString>,
     on_toggle: Option<ToggleHandler>,
+    on_slide: Option<ToggleHandler>,
 }
 
 impl Switch {
@@ -96,6 +102,7 @@ impl Switch {
             hover: None,
             label: None,
             on_toggle: None,
+            on_slide: None,
         }
     }
 
@@ -105,14 +112,25 @@ impl Switch {
         self
     }
 
+    /// What sliding its knob over does, for a switch on a row that takes the
+    /// clicks and speaks for it: as [`Switch::on_toggle`], which does this too.
+    /// The row hears no click from a press that slid the knob.
+    pub(crate) fn on_slide(
+        mut self,
+        handler: impl Fn(&bool, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_slide = Some(Rc::new(handler));
+        self
+    }
+
     /// What screen readers call it.
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = Some(label.into());
         self
     }
 
-    /// What turning it over does: called with whether it's now on. Taken
-    /// by reference, so `cx.listener` makes one.
+    /// What turning it over does, by a click, a key or sliding its knob: called
+    /// with whether it's now on. Taken by reference, so `cx.listener` makes one.
     pub fn on_toggle(mut self, handler: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Self {
         self.on_toggle = Some(Rc::new(handler));
         self
@@ -126,7 +144,9 @@ impl Switch {
             hover,
             label,
             on_toggle,
+            on_slide,
         } = self;
+        let slides = on_slide.or_else(|| on_toggle.clone());
         let (track_off, knob_off) = (style.switch_off, style.knob_off);
         let (track_on, knob_on, text) = (style.accent, style.knob_on, style.text);
         let spring_id = ElementId::from(SharedString::from(format!("{id}-spring")));
@@ -136,30 +156,38 @@ impl Switch {
                 move |bounds, hitbox, window, cx| {
                     let animate = motion::animate(cx);
                     let pointer = hitbox.is_hovered(window);
-                    redraw_on_hover_change(hitbox, pointer, window);
+                    redraw_on_hover_change(hitbox.clone(), pointer, window);
                     let hovered = pointer
                         || crate::focus::keyboard_on(bounds, window)
                         || hover.as_ref().is_some_and(|hover| hover.get());
-                    let (spring, tint) = window.with_global_id(spring_id, |global, window| {
+                    let (spring, tint, knob) = window.with_global_id(spring_id, |global, window| {
                         window.with_element_state(
                             global,
-                            |state: Option<(SwitchSpring, bool, Track)>, _| {
-                                let (mut spring, was, mut tint) = state.unwrap_or((
+                            |state: Option<(SwitchSpring, bool, Track, Knob)>, _| {
+                                let (mut spring, was, mut tint, knob) = state.unwrap_or_else(|| (
                                     SwitchSpring::new(on),
                                     on,
                                     Track::new(motion::HOVER_IN, motion::HOVER_OUT, 0.),
+                                    Knob::new(),
                                 ));
                                 tint.set(hovered, animate);
-                                if was != on {
-                                    spring.retarget(on, animate);
+                                match knob.held() {
+                                    Some(at) => spring.hold(at, animate),
+                                    None if was != on || spring.is_held() => {
+                                        spring.retarget(on, animate)
+                                    }
+                                    None => {}
                                 }
                                 if !animate {
                                     spring.settle();
                                 }
-                                ((spring, tint), (spring, on, tint))
+                                ((spring, tint, knob.clone()), (spring, on, tint, knob))
                             },
                         )
                     });
+                    if let Some(toggle) = slides {
+                        knob.listen(hitbox, on, toggle, window);
+                    }
                     let scale = window.scale_factor();
                     motion::paint_moving(window, move |shapes| {
                         // From where it was last changed, so it's the same however
@@ -196,7 +224,7 @@ impl Switch {
                             shapes.paint_quad(fill(bounds, 14., text.opacity(tint)));
                         }
                         let knob = Bounds::new(
-                            bounds.origin + point(px(4. + 20. * travel), px(4.)),
+                            bounds.origin + point(px(4. + KNOB_TRAVEL * travel), px(4.)),
                             size(px(20.), px(20.)),
                         );
                         shapes.paint_quad(fill(knob, 10., motion::mix(knob_off, knob_on, progress)));
@@ -297,6 +325,91 @@ mod tests {
             assert_eq!(toggles.told, [true, false]);
             assert!(!toggles.on);
         });
+    }
+
+    /// Slid past the middle it turns over as it's let go, once. Short of that,
+    /// or put back with Escape, it doesn't, and that's no click either.
+    #[skaera::test]
+    fn its_knob_can_be_slid_over(cx: &mut TestAppContext) {
+        let style = Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT);
+        cx.update(|cx| cx.set_global(style));
+        let (view, window) = cx.add_window_view(|_, _| Toggles {
+            on: false,
+            told: Vec::new(),
+        });
+        window.run_until_parked();
+        let at = window.debug_bounds("wifi").unwrap().center();
+        let (left, none) = (MouseButton::Left, Modifiers::default());
+        let mut slide = |by: f32, down: f32, escape: bool| {
+            window.simulate_mouse_down(at, left, none);
+            for part in [0.5, 1.] {
+                let to = at + point(px(by * part), px(down * part));
+                window.simulate_mouse_move(to, left, none);
+                window.run_until_parked();
+            }
+            let before = view.read_with(window, |toggles, _| toggles.told.len());
+            if escape {
+                window.simulate_keystrokes("escape");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(80));
+            window.simulate_mouse_up(at + point(px(by), px(down)), left, none);
+            window.run_until_parked();
+            view.read_with(window, |toggles, _| toggles.told[before..].to_vec())
+        };
+        const NOTHING: [bool; 0] = [];
+        assert_eq!(slide(8., 0., false), NOTHING, "short of the middle");
+        assert_eq!(slide(-15., 0., false), NOTHING, "it's off already");
+        assert_eq!(slide(15., 0., true), NOTHING);
+        assert_eq!(slide(15., 0., false), [true]);
+        assert_eq!(slide(40., 0., false), NOTHING);
+        assert_eq!(slide(-15., 2., false), [false]);
+        assert_eq!(slide(0., 0., false), [true], "a click still is one");
+        assert_eq!(slide(2., 10., false), [false], "nor is one that strays down a slide");
+    }
+
+    /// A row of an app's own, which takes the clicks.
+    struct Row {
+        on: bool,
+        clicks: usize,
+    }
+
+    impl Render for Row {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let style = cx.global::<Style>().clone();
+            let slid = cx.listener(|row, on: &bool, _, cx| {
+                row.on = *on;
+                cx.notify();
+            });
+            let switch = Switch::new("own", self.on).on_slide(slid).build(&style);
+            div()
+                .id("row")
+                .w(px(300.))
+                .child(switch.debug_selector(|| "own".into()))
+                .on_click(cx.listener(|row, _, _, cx| {
+                    (row.on, row.clicks) = (!row.on, row.clicks + 1);
+                    cx.notify();
+                }))
+        }
+    }
+
+    #[skaera::test]
+    fn a_row_that_takes_the_clicks_hears_none_from_a_slide(cx: &mut TestAppContext) {
+        let style = Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT);
+        cx.update(|cx| cx.set_global(style));
+        let (view, window) = cx.add_window_view(|_, _| Row { on: false, clicks: 0 });
+        window.run_until_parked();
+        let at = window.debug_bounds("own").unwrap().center();
+        let (left, none) = (MouseButton::Left, Modifiers::default());
+        for (by, ends) in [(15., (true, 0)), (-15., (false, 0)), (0., (true, 1)), (-15., (false, 1))] {
+            window.simulate_mouse_down(at, left, none);
+            for part in [0.5, 1.] {
+                window.simulate_mouse_move(at + point(px(by * part), px(0.)), left, none);
+                window.run_until_parked();
+            }
+            window.simulate_mouse_up(at + point(px(by), px(0.)), left, none);
+            window.run_until_parked();
+            view.read_with(window, |row, _| assert_eq!((row.on, row.clicks), ends));
+        }
     }
 
     #[skaera::test]

@@ -1,4 +1,4 @@
-//! How a view switcher's highlight moves ("Playful", chosen from mockups).
+//! How a view switcher's highlight, and a toggle group's, moves ("Playful", chosen from mockups).
 //! It can be held and slid along the tabs, thrown, and pushed into an end:
 //!
 //! - Held, its edge in front keeps close to the pointer and the one behind
@@ -208,6 +208,11 @@ impl Play {
 
     pub fn sliding(&self) -> bool {
         self.grab.as_ref().is_some_and(|grab| grab.sliding)
+    }
+
+    /// Where along the track it's slid to.
+    pub fn slid_to(&self) -> Option<f32> {
+        self.grab.as_ref().filter(|grab| grab.sliding).map(|grab| grab.at)
     }
 
     /// How far a pointer now at `position` has gone.

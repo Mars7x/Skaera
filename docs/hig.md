@@ -587,12 +587,14 @@ What a control does under a press depends on what it is.
 - A card or a large picture that opens something lights whole, and stays lit while the
   pointer is on a button on it. Over a picture the light is `Style::picture_light`.
 - A tick fades in and out. A press on its label or its row presses the box too.
-- In a toggle group and in tabs, the chosen fill slides to the next one. The edge
-  in front goes ahead, the fill thins as it goes, and each label brightens as the
-  fill passes over it.
-- A view switcher's fill can be held and slid along its tabs, or thrown. Pushed past the
-  last tab, it squashes. Icons it goes over are knocked and rock back, and names stay
-  still. The page changes only once it's let go, and Escape puts it back.
+- In a toggle group and in tabs, the chosen fill slides to the next one. The edge in
+  front goes ahead, the fill thins as it goes, and each label brightens as the fill
+  passes over it.
+- A view switcher's fill, and a toggle group's, can be held and slid along, or thrown.
+  Pushed past the last tab, it squashes. Icons it goes over are knocked and rock back, and names stay
+  still. The choice changes only once it's let go, and Escape puts it back.
+- A switch's knob can be slid across, as far as the finger goes, and turns over if it's
+  let go past the middle. It doesn't stretch: with two places, that would be fussy.
 - What a tab shows fades out as what the next one shows fades in. It doesn't slide: the
   fill says which way.
 - Sliders, scroll bars and text fields have no press of their own.

@@ -399,6 +399,8 @@ On or off. In settings, use a [`SwitchRow`](#switchrow).
 Switch::new("sound", self.sound).label("Sound").on_toggle(set_sound).build(&style)
 ```
 
+Its knob can be slid across as well as clicked, here and in a `SwitchRow`.
+
 Screen readers: a switch, on or off.
 
 ### ToggleGroup
@@ -416,8 +418,9 @@ ToggleGroup::new("open-with")
 ```
 
 Its track is a shade of whatever it's on, so it shows on a card as well as on the
-page. `round` gives it round ends, and `touch` makes it taller for a finger. The chosen fill slides to the next one, as it does
-in tabs.
+page. `round` gives it round ends, and `touch` makes it taller for a finger. The chosen
+fill slides to the next one, and can be slid along the others and thrown, as a
+[view switcher](#view-switchers)'s can. `on_activate` hears only of the one it's let go on.
 
 Give each toggle the focus ring with `build_with` and `Ring::toggle`, which keeps it in
 the track.

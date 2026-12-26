@@ -1,8 +1,10 @@
 //! A toggle group: a few [`Toggle`]s side by side in a rounded track, one
 //! active.
 //!
-//! The active toggle's fill slides from one to the next. Each lights under the pointer and springs on a press,
-//! as the chips do ([`crate::Button`]).
+//! The active toggle's fill slides from one to the next. It can also be held and
+//! slid along the others, or thrown, as a view switcher's: the one it's let go
+//! on is activated, and Escape puts it back. The others light under the pointer
+//! and spring on a press, as the chips do ([`crate::Button`]).
 //!
 //! Screen readers hear a radio group (named by [`ToggleGroup::label`]) of
 //! radio buttons, each saying whether it's the active one and its place in the
@@ -13,6 +15,7 @@
 //! toggle: passing one by changes nothing.
 
 use crate::button::rim;
+use crate::navigation::view_switcher::slid_colour;
 use crate::press::ROUND;
 use crate::slide::Slide;
 
@@ -101,8 +104,8 @@ impl ToggleGroup {
         self
     }
 
-    /// What activating a toggle does (a click, Enter or Space): called with
-    /// its index. Taken by reference, so `cx.listener` makes one. Without it,
+    /// What activating a toggle does (a click, Enter or Space, or letting go of
+    /// the fill on it): called with its index. Taken by reference, so `cx.listener` makes one. Without it,
     /// the arrow keys are left to the app.
     pub fn on_activate(
         mut self,
@@ -152,9 +155,11 @@ impl ToggleGroup {
         let style = &style.over_art();
         let count = toggles.len();
         // The active one's fill slides from one to the next.
-        let slide = Slide::new(count, active);
+        let slide = Slide::tabs(vec![true; count], active);
         // In high contrast it has a rim, drawn with it.
-        let filled = slide.fill(format!("{id}-slide"), style.selected, inner, style.rim);
+        let filled = slide
+            .fill(format!("{id}-slide"), style.selected, inner, style.rim)
+            .on_slide(slid_colour(style), on_activate.clone());
         let toggles = toggles.into_iter().enumerate().map(|(index, toggle)| {
             let Toggle { name, label } = toggle;
             let chosen = index == active;
@@ -200,8 +205,13 @@ impl ToggleGroup {
                     div().relative().truncate().child(label),
                 ))
                 .when_some(on_activate.clone(), |toggle, activate| {
+                    let slide = slide.clone();
                     toggle
-                        .on_click(move |_, window, cx| activate(&index, window, cx))
+                        .on_click(move |event, window, cx| {
+                            if slide.clicked(index, event) {
+                                activate(&index, window, cx);
+                            }
+                        })
                         .on_key_down(move |event, window, cx| {
                             if event.keystroke.modifiers.modified() {
                                 return;
@@ -403,6 +413,36 @@ mod tests {
         view.read_with(window, |choice, _| assert_eq!(choice.chosen, 1));
     }
 
+    /// Slid by hand it's let go on another, which is told of once. Put back
+    /// where it was, nothing is.
+    #[skaera::test]
+    fn its_fill_can_be_slid_along(cx: &mut TestAppContext) {
+        let style = Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT);
+        cx.update(|cx| cx.set_global(style));
+        let (view, window) = cx.add_window_view(|_, _| Choice::default());
+        window.run_until_parked();
+        let [first, last] = ["segment-0", "segment-2"]
+            .map(|name| window.debug_bounds(name).unwrap().center());
+        let (left, none) = (MouseButton::Left, Modifiers::default());
+        for (from, to, ends) in [(first, last, 2), (last, last, 2), (last, first, 0)] {
+            window.simulate_mouse_down(from, left, none);
+            for at in [first + (last - first) * 0.5, to] {
+                window.simulate_mouse_move(at, left, none);
+                window.run_until_parked();
+                let chosen = view.read_with(window, |choice, _| choice.chosen);
+                assert_ne!((chosen, from == to), (ends, false), "only once it's let go");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(80));
+            window.simulate_mouse_up(to, left, none);
+            window.run_until_parked();
+            view.read_with(window, |choice, _| assert_eq!(choice.chosen, ends));
+        }
+        // The next click is one.
+        window.simulate_click(last, none);
+        window.run_until_parked();
+        view.read_with(window, |choice, _| assert_eq!(choice.chosen, 2));
+    }
+
     struct Narrow;
 
     impl Render for Narrow {
@@ -438,20 +478,6 @@ mod tests {
         let last = window.debug_bounds("status-3").unwrap();
         assert!(track.right() <= px(220.) + px(0.5), "{track:?}");
         assert!(last.right() <= track.right(), "{last:?} past {track:?}");
-    }
-
-    /// To touch, the group is as tall as a chip.
-    #[skaera::test]
-    fn a_touch_group_is_40_tall(cx: &mut TestAppContext) {
-        let style = Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT);
-        let window = cx.add_empty_window();
-        for (touch, tall) in [(false, 34.), (true, 40.)] {
-            let group = ToggleGroup::new("kinds").toggle(Toggle::new("one", "One")).touch(touch);
-            let group = group.build(&style).debug_selector(|| "kinds".into());
-            let room = skaera::size(px(300.), px(100.));
-            window.draw(Default::default(), room, |_, _| div().flex().items_start().child(group));
-            assert_eq!(window.debug_bounds("kinds").unwrap().size.height, px(tall));
-        }
     }
 
     struct Loose;

@@ -4,8 +4,9 @@
 //! catches up, while the fill thins with its speed and fills back out as it
 //! lands. Each label brightens as the fill passes over it.
 //!
-//! A view switcher's can also be slid along by hand ([`Slide::tabs`]), and
-//! moves more playfully (`play`).
+//! A toggle group's and a view switcher's can also be slid along by hand
+//! ([`Slide::tabs`]), and move more playfully (`play`). A switch's knob is slid
+//! the same way ([`Knob`]).
 //!
 //! Put a [`Slide::fill`] first in the (relative) track, then in each item a
 //! [`Slide::place`], its own fill from [`Slide::item`] and its words in
@@ -352,18 +353,13 @@ struct Frame {
 pub(crate) struct Slide(Rc<Frame>);
 
 impl Slide {
-    /// For `count` items, `chosen` filled (none, past the last).
-    pub fn new(count: usize, chosen: usize) -> Slide {
-        Self::keyed(count, chosen, chosen)
-    }
-
-    /// As [`Slide::new`], for items that come, go and move: while `key`, the
-    /// chosen one's own, stays the same, the fill stays on it.
+    /// For `count` items that come, go and move, `chosen` filled (none, past
+    /// the last): while `key`, its own, stays the same, the fill stays on it.
     pub fn keyed(count: usize, chosen: usize, key: impl Into<ElementId>) -> Slide {
         Self::of(count, chosen, key.into(), None)
     }
 
-    /// For a view switcher's tabs, those that are `enabled`: the highlight
+    /// For a toggle group's or a view switcher's tabs, those that are `enabled`: the highlight
     /// moves playfully, and can be slid along them where its
     /// [`SlidingFill::on_slide`] says what that does.
     pub fn tabs(enabled: Vec<bool>, chosen: usize) -> Slide {
@@ -631,6 +627,7 @@ impl Element for SlidingFill {
                     places: places.clone(),
                     enabled: enabled.clone(),
                     chosen,
+                    carried: false,
                 };
                 row.listen(reach, choose, window);
             }
@@ -694,6 +691,50 @@ impl Element for SlidingFill {
     }
 }
 
+/// A switch's knob, for it to be slid across: [`Row`] with its two places as
+/// the tabs. The switch draws it.
+#[derive(Clone)]
+pub(crate) struct Knob(Rc<RefCell<Kept>>);
+
+/// How far a knob goes, in points.
+pub(crate) const KNOB_TRAVEL: f32 = 20.;
+
+impl Knob {
+    pub fn new() -> Knob {
+        Knob(Rc::new(RefCell::new(Kept::new(&0usize.into(), motion::now()))))
+    }
+
+    /// Where it's held, 0 (off) to 1; None if it isn't.
+    pub fn held(&self) -> Option<f32> {
+        let along = self.0.borrow().play.slid_to()? / KNOB_TRAVEL;
+        Some((along - 0.5).clamp(0., 1.))
+    }
+
+    /// Lets it be slid from anywhere on the switch, which fills `reach` and is
+    /// `on` or not. Let go on the other side, it calls `toggle`. A press that
+    /// slid it clicks nothing under it, whoever's that is.
+    pub fn listen(
+        &self,
+        reach: Hitbox,
+        on: bool,
+        toggle: Rc<dyn Fn(&bool, &mut Window, &mut App)>,
+        window: &mut Window,
+    ) {
+        let row = Row {
+            kept: self.0.clone(),
+            track: reach.bounds,
+            places: Rc::new([Some((0., KNOB_TRAVEL)), Some((KNOB_TRAVEL, 2. * KNOB_TRAVEL))]),
+            enabled: Rc::new([true, true]),
+            chosen: usize::from(on),
+            carried: true,
+        };
+        let choose = move |to: &usize, window: &mut Window, cx: &mut App| {
+            toggle(&(*to == 1), window, cx)
+        };
+        row.listen(reach, Rc::new(choose), window);
+    }
+}
+
 /// The tabs as they were painted, for what the pointer does to them.
 #[derive(Clone)]
 struct Row {
@@ -702,12 +743,18 @@ struct Row {
     places: Rc<[Option<(f32, f32)>]>,
     enabled: Rc<[bool]>,
     chosen: usize,
+    /// It goes as far as the pointer does, rather than to the pointer.
+    carried: bool,
 }
 
 impl Row {
     /// Presses at `position`, if that's on the tabs and one is shown.
     fn press(&self, position: Point<Pixels>, finger: bool) -> bool {
-        let at = f32::from(position.x - self.track.left());
+        let shown = self.places.get(self.chosen).copied().flatten();
+        let at = match shown.filter(|_| self.carried) {
+            Some((left, right)) => (left + right) / 2.,
+            None => f32::from(position.x - self.track.left()),
+        };
         let within = |place: &Option<(f32, f32)>| {
             place.is_some_and(|(left, right)| (left..=right).contains(&at))
         };
@@ -715,11 +762,10 @@ impl Row {
         let first = there.next();
         let last = there.next_back().or(first);
         let on_them = first.zip(last).is_some_and(|(first, last)| at >= first.0 && at <= last.1);
-        let shown = self.places.get(self.chosen);
-        if !on_them || shown.is_none_or(Option::is_none) {
+        if !on_them || shown.is_none() {
             return false;
         }
-        let on_it = shown.is_some_and(within);
+        let on_it = within(&shown);
         let mut kept = self.kept.borrow_mut();
         kept.play.press(position, at, (finger, on_it), motion::now());
         true
@@ -832,6 +878,15 @@ impl Row {
                 && row.kept.borrow().play.grabbed(false)
             {
                 row.release(&chosen, window, cx);
+            }
+            // Whatever the switch is on has let go of the press by now, and
+            // would only click.
+            if phase.capture()
+                && event.button == MouseButton::Left
+                && row.carried
+                && mem::take(&mut row.kept.borrow_mut().play.spent)
+            {
+                cx.stop_propagation();
             }
         });
         // A finger scrolls until it's held a moment, so its slide comes as
