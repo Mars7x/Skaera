@@ -13,7 +13,7 @@ use crate::style::{Style, on_accent, radius, space, text};
 use skaera::prelude::*;
 use skaera::{
     AnyElement, App, ClickEvent, ElementId, FocusHandle, FontWeight, Hsla, Rgba, SharedString,
-    Stateful, Window, black, canvas, div, fill, linear_color_stop, linear_gradient, px,
+    Stateful, Window, black, canvas, div, fill, linear_color_stop, linear_gradient, px, white,
 };
 use std::rc::Rc;
 
@@ -76,6 +76,8 @@ impl PictureCard {
     const GAP: f32 = 10.;
     /// A little more room under the words than round the picture.
     const FOOT: f32 = 4.;
+    /// How much of white or black lights one with a colour of its own.
+    const LIT: f32 = 0.12;
 
     pub fn new(id: impl Into<SharedString>, name: impl Into<SharedString>) -> Self {
         PictureCard {
@@ -155,14 +157,26 @@ impl PictureCard {
     }
 
     /// `style` for the button on a card with a colour of its own
-    /// ([`PictureCard::fill`]): darker than that, with the card's words.
+    /// ([`PictureCard::fill`]), with the card's words. It's darker than that
+    /// under white ones and lighter under black, so they're read better, and
+    /// not worse, as it lights.
     pub fn inside_of(fill: impl Into<Hsla>, style: &Style) -> Style {
         let mut inside = style.clone();
         inside.text = Self::ink(fill.into());
-        inside.fill = black().opacity(0.24);
-        inside.window_button_hover = black().opacity(0.34);
-        inside.window_button_pressed = black().opacity(0.42);
+        let steps = match inside.text == white() {
+            true => [0.24, 0.34, 0.42],
+            false => [0.28, 0.42, 0.54],
+        };
+        let [rest, hover, pressed] = steps.map(|step| Self::under(inside.text).opacity(step));
+        inside.fill = rest;
+        inside.window_button_hover = hover;
+        inside.window_button_pressed = pressed;
         inside
+    }
+
+    /// What makes words in `ink` read better, laid under them.
+    fn under(ink: Hsla) -> Hsla {
+        if ink == white() { black() } else { white() }
     }
 
     /// Words on that colour: white or black, whichever is read best.
@@ -214,7 +228,11 @@ impl PictureCard {
         let ink = self.fill.map(Self::ink);
         let fill = self.fill.unwrap_or(style.inset);
         let opens = self.on_click.is_some();
-        let hover = style.on(fill).hover;
+        // As light a step as on grey would leave little of a bright colour.
+        let hover = match ink {
+            Some(ink) => Self::under(ink).opacity(Self::LIT),
+            None => style.on(fill).hover,
+        };
         let (lit, over) = whole_light(format!("{}-lit", self.id), hover, radius::SURFACE, None);
         let over = opens.then_some(over);
         // What's pressed lies under the rest, not round it: a button within a
@@ -359,6 +377,31 @@ mod tests {
         let style = Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT);
         let inside = PictureCard::inside_of(skaera::rgb(0xf0c020), &style);
         assert_eq!(inside.text, ink(0xf0c020));
+    }
+
+    #[test]
+    fn words_on_its_button_are_read_better_as_it_lights() {
+        let style = Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT);
+        let whole = |colour: Rgba| {
+            let part = |part: f32| (part * 255.).round() as u32;
+            part(colour.r) << 16 | part(colour.g) << 8 | part(colour.b)
+        };
+        for hue in (0..360).step_by(5) {
+            for lightness in [0.35, 0.5, 0.65] {
+                let fill = skaera::hsla(hue as f32 / 360., 0.9, lightness, 1.);
+                let inside = PictureCard::inside_of(fill, &style);
+                let words = whole(inside.text.into());
+                let lit = PictureCard::under(inside.text).opacity(PictureCard::LIT);
+                let card = Rgba::from(fill).blend(lit.into());
+                let read = |on: Rgba| crate::style::apca(words, whole(on)).abs();
+                assert!(read(fill.into()) < read(card), "{hue} {lightness}");
+                let rest = read(Rgba::from(fill).blend(inside.fill.into()));
+                let hover = read(card.blend(inside.window_button_hover.into()));
+                let pressed = read(card.blend(inside.window_button_pressed.into()));
+                assert!(read(card) < rest, "{hue} {lightness}");
+                assert!(rest < hover && hover < pressed, "{hue} {lightness}");
+            }
+        }
     }
 
     #[derive(Default)]
