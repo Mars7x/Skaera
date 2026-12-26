@@ -76,6 +76,25 @@ impl Scene {
         scene
     }
 
+    /// A scene of `picture` with quads under it and over it, as
+    /// [`Scene::of_surfaces`] is of surfaces.
+    pub fn of_picture_between(
+        under: impl IntoIterator<Item = Quad>,
+        picture: PaintSurface,
+        over: impl IntoIterator<Item = Quad>,
+    ) -> Self {
+        let mut scene = Self::default();
+        for quad in under {
+            scene.insert_primitive(quad);
+        }
+        scene.insert_primitive(picture);
+        for quad in over {
+            scene.insert_primitive(quad);
+        }
+        scene.finish();
+        scene
+    }
+
     /// A scene of `quads` alone, as [`Scene::of_surfaces`] is of surfaces.
     pub fn of_quads(quads: impl IntoIterator<Item = Quad>) -> Self {
         let mut scene = Self::default();

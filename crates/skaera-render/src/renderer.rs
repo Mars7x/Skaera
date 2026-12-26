@@ -1561,22 +1561,31 @@ impl BladeRenderer {
             },
         );
 
+        // What a picture covers isn't drawn under it.
+        let cover = cover(scene, |key| self.dma_bufs.contains_key(&key));
         let mut paths_drawn = false;
         let mut quads_drawn = Drawn::of(scene.quads());
         let mut shadows_drawn = Drawn::of(scene.shadows());
         let mut underlines_drawn = Drawn::of(scene.underlines());
         let mut mono_drawn = Drawn::of(scene.monochrome_sprites());
         let mut poly_drawn = Drawn::of(scene.polychrome_sprites());
-        for batch in scene.batches() {
+        for (at, batch) in scene.batches().enumerate() {
+            let hidden = cover.filter(|(over, _)| at < *over).map(|(_, hole)| hole);
             match batch {
                 PrimitiveBatch::Quads(quads) => {
                     let (buffer, from) = quads_drawn.next(quads.len(), &mut self.instance_belt, &self.gpu);
+                    let hidden = hidden.or_else(|| match quads {
+                        [quad] => within_border(quad),
+                        _ => None,
+                    });
                     let mut encoder = pass.with(&pipelines.quads);
                     encoder.bind_kept(0, quads_drawn.group(None), || ShaderQuadsData {
                         globals,
                         b_quads: buffer,
                     });
-                    encoder.draw(0, 4, from, quads.len() as u32);
+                    draw_around(&mut encoder, hidden, size, |encoder| {
+                        encoder.draw(0, 4, from, quads.len() as u32);
+                    });
                 }
                 PrimitiveBatch::Shadows(shadows) => {
                     let (buffer, from) = shadows_drawn.next(shadows.len(), &mut self.instance_belt, &self.gpu);
@@ -1585,7 +1594,9 @@ impl BladeRenderer {
                         globals,
                         b_shadows: buffer,
                     });
-                    encoder.draw(0, 4, from, shadows.len() as u32);
+                    draw_around(&mut encoder, hidden, size, |encoder| {
+                        encoder.draw(0, 4, from, shadows.len() as u32);
+                    });
                 }
                 PrimitiveBatch::Paths(paths) => {
                     let Some(first_path) = paths.first() else {
@@ -1896,6 +1907,116 @@ impl BladeRenderer {
             times.cpu(started.elapsed());
         }
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Has nothing left out, to compare with.
+    static DRAWS_WHOLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whole pixels: left, top, right and bottom.
+type Hole = [i32; 4];
+
+/// The whole pixels that are at least `by` within `bounds`, if they're enough
+/// for leaving them out to be worth it.
+fn hole(bounds: Bounds<ScaledPixels>, by: f32) -> Option<Hole> {
+    #[cfg(test)]
+    if DRAWS_WHOLE.get() {
+        return None;
+    }
+    let end = bounds.bottom_right();
+    let hole = [
+        (bounds.origin.x.0 + by).ceil().max(0.) as i32,
+        (bounds.origin.y.0 + by).ceil().max(0.) as i32,
+        (end.x.0 - by).floor() as i32,
+        (end.y.0 - by).floor() as i32,
+    ];
+    (hole[2] - hole[0] >= 256 && hole[3] - hole[1] >= 256).then_some(hole)
+}
+
+fn widest(radii: &skaera_core::Corners<ScaledPixels>) -> f32 {
+    let radii = [radii.top_left, radii.top_right, radii.bottom_right, radii.bottom_left];
+    radii.iter().fold(0., |widest, radius| radius.0.max(widest))
+}
+
+/// Where the last opaque picture hides all that's under it, and which batch
+/// it's in. None if what's under it is blurred before then: a blur's edges
+/// show what's further in.
+fn cover(scene: &Scene, is_drawn: impl Fn(u64) -> bool) -> Option<(usize, Hole)> {
+    // Most frames have no picture.
+    scene.surfaces().first()?;
+    let mut found = None;
+    let mut blurred = false;
+    for (at, batch) in scene.batches().enumerate() {
+        match batch {
+            PrimitiveBatch::Backdrops(_) => blurred = true,
+            PrimitiveBatch::Surfaces(surfaces) if !blurred => {
+                for surface in surfaces {
+                    let SurfaceSource::DmaBuf(frame) = &surface.source else {
+                        continue;
+                    };
+                    if !surface.opaque || surface.opacity < 1. || !is_drawn(frame.key) {
+                        continue;
+                    }
+                    let mask = &surface.content_mask;
+                    let seen = surface.bounds.intersect(&mask.bounds);
+                    let round = widest(&surface.corner_radii).max(widest(&mask.corner_radii));
+                    if let Some(hole) = hole(seen, round + 1.) {
+                        found = Some((at, hole));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
+/// The inside of a border with nothing in it, such as a window's outline.
+fn within_border(quad: &Quad) -> Option<Hole> {
+    if !quad.background.is_transparent() {
+        return None;
+    }
+    let widths = &quad.border_widths;
+    let widths = [widths.top, widths.right, widths.bottom, widths.left];
+    let widest_border = widths.iter().fold(0., |widest, width| width.0.max(widest));
+    hole(quad.bounds, widest_border.max(widest(&quad.corner_radii)) + 1.)
+}
+
+/// Draws all but what's in `hole`: the GPU works out every pixel of a shape,
+/// even those that turn out to be hidden or empty.
+fn draw_around(
+    encoder: &mut gpu::PipelineEncoder,
+    hole: Option<Hole>,
+    size: gpu::Extent,
+    draw: impl Fn(&mut gpu::PipelineEncoder),
+) {
+    let Some([left, top, right, bottom]) = hole else {
+        return draw(encoder);
+    };
+    let (width, height) = (size.width as i32, size.height as i32);
+    let (right, bottom) = (right.min(width), bottom.min(height));
+    let scissor = |[left, top, right, bottom]: Hole| gpu::ScissorRect {
+        x: left,
+        y: top,
+        w: (right - left).max(0) as u32,
+        h: (bottom - top).max(0) as u32,
+    };
+    let around = [
+        [0, 0, width, top],
+        [0, top, left, bottom],
+        [right, top, width, bottom],
+        [0, bottom, width, height],
+    ];
+    for side in around {
+        let side = scissor(side);
+        if side.w > 0 && side.h > 0 {
+            encoder.set_scissor_rect(&side);
+            draw(encoder);
+        }
+    }
+    encoder.set_scissor_rect(&scissor([0, 0, width, height]));
 }
 
 /// The frame's shapes of one kind: uploaded together, and each batch of them
@@ -2286,6 +2407,102 @@ mod tests {
             },
         )
         .ok()
+    }
+
+    /// What a picture hides, and the inside of an outline, aren't drawn, and no
+    /// pixel is another for it.
+    #[test]
+    fn whats_left_out_was_never_seen() {
+        let Ok(context) = BladeContext::new() else {
+            eprintln!("no GPU: skipped");
+            return;
+        };
+        let size_of = gpu::Extent {
+            width: 640,
+            height: 520,
+            depth: 1,
+        };
+        let config = BladeSurfaceConfig {
+            size: size_of,
+            transparent: true,
+        };
+        let sharing = crate::Sharing::Shm;
+        let Ok(mut renderer) = BladeRenderer::new(&context, sharing, Default::default(), config)
+        else {
+            eprintln!("no GPU: skipped");
+            return;
+        };
+        let Some((frame, texture)) = dma_buf_of(&renderer, 1, [10, 200, 30, 0]) else {
+            eprintln!("no dma-bufs: skipped");
+            return;
+        };
+        let bounds = |x: f32, y: f32, w: f32, h: f32| Bounds {
+            origin: point(ScaledPixels(x), ScaledPixels(y)),
+            size: size(ScaledPixels(w), ScaledPixels(h)),
+        };
+        let quad = |bounds, fill: Option<u32>, border: f32, radius: f32| Quad {
+            order: 0,
+            border_style: Default::default(),
+            bounds,
+            content_mask: ContentMask {
+                bounds,
+                ..Default::default()
+            },
+            background: fill.map_or_else(Default::default, |fill| skaera_core::rgb(fill).into()),
+            border_color: skaera_core::rgba(0xff00_0080).into(),
+            corner_radii: skaera_core::Corners::all(ScaledPixels(radius)),
+            border_widths: skaera_core::Edges::all(ScaledPixels(border)),
+        };
+        let mut drawn = |scene: &Scene, whole| {
+            DRAWS_WHOLE.set(whole);
+            renderer.draw(scene);
+            DRAWS_WHOLE.set(false);
+            let drawn = renderer.take_drawn().unwrap();
+            renderer.wait_for_gpu();
+            let pixels = renderer.frames().pixels(drawn.index).unwrap().to_vec();
+            renderer.release(drawn);
+            pixels
+        };
+        // In the window, off its edges, at half pixels, and round or not.
+        for at in [
+            bounds(32., 24., 576., 470.),
+            bounds(-40., -30., 720., 600.),
+            bounds(20.5, 17.25, 500.5, 400.5),
+        ] {
+            for radius in [0., 30.] {
+                let picture = |opacity| PaintSurface {
+                    order: 0,
+                    bounds: at,
+                    content_mask: ContentMask {
+                        bounds: at,
+                        corner_radii: skaera_core::Corners::all(ScaledPixels(radius)),
+                        corner_bounds: at,
+                    },
+                    source: SurfaceSource::DmaBuf(frame.clone()),
+                    corner_radii: Default::default(),
+                    opacity,
+                    grayscale: false,
+                    opaque: true,
+                };
+                let scene = |opacity, outline: Vec<Quad>| {
+                    let under = [
+                        quad(at, Some(0x20_40_80), 0., radius),
+                        quad(bounds(5., 5., 600., 60.), Some(0xff_ff_ff), 3., 9.),
+                    ];
+                    Scene::of_picture_between(under, picture(opacity), outline)
+                };
+                let outline = quad(at, None, 2., radius);
+                assert!(within_border(&outline).is_some());
+                let faint = scene(0.9, vec![outline.clone()]);
+                assert!(cover(&faint, |_| true).is_none());
+                let spared = scene(1., vec![outline]);
+                assert!(cover(&spared, |_| true).is_some());
+                assert!(cover(&spared, |_| false).is_none());
+                assert!(drawn(&spared, true) == drawn(&spared, false), "{at:?} {radius}");
+            }
+        }
+        renderer.gpu.destroy_texture(texture);
+        renderer.destroy();
     }
 
     #[test]
