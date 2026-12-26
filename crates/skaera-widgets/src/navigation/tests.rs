@@ -556,8 +556,9 @@ impl Render for Growing {
                 true => ("World", &self.page, size(px(500.), px(200.))),
                 false => ("Home", &self.card, size(px(160.), px(90.))),
             };
-            let picture = div().relative().w(size.width).h(size.height);
-            NavigationPage::new(name, name).content(picture.child(spot.mark()))
+            let picture = div().w(size.width).h(size.height);
+            let picture = picture.bg(skaera::red()).debug_selector(|| "held".into());
+            NavigationPage::new(name, name).content(spot.holds(picture))
         };
         let left = NavigationView::new("left").page(shown(!self.open));
         div().size_full().child(
@@ -566,9 +567,7 @@ impl Render for Growing {
                 .depth(self.open as usize)
                 .leaving(left)
                 .grows(
-                    GrowEnd::new(&self.card, div().size_full())
-                        .corners(px(12.))
-                        .on(skaera::black()),
+                    GrowEnd::new(&self.card, div().size_full()).corners(px(12.)),
                     GrowEnd::new(&self.page, div().size_full()).corners(px(20.)),
                 ),
         )
@@ -597,6 +596,8 @@ fn a_page_grows_out_of_a_picture_and_back(cx: &mut TestAppContext) {
         let coming = window.debug_bounds("nav-coming").unwrap();
         assert_eq!((coming.left(), coming.size.width), (px(0.), px(600.)));
         assert!(window.debug_bounds("nav-leaving").is_some());
+        // Neither page has its picture meanwhile, whatever that lies on.
+        assert_eq!(pictures(window), 0);
         view.read_with(window, |pages, _| {
             assert_eq!(pages.card.bounds().unwrap().size.width, px(160.));
             assert_eq!(pages.page.bounds().unwrap().size.width, px(500.));
@@ -606,8 +607,17 @@ fn a_page_grows_out_of_a_picture_and_back(cx: &mut TestAppContext) {
         window.run_until_parked();
         assert!(window.debug_bounds("nav-page").is_some());
         assert!(window.debug_bounds("nav-coming").is_none());
+        assert_eq!(pictures(window), 1);
     }
     crate::motion::freeze_clock(None);
+}
+
+/// How many of the [`Growing`] pages' own pictures are drawn.
+fn pictures(window: &mut VisualTestContext) -> usize {
+    window.update(|window, _| {
+        let scene = window.rendered_scene();
+        scene.fills().filter(|(_, colour)| *colour == skaera::red()).count()
+    })
 }
 
 /// Pages a swipe goes forward through, each drawn before it's gone to.

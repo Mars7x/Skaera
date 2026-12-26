@@ -912,8 +912,8 @@ impl From<image::ImageError> for ImageCacheError {
 #[cfg(test)]
 mod tests {
     use crate::{
-        self as skaera, App, Context, InteractiveElement, IntoElement, ParentElement, Render,
-        RenderImage, Styled, StyledImage, TestAppContext, Window, div, img, px, rgb,
+        self as skaera, App, Context, InteractiveElement, IntoElement, ObjectFit, ParentElement,
+        Render, RenderImage, Styled, StyledImage, TestAppContext, Window, div, img, px, rgb, size,
     };
     use image::{Delay, Frame, RgbaImage};
     use std::{cell::Cell, rc::Rc, sync::Arc, time::Duration};
@@ -1038,5 +1038,39 @@ mod tests {
         cx.executor().advance_clock(Duration::from_secs(1));
         cx.run_until_parked();
         assert_eq!(renders.get(), drawn);
+    }
+
+    /// As a square picture on its way to a wide box is, with a smaller one of
+    /// it there till then.
+    #[skaera::test]
+    fn a_picture_that_shows_while_another_loads_fits_the_box_too(cx: &mut TestAppContext) {
+        struct Block {
+            loading: bool,
+        }
+        fn square(name: &'static str) -> crate::Img {
+            let frame = Frame::new(RgbaImage::new(40, 40));
+            let picture = Arc::new(RenderImage::new([frame]));
+            let picture = img(picture).size_full().object_fit(ObjectFit::Contain);
+            picture.debug_selector(move || name.into())
+        }
+        impl Render for Block {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let never = |_: &mut Window, _: &mut App| None;
+                let shown = match self.loading {
+                    true => img(never)
+                        .size_full()
+                        .with_loading(|| square("block").into_any_element())
+                        .loading_after(Duration::ZERO),
+                    false => square("block"),
+                };
+                let room = div().absolute().inset_0().flex().items_center().justify_center();
+                div().relative().w(px(300.)).h(px(200.)).child(room.child(shown))
+            }
+        }
+        for loading in [false, true] {
+            let (_, cx) = cx.add_window_view(|_, _| Block { loading });
+            let block = cx.debug_bounds("block").unwrap();
+            assert_eq!(block.size, size(px(300.), px(200.)), "loading: {loading}");
+        }
     }
 }

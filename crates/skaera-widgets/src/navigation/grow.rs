@@ -5,8 +5,9 @@
 //! shrinks a little and fades behind it, and the page opened fades in after.
 //! Going back is the same, reversed. The window's own buttons stay as they are.
 //!
-//! The app marks where each picture is ([`PictureSpot`]) and hands both to
-//! the view as the page changes ([`NavigationView::grows`]).
+//! The app holds each picture in a [`PictureSpot`] and hands both to the view
+//! as the page changes ([`NavigationView::grows`]). While they're on their way,
+//! neither is drawn in its place.
 //!
 //! [`NavigationView::grows`]: super::NavigationView::grows
 
@@ -15,8 +16,8 @@ use crate::style::Style;
 use skaera::prelude::*;
 use skaera::{
     AnyElement, App, AvailableSpace, Bounds, Corner, Div, Element, ElementId, Float,
-    GlobalElementId, Hsla, IntoElement, LayoutId, Pixels, Size, Stays, Window, canvas, div, fill,
-    point, px, size,
+    GlobalElementId, Hsla, IntoElement, LayoutId, Loose, Pixels, Size, Stays, Window, div, point,
+    px, size,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -33,9 +34,13 @@ const HALF: f32 = 0.5;
 #[derive(Clone, Debug, Default)]
 pub struct PictureSpot {
     at: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// What of that was in sight, where its page is scrolled.
+    seen: Rc<Cell<Bounds<Pixels>>>,
     light: Rc<Cell<Option<Light>>>,
     /// Whether its page is left: its light is on its way out.
     left: Rc<Cell<bool>>,
+    /// What's there, which is away while it's on its way.
+    loose: Loose,
 }
 
 /// The light on a picture, on its way or there, and what it is at its fullest.
@@ -46,13 +51,13 @@ struct Light {
 }
 
 impl PictureSpot {
-    /// What finds it out: a child of the picture's own box, which has to be
-    /// `relative` (or `absolute`).
-    pub fn mark(&self) -> impl IntoElement + use<> {
-        let spot = self.at.clone();
-        canvas(move |bounds, _, _| spot.set(Some(bounds)), |_, _, _, _| {})
-            .absolute()
-            .inset_0()
+    /// The picture there, and all that's on it. It isn't drawn while a page
+    /// grows out of it, or goes back into it.
+    pub fn holds(&self, picture: impl IntoElement) -> Held {
+        Held {
+            spot: self.clone(),
+            picture: skaera::loose(&self.loose, picture).into_any_element(),
+        }
     }
 
     /// Where it was last drawn, in the window.
@@ -112,7 +117,6 @@ pub struct GrowEnd {
     picture: AnyElement,
     over: Vec<(Corner, AnyElement)>,
     corners: Pixels,
-    on: Option<Hsla>,
     shade: Option<AnyElement>,
     shared: Option<AnyElement>,
 }
@@ -126,7 +130,6 @@ impl GrowEnd {
             picture: picture.into_any_element(),
             over: Vec::new(),
             corners: px(0.),
-            on: None,
             shade: None,
             shared: None,
         }
@@ -146,9 +149,10 @@ impl GrowEnd {
         self
     }
 
-    /// What's in the middle of both pictures and looks the same in each. Don't
-    /// draw it in the picture: that fades a part at a time as the one gives
-    /// way to the other, and what's behind this would show through it.
+    /// What's in the middle of both pictures and looks the same in each, as
+    /// large a share of its picture's height all the way. Don't draw it in the
+    /// picture: that fades a part at a time as the one gives way to the other,
+    /// and what's behind this would show through it.
     pub fn shared(mut self, shared: impl IntoElement) -> Self {
         self.shared = Some(shared.into_any_element());
         self
@@ -160,13 +164,6 @@ impl GrowEnd {
     /// other came in.
     pub fn shade(mut self, shade: impl IntoElement) -> Self {
         self.shade = Some(shade.into_any_element());
-        self
-    }
-
-    /// The colour of what it's on, which its place shows while it's away: the
-    /// window's, unless given.
-    pub fn on(mut self, colour: impl Into<Hsla>) -> Self {
-        self.on = Some(colour.into());
         self
     }
 }
@@ -245,6 +242,12 @@ impl Way {
                 between(card.size.height, page.size.height),
             ),
         );
+        // Cut where its page cuts it, and no longer by the time it's all there.
+        let (from, to) = (self.card.spot.seen.get(), self.page.spot.seen.get());
+        let within = Bounds::from_corners(
+            point(between(from.left(), to.left()), between(from.top(), to.top())),
+            point(between(from.right(), to.right()), between(from.bottom(), to.bottom())),
+        );
         let mut changing = moving;
         // Where both have the same, the one is there till the other is.
         let either = ((t >= HALF) == piece.page) as u8 as f32;
@@ -284,6 +287,7 @@ impl Way {
         };
         let (scale, offset) = match piece.is {
             Is::Over(corner) => (1., here.corner(corner) - own.corner(corner)),
+            Is::Shared => (here.size.height / own.size.height, here.center() - own.center()),
             _ => (cover(own.size, here.size), here.center() - own.center()),
         };
         // The shade reaches a pixel past the picture, to be whole at its edge
@@ -295,9 +299,22 @@ impl Way {
             offset,
             clip: Some(here.dilate(past)),
             clip_corners: between(self.card.corners, self.page.corners) + past,
+            within: Some(within.dilate(past)),
             moving: changing,
         }
     }
+}
+
+/// `own` moved by whole points to lie in `sight`, as much of it as can.
+fn in_sight(own: Bounds<Pixels>, sight: Bounds<Pixels>) -> Bounds<Pixels> {
+    let into = |start: Pixels, end: Pixels, low: Pixels, high: Pixels| {
+        let up = (end - high).max(px(0.)).ceil();
+        let start = start - up;
+        start + (low - start).max(px(0.)).ceil()
+    };
+    let x = into(own.left(), own.right(), sight.left(), sight.right());
+    let y = into(own.top(), own.bottom(), sight.top(), sight.bottom());
+    Bounds::new(point(x, y), own.size)
 }
 
 /// The two pages, the one at the card shrinking and fading behind the other,
@@ -326,10 +343,7 @@ pub(super) fn grown_stack(
     };
     let carried = |layer: Div, end: &GrowEnd, now: fn(f32) -> Float| {
         let way = way.clone();
-        let layer = layer.child(Place {
-            spot: end.spot.clone(),
-            colour: end.on.unwrap_or(style.main),
-        });
+        let layer = skaera::without([end.spot.loose.clone()], layer);
         motion::layer(layer).carried(Rc::new(move || {
             let (t, moving) = way.at();
             Float { moving, ..now(t) }
@@ -410,10 +424,10 @@ pub(super) fn grown_stack(
     stack.child(film).child(Flying { pieces, way })
 }
 
-/// What a picture's place shows while it's away.
-struct Place {
+/// A picture in its place: see [`PictureSpot::holds`].
+pub struct Held {
     spot: PictureSpot,
-    colour: Hsla,
+    picture: AnyElement,
 }
 
 /// The pictures on their way, drawn once each.
@@ -432,7 +446,7 @@ fn nowhere(window: &mut Window, cx: &mut App) -> LayoutId {
     window.request_layout(style, [], cx)
 }
 
-impl IntoElement for Place {
+impl IntoElement for Held {
     type Element = Self;
 
     fn into_element(self) -> Self {
@@ -440,7 +454,7 @@ impl IntoElement for Place {
     }
 }
 
-impl Element for Place {
+impl Element for Held {
     type RequestLayoutState = ();
     type PrepaintState = ();
 
@@ -454,17 +468,22 @@ impl Element for Place {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, ()) {
-        (nowhere(window, cx), ())
+        (self.picture.request_layout(window, cx), ())
     }
 
     fn prepaint(
         &mut self,
         _: Option<&GlobalElementId>,
-        _: Bounds<Pixels>,
+        bounds: Bounds<Pixels>,
         _: &mut (),
-        _: &mut Window,
-        _: &mut App,
+        window: &mut Window,
+        cx: &mut App,
     ) {
+        // One that's scrolled out of sight goes there whole.
+        let seen = bounds.intersect(&window.content_mask().bounds);
+        self.spot.at.set(Some(bounds));
+        self.spot.seen.set(if seen.is_empty() { bounds } else { seen });
+        self.picture.prepaint(window, cx);
     }
 
     fn paint(
@@ -474,11 +493,9 @@ impl Element for Place {
         _: &mut (),
         _: &mut (),
         window: &mut Window,
-        _: &mut App,
+        cx: &mut App,
     ) {
-        if let Some(bounds) = self.spot.bounds() {
-            window.paint_quad(fill(bounds, self.colour));
-        }
+        self.picture.paint(window, cx);
     }
 }
 
@@ -521,6 +538,9 @@ impl Element for Flying {
             let Some(own) = spot.bounds().filter(|own| !own.is_empty()) else {
                 continue;
             };
+            // Where all of it is in the window: what's outside isn't painted, and
+            // it would come into sight without that.
+            let own = in_sight(own, window.content_mask().bounds);
             let mut child = div()
                 .relative()
                 .w(own.size.width)
@@ -573,10 +593,9 @@ mod tests {
     fn way(opening: bool) -> Way {
         let end = |x: f32, y: f32, width: f32, height: f32, corners: f32| {
             let spot = PictureSpot::default();
-            spot.at.set(Some(Bounds::new(
-                point(px(x), px(y)),
-                size(px(width), px(height)),
-            )));
+            let at = Bounds::new(point(px(x), px(y)), size(px(width), px(height)));
+            spot.at.set(Some(at));
+            spot.seen.set(at);
             End {
                 spot,
                 corners: px(corners),
@@ -706,6 +725,55 @@ mod tests {
             }
             motion::freeze_clock(None);
         }
+    }
+
+    /// One scrolled part way under a header stays under it as it sets off, and
+    /// is all there when it arrives.
+    #[test]
+    fn what_a_scrolled_page_cuts_comes_in_on_the_way() {
+        let way = way(true);
+        let card = Bounds::new(point(px(20.), px(-60.)), size(px(600.), px(200.)));
+        let seen = Bounds::from_corners(point(px(20.), px(50.)), card.bottom_right());
+        way.card.spot.at.set(Some(card));
+        way.card.spot.seen.set(seen);
+        let float = way.float(card, CARD);
+        assert_eq!((float.clip, float.within), (Some(card), Some(seen)));
+        motion::advance(Duration::from_secs_f32(motion::PAGE + 0.1));
+        let page = way.page.spot.bounds();
+        let float = way.float(card, CARD);
+        assert_eq!((float.clip, float.within), (page, page));
+        motion::freeze_clock(None);
+    }
+
+    #[test]
+    fn a_picture_partly_out_of_the_window_is_drawn_in_it() {
+        let window = Bounds::new(point(px(0.), px(0.)), size(px(800.), px(600.)));
+        let at = |x: f32, y: f32| {
+            let own = Bounds::new(point(px(x), px(y)), size(px(600.), px(200.)));
+            in_sight(own, window).origin
+        };
+        assert_eq!(at(20.5, 30.25), point(px(20.5), px(30.25)), "in it, it stays");
+        assert_eq!(at(20., -60.5), point(px(20.), px(0.5)));
+        assert_eq!(at(20., 500.5), point(px(20.), px(399.5)));
+    }
+
+    /// Pictures of other shapes than each other included, or it would be
+    /// another size at once as it sets off.
+    #[test]
+    fn what_both_have_is_as_tall_a_share_of_either() {
+        for (width, height) in [(104., 65.), (320., 180.), (60., 180.)] {
+            let way = way(true);
+            let own = way.page.spot.bounds().unwrap();
+            let card = Bounds::new(point(px(20.), px(400.)), size(px(width), px(height)));
+            way.card.spot.at.set(Some(card));
+            way.card.spot.seen.set(card);
+            for page in [true, false] {
+                let float = way.float(own, Piece { page, is: Is::Shared });
+                let tall = drawn(own, &float).size.height;
+                assert!((tall - card.size.height).abs() < px(0.01), "{tall:?} on {card:?}");
+            }
+        }
+        motion::freeze_clock(None);
     }
 
     /// The shade goes as the picture does, and not as the other comes in.

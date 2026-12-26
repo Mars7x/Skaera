@@ -144,10 +144,14 @@ where
         .or(node_size)
         .unwrap_or(measured_size + content_box_inset.sum_axes())
         .maybe_clamp(node_min_size, node_max_size);
-    let size = Size {
-        width: clamped_size.width,
-        height: f32_max(clamped_size.height, aspect_ratio.map(|ratio| clamped_size.width / ratio).unwrap_or(0.0)),
+    // Skaera: only a height that isn't known comes from the shape. Upstream made
+    // a known one taller too, so a square picture filling a wide block was as
+    // tall as the block is wide. See `vendor/taffy/PATCHES.md`.
+    let shaped_height = match known_dimensions.or(node_size).height {
+        Some(_) => 0.0,
+        None => aspect_ratio.map(|ratio| clamped_size.width / ratio).unwrap_or(0.0),
     };
+    let size = Size { width: clamped_size.width, height: f32_max(clamped_size.height, shaped_height) };
     let size = size.maybe_max(padding_border.sum_axes().map(Some));
 
     LayoutOutput {

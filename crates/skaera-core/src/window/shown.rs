@@ -4,8 +4,9 @@
 use super::moving::{Moving, Picture};
 use crate::render::scene::Scene;
 use crate::{
-    Bounds, ContentMask, Pixels, Point, ScaledPixels, SharedString, Size, Stays, Window,
+    Bounds, ContentMask, Loose, Pixels, Point, ScaledPixels, SharedString, Size, Stays, Window,
 };
+use std::cmp::Reverse;
 use std::mem;
 use std::ops::Range;
 use std::rc::Rc;
@@ -97,13 +98,24 @@ impl Window {
         }
     }
 
+    /// Paints `f`, noted as what can be away from its page.
+    pub(crate) fn note_loose(&mut self, which: &Loose, f: impl FnOnce(&mut Window)) {
+        if let Some(place) = self.painted_there(f) {
+            self.next_frame.loose.push((which.clone(), place));
+        }
+    }
+
     /// Paints `f`: where that is in the frame, if it's there as it is.
     fn painted_in_place(&mut self, f: impl FnOnce(&mut Window)) -> Option<Place> {
-        // In a picture, or changed as it's painted, it isn't.
-        let plain = self.pictures_open == 0
-            && self.element_zoom.is_none()
-            && self.element_opacity() == 1.
-            && self.sliding.is_none();
+        // Changed as it's painted, it isn't.
+        let plain = self.element_zoom.is_none() && self.element_opacity() == 1.;
+        self.painted_there(f).filter(|_| plain)
+    }
+
+    /// Paints `f`: where that is in the frame, changed or not, unless it's in
+    /// a picture.
+    fn painted_there(&mut self, f: impl FnOnce(&mut Window)) -> Option<Place> {
+        let plain = self.pictures_open == 0 && self.sliding.is_none();
         let start = (self.next_frame.scene.len(), self.next_frame.moving.len());
         f(self);
         let frame = &self.next_frame;
@@ -133,7 +145,8 @@ impl Window {
         self.stays = round;
     }
 
-    /// What was shown under `name` in the last frame, if anything was.
+    /// What was shown under `name` in the last frame, if anything was, without
+    /// what it's to be drawn without. That has to be known to be in it.
     pub(crate) fn take_shown(&mut self, name: &SharedString) -> Option<Shown> {
         if self.a11y.is_active() {
             return None;
@@ -151,21 +164,38 @@ impl Window {
             scene: all,
             moving: things,
         } = noted.place;
-        // What stays with the window doesn't go with it.
-        let staying = mem::take(&mut frame.staying);
-        let mut staying = staying
+        let inside = |place: &Place| all.start <= place.scene.start && place.scene.end <= all.end;
+        let loose = mem::take(&mut frame.loose);
+        let without: Vec<_> = loose
             .into_iter()
-            .filter(|place| all.start <= place.scene.start && place.scene.end <= all.end)
-            .peekable();
+            .filter(|(which, place)| self.without.contains(which) && inside(place))
+            .collect();
+        let found = |which: &Loose| without.iter().any(|(one, _)| one == which);
+        if !self.without.iter().all(found) {
+            return None;
+        }
+        // Nor does what stays with the window go with it.
+        let staying = mem::take(&mut frame.staying).into_iter().filter(inside);
+        let away = without.into_iter().map(|(_, place)| place);
+        let mut without: Vec<_> = staying.chain(away).collect();
+        without.sort_by_key(|place| (place.scene.start, Reverse(place.scene.end)));
+        // One in another goes with that.
+        let mut end = 0;
+        without.retain(|place| {
+            let apart = place.scene.start >= end;
+            end = end.max(place.scene.end);
+            apart
+        });
+        let mut without = without.into_iter().peekable();
         let mut from = all.start;
         let none = Point::<ScaledPixels>::default();
         let depth = frame.scene.depth();
         for (at, mut thing) in (things.start..).zip(frame.moving.drain(things)) {
-            while let Some(place) = staying.next_if(|place| place.moving.end <= at) {
+            while let Some(place) = without.next_if(|place| place.moving.end <= at) {
                 scene.paint_moved(&frame.scene, from..place.scene.start, none, &mask, depth);
                 from = place.scene.end;
             }
-            if staying.peek().is_some_and(|place| place.moving.contains(&at)) {
+            if without.peek().is_some_and(|place| place.moving.contains(&at)) {
                 continue;
             }
             scene.paint_moved(&frame.scene, from..thing.range.start, none, &mask, depth);
@@ -176,7 +206,7 @@ impl Window {
             thing.slide = None;
             moving.push(thing);
         }
-        for place in staying {
+        for place in without {
             scene.paint_moved(&frame.scene, from..place.scene.start, none, &mask, depth);
             from = place.scene.end;
         }
