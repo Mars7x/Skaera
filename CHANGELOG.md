@@ -7,6 +7,11 @@ was made: year, month, day.
 
 ### Added
 
+- A view switcher's highlight can be held and slid along its tabs, thrown, and pushed into
+  an end. It bounces a little, and knocks the icons it goes over. The tab it's let go on is
+  shown, and Escape puts it back. A settings sheet's tabs do the same.
+- `Window::paint_inked` paints words and icons lit in part, turned or scaled, without the
+  window being drawn again.
 - `OrderedRows` are rows the user drags into order, or moves with Alt+Up and Alt+Down.
   `row_grip` is the grip before a row's title.
 - `Glide::bouncy` goes a little past its place and back.

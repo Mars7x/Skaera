@@ -4,20 +4,29 @@
 //! catches up, while the fill thins with its speed and fills back out as it
 //! lands. Each label brightens as the fill passes over it.
 //!
+//! A view switcher's can also be slid along by hand ([`Slide::tabs`]), and
+//! moves more playfully (`play`).
+//!
 //! Put a [`Slide::fill`] first in the (relative) track, then in each item a
 //! [`Slide::place`], its own fill from [`Slide::item`] and its words in
 //! [`Slide::ink`].
 
 use crate::motion;
-use crate::press::{Drawn, Fill, Ink, drawn_press_fill, ink};
+use crate::press::{Covers, Drawn, Fill, Ink, Over, drawn_press_fill, ink};
+use play::{Followed, Play};
 use skaera::{
-    App, BorderStyle, Bounds, Element, ElementId, GlobalElementId, Hsla, IntoElement, LayoutId,
-    Pixels, SharedString, Styled, Window, canvas, point, px, quad, transparent_black,
+    App, BorderStyle, Bounds, ClickEvent, ContentMask, Corners, Element, ElementId,
+    GlobalElementId, Hitbox, HitboxBehavior, Hsla, IntoElement, LayoutId, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta, ScrollWheelEvent,
+    SharedString, Styled, TouchHold, TouchHoldEvent, TouchPhase, Window, canvas, point, px, quad,
+    transparent_black,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::mem;
 use std::rc::Rc;
 use std::time::Instant;
+
+mod play;
 
 /// Each edge's spring, as how fast and how damped: the one in front, and
 /// the one behind.
@@ -32,6 +41,20 @@ const THINNING: (f32, f32) = (50., 0.85);
 const FILLING: (f32, f32) = (30., 0.85);
 /// The springs' step, short enough to be the same at any frame rate.
 const STEP: f32 = 1. / 480.;
+
+thread_local! {
+    /// Where the finger that may slide a highlight went down.
+    static FINGER: Cell<Option<Point<Pixels>>> = const { Cell::new(None) };
+}
+
+/// Whether what's scrolled from `position` is a finger on tabs it can slide
+/// along, for the page they're on not to be swiped away by it.
+pub(crate) fn has_finger(position: Point<Pixels>) -> bool {
+    FINGER.get() == Some(position)
+}
+
+/// Shows the tab it's given, once the highlight is let go on it.
+pub(crate) type Choose = Rc<dyn Fn(&usize, &mut Window, &mut App)>;
 
 /// A value on a spring.
 #[derive(Clone, Copy, Debug)]
@@ -145,9 +168,28 @@ struct Kept {
     /// that chose the item is still springing back as the fill sets off.
     press: f32,
     pressed: bool,
+    /// What a view switcher's does besides.
+    play: Play,
+    /// Where it was last painted, and its corners.
+    shown: Option<(Bounds<Pixels>, Pixels)>,
 }
 
 impl Kept {
+    fn new(key: &ElementId, now: Instant) -> Kept {
+        Kept {
+            travel: None,
+            chosen: key.clone(),
+            heading: key.clone(),
+            last: now,
+            covered: Vec::new(),
+            moving: false,
+            press: 1.,
+            pressed: false,
+            play: Play::default(),
+            shown: None,
+        }
+    }
+
     /// Told of the press's `scale`; whether it's one that has just begun to
     /// shrink the fill.
     fn press(&mut self, scale: f32) -> bool {
@@ -162,6 +204,74 @@ impl Kept {
     /// What a press leaves of the fill's size.
     fn shrunk(&self) -> f32 {
         if self.pressed { self.press } else { 1. }
+    }
+
+    /// As [`Kept::run`], for tabs that can be slid along, those `enabled`.
+    fn run_tabs(
+        &mut self,
+        (places, enabled): (&[Option<(f32, f32)>], &[bool]),
+        (chosen, key): (usize, &ElementId),
+        now: Instant,
+        animate: bool,
+    ) {
+        let since = now.saturating_duration_since(self.last).as_secs_f32();
+        self.last = now;
+        let turned = self.heading != *key;
+        if turned {
+            self.heading = key.clone();
+        }
+        let place = places.get(chosen).copied().flatten();
+        let Some((left, right)) = place else {
+            (self.travel, self.moving, self.chosen) = (None, false, key.clone());
+            return;
+        };
+        let mut travel = self.travel.unwrap_or(Travel::rest(left, right));
+        let resting = travel.left.speed == 0. && travel.right.speed == 0.;
+        if resting && self.chosen == *key && !self.play.away() {
+            // The tabs were laid out anew.
+            if (travel.left.at, travel.right.at) != (left, right) {
+                (travel.left, travel.right) = (Sprung::rest(left), Sprung::rest(right));
+                self.play.laid_out();
+            }
+        }
+        // A first step from rest takes one frame's time.
+        let seconds = since.min(1. / 30.);
+        let tabs = (places, enabled);
+        self.moving = self.play.run(&mut travel, tabs, (chosen, turned), seconds, animate);
+        self.travel = Some(travel);
+        if !self.moving {
+            self.chosen = key.clone();
+        }
+    }
+
+    /// The slid highlight, let go now: which tab it goes to.
+    fn release(
+        &mut self,
+        places: &[Option<(f32, f32)>],
+        enabled: &[bool],
+        now: Instant,
+    ) -> Option<usize> {
+        self.play.release(&mut self.travel, places, enabled, now)
+    }
+
+    /// How item `index`'s words, or its `icon`, are where they're within
+    /// `bounds`.
+    fn over(&self, index: usize, icon: bool, bounds: Bounds<Pixels>) -> Over {
+        let covers = match self.shown {
+            Some((fill, _)) if holds(&fill, &bounds) => Covers::All,
+            Some((fill, corners)) if fill.intersects(&bounds) => {
+                Covers::Part(ContentMask::rounded(fill, Corners::all(corners)))
+            }
+            _ => Covers::None,
+        };
+        let knock = self.play.knocks.get(index).filter(|_| icon);
+        Over {
+            covers,
+            turn: knock.map_or(0., |knock| knock.turn.at),
+            scale: knock.map_or(1., |knock| 1. + knock.swell.at.clamp(-0.25, 0.6)),
+            aside: knock.map_or(0., |knock| knock.aside.at),
+            moving: self.moving,
+        }
     }
 
     /// On to `now`, heading for the `chosen` of the items that are at
@@ -209,6 +319,15 @@ impl Kept {
     }
 }
 
+/// Whether `inner` is all inside `outer`, or as good as.
+fn holds(outer: &Bounds<Pixels>, inner: &Bounds<Pixels>) -> bool {
+    let near = px(0.5);
+    inner.left() >= outer.left() - near
+        && inner.right() <= outer.right() + near
+        && inner.top() >= outer.top() - near
+        && inner.bottom() <= outer.bottom() + near
+}
+
 /// One frame's items, shared by the fill and what's in them.
 struct Frame {
     chosen: usize,
@@ -218,6 +337,8 @@ struct Frame {
     places: RefCell<Vec<Option<Bounds<Pixels>>>>,
     /// The fill's, once it's laid out.
     kept: RefCell<Option<Rc<RefCell<Kept>>>>,
+    /// Which can be shown, for tabs the highlight can be slid along.
+    tabs: Option<Rc<[bool]>>,
 }
 
 /// See the module's notes.
@@ -233,12 +354,40 @@ impl Slide {
     /// As [`Slide::new`], for items that come, go and move: while `key`, the
     /// chosen one's own, stays the same, the fill stays on it.
     pub fn keyed(count: usize, chosen: usize, key: impl Into<ElementId>) -> Slide {
+        Self::of(count, chosen, key.into(), None)
+    }
+
+    /// For a view switcher's tabs, those that are `enabled`: the highlight
+    /// moves playfully, and can be slid along them where its
+    /// [`SlidingFill::on_slide`] says what that does.
+    pub fn tabs(enabled: Vec<bool>, chosen: usize) -> Slide {
+        Self::of(enabled.len(), chosen, chosen.into(), Some(enabled.into()))
+    }
+
+    fn of(count: usize, chosen: usize, key: ElementId, tabs: Option<Rc<[bool]>>) -> Slide {
         Slide(Rc::new(Frame {
             chosen,
-            key: key.into(),
+            key,
             places: RefCell::new(vec![None; count]),
             kept: RefCell::new(None),
+            tabs,
         }))
+    }
+
+    /// Whether the click on item `index` is one: the press may have slid the
+    /// highlight instead.
+    pub fn clicked(&self, index: usize, event: &ClickEvent) -> bool {
+        let kept = self.0.kept.borrow();
+        let Some(mut kept) = kept.as_ref().map(|kept| kept.borrow_mut()) else {
+            return true;
+        };
+        if !event.is_keyboard() && mem::take(&mut kept.play.spent) {
+            return false;
+        }
+        if index == self.0.chosen {
+            kept.play.nudge(index);
+        }
+        true
     }
 
     /// The fill, kept under `id`: first in the track.
@@ -255,6 +404,8 @@ impl Slide {
             colour,
             radius,
             rim,
+            held: colour,
+            on_slide: None,
         }
     }
 
@@ -285,6 +436,7 @@ impl Slide {
     ) -> impl IntoElement + use<> {
         let chosen = index == self.0.chosen;
         let clear = |colour: Hsla| if chosen { transparent_black() } else { colour };
+        let tabs = self.0.tabs.is_some();
         drawn_press_fill(
             id,
             Fill {
@@ -295,13 +447,21 @@ impl Slide {
                 spring: true,
             },
             Drawn {
-                scale: chosen.then(|| {
+                scale: (chosen && !tabs).then(|| {
                     let frame = self.0.clone();
                     let told: Rc<dyn Fn(f32) -> bool> = Rc::new(move |scale| {
                         let kept = frame.kept.borrow();
                         kept.as_ref().is_some_and(|kept| kept.borrow_mut().press(scale))
                     });
                     told
+                }),
+                quiet: tabs.then(|| {
+                    let frame = self.0.clone();
+                    let quiet: Rc<dyn Fn() -> bool> = Rc::new(move || {
+                        let kept = frame.kept.borrow();
+                        kept.as_ref().is_some_and(|kept| kept.borrow().play.sliding())
+                    });
+                    quiet
                 }),
                 ..Drawn::default()
             },
@@ -318,6 +478,9 @@ impl Slide {
         lit: Hsla,
         child: impl IntoElement,
     ) -> Ink {
+        if self.0.tabs.is_some() {
+            return self.lit(index, false, ink(id, rest, lit, child));
+        }
         let slide = self.clone();
         ink(id, rest, lit, child).covered(move || {
             let kept = slide.0.kept.borrow();
@@ -329,6 +492,35 @@ impl Slide {
     }
 }
 
+impl Slide {
+    /// As [`Slide::ink`], for item `index`'s icon, which a highlight going
+    /// over it knocks.
+    pub fn icon_ink(
+        &self,
+        index: usize,
+        id: impl Into<String>,
+        rest: Hsla,
+        lit: Hsla,
+        child: impl IntoElement,
+    ) -> Ink {
+        self.lit(index, true, ink(id, rest, lit, child))
+    }
+
+    fn lit(&self, index: usize, icon: bool, ink: Ink) -> Ink {
+        let frame = self.0.clone();
+        ink.over(move |bounds| match frame.kept.borrow().as_ref() {
+            Some(kept) => kept.borrow().over(index, icon, bounds),
+            None => Over {
+                covers: Covers::None,
+                turn: 0.,
+                scale: 1.,
+                aside: 0.,
+                moving: false,
+            },
+        })
+    }
+}
+
 /// See [`Slide::fill`].
 pub(crate) struct SlidingFill {
     id: ElementId,
@@ -336,6 +528,18 @@ pub(crate) struct SlidingFill {
     colour: Hsla,
     radius: f32,
     rim: Option<Hsla>,
+    /// Its colour while it's held.
+    held: Hsla,
+    on_slide: Option<Choose>,
+}
+
+impl SlidingFill {
+    /// Lets it be slid along its tabs ([`Slide::tabs`]), `held` its colour
+    /// meanwhile. Let go on another tab, it calls `choose` with that one.
+    pub fn on_slide(mut self, held: Hsla, choose: Option<Choose>) -> Self {
+        (self.held, self.on_slide) = (held, choose);
+        self
+    }
 }
 
 impl IntoElement for SlidingFill {
@@ -348,7 +552,8 @@ impl IntoElement for SlidingFill {
 
 impl Element for SlidingFill {
     type RequestLayoutState = ();
-    type PrepaintState = ();
+    /// Where it can be slid.
+    type PrepaintState = Option<Hitbox>;
 
     fn id(&self) -> Option<ElementId> {
         Some(self.id.clone())
@@ -362,18 +567,8 @@ impl Element for SlidingFill {
     ) -> (LayoutId, ()) {
         let chosen = &self.slide.0.key;
         let kept = window.with_element_state(id.expect("it has an id"), |kept, _| {
-            let kept: Rc<RefCell<Kept>> = kept.unwrap_or_else(|| {
-                Rc::new(RefCell::new(Kept {
-                    travel: None,
-                    chosen: chosen.clone(),
-                    heading: chosen.clone(),
-                    last: motion::now(),
-                    covered: Vec::new(),
-                    moving: false,
-                    press: 1.,
-                    pressed: false,
-                }))
-            });
+            let kept: Rc<RefCell<Kept>> = kept
+                .unwrap_or_else(|| Rc::new(RefCell::new(Kept::new(chosen, motion::now()))));
             (kept.clone(), kept)
         });
         *self.slide.0.kept.borrow_mut() = Some(kept);
@@ -388,11 +583,14 @@ impl Element for SlidingFill {
     fn prepaint(
         &mut self,
         _: Option<&GlobalElementId>,
-        _: Bounds<Pixels>,
+        track: Bounds<Pixels>,
         _: &mut (),
-        _: &mut Window,
+        window: &mut Window,
         _: &mut App,
-    ) {
+    ) -> Option<Hitbox> {
+        self.on_slide
+            .is_some()
+            .then(|| window.insert_hitbox(track, HitboxBehavior::Normal))
     }
 
     fn paint(
@@ -400,7 +598,7 @@ impl Element for SlidingFill {
         _: Option<&GlobalElementId>,
         track: Bounds<Pixels>,
         _: &mut (),
-        _: &mut (),
+        reach: &mut Option<Hitbox>,
         window: &mut Window,
         cx: &mut App,
     ) {
@@ -417,8 +615,51 @@ impl Element for SlidingFill {
             (left, right)
         };
         let places = frame.places.borrow();
-        let places: Vec<_> = places.iter().map(|place| place.as_ref().map(along)).collect();
+        let places: Rc<[_]> = places.iter().map(|place| place.as_ref().map(along)).collect();
         let (radius, colour, rim) = (self.radius, self.colour, self.rim);
+        if let Some(enabled) = frame.tabs.clone() {
+            if let (Some(reach), Some(choose)) = (reach.take(), self.on_slide.take()) {
+                let row = Row {
+                    kept: kept.clone(),
+                    track,
+                    places: places.clone(),
+                    enabled: enabled.clone(),
+                    chosen,
+                };
+                row.listen(reach, choose, window);
+            }
+            let held = self.held;
+            motion::paint_moving(window, move |shapes| {
+                let mut kept = kept.borrow_mut();
+                kept.run_tabs((&places, &enabled), (chosen, &key), motion::now(), animate);
+                kept.shown = None;
+                if let (Some((middle, full)), Some(travel)) = (height, kept.travel) {
+                    let grip = kept.play.grip.at.clamp(0., 1.);
+                    let tall = travel.height.at.clamp(0.35, 1.3);
+                    let height = full * tall * (1. - 0.03 * grip);
+                    let left = travel.left.at + 1.2 * grip;
+                    let right = (travel.right.at - 1.2 * grip).max(left + 1.);
+                    let bounds = Bounds::from_corners(
+                        point(track.left() + px(left), middle - px(height / 2.)),
+                        point(track.left() + px(right), middle + px(height / 2.)),
+                    );
+                    // Squashed, it keeps its shape: it's never a pill.
+                    let corners = radius * tall.min(1.);
+                    let corners = px(corners.min(height / 2.).min((right - left) / 2.));
+                    kept.shown = Some((bounds, corners));
+                    shapes.paint_quad(quad(
+                        bounds,
+                        corners,
+                        motion::mix(colour, held, grip),
+                        px(if rim.is_some() { 1. } else { 0. }),
+                        rim.unwrap_or_else(transparent_black),
+                        BorderStyle::default(),
+                    ));
+                }
+                kept.moving
+            });
+            return;
+        }
         // First in its track: the words, painted after it, go by where it is.
         motion::paint_moving(window, move |shapes| {
             let mut kept = kept.borrow_mut();
@@ -443,6 +684,194 @@ impl Element for SlidingFill {
                 ));
             }
             kept.moving || press != 1.
+        });
+    }
+}
+
+/// The tabs as they were painted, for what the pointer does to them.
+#[derive(Clone)]
+struct Row {
+    kept: Rc<RefCell<Kept>>,
+    track: Bounds<Pixels>,
+    places: Rc<[Option<(f32, f32)>]>,
+    enabled: Rc<[bool]>,
+    chosen: usize,
+}
+
+impl Row {
+    /// Presses at `position`, if that's on the tabs and one is shown.
+    fn press(&self, position: Point<Pixels>, finger: bool) -> bool {
+        let at = f32::from(position.x - self.track.left());
+        let within = |place: &Option<(f32, f32)>| {
+            place.is_some_and(|(left, right)| (left..=right).contains(&at))
+        };
+        let mut there = self.places.iter().flatten();
+        let first = there.next();
+        let last = there.next_back().or(first);
+        let on_them = first.zip(last).is_some_and(|(first, last)| at >= first.0 && at <= last.1);
+        let shown = self.places.get(self.chosen);
+        if !on_them || shown.is_none_or(Option::is_none) {
+            return false;
+        }
+        let on_it = shown.is_some_and(within);
+        let mut kept = self.kept.borrow_mut();
+        kept.play.press(position, at, (finger, on_it), motion::now());
+        true
+    }
+
+    /// Follows what has hold of it, now `by` from where it went down.
+    /// Whether that's a slide, or may still be one.
+    fn follow(&self, by: Point<Pixels>, window: &mut Window, cx: &mut App) -> bool {
+        let mut kept = self.kept.borrow_mut();
+        let followed = kept.play.follow(by, motion::now());
+        if followed == Followed::Begins {
+            kept.play.spent = true;
+            let slid = Rc::downgrade(&self.kept);
+            kept.play.escape = Some(cx.intercept_keystrokes(move |event, window, cx| {
+                let key = &event.keystroke;
+                if key.key == "escape"
+                    && !key.modifiers.modified()
+                    && let Some(kept) = slid.upgrade()
+                    && kept.borrow_mut().play.cancel()
+                {
+                    cx.stop_propagation();
+                    window.refresh();
+                }
+            }));
+        }
+        // On its way, the frames it needs come by themselves.
+        if followed == Followed::Begins || followed == Followed::Slides && !kept.moving {
+            window.refresh();
+        }
+        !matches!(followed, Followed::Nothing | Followed::Leaves)
+    }
+
+    /// Lets go, and shows the tab it was slid to.
+    fn release(&self, choose: &Choose, window: &mut Window, cx: &mut App) {
+        let mut kept = self.kept.borrow_mut();
+        let to = kept.release(&self.places, &self.enabled, motion::now());
+        let escape = kept.play.escape.take();
+        drop(kept);
+        drop(escape);
+        window.refresh();
+        if let Some(to) = to.filter(|to| *to != self.chosen) {
+            choose(&to, window, cx);
+        }
+    }
+
+    /// Lets go of a finger that has hold of it, if one does.
+    fn forget_finger(&self, window: &mut Window) {
+        if self.kept.borrow().play.grabbed(true) {
+            FINGER.set(None);
+            self.cancel(window);
+        }
+    }
+
+    fn cancel(&self, window: &mut Window) {
+        self.kept.borrow_mut().play.cancel();
+        window.refresh();
+    }
+
+    fn listen(self, reach: Hitbox, choose: Choose, window: &mut Window) {
+        let row = self.clone();
+        let over = reach.clone();
+        window.on_mouse_event(move |event: &MouseDownEvent, phase, window, _| {
+            if !phase.capture() {
+                return;
+            }
+            // A finger that's held on, or taken away, isn't heard to lift.
+            row.forget_finger(window);
+            if event.button != MouseButton::Left {
+                return;
+            }
+            row.kept.borrow_mut().play.spent = false;
+            if over.is_hovered(window) && row.press(event.position, false) {
+                window.refresh();
+            }
+        });
+        let row = self.clone();
+        window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+            if !phase.capture() {
+                return;
+            }
+            // What's taken away is let go far outside the window.
+            let gone = event.position.x < px(-5000.);
+            if gone {
+                row.forget_finger(window);
+            }
+            let (grabbed, spent) = {
+                let play = &row.kept.borrow().play;
+                (play.grabbed(false), play.spent)
+            };
+            if !grabbed {
+                // Put back with Escape, the press is still the slide's.
+                if spent && event.dragging() {
+                    cx.stop_propagation();
+                }
+                return;
+            }
+            if event.pressed_button != Some(MouseButton::Left) || gone {
+                return row.cancel(window);
+            }
+            let by = row.kept.borrow().play.gone_to(event.position);
+            // Not on to the header's own, which would move the window.
+            if row.follow(by, window, cx) {
+                cx.stop_propagation();
+            }
+        });
+        let (row, chosen) = (self.clone(), choose.clone());
+        window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+            if phase.capture()
+                && event.button == MouseButton::Left
+                && row.kept.borrow().play.grabbed(false)
+            {
+                row.release(&chosen, window, cx);
+            }
+        });
+        // A finger scrolls until it's held a moment, so its slide comes as
+        // that. Only a touchscreen says a scroll has started.
+        let (row, over) = (self, reach.clone());
+        window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
+            if !phase.capture() {
+                return;
+            }
+            let ours = has_finger(event.position) && row.kept.borrow().play.grabbed(true);
+            match event.touch_phase {
+                TouchPhase::Started => {
+                    row.forget_finger(window);
+                    let on_it = over.is_hovered(window) && row.press(event.position, true);
+                    if on_it {
+                        FINGER.set(Some(event.position));
+                    }
+                }
+                TouchPhase::Ended if ours => {
+                    FINGER.set(None);
+                    row.release(&choose, window, cx);
+                }
+                TouchPhase::Moved if ours => {
+                    let ScrollDelta::Pixels(by) = event.delta else {
+                        return;
+                    };
+                    let by = row.kept.borrow().play.gone_by(by);
+                    if row.follow(by, window, cx) {
+                        cx.stop_propagation();
+                    } else {
+                        FINGER.set(None);
+                    }
+                }
+                _ => {}
+            }
+        });
+        // Held a moment, it can still slide.
+        window.on_mouse_event(move |event: &TouchHoldEvent, phase, window, cx| {
+            if phase.capture()
+                && event.phase == TouchHold::Held
+                && reach.is_hovered(window)
+                && has_finger(event.position)
+            {
+                window.prevent_default();
+                cx.stop_propagation();
+            }
         });
     }
 }
@@ -490,16 +919,7 @@ mod tests {
     impl Try {
         fn on(key: &'static str, place: (f32, f32)) -> Try {
             let now = Instant::now();
-            let mut kept = Kept {
-                travel: None,
-                chosen: key.into(),
-                heading: key.into(),
-                last: now,
-                covered: Vec::new(),
-                moving: false,
-                press: 1.,
-                pressed: false,
-            };
+            let mut kept = Kept::new(&key.into(), now);
             kept.run(&[Some(place)], (0, &key.into()), now, true);
             Try(kept, now)
         }

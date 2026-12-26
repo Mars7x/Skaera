@@ -610,6 +610,12 @@ impl PagerState {
                         }
                         return;
                     }
+                    // Along tabs, it slides their highlight.
+                    if event.touch_phase == TouchPhase::Moved
+                        && crate::slide::has_finger(event.position)
+                    {
+                        return;
+                    }
                     let was = state.0.borrow().swipe;
                     let (taken, turned) = {
                         let mut motion = state.0.borrow_mut();

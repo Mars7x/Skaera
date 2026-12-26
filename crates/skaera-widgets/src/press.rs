@@ -19,7 +19,8 @@ use crate::motion::{self, ColourFade};
 use crate::navigation::PictureSpot;
 use skaera::{
     BorderStyle, Bounds, Hsla, IntoElement, MouseButton, MouseDownEvent, MouseExitEvent,
-    AnyElement, App, Element, ElementId, GlobalElementId, Hitbox, KeyDownEvent, LayoutId,
+    AnyElement, App, ContentMask, Element, ElementId, GlobalElementId, Hitbox, Inked, KeyDownEvent,
+    LayoutId,
     MouseMoveEvent, MouseUpEvent, Pixels, Styled, TextStyleRefinement, UnderlineStyle, Window,
     canvas, dithered_fill, point, px, quad, size, transparent_black,
 };
@@ -175,6 +176,9 @@ pub(crate) struct Drawn {
     pub follows: Option<Hsla>,
     /// The picture it lights, which is told how lit it is.
     pub spot: Option<PictureSpot>,
+    /// Neither lit nor pressed while this says so: a tab that the highlight
+    /// is being slid over. Asked as it's painted.
+    pub quiet: Option<Rc<dyn Fn() -> bool>>,
 }
 
 /// One press: when it went down, and when (and from where) it let go.
@@ -366,6 +370,7 @@ pub(crate) fn drawn_press_fill(
         scale: told,
         follows,
         spot,
+        quiet,
     } = drawn;
     let id: String = id.into();
     canvas(
@@ -455,6 +460,7 @@ pub(crate) fn drawn_press_fill(
             let (lit_now, begins) = (lights.clone(), begun.clone());
             motion::paint_moving(window, move |shapes| {
                 let now = motion::now();
+                let quiet = quiet.as_ref().is_some_and(|quiet| quiet());
                 let held = state.get().is_some_and(|press| match animate {
                     true => press.holds(now),
                     false => press.release.is_none(),
@@ -489,7 +495,7 @@ pub(crate) fn drawn_press_fill(
                 } else {
                     fill.rest
                 };
-                let target = if unlit { fill.rest } else { target };
+                let target = if unlit || quiet { fill.rest } else { target };
                 let mut fill_fade = fade.get().unwrap_or(FillFade {
                     colour: match &spot {
                         Some(spot) => spot.lit().unwrap_or(ColourFade::new(fill.rest)),
@@ -519,7 +525,7 @@ pub(crate) fn drawn_press_fill(
                     spot.lights(fill_fade.colour, fill.hover);
                 }
                 let colour = fill_fade.colour.sample().0;
-                lights.set(hovered || held);
+                lights.set((hovered || held) && !quiet);
                 let moving = springing || fading;
                 // The rim shows as much as the fill does: all of a button's,
                 // which is always filled; a row's only as its fill fades in.
@@ -595,6 +601,7 @@ pub(crate) fn ink(
         hover,
         underline: false,
         covered: None,
+        over: None,
         child: child.into_any_element(),
     }
 }
@@ -608,7 +615,26 @@ pub(crate) struct Ink {
     /// How far something sliding over it lights it, 0 to 1, and whether that's
     /// still changing.
     covered: Option<Rc<dyn Fn() -> (f32, bool)>>,
+    over: Option<Rc<dyn Fn(Bounds<Pixels>) -> Over>>,
     child: AnyElement,
+}
+
+/// What something sliding over words and icons does to them.
+pub(crate) struct Over {
+    pub covers: Covers,
+    /// Turned, scaled and moved so far, as [`Inked`] is.
+    pub turn: f32,
+    pub scale: f32,
+    pub aside: f32,
+    pub moving: bool,
+}
+
+/// How much of the words it's over.
+pub(crate) enum Covers {
+    None,
+    All,
+    /// What's inside this.
+    Part(ContentMask<Pixels>),
 }
 
 impl Ink {
@@ -622,6 +648,12 @@ impl Ink {
     /// changing. It's asked as this is painted.
     pub fn covered(mut self, covered: impl Fn() -> (f32, bool) + 'static) -> Self {
         self.covered = Some(Rc::new(covered));
+        self
+    }
+
+    /// Lit just where what slides over it is, as `over` says for where it is.
+    pub fn over(mut self, over: impl Fn(Bounds<Pixels>) -> Over + 'static) -> Self {
+        self.over = Some(Rc::new(over));
         self
     }
 
@@ -733,7 +765,7 @@ impl Element for Ink {
     fn paint(
         &mut self,
         _: Option<&GlobalElementId>,
-        _: Bounds<Pixels>,
+        bounds: Bounds<Pixels>,
         colour: &mut Hsla,
         _: &mut (),
         window: &mut Window,
@@ -744,7 +776,27 @@ impl Element for Ink {
             let child = &mut self.child;
             return window.with_text_style(style, |window| child.paint(window, cx));
         }
-        let now = motion::counted_colour(self.now(window, cx));
+        let now = self.now(window, cx);
+        if let Some(over) = self.over.clone() {
+            let lit = self.hover;
+            let now = motion::counted_ink(move || {
+                let ((colour, fading), over) = (now(), over(bounds));
+                let mut inked = Inked::new(colour, fading || over.moving);
+                match over.covers {
+                    Covers::None => {}
+                    Covers::All => inked.colour = lit,
+                    Covers::Part(part) => inked.lit = Some((part, lit)),
+                }
+                (inked.turn, inked.scale) = (over.turn, over.scale);
+                inked.offset.x = px(over.aside);
+                inked
+            });
+            let child = &mut self.child;
+            return window.paint_inked(bounds.center(), *colour, now, |window| {
+                window.with_text_style(style, |window| child.paint(window, cx));
+            });
+        }
+        let now = motion::counted_colour(now);
         let child = &mut self.child;
         window.paint_coloured(*colour, now, |window| {
             window.with_text_style(style, |window| child.paint(window, cx));

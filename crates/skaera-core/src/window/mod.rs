@@ -60,7 +60,7 @@ mod keyboard_tests;
 use self::a11y::{A11y, A11yActiveFlag, A11yPrepaintIndex};
 use crate::util::atomic_incr_if_not_zero;
 pub use a11y::A11yText;
-pub use moving::{Float, Shapes};
+pub use moving::{Float, Inked, Shapes};
 pub(crate) use moving::Picture;
 pub use prompts::*;
 

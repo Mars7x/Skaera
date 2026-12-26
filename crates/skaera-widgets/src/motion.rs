@@ -156,6 +156,19 @@ pub(crate) fn counted_colour(
     })
 }
 
+/// As [`counted_colour`], for [`Window::paint_inked`].
+pub(crate) fn counted_ink(
+    now: impl Fn() -> skaera::Inked + 'static,
+) -> Rc<dyn Fn() -> skaera::Inked> {
+    Rc::new(move || {
+        let inked = now();
+        if inked.moving {
+            FRAMES.with(|frames| frames.set(frames.get() + 1));
+        }
+        inked
+    })
+}
+
 /// How many frames motion has asked for on this thread, for tests checking
 /// that settled motion stops asking.
 #[cfg(any(test, feature = "test-support"))]
