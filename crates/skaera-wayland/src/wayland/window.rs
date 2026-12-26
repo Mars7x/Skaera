@@ -1024,6 +1024,7 @@ impl WaylandWindowStatePtr {
 
                 if let Some(mut configure) = state.in_progress_configure.take() {
                     let got_unmaximized = state.maximized && !configure.maximized;
+                    let filled = state.fullscreen != configure.fullscreen;
                     state.fullscreen = configure.fullscreen;
                     state.maximized = configure.maximized;
                     state.tiling = configure.tiling;
@@ -1058,7 +1059,7 @@ impl WaylandWindowStatePtr {
                     if let Some(size) = configure.size {
                         self.resize(size);
                     }
-                    if returns {
+                    if returns || filled {
                         update_window(self.state.borrow_mut());
                     }
                 }
@@ -2070,29 +2071,46 @@ impl PlatformWindow for WaylandWindow {
     }
 }
 
+/// Whether nothing shows through the window. Full screen nothing may, whatever
+/// it's drawn on (`xdg_toplevel.set_fullscreen`), and once the compositor
+/// knows it needn't blend a game or a video over anything.
+fn is_solid(
+    fullscreen: bool,
+    background: WindowBackgroundAppearance,
+    decorations: WindowDecorations,
+) -> bool {
+    fullscreen
+        || background == WindowBackgroundAppearance::Opaque
+            && decorations == WindowDecorations::Server
+}
+
 fn update_window(mut state: RefMut<WaylandWindowState>) {
     let opaque = !state.is_transparent();
 
     state.renderer.update_transparency(!opaque);
     let opaque_area = state.window_bounds.map(|v| v.as_f32() as i32);
+    let window_area = opaque_area;
     let opaque_area = opaque_area.inset(state.inset().as_f32() as i32);
+    let solid = if state.fullscreen { window_area } else { opaque_area };
 
     let region = state
         .globals
         .compositor
         .create_region(&state.globals.qh, ());
     region.add(
-        opaque_area.origin.x,
-        opaque_area.origin.y,
-        opaque_area.size.width,
-        opaque_area.size.height,
+        solid.origin.x,
+        solid.origin.y,
+        solid.size.width,
+        solid.size.height,
     );
 
     // Note that rounded corners make this rectangle API hard to work with.
     // As this is common when using CSD, let's just disable this API.
-    if state.background_appearance == WindowBackgroundAppearance::Opaque
-        && state.decorations == WindowDecorations::Server
-    {
+    if is_solid(
+        state.fullscreen,
+        state.background_appearance,
+        state.decorations,
+    ) {
         // Promise the compositor that this region of the window surface
         // contains no transparent pixels. This allows the compositor to skip
         // updating whatever is behind the surface for better performance.
@@ -2357,6 +2375,16 @@ mod blur_region_tests {
             origin: Point { x: 10, y: 20 },
             size: Size { width, height },
         }
+    }
+
+    #[test]
+    fn only_a_window_that_fills_the_screen_is_solid_with_rounded_corners() {
+        let clear = WindowBackgroundAppearance::Transparent;
+        assert!(is_solid(true, clear, WindowDecorations::Client));
+        assert!(!is_solid(false, clear, WindowDecorations::Client));
+        let opaque = WindowBackgroundAppearance::Opaque;
+        assert!(!is_solid(false, opaque, WindowDecorations::Client));
+        assert!(is_solid(false, opaque, WindowDecorations::Server));
     }
 
     #[test]
