@@ -503,7 +503,6 @@ impl CosmicTextSystemState {
         FontId(self.loaded_fonts.len() - 1)
     }
 
-    #[profiling::function]
     fn add_fonts(&mut self, mut fonts: Vec<Cow<'static, [u8]>>) -> Result<()> {
         let there = self.interface_font;
         fonts.retain(|font| !there.is_some_and(|there| std::ptr::eq(there, &**font)));
@@ -525,7 +524,6 @@ impl CosmicTextSystemState {
         Ok(())
     }
 
-    #[profiling::function]
     fn load_family(
         &mut self,
         name: &str,
@@ -644,7 +642,6 @@ impl CosmicTextSystemState {
         Ok(bounds)
     }
 
-    #[profiling::function]
     fn rasterize_glyph(
         &mut self,
         params: &RenderGlyphParams,
@@ -695,7 +692,6 @@ impl CosmicTextSystemState {
         }
     }
 
-    #[profiling::function]
     fn layout_line(&mut self, text: &str, font_size: Pixels, font_runs: &[FontRun]) -> LineLayout {
         // The shaped words cosmic-text keeps (`shape-run-cache`) are trimmed
         // every so many lines to those shaped or reused since the last trim

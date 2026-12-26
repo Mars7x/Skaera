@@ -46,7 +46,6 @@ log = "0.4.16"
 lyon = "1.0"
 parking = "2.0.0"
 parking_lot = "0.12.1"
-profiling = "1"
 rand = { version = "0.9", optional = true }
 raw-window-handle = "0.6"
 resvg = { version = "0.45.0", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
@@ -55,7 +54,9 @@ serde = { version = "1.0.221", features = ["derive", "rc"] }
 serde_json = { version = "1.0.144", features = ["preserve_order", "raw_value"] }
 slotmap = "1.0.6"
 smallvec = { version = "1.6", features = ["union"] }
-smol = "2.0"
+# Timers.
+async-io = "2"
+futures-lite = "2"
 # Our copy, with a fix to its layout cache (vendor/taffy/PATCHES.md).
 taffy = { path = "../../vendor/taffy" }
 thiserror = "2.0.12"

@@ -4,8 +4,8 @@
 
 use calloop::channel::Channel;
 use calloop::{EventSource, Poll, PostAction, Readiness, Token, TokenFactory};
+use futures_lite::StreamExt;
 use skaera_portal::settings::{self, Changed, Namespace, plain};
-use smol::stream::StreamExt;
 use std::{collections::HashMap, time::Duration};
 
 use skaera_core::{BackgroundExecutor, CursorBlink, WindowAppearance};
@@ -146,10 +146,10 @@ pub struct InitialSettings {
 pub fn initial_settings() -> InitialSettings {
     let ask = async { settings::read(&[APPEARANCE, INTERFACE]).await.ok() };
     let give_up = async {
-        smol::Timer::after(Duration::from_millis(250)).await;
+        async_io::Timer::after(Duration::from_millis(250)).await;
         None
     };
-    let settings = smol::block_on(smol::future::or(ask, give_up)).unwrap_or_default();
+    let settings = skaera_portal::wait(futures_lite::future::or(ask, give_up)).unwrap_or_default();
     InitialSettings {
         appearance: appearance(&settings),
         cursor_blink: cursor_blink(&settings),

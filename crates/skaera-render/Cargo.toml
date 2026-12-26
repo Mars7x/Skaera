@@ -25,7 +25,6 @@ etagere = "0.2"
 libc = "0.2"
 log = "0.4.16"
 parking_lot = "0.12.1"
-profiling = "1"
 skaera-core = { path = "../skaera-core" }
 
 [build-dependencies]

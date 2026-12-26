@@ -9,7 +9,6 @@ publish = false
 [dependencies]
 blade-graphics = { path = "../blade-graphics" }
 bytemuck = { version = "1", features = ["derive"] }
-profiling = "1"
 
 # Third-party code carried as is: its upstream lints aren't ours to fix.
 [lints.rust]

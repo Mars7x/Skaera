@@ -3065,7 +3065,6 @@ impl Window {
 
     /// Produces a new frame and assigns it to `rendered_frame`. To actually show
     /// the contents of the new [`Scene`], use [`Self::present`].
-    #[profiling::function]
     pub fn draw(&mut self, cx: &mut App) -> ArenaClearNeeded {
         self.invalidate_entities();
         cx.entities.clear_accessed();
@@ -3190,7 +3189,6 @@ impl Window {
         self.invalidator.replace_views(views);
     }
 
-    #[profiling::function]
     fn present(&self) {
         self.platform_window.draw(&self.rendered_frame.scene);
         self.needs_present.set(false);
@@ -3199,7 +3197,6 @@ impl Window {
         if !PRESENTED.swap(true, SeqCst) {
             crate::mark_startup("first frame drawn");
         }
-        profiling::finish_frame!();
     }
 
     fn draw_roots(&mut self, cx: &mut App) {
@@ -5137,7 +5134,6 @@ impl Window {
     }
 
     /// Dispatch a mouse or keyboard event on the window.
-    #[profiling::function]
     pub fn dispatch_event(&mut self, event: PlatformInput, cx: &mut App) -> DispatchEventResult {
         // Keys show where the focus is, a press of the pointer hides it.
         // Not drawn again for this alone: what handles the key or the

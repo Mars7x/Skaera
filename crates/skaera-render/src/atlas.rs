@@ -166,7 +166,6 @@ impl PlatformAtlas for BladeAtlas {
         if let Some(tile) = lock.tiles_by_key.get(key) {
             Ok(Some(tile.clone()))
         } else {
-            profiling::scope!("new tile");
             let Some((size, bytes)) = build()? else {
                 return Ok(None);
             };
