@@ -30,6 +30,7 @@ pub(crate) struct TestWindowState {
     pub(crate) pointer_lock: bool,
     pub(crate) pointer_let_go: Option<Point<Pixels>>,
     pub(crate) keeps_screen_on: bool,
+    pub(crate) hidden: bool,
     resize_callback: Option<Box<dyn FnMut(Size<Pixels>, f32)>>,
     moved_callback: Option<Box<dyn FnMut()>>,
     display_colour: crate::DisplayColour,
@@ -87,6 +88,7 @@ impl TestWindow {
             pointer_lock: false,
             pointer_let_go: None,
             keeps_screen_on: false,
+            hidden: false,
             resize_callback: None,
             moved_callback: None,
             display_colour: crate::DisplayColour::SDR,
@@ -168,6 +170,10 @@ impl TestWindow {
 }
 
 impl PlatformWindow for TestWindow {
+    fn hide(&self) {
+        self.0.lock().hidden = true;
+    }
+
     fn bounds(&self) -> Bounds<Pixels> {
         self.0.lock().bounds
     }

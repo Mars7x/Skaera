@@ -385,6 +385,14 @@ impl App {
     /// Quit the application gracefully. Handlers registered with [`Context::on_app_quit`]
     /// will be given 100ms to complete before exiting.
     pub fn shutdown(&mut self) {
+        // What's to be kept can take a while to write, and nobody should have
+        // to look at the window meanwhile. The last opened goes first: a popup
+        // before what it's over.
+        let windows: Vec<_> = self.windows.values().flatten().collect();
+        for window in windows.into_iter().rev() {
+            window.platform_window.hide();
+        }
+
         let mut futures = Vec::new();
 
         for observer in self.quit_observers.remove(&()) {
@@ -1892,6 +1900,28 @@ mod test {
     use std::{cell::RefCell, rc::Rc};
 
     use crate::{AppContext, TestAppContext};
+
+    /// Writing what's to be kept can take a while.
+    #[test]
+    fn windows_are_gone_before_an_app_keeps_anything() {
+        let mut cx = TestAppContext::single();
+        let window = cx.add_empty_window();
+        let shown = window.update(|window, _| {
+            window.platform_window.as_test().unwrap().clone()
+        });
+        let kept = Rc::new(RefCell::new(None));
+        window.update(|_, cx| {
+            let (shown, kept) = (shown.clone(), kept.clone());
+            cx.on_app_quit(move |_| {
+                *kept.borrow_mut() = Some(shown.0.lock().hidden);
+                async {}
+            })
+            .detach();
+        });
+        assert!(!shown.0.lock().hidden);
+        cx.quit();
+        assert_eq!(*kept.borrow(), Some(true));
+    }
 
     #[test]
     fn test_app_borrow() {
