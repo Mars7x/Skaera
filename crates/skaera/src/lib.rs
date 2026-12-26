@@ -52,6 +52,12 @@ impl Application {
         Self(self.0.with_assets(asset_source))
     }
 
+    /// Has the app take its turn to save as it quits:
+    /// [`skaera_core::Application::with_save_turn`].
+    pub fn with_save_turn(self, turn: SaveTurn) -> Self {
+        Self(self.0.with_save_turn(turn))
+    }
+
     /// Starts the app, calling `on_finish_launching` once it's running:
     /// [`skaera_core::Application::run`].
     pub fn run<F>(self, on_finish_launching: F)

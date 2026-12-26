@@ -40,6 +40,7 @@ use crate::{
 mod asset_cache;
 mod assets;
 mod mapped_image;
+mod save_turn;
 mod shared_image;
 mod async_context;
 mod context;
@@ -53,13 +54,15 @@ mod test_context;
 pub use asset_cache::*;
 pub use assets::*;
 pub use mapped_image::*;
+pub use save_turn::SaveTurn;
 pub use shared_image::{SharedImage, SharedImageDescriptor};
 pub use global::*;
 pub use shared_uri::*;
 pub use subscription::*;
 
-/// The duration for which futures returned from [Context::on_app_quit] can run before the application fully quits.
-pub const SHUTDOWN_TIMEOUT: Duration = Duration::from_millis(100);
+/// How long an app that quits waits for the futures from [`App::on_app_quit`], which
+/// save what's left. Its windows are gone by then, so a busy disk gets the time it needs.
+pub const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Temporary(?) wrapper around [`RefCell<App>`] to help us debug any double borrows.
 /// Strongly consider removing after stabilization.
@@ -165,6 +168,13 @@ impl Application {
         context_lock.asset_source = asset_source.clone();
         context_lock.svg_renderer = SvgRenderer::new(asset_source);
         drop(context_lock);
+        self
+    }
+
+    /// Has the app take its turn to save as it quits, so that one opened again
+    /// at once waits for it: [`SaveTurn`].
+    pub fn with_save_turn(self, turn: SaveTurn) -> Self {
+        self.0.borrow_mut().save_turn = Some(turn);
         self
     }
 
@@ -284,6 +294,7 @@ pub struct App {
     #[cfg(any(test, feature = "test-support", debug_assertions))]
     pub(crate) name: Option<&'static str>,
     quitting: bool,
+    save_turn: Option<SaveTurn>,
     /// Whether the app was created by [`Application::inaccessible`]. No
     /// accesskit APIs will be called when this flag is set.
     pub(crate) accessibility_force_disabled: bool,
@@ -352,6 +363,7 @@ impl App {
                 propagate_event: true,
                 prompt_builder: Some(PromptBuilder::Default),
                 quitting: false,
+                save_turn: None,
 
                 #[cfg(any(test, feature = "test-support", debug_assertions))]
                 name: None,
@@ -382,8 +394,8 @@ impl App {
         app
     }
 
-    /// Quit the application gracefully. Handlers registered with [`Context::on_app_quit`]
-    /// will be given 100ms to complete before exiting.
+    /// Quits the app: its windows go, and then what [`App::on_app_quit`] was
+    /// given has up to [`SHUTDOWN_TIMEOUT`] to finish.
     pub fn shutdown(&mut self) {
         // What's to be kept can take a while to write, and nobody should have
         // to look at the window meanwhile. The last opened goes first: a popup
@@ -391,6 +403,11 @@ impl App {
         let windows: Vec<_> = self.windows.values().flatten().collect();
         for window in windows.into_iter().rev() {
             window.platform_window.hide();
+        }
+
+        let turn = self.save_turn.take();
+        if let Some(turn) = &turn {
+            turn.take(SHUTDOWN_TIMEOUT);
         }
 
         let mut futures = Vec::new();
@@ -410,7 +427,10 @@ impl App {
             .block_with_timeout(SHUTDOWN_TIMEOUT, futures)
             .is_err()
         {
-            log::error!("timed out waiting on app_will_quit");
+            log::error!("Quit before all was saved: it took over {SHUTDOWN_TIMEOUT:?}");
+        }
+        if let Some(turn) = turn {
+            turn.give();
         }
 
         self.quitting = false;
@@ -1345,8 +1365,12 @@ impl App {
         RefCell::borrow(&self.keymap).all_bindings_for_input(input)
     }
 
-    /// Register a callback to be invoked when the application is about to quit.
-    /// It is not possible to cancel the quit event at this point.
+    /// Calls `on_quit` as the app quits, for it to save what's left. The windows
+    /// are gone by then, and it's too late to stay open.
+    ///
+    /// The app ends once the future is done, or after [`SHUTDOWN_TIMEOUT`]. Save
+    /// in it with [`App::background_spawn`]: tasks on the main thread don't run
+    /// any more, and one waited for here would take all that time.
     pub fn on_app_quit<Fut>(
         &self,
         mut on_quit: impl FnMut(&mut App) -> Fut + 'static,

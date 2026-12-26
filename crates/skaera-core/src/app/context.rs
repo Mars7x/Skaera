@@ -189,8 +189,8 @@ impl<'a, T: 'static> Context<'a, T> {
         subscription
     }
 
-    /// Arrange for the given function to be invoked whenever the application is quit.
-    /// The future returned from this callback will be polled for up to [crate::SHUTDOWN_TIMEOUT] until the app fully quits.
+    /// Calls `on_quit` as the app quits, for it to save what's left:
+    /// [`App::on_app_quit`].
     pub fn on_app_quit<Fut>(
         &self,
         mut on_quit: impl FnMut(&mut T, &mut Context<T>) -> Fut + 'static,
