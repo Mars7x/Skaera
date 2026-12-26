@@ -911,7 +911,9 @@ impl WaylandClient {
             }
         };
 
+        skaera_core::mark_startup("GPU ready");
         let fonts = fonts.join().expect("loading the system's fonts");
+        skaera_core::mark_startup("fonts ready");
         let (mut common, main_receiver) =
             LinuxCommon::new(event_loop.get_signal(), std::sync::Arc::new(fonts));
         let settings = settings.join().expect("reading the desktop's settings");

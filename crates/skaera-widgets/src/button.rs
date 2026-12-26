@@ -134,6 +134,7 @@ pub struct Button {
     busy: bool,
     label: Option<SharedString>,
     chevron: bool,
+    quiet: bool,
     chosen: bool,
     /// Whether it's been told [`Button::chosen`]: a toggle button.
     toggle: bool,
@@ -168,6 +169,7 @@ impl Button {
             busy: false,
             label: None,
             chevron: false,
+            quiet: false,
             chosen: false,
             toggle: false,
             popup: None,
@@ -372,6 +374,13 @@ impl Button {
         self
     }
 
+    /// Its symbol and words in the muted colour: for one that only goes on to
+    /// another page, as the arrow of a row does.
+    pub fn quiet(mut self) -> Self {
+        self.quiet = true;
+        self
+    }
+
     /// A status dot in `colour` before its label
     /// ([`crate::feedback::status_dot`]): a status button's presence. The
     /// label must say the same in words; screen readers hear only it.
@@ -496,7 +505,7 @@ impl Button {
                 spring,
             }
         };
-        (fill, ink)
+        (fill, if self.quiet { style.muted } else { ink })
     }
 
     /// The button drawn in `style`, as a `Stateful<Div>` to go on with.
@@ -793,6 +802,10 @@ mod tests {
             .colours(&style);
         assert_eq!(fill.rest, style.hover.opacity(0.));
         assert_eq!(ink, style.muted);
+        // One in a row is as bright as its words, unless it's a quiet one.
+        let arrow = || Button::new("x").flat().size(ButtonSize::Icon);
+        assert_eq!(arrow().colours(&style).1, style.text);
+        assert_eq!(arrow().quiet().colours(&style).1, style.muted);
     }
 
     struct Kinds {
