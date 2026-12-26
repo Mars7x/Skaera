@@ -48,6 +48,8 @@ pub struct Float {
     pub clip: Option<Bounds<Pixels>>,
     /// How round the corners of `clip` are.
     pub clip_corners: Pixels,
+    /// And only inside this, which cuts straight: a page's edge.
+    pub within: Option<Bounds<Pixels>>,
     /// Whether it's still on its way.
     pub moving: bool,
 }
@@ -63,13 +65,19 @@ impl Float {
         },
         clip: None,
         clip_corners: Pixels::ZERO,
+        within: None,
         moving: false,
     };
 
-    /// What `clip` lets through.
+    /// What `clip` and `within` let through.
     fn mask(&self) -> Option<ContentMask<Pixels>> {
         let corners = Corners::all(self.clip_corners);
-        Some(ContentMask::rounded(self.clip?, corners))
+        let clip = self.clip.map(|clip| ContentMask::rounded(clip, corners));
+        let within = self.within.map(ContentMask::new);
+        match (clip, within) {
+            (Some(clip), Some(within)) => Some(clip.intersect(&within)),
+            (clip, within) => clip.or(within),
+        }
     }
 
     fn zoom(&self, centre: Point<ScaledPixels>, scale_factor: f32) -> Zoom {
@@ -729,6 +737,9 @@ impl Window {
             noted.moved(&moved);
         }
         for place in &mut self.rendered_frame.staying {
+            place.moved(&moved);
+        }
+        for (_, place) in &mut self.rendered_frame.loose {
             place.moved(&moved);
         }
         scene.replay(done..last.len(), &last);

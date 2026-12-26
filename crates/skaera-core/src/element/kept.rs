@@ -22,11 +22,12 @@ use crate::text::LineLayoutIndex;
 use crate::util::refineable::Refineable as _;
 use crate::{
     AnyElement, App, Bounds, ContentMask, Element, ElementId, GlobalElementId, IntoElement,
-    LayoutId, ParentElement as _, Picture, Pixels, Point, Size, Style, StyleRefinement, Styled, TextStyle,
-    Window, div,
+    LayoutId, Loose, ParentElement as _, Picture, Pixels, Point, Size, Style, StyleRefinement,
+    Styled, TextStyle, Window, div,
 };
 use std::any::TypeId;
 use std::ops::Range;
+use std::rc::Rc;
 
 /// `child`, painted from a recording while the window moves and `key` stays
 /// the same. Everything the child shows has to be in `key`: what it's made
@@ -93,6 +94,8 @@ struct Recording<K> {
     key: K,
     size: Size<Pixels>,
     text_style: TextStyle,
+    /// What it was drawn without.
+    without: Rc<[Loose]>,
     opacity: f32,
     scale: f32,
     origin: Point<Pixels>,
@@ -151,6 +154,7 @@ impl<K> Recording<K> {
         Some(&self.key) == key
             && self.scale == window.scale_factor()
             && self.text_style == window.text_style()
+            && self.without == window.without
     }
 }
 
@@ -333,6 +337,7 @@ impl<K: PartialEq + 'static> Element for Kept<K> {
                         key: self.key.take().unwrap(),
                         size: bounds.size,
                         text_style: window.text_style(),
+                        without: window.without.clone(),
                         opacity: window.element_opacity,
                         scale: window.scale_factor(),
                         origin: bounds.origin,

@@ -52,3 +52,9 @@ Skaera's core lays out with it. It is excluded from the workspace, as
   through every place, so the answers are the same.
   Skaera's test:
   `layout::taffy::tests::whats_deep_in_nested_boxes_isnt_measured_over_and_over`.
+- `src/compute/leaf.rs`, `compute_leaf_layout`: a leaf's `aspect_ratio` gives it
+  its height only where that isn't known. Upstream made a known height taller
+  to fit the ratio as well, so in a block 300 wide and 200 tall a square
+  picture with `size_full` came out 300 tall: too large, and too low. In a flex
+  box it was right, as those lay their items out by another way in. Skaera's
+  test: `element::img::tests::a_picture_that_shows_while_another_loads_fits_the_box_too`.

@@ -784,6 +784,8 @@ pub(crate) struct Frame {
     pub(crate) shown: Vec<shown::Noted>,
     /// What in it stays with the window as its pages change.
     pub(crate) staying: Vec<shown::Place>,
+    /// What in it can be away from its page.
+    pub(crate) loose: Vec<(crate::Loose, shown::Place)>,
     pub(crate) hitboxes: Vec<Hitbox>,
     pub(crate) window_control_hitboxes: Vec<(WindowControlArea, Hitbox)>,
     pub(crate) deferred_draws: Vec<DeferredDraw>,
@@ -886,6 +888,7 @@ impl Frame {
             moving: Vec::new(),
             slides: Vec::new(),
             staying: Vec::new(),
+            loose: Vec::new(),
             shown: Vec::new(),
             moved: false,
             hitboxes: Vec::new(),
@@ -916,6 +919,7 @@ impl Frame {
         self.slides.clear();
         self.shown.clear();
         self.staying.clear();
+        self.loose.clear();
         self.input_handlers.clear();
         self.tooltip_requests.clear();
         self.cursor_styles.clear();
@@ -1055,6 +1059,8 @@ pub struct Window {
     /// Where what stays with the window as its pages change is drawn, in what's
     /// being laid out.
     pub(crate) stays: crate::Stays,
+    /// What's away from the page being drawn.
+    pub(crate) without: Rc<[crate::Loose]>,
     /// Whether what was put off is what's being laid out: nothing more can be.
     pub(crate) laying_deferred: bool,
     /// How far what's being laid out is pulled past its end.
@@ -1582,6 +1588,7 @@ impl Window {
             element_offset_stack: Vec::new(),
             content_mask_stack: Vec::new(),
             stays: crate::Stays::default(),
+            without: Rc::default(),
             laying_deferred: false,
             pulled_by: Point::default(),
             element_opacity: 1.0,
