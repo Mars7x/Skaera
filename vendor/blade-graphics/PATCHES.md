@@ -130,3 +130,10 @@ descriptor set and binding in it. Upstream compiles WGSL with `naga` whenever
 a pipeline is made. Gone with it: `naga`, `codespan-reporting` and
 `once_cell`, `create_shader`, pipeline constants, shader dumps, and vertex
 buffers, which Skaera's shaders don't use.
+
+**A computer with one GPU loads one driver** (`src/vulkan/driver.rs`,
+`src/vulkan/init.rs`). The Vulkan loader loads every driver that's installed, to ask
+each for its GPUs: 24 ms of an app's start with Mesa's seven, and 25 MB. With one
+GPU, whose kernel driver is known here, the loader is handed its Vulkan driver alone
+(`VK_LUNARG_direct_driver_loading`). With more GPUs, a setting that says which driver
+or GPU to use, or anything amiss, Vulkan starts as it did.

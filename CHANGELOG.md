@@ -109,6 +109,17 @@ was made: year, month, day.
 
 - The shaders are compiled with Skaera, not each time an app starts. An app is 0.8 MB
   smaller, and shows its first frame about 10 ms sooner.
+- An app's window opens sooner. Each start waited 25 ms for what can be done aside, or
+  not at all: the keyboard's map and compose sequences are read on a thread of their
+  own, a window is made at its display's scale at once rather than made again at it,
+  and one image is made for its first frame, not three.
+- With one GPU, only its own Vulkan driver is loaded, not every one that's installed: 24
+  ms less at the start, and 25 MB less memory.
+- The system's fonts are looked into on several threads, and each once: 7 ms where it was
+  21. Text in a weight or style that's new to an app no longer opens every font file
+  again, which held up a frame by 3 ms.
+- A window makes its second and third image only as it's drawn again, so resizing one
+  makes a third of the images, and a menu or a dialog takes less memory.
 - The desktop's settings are read in one call before the first window, where it took six.
 - Pictures are scaled two to four times as fast, by our own scaler in place of
   `fast_image_resize`: a 12-megapixel photo to a thumbnail in 30 ms, not 139. It's also
@@ -142,6 +153,9 @@ was made: year, month, day.
 - A finger can drag a `Scale`. It only set it with a tap.
 - Enter no longer gives an `AlertDialog`'s default answer while that's faded.
 - A `SpinButton`'s buttons, arrows and wheel go on from a number being typed.
+- Accents and other compose sequences are the ones of the system's language where only
+  `LANG` is set, as on most systems. They were always the plain ones.
+- A key map that can't be read no longer ends the app at the next key.
 - Another program's picture with less memory than it says, or that the driver won't take, is
   left out. It ended the app.
 - A faint light on a dark page fades in with no steps. The noise that hides them was up to

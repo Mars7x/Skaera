@@ -2296,6 +2296,33 @@ mod tests {
     }
 
     #[test]
+    fn an_image_is_made_once_there_is_a_frame_for_it() {
+        let Some(mut renderer) = renderer() else {
+            eprintln!("no GPU: skipped");
+            return;
+        };
+        let scene = Scene::default();
+        assert_eq!(renderer.frames().images(), 1);
+        renderer.draw(&scene);
+        assert_eq!(renderer.frames().images(), 1);
+        let first = renderer.take_drawn().unwrap();
+        assert_eq!((first.index, renderer.frames().images()), (0, 2));
+        renderer.draw(&scene);
+        let second = renderer.take_drawn().unwrap();
+        assert_eq!((second.index, renderer.frames().images()), (1, 3));
+        renderer.draw(&scene);
+        assert_eq!(renderer.take_drawn().unwrap().index, 2);
+        assert_eq!(renderer.frames().images(), 3);
+        // The compositor holds them all.
+        renderer.draw(&scene);
+        assert!(renderer.take_drawn().is_none());
+        assert!(renderer.release(first));
+        renderer.draw(&scene);
+        assert_eq!(renderer.take_drawn().unwrap().index, 0);
+        renderer.destroy();
+    }
+
+    #[test]
     fn a_resize_within_the_images_draws_at_the_new_size_into_the_same_ones() {
         let Some(mut renderer) = renderer() else {
             eprintln!("no GPU: skipped");

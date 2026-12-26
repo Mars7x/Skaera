@@ -409,6 +409,7 @@ dependencies = [
  "bytemuck",
  "gpu-alloc",
  "gpu-alloc-ash",
+ "libloading",
  "log",
  "mint",
  "raw-window-handle",
@@ -659,8 +660,6 @@ dependencies = [
 [[package]]
 name = "cosmic-text"
 version = "0.19.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "be17b688510d934ce13f48a2beba700e11583e281e0fda99c22bb256a14eda73"
 dependencies = [
  "bitflags 2.13.2",
  "fontdb",
@@ -2250,12 +2249,14 @@ dependencies = [
  "backtrace",
  "cosmic-text",
  "etagere",
+ "fontconfig-parser",
  "futures",
  "futures-lite",
  "image",
  "inventory",
  "log",
  "lyon",
+ "memmap2",
  "parking",
  "parking_lot",
  "rand",

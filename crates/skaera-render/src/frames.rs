@@ -8,6 +8,7 @@
 //! into again until it lets it go.
 
 use blade_graphics as gpu;
+use skaera_core::Later;
 use std::sync::Arc;
 
 /// How many images a window rotates through.
@@ -233,7 +234,10 @@ pub struct Frames {
     image_size: gpu::Extent,
     sharing: Sharing,
     format: FrameFormat,
-    frames: Vec<Frame>,
+    /// The images made so far, each on a thread of its own: a big window's
+    /// takes 5 ms. There's one until it's shown, and another is made then
+    /// (`take_drawn`), so a window that's drawn once keeps to two.
+    frames: Vec<Later<Frame>>,
     rotation: Rotation,
     /// The compositor's tiled layouts, and those of them the GPU can draw
     /// into and share.
@@ -321,10 +325,29 @@ impl Frames {
 
     fn create(&mut self) {
         self.image_size = image_size(self.config.size);
+        self.rotation.renew();
+        self.start_image();
+    }
+
+    /// Starts making the next image, if there's one to make yet.
+    fn start_image(&mut self) {
+        if self.frames.len() == FRAMES {
+            return;
+        }
+        let gpu = Arc::clone(&self.gpu);
         let size = self.image_size;
         let dma_buf = self.sharing == Sharing::DmaBuf;
         let format = self.format.texture_format();
-        for i in 0..FRAMES {
+        let bytes_per_pixel = self.format.bytes_per_pixel();
+        // A tiled layout where both sides take one, else linear.
+        let tiled = match (self.format, self.config.transparent) {
+            (FrameFormat::Bgra8, true) => &self.layouts.argb,
+            (FrameFormat::Bgra8, false) => &self.layouts.xrgb,
+            (FrameFormat::Rgba16Float, true) => &self.layouts.abgr16f,
+            (FrameFormat::Rgba16Float, false) => &self.layouts.xbgr16f,
+        };
+        let tiled = tiled.clone();
+        let make = move || {
             let desc = || gpu::TextureDesc {
                 name: "window frame",
                 format,
@@ -336,18 +359,11 @@ impl Frames {
                 usage: gpu::TextureUsage::TARGET | gpu::TextureUsage::COPY,
                 external: dma_buf.then_some(gpu::ExternalMemorySource::Dma(None)),
             };
-            // A tiled layout where both sides take one, else linear.
-            let tiled = match (self.format, self.config.transparent) {
-                (FrameFormat::Bgra8, true) => &self.layouts.argb,
-                (FrameFormat::Bgra8, false) => &self.layouts.xrgb,
-                (FrameFormat::Rgba16Float, true) => &self.layouts.abgr16f,
-                (FrameFormat::Rgba16Float, false) => &self.layouts.xbgr16f,
-            };
             let texture = (dma_buf && !tiled.is_empty())
-                .then(|| self.gpu.create_dma_buf_texture(desc(), tiled))
+                .then(|| gpu.create_dma_buf_texture(desc(), &tiled))
                 .flatten()
-                .unwrap_or_else(|| self.gpu.create_texture(desc()));
-            let view = self.gpu.create_texture_view(
+                .unwrap_or_else(|| gpu.create_texture(desc()));
+            let view = gpu.create_texture_view(
                 texture,
                 gpu::TextureViewDesc {
                     name: "window frame",
@@ -357,26 +373,26 @@ impl Frames {
                 },
             );
             let readback = (!dma_buf).then(|| {
-                self.gpu.create_buffer(gpu::BufferDesc {
+                gpu.create_buffer(gpu::BufferDesc {
                     name: "window frame readback",
                     size: u64::from(size.width)
                         * u64::from(size.height)
-                        * u64::from(self.format.bytes_per_pixel()),
+                        * u64::from(bytes_per_pixel),
                     memory: gpu::Memory::Download,
                 })
             });
-            self.frames.push(Frame {
+            Frame {
                 texture,
                 view,
                 readback,
-            });
-            let _ = i;
-        }
-        self.rotation.renew();
+            }
+        };
+        self.frames.push(Later::new("skaera frame", make));
     }
 
     fn destroy_frames(&mut self) {
-        for frame in self.frames.drain(..) {
+        for frame in std::mem::take(&mut self.frames) {
+            let frame = frame.take();
             if self.sharing == Sharing::DmaBuf
                 && let Some((fd, ..)) = self.gpu.dma_buf_layout(frame.texture)
             {
@@ -427,16 +443,21 @@ impl Frames {
 
     /// An image free to draw into (see `Rotation::acquire`).
     pub fn acquire(&mut self) -> Option<usize> {
-        self.rotation.acquire()
+        let index = self.rotation.acquire()?;
+        // The lowest that's free, so at most the next there is to make.
+        if index == self.frames.len() {
+            self.start_image();
+        }
+        Some(index)
     }
 
     pub fn frame(&self, index: usize) -> Frame {
-        self.frames[index]
+        *self.frames[index].get()
     }
 
     /// Records copying an shm frame out to memory, after it's drawn.
     pub fn record_readback(&self, encoder: &mut gpu::CommandEncoder, index: usize) {
-        let frame = &self.frames[index];
+        let frame = self.frame(index);
         let Some(buffer) = frame.readback else {
             return;
         };
@@ -461,7 +482,18 @@ impl Frames {
 
     /// The frame drawn last, to show (see `Rotation::take_drawn`).
     pub fn take_drawn(&mut self) -> Option<Drawn> {
-        self.rotation.take_drawn()
+        let drawn = self.rotation.take_drawn()?;
+        if drawn.index + 1 == self.frames.len() {
+            // All there are may be held when the next frame is drawn.
+            self.start_image();
+        }
+        Some(drawn)
+    }
+
+    /// How many images there are, made or being made.
+    #[cfg(test)]
+    pub fn images(&self) -> usize {
+        self.frames.len()
     }
 
     /// The compositor let go of an image (see `Rotation::release`).
@@ -494,13 +526,13 @@ impl Frames {
 
     /// A dma-buf image's layout: its DRM format modifier, 0 for linear.
     pub fn modifier(&self, index: usize) -> u64 {
-        self.gpu.dma_buf_modifier(self.frames[index].texture)
+        self.gpu.dma_buf_modifier(self.frame(index).texture)
     }
 
     /// A dma-buf image's descriptor, the offset of its pixels and its row
     /// pitch in bytes.
     pub fn dma_buf(&self, index: usize) -> Option<(std::os::fd::BorrowedFd<'_>, u32, u32)> {
-        let (fd, offset, stride) = self.gpu.dma_buf_layout(self.frames[index].texture)?;
+        let (fd, offset, stride) = self.gpu.dma_buf_layout(self.frame(index).texture)?;
         // The descriptor lives as long as the image.
         let fd = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) };
         Some((fd, offset as u32, stride as u32))
@@ -533,7 +565,7 @@ impl Frames {
 
     /// An shm frame's pixels, rows packed tightly, once drawn.
     pub fn pixels(&self, index: usize) -> Option<&[u8]> {
-        let buffer = self.frames[index].readback?;
+        let buffer = self.frame(index).readback?;
         let (width, height) = self.size();
         let len = width as usize * height as usize * self.format.bytes_per_pixel() as usize;
         // Shared memory stays mapped for the buffer's life.

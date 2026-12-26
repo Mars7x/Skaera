@@ -304,27 +304,21 @@ unsafe fn inspect_adapter(
 }
 
 impl super::Context {
-    pub unsafe fn init(desc: crate::ContextDesc) -> Result<Self, NotSupportedError> {
-        let entry = match ash::Entry::load() {
-            Ok(entry) => entry,
-            Err(err) => {
-                log::error!("Missing Vulkan entry points: {:?}", err);
-                return Err(super::PlatformError::Loading(err).into());
-            }
-        };
-        let driver_api_version = match entry.try_enumerate_instance_version() {
-            // Vulkan 1.1+
-            Ok(Some(version)) => version,
-            Ok(None) => return Err(NotSupportedError::NoSupportedDeviceFound),
-            Err(err) => {
-                log::error!("try_enumerate_instance_version: {:?}", err);
-                return Err(super::PlatformError::Init(err).into());
-            }
-        };
-
-        let supported_layers = match entry.enumerate_instance_layer_properties() {
-            Ok(layers) => layers,
-            Err(err) => {
+    /// Starts Vulkan and chooses a GPU, with `driver` alone if there is one.
+    unsafe fn start(
+        entry: &ash::Entry,
+        desc: &crate::ContextDesc,
+        driver_api_version: u32,
+        driver: Option<super::driver::Driver>,
+    ) -> Result<(super::Instance, vk::PhysicalDevice, AdapterCapabilities), NotSupportedError> {
+        // Listing the extensions loads every driver, which the quick way is to spare.
+        let supported_layers = match driver
+            .is_none()
+            .then(|| entry.enumerate_instance_layer_properties())
+        {
+            None => Vec::new(),
+            Some(Ok(layers)) => layers,
+            Some(Err(err)) => {
                 log::error!("enumerate_instance_layer_properties: {:?}", err);
                 return Err(super::PlatformError::Init(err).into());
             }
@@ -351,9 +345,10 @@ impl super::Context {
         }
 
         let supported_instance_extension_properties =
-            match entry.enumerate_instance_extension_properties(None) {
-                Ok(extensions) => extensions,
-                Err(err) => {
+            match driver.is_none().then(|| entry.enumerate_instance_extension_properties(None)) {
+                None => Vec::new(),
+                Some(Ok(extensions)) => extensions,
+                Some(Err(err)) => {
                     log::error!("enumerate_instance_extension_properties: {:?}", err);
                     return Err(super::PlatformError::Init(err).into());
                 }
@@ -370,6 +365,9 @@ impl super::Context {
                 vk::EXT_DEBUG_UTILS_NAME,
                 vk::KHR_GET_PHYSICAL_DEVICE_PROPERTIES2_NAME,
             ];
+            if driver.is_some() {
+                instance_extensions.push(vk::LUNARG_DIRECT_DRIVER_LOADING_NAME);
+            }
             if desc.presentation {
                 instance_extensions.push(vk::KHR_SURFACE_NAME);
                 instance_extensions.push(vk::KHR_GET_SURFACE_CAPABILITIES2_NAME);
@@ -389,7 +387,8 @@ impl super::Context {
                 }
             }
 
-            for inst_ext in instance_extensions.iter() {
+            // The quick way finds out as it starts.
+            for inst_ext in instance_extensions.iter().filter(|_| driver.is_none()) {
                 if !supported_instance_extensions.contains(inst_ext) {
                     log::error!("Instance extension {:?} is not supported", inst_ext);
                     return Err(NotSupportedError::NoSupportedDeviceFound);
@@ -411,30 +410,39 @@ impl super::Context {
                 .map(|&s| s.as_ptr())
                 .collect::<Vec<_>>();
             let (layer_strings, extension_strings) = str_pointers.split_at(layers.len());
+            let drivers = [vk::DirectDriverLoadingInfoLUNARG::default()
+                .pfn_get_instance_proc_addr(driver.as_ref().and_then(|d| d.get_instance_proc_addr))];
+            let mut only_that = vk::DirectDriverLoadingListLUNARG::default()
+                .mode(vk::DirectDriverLoadingModeLUNARG::EXCLUSIVE)
+                .drivers(&drivers);
             let create_info = vk::InstanceCreateInfo::default()
                 .application_info(&app_info)
                 .flags(create_flags)
                 .enabled_layer_names(layer_strings)
                 .enabled_extension_names(extension_strings);
+            let create_info = match driver {
+                Some(_) => create_info.push_next(&mut only_that),
+                None => create_info,
+            };
             unsafe { entry.create_instance(&create_info, None) }
                 .map_err(super::PlatformError::Init)?
         };
 
         let instance =
             super::Instance {
-                _debug_utils: ext::debug_utils::Instance::new(&entry, &core_instance),
+                _debug_utils: ext::debug_utils::Instance::new(entry, &core_instance),
                 get_physical_device_properties2:
-                    khr::get_physical_device_properties2::Instance::new(&entry, &core_instance),
+                    khr::get_physical_device_properties2::Instance::new(entry, &core_instance),
                 get_surface_capabilities2: if desc.presentation {
                     Some(khr::get_surface_capabilities2::Instance::new(
-                        &entry,
+                        entry,
                         &core_instance,
                     ))
                 } else {
                     None
                 },
                 surface: if desc.presentation {
-                    Some(khr::surface::Instance::new(&entry, &core_instance))
+                    Some(khr::surface::Instance::new(entry, &core_instance))
                 } else {
                     None
                 },
@@ -445,12 +453,49 @@ impl super::Context {
             .core
             .enumerate_physical_devices()
             .map_err(super::PlatformError::Init)?;
-        let (physical_device, capabilities) = physical_devices
-            .into_iter()
-            .find_map(|phd| {
-                inspect_adapter(phd, &instance, driver_api_version, &desc).map(|caps| (phd, caps))
-            })
-            .ok_or_else(|| NotSupportedError::NoSupportedDeviceFound)?;
+        let found = physical_devices.into_iter().find_map(|phd| {
+            inspect_adapter(phd, &instance, driver_api_version, desc).map(|caps| (phd, caps))
+        });
+        let Some((physical_device, capabilities)) = found else {
+            instance.core.destroy_instance(None);
+            return Err(NotSupportedError::NoSupportedDeviceFound);
+        };
+        Ok((instance, physical_device, capabilities))
+    }
+
+    pub unsafe fn init(desc: crate::ContextDesc) -> Result<Self, NotSupportedError> {
+        let entry = match ash::Entry::load() {
+            Ok(entry) => entry,
+            Err(err) => {
+                log::error!("Missing Vulkan entry points: {:?}", err);
+                return Err(super::PlatformError::Loading(err).into());
+            }
+        };
+        let driver_api_version = match entry.try_enumerate_instance_version() {
+            // Vulkan 1.1+
+            Ok(Some(version)) => version,
+            Ok(None) => return Err(NotSupportedError::NoSupportedDeviceFound),
+            Err(err) => {
+                log::error!("try_enumerate_instance_version: {:?}", err);
+                return Err(super::PlatformError::Init(err).into());
+            }
+        };
+
+        // What isn't asked for here, the quick way needn't look for.
+        let plain =
+            !(desc.validation || desc.overlay || desc.presentation) && desc.device_id == 0;
+        let quick = plain
+            .then(super::driver::of_the_only_gpu)
+            .flatten()
+            .and_then(|driver| {
+                Self::start(&entry, &desc, driver_api_version, Some(driver))
+                    .inspect_err(|error| log::warn!("Not with that driver alone: {error:?}"))
+                    .ok()
+            });
+        let (instance, physical_device, capabilities) = match quick {
+            Some(started) => started,
+            None => Self::start(&entry, &desc, driver_api_version, None)?,
+        };
 
         log::debug!("Adapter {:#?}", capabilities);
         let mut min_buffer_alignment = 1;

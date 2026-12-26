@@ -77,7 +77,8 @@ pub use util::refineable::*;
 pub use util::smol_timeout;
 pub use util::clock;
 pub use util::{
-    FutureExt, Timeout, arc_cow::ArcCow, collections, mark_startup, measurements_enabled, sum_tree,
+    FutureExt, Later, Timeout, arc_cow::ArcCow, collections, mark_startup, measurements_enabled,
+    sum_tree,
 };
 pub use window::*;
 

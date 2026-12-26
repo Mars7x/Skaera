@@ -1,0 +1,31 @@
+# cosmic-text: our changes
+
+## Upstream
+
+- Crate: `cosmic-text` 0.19.0 from crates.io.
+- Repository: <https://github.com/pop-os/cosmic-text>, commit
+  `c24886c2471e5606587c46090cd25dbbf209186b`.
+- License: MIT or Apache 2.0 (`LICENSE-MIT`, `LICENSE-APACHE`).
+
+Skaera's core shapes and lays out lines of text with it. It is excluded from the
+workspace, as `kbvm` is, and built as `skaera-core`'s dependency.
+
+## Changes
+
+- `src/font/system.rs`: `FontSystem` keeps the weights each face can be drawn at
+  (`weight_axes`), and takes them from whoever has looked already
+  (`know_weight_axes`, `weight_axis`). `FontMatchKey::new` opened and mapped every
+  font file of the system for each new weight, style or family that was matched, to
+  look for its `wght` axis: 2.7 ms with 380 faces, five times as an app started and
+  again in the middle of a frame when bold or italic first came up.
+
+## Left out
+
+- What Skaera has of its own: the buffer, the editor and its `vi` and `syntect`
+  parts, cursors, line endings and the renderer (`src/buffer.rs`,
+  `src/buffer_line.rs`, `src/edit/`, `src/cursor.rs`, `src/cached.rs`,
+  `src/line_ending.rs`, `src/render.rs`). `Metrics` is in `src/metrics.rs`, as text
+  attributes have one.
+- The lists of fallback fonts for macOS, Windows and others.
+- Cargo features: what upstream lets an app choose is as Skaera has it.
+- The tests, benches, fonts, samples and screenshots.

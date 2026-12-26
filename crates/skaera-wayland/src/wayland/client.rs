@@ -86,9 +86,9 @@ use super::{
 };
 use crate::linux::xkb::{self, Keycode};
 use crate::linux::{
-    LinuxClient, capslock_from_xkb, cursor_icon_names, get_xkb_compose_state,
-    is_within_click_distance, keystroke_from_xkb, modifiers_from_xkb, open_uri_internal, read_fd,
-    reveal_path_internal, underlying_dead_key,
+    LinuxClient, capslock_from_xkb, cursor_icon_names, is_within_click_distance,
+    keystroke_from_xkb, modifiers_from_xkb, open_uri_internal, read_fd, reveal_path_internal,
+    underlying_dead_key,
     xdg_desktop_portal::{self, Event as XDPEvent, XDPEventSource},
 };
 use crate::{DOUBLE_CLICK_INTERVAL, LinuxCommon, LinuxKeyboardLayout, SCROLL_LINES};
@@ -260,6 +260,12 @@ impl Output {
     pub fn refresh_rate(&self) -> Option<f32> {
         (self.refresh > 0).then(|| self.refresh as f32 / 1000.)
     }
+}
+
+/// The scale a window most likely opens at, by the displays': the largest, as
+/// what's drawn too large is still sharp.
+fn likely_scale(displays: impl Iterator<Item = i32>) -> f32 {
+    displays.max().unwrap_or(1).max(1) as f32
 }
 
 static PORTAL_TRANSFERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -1142,8 +1148,16 @@ impl LinuxClient for WaylandClient {
             state.keyboard_focused_window.clone()
         };
 
+        // The compositor gives a window's scale once it's asked for one. Till
+        // then it's the one it most likely has: at any other, its images would
+        // be made and its first frame laid out twice.
+        let scale = parent.as_ref().map_or_else(
+            || likely_scale(state.outputs.values().map(|output| output.scale)),
+            WaylandWindowStatePtr::scale,
+        );
         let (window, surface_id) = WaylandWindow::new(
             handle,
+            scale,
             state.globals.clone(),
             &state.gpu_context,
             WaylandClientStatePtr(Rc::downgrade(&self.0)),
@@ -2021,14 +2035,12 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                         }
                     }
                 };
-                match xkb::State::from_text(&text) {
-                    Ok(keymap) => state.keymap_state = Some(keymap),
-                    Err(error) => {
-                        log::error!("Couldn't compile the keymap: {error}");
-                        return;
-                    }
+                state.keymap_state = Some(xkb::State::from_text(text));
+                // The locale stays as it is, whatever the keymap.
+                match &mut state.compose_state {
+                    Some(compose) => compose.reset(),
+                    compose => *compose = Some(xkb::Compose::from_locale()),
                 }
-                state.compose_state = get_xkb_compose_state();
                 drop(state);
 
                 this.handle_keyboard_layout_change();
