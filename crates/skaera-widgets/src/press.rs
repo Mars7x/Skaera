@@ -313,6 +313,19 @@ pub fn rimmed_hover_fill(
     )
 }
 
+thread_local! {
+    static UNLIT: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Paints with no control lit under the pointer or pressed: they're in
+/// something lit as a whole, such as a row that's dragged.
+pub(crate) fn unlit<R>(unlit: bool, paint: impl FnOnce() -> R) -> R {
+    let was = UNLIT.replace(unlit || UNLIT.get());
+    let painted = paint();
+    UNLIT.set(was);
+    painted
+}
+
 /// The fill of the button called `id`, to put first in it (the button must
 /// be `relative`): lighter under the pointer, springing on a press.
 pub fn press_fill(id: impl Into<String>, fill: Fill) -> impl IntoElement {
@@ -359,6 +372,7 @@ pub(crate) fn drawn_press_fill(
         |bounds, window, _| window.insert_hitbox(bounds, skaera::HitboxBehavior::Normal),
         move |bounds, hitbox, window, cx| {
             let animate = motion::animate(cx);
+            let unlit = UNLIT.get();
             // A page that's left no longer has a say in its light.
             let spot = spot.filter(|_| !window.is_inert());
             if let Some(spot) = &spot {
@@ -475,6 +489,7 @@ pub(crate) fn drawn_press_fill(
                 } else {
                     fill.rest
                 };
+                let target = if unlit { fill.rest } else { target };
                 let mut fill_fade = fade.get().unwrap_or(FillFade {
                     colour: match &spot {
                         Some(spot) => spot.lit().unwrap_or(ColourFade::new(fill.rest)),
@@ -487,7 +502,7 @@ pub(crate) fn drawn_press_fill(
                 let fading = if follows.is_some() && animate {
                     fill_fade.follow(target, now)
                 } else {
-                    let seconds = match (animate, large) {
+                    let seconds = match (animate && !unlit, large) {
                         (false, _) => 0.,
                         (true, true) if target == fill.hover => motion::LIGHT_IN,
                         (true, true) => motion::LIGHT_OUT,

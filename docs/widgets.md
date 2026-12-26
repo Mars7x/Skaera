@@ -621,6 +621,28 @@ A row with a title and something at its end.
 Screen readers: a button with `on_click`, a radio button with `ticked`, otherwise a
 list item.
 
+### OrderedRows
+
+Rows the user puts in order, such as what is used first. Each has a name of its own that
+stays the same wherever it goes. Give the whole to a group as one `row`.
+
+```rust
+OrderedRows::new("packs")
+    .row(name, title, ActionRow::new(title).prefix(row_grip(&style)).build(&style))
+    .on_move(cx.listener(|app, &(from, to): &(usize, usize), _, cx| app.move_pack(from, to, cx)))
+    .build(&style, window, cx)
+```
+
+- `on_move` is called once, when the row is let go. Change the app's own order in it at
+  once, not when it has been saved.
+- `row_grip` is what shows that a row can be dragged. The whole row drags, not only that.
+- Without `on_move` they stay in order, and still make room for a row that is added or
+  removed.
+
+Keys: Alt+Up and Alt+Down move the focused row.
+
+Screen readers: list items that say their place among the others and those two keys.
+
 ### SwitchRow
 
 A row with a switch. A click anywhere on it flips the switch.
@@ -630,7 +652,8 @@ Screen readers: a switch, on or off.
 ### CheckRow and RadioRow
 
 Rows with a check box or radio button. A click anywhere chooses the row.
-`detail` adds something under the title. `inset` is for a row outside a group.
+`detail` adds something under the title. `subtitle_colour` is for a subtitle that warns.
+`inset` is for a row outside a group.
 
 Keys: on a radio row, the arrows move through its group.
 

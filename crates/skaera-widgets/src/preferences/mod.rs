@@ -10,6 +10,7 @@
 //!   [`SwitchRow`] (the whole row toggles its switch), [`ComboRow`] (a
 //!   chooser opening the app's menu), [`EntryRow`] (a text field across the
 //!   row) and [`ButtonRow`] (one button).
+//! - [`OrderedRows`]: rows a person drags into the order they want.
 //! - [`Footnote`]: a line of muted small print, with a link after it.
 //! - [`PreferencesPage`]: groups in a centred, scrolling column no wider
 //!   than [`CONTENT_MAX`].
@@ -29,10 +30,12 @@
 
 pub mod colour;
 pub mod dialog;
+mod order;
 pub(crate) mod rows;
 
 pub use colour::ColourRow;
 pub use dialog::{PageTab, PreferencesDialog, compact, header_height, page_height, sheet_height};
+pub use order::{OrderedRows, row_grip};
 pub(crate) use rows::{LIT_RADIUS, lit_place, ring_fills};
 pub use rows::{
     ActionRow, Anchor, ButtonRow, ComboRow, EntryRow, PasswordEntryRow, SwitchRow, row_fill, row_value,

@@ -125,6 +125,16 @@ its choices are one setting.
 - Ctrl+T opens a tab, Ctrl+W closes it, and Ctrl+Tab and Ctrl+Shift+Tab go to the next
   and the one before.
 
+### Rows in an order of the user's
+
+- Rows whose order matters are dragged into place. Each has a grip at its start, but the
+  whole row can be dragged. The one on top comes first.
+- The row follows the pointer exactly. Its highlight stretches with its speed, and its
+  words don't. The others hop aside.
+- Let go, it bounces into place. The app's order changes then, not on the way.
+- Alt+Up and Alt+Down move the focused row the same way.
+- A row that is added fades in as the others make room.
+
 ### Narrow windows
 
 Design for a window 360 points wide. The layout changes at these widths:
@@ -607,6 +617,7 @@ Everything can be reached from the keyboard.
 | Enter, Space | Press the focused control |
 | Escape | Empties a field, clears a selection, closes what is open, or goes back |
 | Alt+Left, Alt+Right | Back and forward |
+| Alt+Up, Alt+Down | Move the focused row, where rows can be put in order |
 | Ctrl+F | Search |
 | Ctrl+? | Keyboard shortcuts |
 

@@ -146,8 +146,8 @@ pub use navigation::{
     ToolbarView, ViewSwitcher, ViewSwitcherBar, ViewSwitcherItem,
 };
 pub use preferences::{
-    ActionRow, ButtonRow, ColourRow, ComboRow, EntryRow, Footnote, PasswordEntryRow, PreferencesDialog,
-    PreferencesGroup, PreferencesPage, SwitchRow,
+    ActionRow, ButtonRow, ColourRow, ComboRow, EntryRow, Footnote, OrderedRows, PasswordEntryRow,
+    PreferencesDialog, PreferencesGroup, PreferencesPage, SwitchRow,
 };
 pub use level_bar::{LevelBar, LevelSegment, LevelTone};
 pub use progress::{ProgressBar, Spinner};
