@@ -7,6 +7,7 @@ mod line;
 mod line_layout;
 mod line_wrapper;
 mod shared_string;
+mod system_fonts;
 
 pub use font_fallbacks::*;
 pub use font_features::*;

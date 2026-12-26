@@ -45,5 +45,6 @@ Each has a `PATCHES.md` listing what was changed.
 | `vendor/blade-graphics/` | `blade-graphics` 0.7.0 (kvark/blade `896b1cc`) | MIT (`LICENSE-MIT`) |
 | `vendor/blade-macros/` | `blade-macros` 0.3.0 (kvark/blade `875b9c8`) | MIT (`LICENSE-MIT`) |
 | `vendor/blade-util/` | `blade-util` 0.3.0 (kvark/blade `23e3786`) | MIT (`LICENSE-MIT`) |
+| `vendor/cosmic-text/` | `cosmic-text` 0.19.0 (pop-os/cosmic-text `c24886c`) | MIT or Apache 2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) |
 | `vendor/kbvm/` | `kbvm` 0.2.0 (mahkoh/kbvm `c590a12`) | MIT or Apache 2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) |
 | `vendor/taffy/` | `taffy` 0.9.0 (DioxusLabs/taffy `599b1b7`) | MIT (`vendor/taffy/LICENSE.md`) |

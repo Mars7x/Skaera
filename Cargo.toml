@@ -13,10 +13,10 @@ members = [
     "vendor/blade-macros",
     "vendor/blade-util",
 ]
-# kbvm and taffy are not members: kbvm's tests read data files the
-# published crate doesn't ship, and neither is ours to test. They are still
+# cosmic-text, kbvm and taffy are not members: kbvm's tests read data files
+# the published crate doesn't ship, and none is ours to test. They are still
 # built as skaera-wayland's and skaera-core's dependencies.
-exclude = ["vendor/kbvm", "vendor/taffy"]
+exclude = ["vendor/cosmic-text", "vendor/kbvm", "vendor/taffy"]
 resolver = "2"
 
 # Our crates' oldest Rust: 1.98, the one Flathub's rust-stable for the

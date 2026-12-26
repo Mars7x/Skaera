@@ -11,6 +11,7 @@ mod shared_image;
 pub use shared_image::{ImportedImage, SharedImageImport};
 mod command;
 mod descriptor;
+mod driver;
 mod init;
 mod pipeline;
 mod resource;

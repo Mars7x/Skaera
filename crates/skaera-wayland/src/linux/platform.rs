@@ -405,10 +405,6 @@ pub(crate) fn is_within_click_distance(a: Point<Pixels>, b: Point<Pixels>) -> bo
     diff.x.abs() <= DOUBLE_CLICK_DISTANCE && diff.y.abs() <= DOUBLE_CLICK_DISTANCE
 }
 
-pub(crate) fn get_xkb_compose_state() -> Option<xkb::Compose> {
-    xkb::Compose::from_locale()
-}
-
 /// How long a transfer may go without data before it's given up: for one
 /// read on the UI thread (a paste), not long, so a source that never
 /// answers stalls the app only briefly; and in all.

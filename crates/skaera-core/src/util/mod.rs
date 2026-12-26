@@ -14,6 +14,7 @@ pub mod clock;
 #[allow(missing_docs)]
 pub mod collections;
 mod helpers;
+mod later;
 pub(crate) mod refineable;
 /// A sum tree: a B-tree that keeps a summary of each subtree, for seeking by any of them.
 // From Zed's `sum_tree` crate, which documents only some of it.
@@ -21,6 +22,7 @@ pub(crate) mod refineable;
 pub mod sum_tree;
 
 pub use helpers::*;
+pub use later::Later;
 
 /// Has a type stand for one of its fields: `derefs!([T] Type<T> => field: Field);`.
 macro_rules! derefs {

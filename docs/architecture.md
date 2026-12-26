@@ -308,9 +308,9 @@ tells a screen reader.
   Keep it that way when adding a crate.
 - The core has no HTTP client.
 - `vendor/` holds the crates Skaera changes or carries: `blade-graphics`,
-  `blade-macros` and `blade-util` for Vulkan, `kbvm` for the keyboard, and
-  `taffy` for layout. `kbvm` and `taffy` are outside the workspace, so
-  `cargo test --workspace` skips their own tests.
+  `blade-macros` and `blade-util` for Vulkan, `cosmic-text` for text, `kbvm`
+  for the keyboard, and `taffy` for layout. The last three are outside the
+  workspace, so `cargo test --workspace` skips their own tests.
 - [Licensing](licensing.md) lists where each part came from.
 
 ## Known limits and workarounds

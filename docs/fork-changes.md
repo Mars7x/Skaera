@@ -21,7 +21,7 @@ git log upstream/gpui-0.2.2..main
   `gpui_derive_refineable` into `skaera-macros`, and `gpui_collections`,
   `gpui_refineable`, `gpui_sum_tree` and `gpui_util` into `skaera-core`'s
   `util/`.
-- Blade, kbvm and taffy are in `vendor/`. Their changes are in each crate's
+- Blade, cosmic-text, kbvm and taffy are in `vendor/`. Their changes are in each crate's
   `PATCHES.md`.
 - Environment variables and clipboard metadata start with `SKAERA_` or
   `skaera:`.

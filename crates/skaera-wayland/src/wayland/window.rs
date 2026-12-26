@@ -376,6 +376,7 @@ impl WaylandWindowState {
         globals: Globals,
         gpu_context: &BladeContext,
         options: WindowParams,
+        scale: f32,
     ) -> anyhow::Result<Self> {
         // Frames reach the compositor as dma-bufs, or copied into
         // shared memory where the GPU or compositor can't share them; no
@@ -391,10 +392,11 @@ impl WaylandWindowState {
             skaera_render::Sharing::Shm
         };
         let renderer = {
+            let size = options.bounds.to_device_pixels(scale).size;
             let config = BladeSurfaceConfig {
                 size: gpu::Extent {
-                    width: options.bounds.size.width.as_f32() as u32,
-                    height: options.bounds.size.height.as_f32() as u32,
+                    width: size.width.0 as u32,
+                    height: size.height.0 as u32,
                     depth: 1,
                 },
                 transparent: true,
@@ -440,7 +442,7 @@ impl WaylandWindowState {
             shm_frames: None,
             last_dump: None,
             bounds: options.bounds,
-            scale: 1.0,
+            scale,
             input_handler: None,
             decorations: WindowDecorations::Client,
             background_appearance: WindowBackgroundAppearance::Opaque,
@@ -575,8 +577,10 @@ impl WaylandWindow {
         self.0.state.borrow_mut()
     }
 
+    /// A window that's drawn at `scale` until the compositor gives its own.
     pub fn new(
         handle: AnyWindowHandle,
+        scale: f32,
         globals: Globals,
         gpu_context: &BladeContext,
         client: WaylandClientStatePtr,
@@ -683,6 +687,10 @@ impl WaylandWindow {
                 .map(|manager| manager.get_toplevel_decoration(toplevel, &globals.qh, surface.id()))
         });
 
+        if globals.fractional_scale_manager.is_none() {
+            surface.set_buffer_scale(scale as i32);
+        }
+
         let viewport = globals
             .viewporter
             .as_ref()
@@ -702,6 +710,7 @@ impl WaylandWindow {
                 globals,
                 gpu_context,
                 params,
+                scale,
             )?)),
             callbacks: Rc::new(RefCell::new(Callbacks::default())),
             pacing: Rc::new(Pacing {
@@ -781,6 +790,11 @@ impl WaylandWindowStatePtr {
 
     pub fn toplevel(&self) -> Option<xdg_toplevel::XdgToplevel> {
         self.state.borrow().toplevel.clone()
+    }
+
+    /// How many device pixels one of its own is.
+    pub fn scale(&self) -> f32 {
+        self.state.borrow().scale
     }
 
     pub fn ptr_eq(&self, other: &Self) -> bool {
@@ -1070,6 +1084,7 @@ impl WaylandWindowStatePtr {
             let request_frame_callback = !state.acknowledged_first_configure;
             if request_frame_callback {
                 state.acknowledged_first_configure = true;
+                skaera_core::mark_startup("the compositor has answered");
                 let deciding = state
                     .colour
                     .as_ref()
@@ -1521,16 +1536,22 @@ impl raw_window_handle::HasDisplayHandle for WaylandWindow {
     }
 }
 
+/// Sends what's been asked of the compositor so far. Should the socket be
+/// full, it's sent with the rest.
+fn send_now(surface: &wl_surface::WlSurface) {
+    if let Some(backend) = surface.backend().upgrade() {
+        backend.flush().ok();
+    }
+}
+
 impl PlatformWindow for WaylandWindow {
     fn hide(&self) {
         let state = self.borrow();
         state.surface.attach(None, 0, 0);
         state.surface.commit();
         // The loop sends what's asked for as it goes round, and it may not
-        // again. Should the socket be full, it's sent with the rest.
-        if let Some(backend) = state.surface.backend().upgrade() {
-            backend.flush().ok();
-        }
+        // again.
+        send_now(&state.surface);
     }
 
     fn bounds(&self) -> Bounds<Pixels> {
@@ -1698,8 +1719,11 @@ impl PlatformWindow for WaylandWindow {
     }
 
     fn map_window(&mut self) -> anyhow::Result<()> {
-        // Kick things off
-        self.borrow().surface.commit();
+        let state = self.borrow();
+        state.surface.commit();
+        // The compositor works out the window's size while its first frame is
+        // laid out, not after.
+        send_now(&state.surface);
         Ok(())
     }
 

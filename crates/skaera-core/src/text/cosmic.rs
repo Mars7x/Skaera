@@ -93,15 +93,14 @@ struct LoadedFont {
 impl CosmicTextSystem {
     /// A text system with the system's fonts loaded.
     pub fn new() -> Self {
-        // todo(linux) make font loading non-blocking
         // The database is loaded here rather than by `FontSystem::new`,
         // which sets sans-serif to Open Sans after fontconfig has named the
         // desktop's own.
-        let mut db = cosmic_text::fontdb::Database::new();
-        db.load_system_fonts();
+        let (db, weight_axes) = super::system_fonts::load();
         let system_sans = db.family_name(&Family::SansSerif).to_owned();
         let locale = sys_locale::get_locale().unwrap_or_else(|| "en-US".into());
         let mut font_system = FontSystem::new_with_locale_and_db(locale, db);
+        font_system.know_weight_axes(weight_axes);
         let attrs_list = AttrsList::new(&Attrs::new());
         let shape_line = ShapeLine::new(
             &mut font_system,
@@ -130,10 +129,8 @@ impl CosmicTextSystem {
 
     /// With the interface's font ([`expect_interface_font`]'s, or else the
     /// system's) found and matched against every other in the weights
-    /// nearly every window has. The first line laid out in a
-    /// weight looks into each of the system's font files (about 3 ms with
-    /// 450 of them): better on the thread loading them than in the first
-    /// frame.
+    /// nearly every window has: better on the thread loading them than in
+    /// the first frame.
     pub fn ready_for_windows(self) -> Self {
         let mut family = SYSTEM_UI_FONT;
         if let Some(&(font, name)) = INTERFACE_FONT.get()
