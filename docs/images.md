@@ -40,7 +40,7 @@ Skaera has no HTTP client. Download a picture first, then show the file.
 | JPEG | No | Turned upright by its EXIF orientation |
 | WebP | Yes | Stills turned upright by their EXIF orientation |
 | GIF | Yes | |
-| JPEG XL | Yes | HDR in PQ, HLG or linear light |
+| JPEG XL | Yes | HDR in PQ, HLG or linear light. An app can leave it out |
 | SVG | No | Drawn at the size shown |
 | ICO and BMP | No | The largest picture in an `.ico` |
 
@@ -48,6 +48,13 @@ Colour profiles are converted to sRGB. [HDR](hdr.md) covers HDR pictures.
 
 The decoders are all Rust: the `image` crate for PNG, JPEG, WebP, GIF, ICO and
 BMP, `jxl` for JPEG XL and `resvg` for SVG.
+
+JPEG XL is on by default. An app that never shows one is about 900 KB smaller
+without it:
+
+```toml
+skaera = { …, default-features = false }
+```
 
 ## Decoding a picture yourself
 

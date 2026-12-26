@@ -1,7 +1,8 @@
 //! HDR pictures: JPEG XLs and PNGs encoded with PQ or HLG (or, for JPEG
 //! XL, linear light above SDR white), decoded to Skaera's HDR form (linear
 //! BT.2020, 1.0 = SDR reference white, in 16-bit float; see [`crate::hdr`]),
-//! with 8-bit sRGB frames tone mapped from them beside.
+//! with 8-bit sRGB frames tone mapped from them beside. What's here is what
+//! both share, and PNG; JPEG XL's own part is in [`crate::jpeg_xl`].
 //!
 //! Only these two formats so far. Gain-mapped photos (a JPEG XL's `jhgm`
 //! box, Ultra HDR JPEGs, AVIF and HEIC gain maps) show their SDR base
@@ -15,10 +16,6 @@ use crate::{
 };
 use half::f16;
 use image::{Delay, Frame, RgbaImage};
-use jxl::api::{
-    AlphaMode, Event, JxlColorEncoding, JxlColorProfile, JxlDecoder, JxlDecoderOptions,
-    JxlOutputBuffer, JxlPixelFormat, JxlPrimaries, JxlTransferFunction, JxlWhitePoint,
-};
 use smallvec::SmallVec;
 use std::io::Cursor;
 
@@ -105,185 +102,6 @@ pub(crate) fn finish_frame(
             pixels: half,
         },
     )
-}
-
-/// The HDR encoding a JPEG XL's colour profile describes, if it's HDR:
-/// PQ or HLG, or linear light with an intensity target above SDR's
-/// (255 cd/m², JPEG XL's default). ICC profiles aren't looked into.
-pub(crate) fn jxl_hdr_source(
-    profile: &JxlColorProfile,
-    intensity_target: f32,
-) -> Option<HdrSource> {
-    let (primaries, white, transfer) = match profile {
-        JxlColorProfile::Simple(JxlColorEncoding::RgbColorSpace {
-            white_point,
-            primaries,
-            transfer_function,
-            ..
-        }) => (Some(primaries), white_point, transfer_function),
-        JxlColorProfile::Simple(JxlColorEncoding::GrayscaleColorSpace {
-            white_point,
-            transfer_function,
-            ..
-        }) => (None, white_point, transfer_function),
-        _ => return None,
-    };
-    let space = match transfer {
-        JxlTransferFunction::PQ => ImageColorSpace::Pq,
-        JxlTransferFunction::HLG => ImageColorSpace::Hlg,
-        JxlTransferFunction::Linear if intensity_target > 255.0 => ImageColorSpace::LinearExtended,
-        _ => return None,
-    };
-    let white = match white {
-        JxlWhitePoint::D65 => hdr::D65,
-        JxlWhitePoint::DCI => (0.314, 0.351),
-        JxlWhitePoint::E => (1.0 / 3.0, 1.0 / 3.0),
-        JxlWhitePoint::Chromaticity { wx, wy } => (*wx, *wy),
-    };
-    let rgb = match primaries {
-        // Grey: any primaries with its white point give the same result.
-        None => Primaries::BT2020.rgb,
-        Some(JxlPrimaries::SRGB) => Primaries::BT709.rgb,
-        Some(JxlPrimaries::BT2100) => Primaries::BT2020.rgb,
-        Some(JxlPrimaries::P3) => Primaries::DISPLAY_P3.rgb,
-        Some(JxlPrimaries::Chromaticities {
-            rx,
-            ry,
-            gx,
-            gy,
-            bx,
-            by,
-        }) => [(*rx, *ry), (*gx, *gy), (*bx, *by)],
-    };
-    Some(HdrSource {
-        space,
-        primaries: Primaries { rgb, white },
-        linear_nits: intensity_target,
-    })
-}
-
-fn jxl_error(error: jxl::error::Error) -> DecodeError {
-    DecodeError::Invalid(format!("JPEG XL: {error}"))
-}
-
-/// An HDR JPEG XL (its profile is `source`), every frame of it or the
-/// first, in 32-bit float from jxl-rs, which leaves PQ and HLG encoded.
-pub(crate) fn decode_jxl_hdr(
-    bytes: &[u8],
-    source: HdrSource,
-    target: DecodeTarget,
-    every_frame: bool,
-) -> Result<DecodedImage, DecodeError> {
-    let mut options = JxlDecoderOptions::default();
-    options.alpha_mode = AlphaMode::Unpremultiplied;
-    let mut decoder = JxlDecoder::new(options);
-    let mut input = bytes;
-    loop {
-        match decoder.process(&mut input, None, None).map_err(jxl_error)? {
-            Event::BasicInfo => break,
-            Event::NeedMoreInput { .. } => {
-                return Err(DecodeError::Invalid("JPEG XL file cut short".into()));
-            }
-            _ => {}
-        }
-    }
-    let basic_info = decoder.basic_info().expect("after BasicInfo");
-    let animated = every_frame && basic_info.animation.is_some();
-    let (width, height) = basic_info.size;
-    let extra_channels = basic_info.extra_channels.len();
-    decoder
-        .set_pixel_format(JxlPixelFormat::rgba_f32(extra_channels))
-        .map_err(jxl_error)?;
-    // Float output keeps the picture's own encoding when it's a simple
-    // one, which an HDR profile is; anything else isn't what was planned.
-    let output = decoder.output_color_profile().cloned();
-    if output.as_ref().and_then(|p| p.transfer_function()) != basic_transfer(source.space).as_ref()
-    {
-        return Err(DecodeError::Invalid(
-            "JPEG XL: HDR output in an unexpected colour space".into(),
-        ));
-    }
-
-    let info = ImageInfo {
-        width: width as u32,
-        height: height as u32,
-        vector: false,
-    };
-    let out_size = target.size_for(&info);
-    let mut frames = SmallVec::new();
-    let mut linear = Vec::new();
-    let mut full = vec![0f32; crate::within_memory_limit(width, height, 16)?];
-    loop {
-        match decoder.process(&mut input, None, None).map_err(jxl_error)? {
-            Event::FrameHeader => {
-                let duration = decoder.frame_header().and_then(|header| header.duration);
-                let more = loop {
-                    let bytes: &mut [u8] = bytemuck::cast_slice_mut(&mut full);
-                    let mut buffers = [JxlOutputBuffer::new(bytes, height, width * 16)];
-                    match decoder
-                        .process(&mut input, Some(&mut buffers), None)
-                        .map_err(jxl_error)?
-                    {
-                        Event::FrameComplete { has_more_frames } => break has_more_frames,
-                        Event::NeedMoreInput { .. } => {
-                            return Err(DecodeError::Invalid("JPEG XL file cut short".into()));
-                        }
-                        _ => {}
-                    }
-                };
-                let mut pixels = if more && every_frame {
-                    full.clone()
-                } else {
-                    std::mem::take(&mut full)
-                };
-                let peak = source.linearize(&mut pixels);
-                let delay = crate::decode::jxl_delay(duration, animated);
-                linear.push((pixels, peak, delay));
-                if crate::decode::too_long(linear.len(), out_size, 12) {
-                    linear.truncate(1);
-                    break;
-                }
-                if !more || !every_frame {
-                    break;
-                }
-            }
-            Event::Complete => break,
-            Event::NeedMoreInput { .. } => {
-                return Err(DecodeError::Invalid("JPEG XL file cut short".into()));
-            }
-            Event::BasicInfo | Event::FrameComplete { .. } => {}
-        }
-    }
-    if linear.is_empty() {
-        return Err(DecodeError::Invalid("a JPEG XL file without frames".into()));
-    }
-    // One peak for the whole animation, so its frames tone map alike.
-    let peak = linear.iter().map(|(_, peak, _)| *peak).fold(1.0, f32::max);
-    let mut hdr_frames = SmallVec::new();
-    for (pixels, _, delay) in linear {
-        let (frame, hdr_frame) =
-            finish_frame(&pixels, (info.width, info.height), out_size, peak, delay);
-        frames.push(frame);
-        hdr_frames.push(hdr_frame);
-    }
-    Ok(DecodedImage {
-        frames,
-        info,
-        color_space: source.space,
-        hdr: Some(HdrFrames {
-            frames: hdr_frames,
-            peak,
-        }),
-    })
-}
-
-fn basic_transfer(space: ImageColorSpace) -> Option<JxlTransferFunction> {
-    match space {
-        ImageColorSpace::Pq => Some(JxlTransferFunction::PQ),
-        ImageColorSpace::Hlg => Some(JxlTransferFunction::HLG),
-        ImageColorSpace::LinearExtended => Some(JxlTransferFunction::Linear),
-        _ => None,
-    }
 }
 
 /// A PNG's `cICP` chunk, if it has one before its pixels: colour

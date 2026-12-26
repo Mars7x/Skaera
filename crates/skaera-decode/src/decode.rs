@@ -6,7 +6,8 @@
 //!   over each format's ICC profile and EXIF orientation, and its `Frame`
 //!   is what `RenderImage` holds, so apps that build their own images keep
 //!   compiling.
-//! - JPEG XL through `jxl` (jxl-rs), including animation.
+//! - JPEG XL through `jxl` (jxl-rs), including animation, in
+//!   [`crate::jpeg_xl`]: only with the `jpeg-xl` feature.
 //! - HDR JPEG XLs and PNGs (PQ, HLG) in float, in [`crate::decode_hdr`].
 //! - SVG through resvg, drawn at the size it's shown.
 //!
@@ -14,15 +15,11 @@
 //! light ([`crate::resize`]): neither JPEG decoder in pure Rust can scale
 //! while decoding yet (see [`decode_raster`]), nor can jxl-rs.
 
-use crate::{DecodeError, ImageColorSpace, color, decode_hdr, resize, svg};
+use crate::{DecodeError, ImageColorSpace, color, decode_hdr, jpeg_xl, resize, svg};
 use image::{
     AnimationDecoder, Delay, DynamicImage, Frame, ImageDecoder, ImageFormat, RgbaImage,
     codecs::{gif::GifDecoder, jpeg::JpegDecoder, png::PngDecoder, webp::WebPDecoder},
     metadata::Orientation as ExifOrientation,
-};
-use jxl::api::{
-    AlphaMode, Event, JxlColorEncoding, JxlColorProfile, JxlDecoder, JxlDecoderOptions,
-    JxlOutputBuffer, JxlPixelFormat,
 };
 use smallvec::SmallVec;
 use std::{io::Cursor, time::Duration};
@@ -227,17 +224,7 @@ pub fn probe_image(bytes: &[u8]) -> Result<ImageInfo, DecodeError> {
                 vector: false,
             })
         }
-        Format::Jxl => {
-            let mut decoder = JxlDecoder::new(JxlDecoderOptions::default());
-            let mut input = bytes;
-            jxl_basic_info(&mut decoder, &mut input)?;
-            let (width, height) = decoder.basic_info().expect("after BasicInfo").size;
-            Ok(ImageInfo {
-                width: width as u32,
-                height: height as u32,
-                vector: false,
-            })
-        }
+        Format::Jxl => jpeg_xl::probe(bytes),
         Format::Svg => {
             let size = usvg::Tree::from_data(bytes, svg::options())?.size();
             Ok(svg_info(size))
@@ -267,7 +254,7 @@ fn decode(
 ) -> Result<DecodedImage, DecodeError> {
     match sniff(bytes) {
         Format::Raster(format) => decode_raster(bytes, format, target, every_frame),
-        Format::Jxl => decode_jxl(bytes, target, every_frame),
+        Format::Jxl => jpeg_xl::decode(bytes, target, every_frame),
         Format::Svg => decode_svg(bytes, target),
     }
 }
@@ -355,7 +342,7 @@ fn decode_raster(
     }
 }
 
-fn raster_info(width: u32, height: u32) -> ImageInfo {
+pub(crate) fn raster_info(width: u32, height: u32) -> ImageInfo {
     ImageInfo {
         width,
         height,
@@ -441,19 +428,6 @@ fn animation(
     })
 }
 
-/// A JPEG XL frame's delay from its duration in milliseconds: an
-/// animation's held to [`frame_delay`]'s rule as GIF's and WebP's are (a
-/// missing or zero duration is 100 ms), a still's 0.
-pub(crate) fn jxl_delay(duration: Option<f64>, animated: bool) -> Delay {
-    if !animated {
-        return Delay::from_numer_denom_ms(0, 1);
-    }
-    let duration = duration
-        .and_then(|ms| Duration::try_from_secs_f64(ms / 1000.).ok())
-        .unwrap_or_default();
-    frame_delay(Delay::from_saturating_duration(duration))
-}
-
 pub(crate) fn frame_delay(delay: Delay) -> Delay {
     let delay = Duration::from(delay);
     if delay < MIN_FRAME_DELAY {
@@ -465,7 +439,7 @@ pub(crate) fn frame_delay(delay: Delay) -> Delay {
 
 /// The last steps for every raster frame: its colour profile converted to
 /// sRGB, then RGBA turned into the BGRA the renderer takes.
-fn finish(mut pixels: RgbaImage, icc: Option<&[u8]>) -> RgbaImage {
+pub(crate) fn finish(mut pixels: RgbaImage, icc: Option<&[u8]>) -> RgbaImage {
     if let Some(icc) = icc {
         color::convert_to_srgb(&mut pixels, icc);
     }
@@ -473,142 +447,6 @@ fn finish(mut pixels: RgbaImage, icc: Option<&[u8]>) -> RgbaImage {
         pixel.swap(0, 2);
     }
     pixels
-}
-
-fn jxl_error(error: jxl::error::Error) -> DecodeError {
-    DecodeError::Invalid(format!("JPEG XL: {error}"))
-}
-
-/// Runs `decoder` until it has read the picture's header. The whole file is
-/// in `input`, so running out means it's cut short.
-fn jxl_basic_info(decoder: &mut JxlDecoder, input: &mut &[u8]) -> Result<(), DecodeError> {
-    loop {
-        match decoder.process(input, None, None).map_err(jxl_error)? {
-            Event::BasicInfo => return Ok(()),
-            Event::NeedMoreInput { .. } => {
-                return Err(DecodeError::Invalid("JPEG XL file cut short".into()));
-            }
-            _ => {}
-        }
-    }
-}
-
-/// JPEG XL through jxl-rs, with every frame of an animation.
-///
-/// Decoded at full size, then scaled: jxl-rs can't decode at a reduced
-/// size yet (libjxl/jxl-rs#857). A thumbnail could stop after the first,
-/// 1:8 pass (the LF image) once it can, which would save most of the work
-/// for small covers.
-///
-/// HDR pictures (PQ, HLG, or linear light above SDR white, by a simple
-/// colour encoding) go to [`decode_hdr::decode_jxl_hdr`], which decodes them
-/// in float. An HDR picture described by an ICC profile is converted to sRGB
-/// like any other profile, so its highlights clip.
-fn decode_jxl(
-    bytes: &[u8],
-    target: DecodeTarget,
-    every_frame: bool,
-) -> Result<DecodedImage, DecodeError> {
-    let mut options = JxlDecoderOptions::default();
-    // The renderer takes straight alpha.
-    options.alpha_mode = AlphaMode::Unpremultiplied;
-    let mut decoder = JxlDecoder::new(options);
-    let mut input = bytes;
-    jxl_basic_info(&mut decoder, &mut input)?;
-
-    let basic_info = decoder.basic_info().expect("after BasicInfo");
-    let animated = every_frame && basic_info.animation.is_some();
-    if let Some(source) = decoder.embedded_color_profile().and_then(|profile| {
-        decode_hdr::jxl_hdr_source(profile, basic_info.tone_mapping.intensity_target)
-    }) {
-        return decode_hdr::decode_jxl_hdr(bytes, source, target, every_frame);
-    }
-    let (width, height) = basic_info.size;
-    let extra_channels = basic_info.extra_channels.len();
-    // Alpha comes interleaved in the RGBA buffer; any other extra channels
-    // (depth, spot colours) are left out.
-    decoder
-        .set_pixel_format(JxlPixelFormat::rgba8(extra_channels))
-        .map_err(jxl_error)?;
-    let icc = decoder
-        .output_color_profile()
-        .and_then(jxl_profile_to_convert);
-
-    let info = raster_info(width as u32, height as u32);
-    let (out_width, out_height) = target.size_for(&info);
-    let mut frames = SmallVec::new();
-    // The size is the file's claim: held to the memory limit before it's
-    // allocated.
-    let mut full = vec![0u8; crate::within_memory_limit(width, height, 4)?];
-    loop {
-        match decoder.process(&mut input, None, None).map_err(jxl_error)? {
-            Event::FrameHeader => {
-                let duration = decoder.frame_header().and_then(|header| header.duration);
-                let more = loop {
-                    let mut buffers = [JxlOutputBuffer::new(&mut full, height, width * 4)];
-                    match decoder
-                        .process(&mut input, Some(&mut buffers), None)
-                        .map_err(jxl_error)?
-                    {
-                        Event::FrameComplete { has_more_frames } => break has_more_frames,
-                        Event::NeedMoreInput { .. } => {
-                            return Err(DecodeError::Invalid("JPEG XL file cut short".into()));
-                        }
-                        _ => {}
-                    }
-                };
-                // Scaled from the buffer as it is, which the next frame is
-                // decoded over; at full size, the last frame's (or the only
-                // one wanted) is kept rather than copied.
-                let size = (width as u32, height as u32);
-                let last = !more || !every_frame;
-                let scaled = if last && size == (out_width, out_height) {
-                    RgbaImage::from_raw(size.0, size.1, std::mem::take(&mut full))
-                        .expect("sized to the picture")
-                } else {
-                    resize::resize_rgba_raw(&full, size, (out_width, out_height), false)
-                };
-                let delay = jxl_delay(duration, animated);
-                frames.push(Frame::from_parts(
-                    finish(scaled, icc.as_deref()),
-                    0,
-                    0,
-                    delay,
-                ));
-                if too_long(frames.len(), (out_width, out_height), 4) {
-                    frames.truncate(1);
-                    break;
-                }
-                if !more || !every_frame {
-                    break;
-                }
-            }
-            Event::Complete => break,
-            Event::NeedMoreInput { .. } => {
-                return Err(DecodeError::Invalid("JPEG XL file cut short".into()));
-            }
-            Event::BasicInfo | Event::FrameComplete { .. } => {}
-        }
-    }
-    if frames.is_empty() {
-        return Err(DecodeError::Invalid("a JPEG XL file without frames".into()));
-    }
-    Ok(DecodedImage {
-        frames,
-        info,
-        color_space: ImageColorSpace::Srgb,
-        hdr: None,
-    })
-}
-
-/// The ICC profile to convert a JPEG XL decoder's output from, or `None`
-/// when it's already sRGB (as lossy, XYB-encoded files are by default).
-fn jxl_profile_to_convert(profile: &JxlColorProfile) -> Option<Vec<u8>> {
-    let srgb = |grey| JxlColorProfile::Simple(JxlColorEncoding::srgb(grey));
-    if profile.same_color_encoding(&srgb(false)) || profile.same_color_encoding(&srgb(true)) {
-        return None;
-    }
-    profile.try_as_icc().map(|icc| icc.into_owned())
 }
 
 fn svg_info(size: usvg::Size) -> ImageInfo {
@@ -661,27 +499,6 @@ fn premultiplied_rgba_to_straight_bgra(pixel: &mut [u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jxl::api::{JxlPrimaries, JxlTransferFunction, JxlWhitePoint, RenderingIntent};
-
-    #[test]
-    fn jxl_output_is_converted_unless_it_is_already_srgb() {
-        let srgb = JxlColorProfile::Simple(JxlColorEncoding::srgb(false));
-        assert!(jxl_profile_to_convert(&srgb).is_none());
-        let p3 = JxlColorProfile::Simple(JxlColorEncoding::RgbColorSpace {
-            white_point: JxlWhitePoint::D65,
-            primaries: JxlPrimaries::P3,
-            transfer_function: JxlTransferFunction::SRGB,
-            rendering_intent: RenderingIntent::Relative,
-        });
-        let icc = jxl_profile_to_convert(&p3).expect("P3 needs converting");
-        // The profile jxl-rs writes is one moxcms converts from.
-        let mut pixels = vec![200, 100, 50, 255];
-        assert!(color::convert_to_srgb(&mut pixels, &icc));
-        assert!(
-            pixels[0] > 200 && pixels[1] < 100 && pixels[2] < 50,
-            "{pixels:?}"
-        );
-    }
 
     #[test]
     fn a_very_long_picture_is_decoded_to_what_a_gpu_can_show() {
@@ -717,19 +534,6 @@ mod tests {
         let mut transparent = [0, 0, 0, 0];
         premultiplied_rgba_to_straight_bgra(&mut transparent);
         assert_eq!(transparent, [0, 0, 0, 0]);
-    }
-
-    #[test]
-    fn jxl_animations_keep_to_the_shortest_delay_as_gifs_do() {
-        let ms = |delay: Delay| Duration::from(delay).as_millis();
-        assert_eq!(ms(jxl_delay(None, true)), 100);
-        assert_eq!(ms(jxl_delay(Some(0.), true)), 100);
-        assert_eq!(ms(jxl_delay(Some(10.), true)), 100);
-        assert_eq!(ms(jxl_delay(Some(-5.), true)), 100);
-        assert_eq!(ms(jxl_delay(Some(f64::NAN), true)), 100);
-        assert_eq!(ms(jxl_delay(Some(40.), true)), 40);
-        // A still's delay means nothing; it's 0, as other stills' are.
-        assert_eq!(ms(jxl_delay(Some(40.), false)), 0);
     }
 
     #[test]

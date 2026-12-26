@@ -16,6 +16,7 @@ doctest = false
 workspace = true
 
 [features]
+jpeg-xl = ["skaera-decode/jpeg-xl"]
 leak-detection = ["backtrace"]
 test-support = [
     "leak-detection",

@@ -260,8 +260,12 @@ impl Img {
     /// A list of all format extensions currently supported by this img element
     pub fn extensions() -> &'static [&'static str] {
         // What `decode_image` reads: the `image` crate's formats built in,
-        // JPEG XL and SVG.
-        &["jpg", "jpeg", "png", "apng", "gif", "webp", "jxl", "svg"]
+        // JPEG XL (where the app has it) and SVG.
+        if cfg!(feature = "jpeg-xl") {
+            &["jpg", "jpeg", "png", "apng", "gif", "webp", "jxl", "svg"]
+        } else {
+            &["jpg", "jpeg", "png", "apng", "gif", "webp", "svg"]
+        }
     }
 
     /// Sets the image cache for the current node.
