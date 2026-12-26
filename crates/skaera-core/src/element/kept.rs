@@ -141,7 +141,7 @@ fn under(spots: &[Bounds<Pixels>], origin: Point<Pixels>, window: &Window) -> Ve
         return Vec::new();
     };
     let at = pointer - origin;
-    let over = |(ix, spot): (usize, &Bounds<Pixels>)| spot.contains(&at).then_some(ix);
+    let over = |(ix, spot): (usize, &Bounds<Pixels>)| spot.is_under(&at).then_some(ix);
     spots.iter().enumerate().filter_map(over).collect()
 }
 

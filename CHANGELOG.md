@@ -148,6 +148,8 @@ was made: year, month, day.
 
 ### Fixed
 
+- With the pointer exactly on the line between two items that touch, only one of them is
+  hovered. `Bounds::is_under` tells which; `Bounds::contains` still has both edges in.
 - A very wide or tall picture no longer crashes the app. It's scaled to what a GPU can
   show, and one that still can't be shown is left out.
 - A picture's path that leads to a pipe or a device is refused. It could hold up the
