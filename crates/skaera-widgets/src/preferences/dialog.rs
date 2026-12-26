@@ -9,7 +9,7 @@
 //! and right along the tabs), Home and End move to another and show it.
 //! Escape closes the dialog.
 
-use crate::navigation::view_switcher::BAR_INSET;
+use crate::navigation::view_switcher::{BAR_INSET, slid_colour};
 use crate::dialog::{Dialog, SHEET_GAP};
 use crate::focus::Ring;
 use crate::icons::icon;
@@ -354,9 +354,18 @@ impl PreferencesDialog {
                         )),
                         false => entry.child(press_fill(fill_id.clone(), fill)),
                     })
-                    .child(inked(
-                        icon(page.icon.clone(), if tab { 16. } else { 18. }).relative(),
-                    ));
+                    .child({
+                        let icon = icon(page.icon.clone(), if tab { 16. } else { 18. }).relative();
+                        match tab {
+                            true => {
+                                let id = fill_id.clone();
+                                slide
+                                    .icon_ink(index, id, style.muted, style.text, icon)
+                                    .into_any_element()
+                            }
+                            false => inked(icon),
+                        }
+                    });
                 entry = if tab {
                     entry
                         .flex_1()
@@ -392,9 +401,11 @@ impl PreferencesDialog {
                 };
                 if let Some(on_page) = self.on_page.clone() {
                     let keys = on_page.clone();
+                    let slide = slide.clone();
                     entry = entry.on_click(move |event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
-                        if keyboard || !event.is_keyboard() {
+                        let clicked = !tab || slide.clicked(index, event);
+                        if clicked && (keyboard || !event.is_keyboard()) {
                             on_page(&index, window, cx)
                         }
                     });
@@ -461,7 +472,7 @@ impl PreferencesDialog {
             .get(self.shown)
             .map(|page| page.title.clone())
             .unwrap_or_default();
-        let slide = Slide::new(self.pages.len(), self.shown);
+        let slide = Slide::tabs(vec![true; self.pages.len()], self.shown);
         let mut entries = self.entries(self.sheet, &slide, style, wrap);
         // The page's header as every header: its title centred, the same
         // room each side (the close button's), and the standard shadow
@@ -506,12 +517,16 @@ impl PreferencesDialog {
                     .items_center()
                     .gap(px(2.))
                     .relative()
-                    .child(slide.fill(
-                        format!("{id}-slide"),
-                        style.selected,
-                        radius::SURFACE - BAR_INSET,
-                        style.rim,
-                    ))
+                    .child(
+                        slide
+                            .fill(
+                                format!("{id}-slide"),
+                                style.selected,
+                                radius::SURFACE - BAR_INSET,
+                                style.rim,
+                            )
+                            .on_slide(slid_colour(style), self.on_page.clone()),
+                    )
                     .children(std::mem::take(&mut entries)),
             );
         }

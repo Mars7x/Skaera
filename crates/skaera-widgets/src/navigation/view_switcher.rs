@@ -1,7 +1,9 @@
 //! View switchers: tabs choosing which of a few views a page shows.
 //!
 //! Each tab is its icon and label in a pill. The fill of the one shown
-//! slides from one to the next (`crate::slide`). A tab lights under the
+//! slides from one to the next (`crate::slide`), and can be slid along by
+//! hand: held, thrown and pushed into either end. The tab it's let go on is
+//! shown then, and not those it goes over. Escape puts it back. A tab lights under the
 //! pointer and darkens as it's pressed. A tab can carry a count
 //! ([`ViewSwitcherItem::badge`]), a plain number after its label: in a pill
 //! of its own it got in the way of the fill as that went by. Over its icon,
@@ -25,10 +27,11 @@
 
 use crate::feedback::Badge;
 use crate::icons::icon;
+use crate::motion;
 use crate::slide::Slide;
 use crate::style::{Style, radius, size, text};
 use skaera::prelude::*;
-use skaera::{App, Div, FontWeight, SharedString, Stateful, Window, div, px};
+use skaera::{App, Div, FontWeight, Hsla, SharedString, Stateful, Window, div, px};
 use std::rc::Rc;
 
 type ActivateHandler = Rc<dyn Fn(&usize, &mut Window, &mut App) + 'static>;
@@ -76,6 +79,12 @@ impl ViewSwitcherItem {
 
 /// The room round the tabs along a window's foot, and a settings sheet's.
 pub(crate) const BAR_INSET: f32 = 6.;
+
+/// The fill of the tab shown while it's held: a little nearer to the text's
+/// colour.
+pub(crate) fn slid_colour(style: &Style) -> Hsla {
+    motion::mix(style.selected, style.text, 0.04)
+}
 
 /// How a switcher is laid out.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -143,8 +152,10 @@ impl Switcher {
             Look::Header | Look::Inline => radius::BUTTON,
         };
         // The shown tab's fill slides from one to the next.
-        let slide = Slide::new(count, active);
-        let filled = slide.fill(format!("{id}-slide"), style.selected, corners, style.rim);
+        let slide = Slide::tabs(items.iter().map(|item| !item.disabled).collect(), active);
+        let filled = slide
+            .fill(format!("{id}-slide"), style.selected, corners, style.rim)
+            .on_slide(slid_colour(style), on_activate.clone());
         let tabs = items.into_iter().enumerate().map(|(index, item)| {
             let ViewSwitcherItem {
                 name,
@@ -207,7 +218,9 @@ impl Switcher {
                     corners,
                 ))
                 .children(symbol.map(|symbol| {
-                    let symbol = inked(icon(symbol, 16.).relative());
+                    let symbol = icon(symbol, 16.).relative();
+                    let symbol =
+                        slide.icon_ink(index, name.to_string(), style.muted, style.text, symbol);
                     // Over a label there's no room after it for a count: it
                     // goes beside the icon.
                     let count = badge.filter(|_| stacked).map(|n| {
@@ -240,10 +253,15 @@ impl Switcher {
             } else {
                 tab = tab.tab_index(0);
                 if let Some(activate) = on_activate.clone() {
+                    let slide = slide.clone();
                     let rank = enabled.iter().position(|&i| i == index).unwrap_or(0);
                     let last = enabled.len().saturating_sub(1);
                     tab = tab
-                        .on_click(move |_, window, cx| activate(&index, window, cx))
+                        .on_click(move |event, window, cx| {
+                            if slide.clicked(index, event) {
+                                activate(&index, window, cx);
+                            }
+                        })
                         .on_key_down(move |event, window, cx| {
                             // They move along the tabs, and Enter or Space
                             // opens the one they're on: passing one by would

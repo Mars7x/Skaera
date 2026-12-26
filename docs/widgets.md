@@ -239,8 +239,12 @@ label and an optional count (`badge`), a plain number beside the label.
 | `ViewSwitcherBar` | Along the foot of a narrow window, shown with `reveal` |
 | `InlineViewSwitcher` | Inside a page |
 
+The fill of the tab shown can be slid along the others and thrown, with a pointer or a
+finger. `on_activate` hears only of the tab it's let go on. In a header bar, dragging a
+tab up or down moves the window.
+
 Keys: Left and Right move along the tabs, Home and End to the first and last.
-Enter or Space shows the one the keyboard is on.
+Enter or Space shows the one the keyboard is on. Escape puts back a fill being slid.
 
 Screen readers: a list of tabs, each with its place, its count and whether it is
 shown.

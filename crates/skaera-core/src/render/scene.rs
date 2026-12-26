@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AtlasTextureId, AtlasTile, Background, Bounds, BoundsTree, ContentMask, Corners, Edges, Hsla,
-    Pixels, Point, Radians, ScaledPixels, Size, point,
+    Pixels, Point, Radians, ScaledPixels, Size, point, radians,
 };
 use std::{
     fmt::Debug,
@@ -193,6 +193,21 @@ impl Scene {
             if (own.h, own.s, own.l) == (base.h, base.s, base.l) && base.a > 0. {
                 *own = colour.opacity(own.a / base.a);
             }
+        }
+    }
+
+    /// Turns the words and icons painted since `from` by `angle`, in radians
+    /// clockwise, about `centre`.
+    pub(crate) fn turn(&mut self, from: (usize, usize), angle: f32, centre: Point<ScaledPixels>) {
+        if angle == 0. {
+            return;
+        }
+        let turn = TransformationMatrix::unit()
+            .translate(centre)
+            .rotate(radians(angle))
+            .translate(point(ScaledPixels(-centre.x.0), ScaledPixels(-centre.y.0)));
+        for sprite in &mut self.monochrome_sprites[from.0..] {
+            sprite.transformation = turn.compose(sprite.transformation);
         }
     }
 
@@ -572,7 +587,7 @@ impl Zoom {
         }
     }
 
-    fn point(&self, p: Point<ScaledPixels>) -> Point<ScaledPixels> {
+    pub(crate) fn point(&self, p: Point<ScaledPixels>) -> Point<ScaledPixels> {
         point(
             ScaledPixels(p.x.0 * self.factor + self.offset.x.0),
             ScaledPixels(p.y.0 * self.factor + self.offset.y.0),

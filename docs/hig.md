@@ -590,6 +590,9 @@ What a control does under a press depends on what it is.
 - In a toggle group and in tabs, the chosen fill slides to the next one. The edge
   in front goes ahead, the fill thins as it goes, and each label brightens as the
   fill passes over it.
+- A view switcher's fill can be held and slid along its tabs, or thrown. Pushed past the
+  last tab, it squashes. Icons it goes over are knocked and rock back, and names stay
+  still. The page changes only once it's let go, and Escape puts it back.
 - What a tab shows fades out as what the next one shows fades in. It doesn't slide: the
   fill says which way.
 - Sliders, scroll bars and text fields have no press of their own.

@@ -14,7 +14,9 @@ use skaera_core::collections::FxHasher;
 use skaera_core::platform::{
     Backdrop, MonochromeSprite, PaintSurface, PolychromeSprite, PrimitiveBatch, Quad, Scene, Shadow,
 };
-use skaera_core::{Bounds, ContentMask, DevicePixels, Path, ScaledPixels, TransformationMatrix};
+use skaera_core::{
+    Bounds, ContentMask, DevicePixels, Path, ScaledPixels, TransformationMatrix, point, size,
+};
 use std::hash::Hasher;
 
 /// More rectangles than this are merged into their union.
@@ -281,12 +283,30 @@ fn shadow_rect(shadow: &Shadow) -> Rect {
     clipped(&bounds, &shadow.content_mask)
 }
 
+/// What's round `bounds` once `by` has turned or scaled it.
+fn turned(bounds: &Bounds<ScaledPixels>, by: &TransformationMatrix) -> Bounds<ScaledPixels> {
+    let ([[a, b], [c, d]], [x, y]) = (by.rotation_scale, by.translation);
+    let centre = bounds.center();
+    let (wide, tall) = (bounds.size.width.0 / 2., bounds.size.height.0 / 2.);
+    let half = size(
+        ScaledPixels(a.abs() * wide + b.abs() * tall),
+        ScaledPixels(c.abs() * wide + d.abs() * tall),
+    );
+    let to = point(
+        ScaledPixels(a * centre.x.0 + b * centre.y.0 + x),
+        ScaledPixels(c * centre.x.0 + d * centre.y.0 + y),
+    );
+    Bounds::from_corners(
+        point(to.x - half.width, to.y - half.height),
+        point(to.x + half.width, to.y + half.height),
+    )
+}
+
 fn mono_rect(sprite: &MonochromeSprite) -> Rect {
     if sprite.transformation == TransformationMatrix::unit() {
         clipped(&sprite.bounds, &sprite.content_mask)
     } else {
-        // Turned or scaled: anywhere in its mask.
-        Rect::around(&sprite.content_mask.bounds)
+        clipped(&turned(&sprite.bounds, &sprite.transformation), &sprite.content_mask)
     }
 }
 
@@ -411,6 +431,22 @@ mod tests {
         damage.whole();
         damage.frame(&scene, 100, 50);
         assert_eq!(damage.take(100, 50).len(), 1);
+    }
+
+    #[test]
+    fn what_is_turned_is_damaged_as_far_as_its_corners_reach() {
+        let bounds = Bounds {
+            origin: point(ScaledPixels(10.), ScaledPixels(20.)),
+            size: size(ScaledPixels(8.), ScaledPixels(2.)),
+        };
+        // A quarter round about the origin.
+        let quarter = TransformationMatrix {
+            rotation_scale: [[0., -1.], [1., 0.]],
+            translation: [100., 0.],
+        };
+        let to = turned(&bounds, &quarter);
+        assert_eq!((to.origin.x.0, to.origin.y.0), (78., 10.));
+        assert_eq!((to.size.width.0, to.size.height.0), (2., 8.));
     }
 
     #[test]

@@ -87,6 +87,43 @@ impl Float {
     }
 }
 
+/// How words and icons are painted now ([`Window::paint_inked`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Inked {
+    /// The colour they're in.
+    pub colour: Hsla,
+    /// The colour they're in inside this instead, where it has an edge
+    /// across them: something sliding over them.
+    pub lit: Option<(ContentMask<Pixels>, Hsla)>,
+    /// How far they're turned about their centre, in radians clockwise.
+    pub turn: f32,
+    /// Their size, of their own.
+    pub scale: f32,
+    /// How far from their place, which stays where it is.
+    pub offset: Point<Pixels>,
+    /// Whether any of it is still changing.
+    pub moving: bool,
+}
+
+impl Inked {
+    /// All in `colour`, in their place.
+    pub fn new(colour: Hsla, moving: bool) -> Inked {
+        Inked {
+            colour,
+            lit: None,
+            turn: 0.,
+            scale: 1.,
+            offset: Point::default(),
+            moving,
+        }
+    }
+
+    /// Whether only their colour isn't as they were painted.
+    fn in_place(&self) -> bool {
+        *self == Inked::new(self.colour, self.moving)
+    }
+}
+
 /// Something that moves by itself, as it was painted.
 pub(crate) struct Moving {
     /// Its paint operations in the scene it's in, if they're there: one in
@@ -123,11 +160,13 @@ pub(super) enum What {
     /// What was painted aside, this much further on: what [`crate::kept`]
     /// recorded, or what a scroll area slides.
     Kept(Picture, Point<ScaledPixels>),
-    /// Words and icons, painted in `base`, that are in the colour `now` says.
-    Coloured {
+    /// Words and icons, painted in `base`, that are as `now` says.
+    Inked {
         picture: Picture,
         base: Hsla,
-        now: Rc<dyn Fn() -> (Hsla, bool)>,
+        /// What they're turned and scaled about.
+        centre: Point<ScaledPixels>,
+        now: Rc<dyn Fn() -> Inked>,
     },
 }
 
@@ -216,7 +255,7 @@ impl Moving {
             What::Shapes(_) | What::Follows(..) => false,
             What::Floats { picture, .. }
             | What::Kept(picture, _)
-            | What::Coloured { picture, .. } => {
+            | What::Inked { picture, .. } => {
                 picture.moving.iter().any(Moving::is_live)
             }
         }
@@ -229,7 +268,7 @@ impl Moving {
             What::Shapes(_) | What::Follows(..) => {}
             What::Floats { picture, .. }
             | What::Kept(picture, _)
-            | What::Coloured { picture, .. } => {
+            | What::Inked { picture, .. } => {
                 picture.moving.iter().for_each(Moving::live_changed)
             }
         }
@@ -322,16 +361,31 @@ impl Moving {
                 };
                 picture.paint(scene, within(zoom), &mask, opacity)
             }
-            What::Coloured { picture, base, now } => {
-                let (colour, moving) = now();
-                let from = scene.inked();
-                let here = Zoom {
-                    factor: 1.,
-                    offset: Point::default(),
+            What::Inked {
+                picture,
+                base,
+                centre,
+                now,
+            } => {
+                let now = now();
+                let mut zoom = Zoom::about(*centre, now.scale);
+                zoom.offset = zoom.offset + now.offset.scale(self.scale_factor);
+                let zoom = within(zoom);
+                let centre = zoom.point(*centre);
+                let mut paint = |mask: &ContentMask<ScaledPixels>, colour| {
+                    let from = scene.inked();
+                    let moving = picture.paint(scene, zoom, mask, opacity);
+                    scene.ink(from, *base, colour);
+                    scene.turn(from, now.turn, centre);
+                    moving
                 };
-                let still_moving = picture.paint(scene, within(here), &mask, opacity);
-                scene.ink(from, *base, colour);
-                still_moving | moving
+                let mut still_moving = paint(&mask, now.colour);
+                if let Some((lit, colour)) = &now.lit {
+                    let lit = lit.scale(self.scale_factor);
+                    let lit = outer.map_or(lit.clone(), |(outer, _)| outer.mask(&lit));
+                    still_moving |= paint(&lit.intersect(&mask), *colour);
+                }
+                still_moving | now.moving
             }
             What::Shapes(_) | What::Live(_) | What::Follows(..) => {
                 let zoom = match self.zoom {
@@ -573,16 +627,37 @@ impl Window {
         now: Rc<dyn Fn() -> (Hsla, bool)>,
         f: impl FnOnce(&mut Window),
     ) {
-        let (colour, moving) = now();
-        if !moving {
+        let now = move || {
+            let (colour, moving) = now();
+            Inked::new(colour, moving)
+        };
+        self.paint_inked(Point::default(), base, Rc::new(now), f);
+    }
+
+    /// As [`Self::paint_coloured`], for words and icons that `now` can also
+    /// light in part, and turn, scale and move about `centre`.
+    pub fn paint_inked(
+        &mut self,
+        centre: Point<Pixels>,
+        base: Hsla,
+        now: Rc<dyn Fn() -> Inked>,
+        f: impl FnOnce(&mut Window),
+    ) {
+        let first = now();
+        if !first.moving && first.in_place() {
             let from = self.next_frame.scene.inked();
             f(self);
-            return self.next_frame.scene.ink(from, base, colour);
+            return self.next_frame.scene.ink(from, base, first.colour);
         }
         let opacity = mem::replace(&mut self.element_opacity, 1.);
         let picture = self.painted_aside(f);
         self.element_opacity = opacity;
-        self.paint_moving_thing(What::Coloured { picture, base, now });
+        self.paint_moving_thing(What::Inked {
+            picture,
+            base,
+            centre: centre.scale(self.scale_factor()),
+            now,
+        });
     }
 
     /// Paints shapes that change by themselves for a while: a highlight
@@ -932,6 +1007,70 @@ mod tests {
         page.update(cx, |_, cx| cx.notify());
         cx.run_until_parked();
         assert_eq!(lines(cx), [green, green.opacity(0.5), red]);
+    }
+
+    /// A line that something slides over is lit as far as that has got, and
+    /// it's moved with nothing drawn again.
+    #[skaera::test]
+    fn words_are_lit_only_where_something_covers_them(cx: &mut TestAppContext) {
+        struct Line(Rc<RefCell<Inked>>, Rc<Cell<usize>>);
+        impl Render for Line {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                self.1.set(self.1.get() + 1);
+                let now = self.0.clone();
+                div().size_full().child(canvas(
+                    |_, _, _| {},
+                    move |_, _, window, _| {
+                        let base = Hsla::from(rgb(0x808080));
+                        let now = Rc::new(move || now.borrow().clone());
+                        window.paint_inked(Point::default(), base, now, |window| {
+                            let line = crate::UnderlineStyle {
+                                thickness: px(1.),
+                                color: Some(base),
+                                wavy: false,
+                            };
+                            window.paint_underline(Point::default(), px(20.), &line);
+                        });
+                    },
+                ))
+            }
+        }
+        let [grey, white]: [Hsla; 2] = [0x808080, 0xffffff].map(|c| rgb(c).into());
+        let over = |wide: f32| {
+            let bounds = Bounds::new(Point::default(), size(px(wide), px(10.)));
+            Some((ContentMask::new(bounds), white))
+        };
+        let now = Rc::new(RefCell::new(Inked {
+            lit: over(5.),
+            ..Inked::new(grey, true)
+        }));
+        let drawn = Rc::new(Cell::new(0));
+        let page = Line(now.clone(), drawn.clone());
+        let (_, cx) = cx.add_window_view(|_, _| page);
+        cx.run_until_parked();
+        let before = drawn.get();
+        let lines = |cx: &mut skaera::VisualTestContext| {
+            cx.update(|window, _| {
+                let scale = window.scale_factor();
+                let lines = window.rendered_scene().underlines().iter();
+                lines
+                    .map(|line| {
+                        let shown = line.bounds.intersect(&line.content_mask.bounds);
+                        (line.color, shown.origin.x.0 / scale, shown.size.width.0 / scale)
+                    })
+                    .collect::<Vec<_>>()
+            })
+        };
+        assert_eq!(lines(cx), [(grey, 0., 20.), (white, 0., 5.)]);
+        *now.borrow_mut() = Inked {
+            lit: over(12.),
+            offset: point(px(3.), px(0.)),
+            ..Inked::new(grey, false)
+        };
+        cx.update(|window, cx| window.move_on(cx));
+        // What covers it stays where it is as the line moves.
+        assert_eq!(lines(cx), [(grey, 3., 20.), (white, 3., 9.)]);
+        assert_eq!(drawn.get(), before);
     }
 
     #[skaera::test]

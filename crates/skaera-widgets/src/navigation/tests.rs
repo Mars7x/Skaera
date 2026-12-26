@@ -941,6 +941,151 @@ fn arrows_move_along_a_view_switcher_passing_disabled_tabs(cx: &mut TestAppConte
     assert_eq!(active(window), 1);
 }
 
+/// The middle of the tab called `selector`.
+fn middle(window: &mut VisualTestContext, selector: &'static str) -> skaera::Point<skaera::Pixels> {
+    window.debug_bounds(selector).unwrap().center()
+}
+
+#[skaera::test]
+fn a_view_switchers_highlight_slides_to_the_tab_its_let_go_on(cx: &mut TestAppContext) {
+    let (view, window) = open(cx, 900., |_, _| Tabs {
+        active: 0,
+        width: 900.,
+    });
+    let active = |window: &mut VisualTestContext| view.read_with(window, |tabs, _| tabs.active);
+    let none = Modifiers::default();
+    let left = MouseButton::Left;
+    let [first, second, last] = ["header-0", "header-1", "header-3"].map(|it| middle(window, it));
+    window.simulate_mouse_down(first, left, none);
+    for to in [first + point(px(20.), px(0.)), second, last] {
+        window.simulate_mouse_move(to, left, none);
+        window.run_until_parked();
+        assert_eq!(active(window), 0, "nothing is shown on the way");
+    }
+    std::thread::sleep(std::time::Duration::from_millis(80));
+    window.simulate_mouse_up(last, left, none);
+    window.run_until_parked();
+    assert_eq!(active(window), 3);
+    // Slid from one tab and let go on it again, that one isn't clicked: the
+    // highlight goes there.
+    window.simulate_mouse_down(second, left, none);
+    window.simulate_mouse_move(first, left, none);
+    window.run_until_parked();
+    window.simulate_keystrokes("escape");
+    window.simulate_mouse_move(second, left, none);
+    window.simulate_mouse_up(second, left, none);
+    window.run_until_parked();
+    assert_eq!(active(window), 3, "Escape put it back");
+    // The next click is one.
+    window.simulate_click(second, none);
+    window.run_until_parked();
+    assert_eq!(active(window), 1);
+}
+
+/// A finger that moves at once comes as a scroll. One going down the page is
+/// the page's.
+#[skaera::test]
+fn a_finger_slides_a_view_switchers_highlight(cx: &mut TestAppContext) {
+    use skaera::{ScrollDelta, ScrollWheelEvent, TouchPhase};
+    let (view, window) = open(cx, 380., |_, _| Tabs {
+        active: 0,
+        width: 380.,
+    });
+    let active = |window: &mut VisualTestContext| view.read_with(window, |tabs, _| tabs.active);
+    let [first, second] = ["bar-0", "bar-1"].map(|it| middle(window, it));
+    let finger = |window: &mut VisualTestContext, touch_phase, x, y| {
+        window.simulate_event(ScrollWheelEvent {
+            position: first,
+            delta: ScrollDelta::Pixels(point(x, y)),
+            modifiers: Modifiers::default(),
+            touch_phase,
+        });
+        window.run_until_parked();
+    };
+    let far = second.x - first.x;
+    for (across, to) in [(false, 0), (true, 1)] {
+        finger(window, TouchPhase::Started, px(0.), px(0.));
+        for _ in 0..4 {
+            let by = far / 4.;
+            let (x, y) = if across { (by, px(0.)) } else { (px(0.), by) };
+            finger(window, TouchPhase::Moved, x, y);
+            assert_eq!(crate::slide::has_finger(first), across);
+            assert_eq!(active(window), 0);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        finger(window, TouchPhase::Ended, px(0.), px(0.));
+        assert_eq!(active(window), to);
+        assert!(!crate::slide::has_finger(first));
+    }
+}
+
+/// Held still and then lifted, a finger isn't heard to lift.
+#[skaera::test]
+fn a_finger_held_on_a_tab_lets_go_of_it(cx: &mut TestAppContext) {
+    use skaera::{ScrollWheelEvent, TouchPhase};
+    let (_, window) = open(cx, 380., |_, _| Tabs {
+        active: 0,
+        width: 380.,
+    });
+    let first = middle(window, "bar-0");
+    window.simulate_event(ScrollWheelEvent {
+        position: first,
+        touch_phase: TouchPhase::Started,
+        ..ScrollWheelEvent::default()
+    });
+    assert!(crate::slide::has_finger(first));
+    let away = point(px(-10000.), px(-10000.));
+    window.simulate_mouse_move(away, None, Modifiers::default());
+    assert!(!crate::slide::has_finger(first));
+}
+
+struct Headed;
+
+impl Render for Headed {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        let tabs = ViewSwitcher::new("headed")
+            .item(ViewSwitcherItem::new("one", "One"))
+            .item(ViewSwitcherItem::new("two", "Two"))
+            .on_activate(|_, _, _| {})
+            .build_with(&style, |index, tab| {
+                tab.debug_selector(move || format!("headed-{index}"))
+            });
+        div().size_full().child(crate::HeaderBar::new("header").end(tabs))
+    }
+}
+
+#[skaera::test]
+fn sliding_a_tab_in_a_header_leaves_the_window_where_it_is(cx: &mut TestAppContext) {
+    use crate::window::{WindowAction, record_actions, recorded_actions};
+    let (_, window) = open(cx, 700., |_, _| Headed);
+    window.update(|_, cx| record_actions(cx));
+    let one = middle(window, "headed-0");
+    for (by, moved) in [(point(px(40.), px(2.)), false), (point(px(2.), px(20.)), true)] {
+        window.simulate_mouse_down(one, MouseButton::Left, Modifiers::default());
+        for part in [0.1, 0.5, 1.] {
+            let to = one + by.map(|by| by * part);
+            window.simulate_mouse_move(to, MouseButton::Left, Modifiers::default());
+        }
+        window.simulate_mouse_up(one + by, MouseButton::Left, Modifiers::default());
+        window.run_until_parked();
+        let actions = window.update(|_, cx| recorded_actions(cx));
+        assert_eq!(actions.contains(&WindowAction::Move), moved, "{by:?}");
+    }
+    // Nor does one put back with Escape, moved on.
+    window.update(|_, cx| record_actions(cx));
+    window.simulate_mouse_down(one, MouseButton::Left, Modifiers::default());
+    for (by, key) in [(10., true), (40., false), (60., false)] {
+        let to = one + point(px(by), px(0.));
+        window.simulate_mouse_move(to, MouseButton::Left, Modifiers::default());
+        if key {
+            window.simulate_keystrokes("escape");
+        }
+    }
+    window.simulate_mouse_up(one, MouseButton::Left, Modifiers::default());
+    assert!(window.update(|_, cx| recorded_actions(cx)).is_empty());
+}
+
 // The toolbar view.
 
 struct Scrolled {
