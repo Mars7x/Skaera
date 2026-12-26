@@ -235,7 +235,12 @@ impl PictureCard {
                     .tab_index(0)
                     .on_click(move |event, window, cx| click(event, window, cx))
             });
-        let press = match (self.ring, self.focus) {
+        // The keyboard passes one that opens nothing by.
+        let (ring, focus) = match opens {
+            true => (self.ring, self.focus),
+            false => (None, None),
+        };
+        let press = match (ring, focus) {
             (Some(ring), Some(focus)) => {
                 let marker = ring.marker(id, radius::SURFACE, Some(focus.clone()));
                 press.track_focus(&focus).child(marker)
@@ -469,13 +474,15 @@ mod tests {
     }
 
     /// A large one that opens nothing.
-    struct Top;
+    #[derive(Default)]
+    struct Top(Ring);
 
     impl Render for Top {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             let style = cx.global::<Style>().clone();
             let end = div().debug_selector(|| "end".into()).size(px(40.));
-            let card = PictureCard::new("top", "Pond").large().heading(1);
+            self.0.begin();
+            let card = PictureCard::new("top", "Pond").large().heading(1).focus_ring(&self.0);
             let card = card.picture(div(), 100.).line("Played today").end(end);
             div().w(px(300.)).child(card.build(&style, cx))
         }
@@ -484,7 +491,7 @@ mod tests {
     #[skaera::test]
     fn a_large_one_that_opens_nothing_is_no_button(cx: &mut TestAppContext) {
         cx.update(|cx| init(cx, crate::Desktop::default()));
-        let (_, window) = cx.add_window_view(|_, _| Top);
+        let (_, window) = cx.add_window_view(|_, _| Top::default());
         window.run_until_parked();
         let card = window.debug_bounds("top").unwrap();
         let end = window.debug_bounds("end").unwrap();
@@ -494,6 +501,7 @@ mod tests {
         window.update(|window, _| window.focus_next());
         window.run_until_parked();
         assert!(window.a11y_focused().is_none_or(|node| node.role() != Role::Button));
+        assert!(window.update(|window, cx| window.focused(cx).is_none()), "Tab passes it by");
     }
 
     /// Cards down a page that scrolls.
