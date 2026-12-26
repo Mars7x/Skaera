@@ -166,6 +166,7 @@ pub struct ActionRow {
     inset: bool,
     selected: bool,
     ticked: Option<bool>,
+    outside: bool,
     stacked: bool,
 }
 
@@ -185,6 +186,7 @@ impl ActionRow {
             inset: false,
             selected: false,
             ticked: None,
+            outside: false,
             stacked: false,
         }
     }
@@ -203,6 +205,13 @@ impl ActionRow {
     /// it, so it has no chevron.
     pub fn ticked(mut self, ticked: bool) -> Self {
         self.ticked = Some(ticked);
+        self
+    }
+
+    /// Whether a click leaves the app, for a page in the browser: a link's
+    /// arrow at its end, not the chevron of a page that's inside.
+    pub fn outside(mut self, outside: bool) -> Self {
+        self.outside = outside;
         self
     }
 
@@ -286,6 +295,7 @@ impl ActionRow {
             inset,
             selected,
             ticked,
+            outside,
             stacked,
         } = self;
         let selector = id.clone();
@@ -302,7 +312,8 @@ impl ActionRow {
                 ends.push(icon("object-select", 16.).text_color(style.accent).into_any_element())
             }
             None if activatable => {
-                ends.push(icon("go-next", 16.).text_color(style.muted).into_any_element())
+                let leads = if outside { "external-link" } else { "go-next" };
+                ends.push(icon(leads, 16.).text_color(style.muted).into_any_element())
             }
             _ => {}
         }

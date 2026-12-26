@@ -14,6 +14,7 @@ was made: year, month, day.
   window being drawn again.
 - `OrderedRows` are rows the user drags into order, or moves with Alt+Up and Alt+Down.
   `row_grip` is the grip before a row's title.
+- `ActionRow::outside` is for a row that opens the browser: a link's arrow at its end.
 - `ModifiersChangedEvent::masks` has AltGr, Num Lock and the keyboard's layout as XKB has
   them, for an app that passes its keys on to another program.
 - `Glide::bouncy` goes a little past its place and back.
