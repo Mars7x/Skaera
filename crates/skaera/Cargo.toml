@@ -17,7 +17,7 @@ workspace = true
 [features]
 default = ["jpeg-xl", "svg-text"]
 # JPEG XL pictures. An app that never shows one is about 900 KB smaller
-# without them (`default-features = false`).
+# without them (`default-features = false`, naming the others to keep).
 jpeg-xl = ["skaera-core/jpeg-xl"]
 # Words in SVGs: pictures and icons drawn from paths alone don't need it.
 svg-text = ["skaera-core/svg-text"]
