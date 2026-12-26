@@ -602,9 +602,20 @@ fn gradient_color(background: Background, position: vec2<f32>, bounds: Bounds,
             background_color.a *= lit;
             if (globals.hdr_output == 0u && background_color.a > 0.0) {
                 // One level of noise once it's blended, in every channel.
-                let level = 1.0 / (255.0 * background_color.a);
-                background_color = vec4<f32>(saturate(background_color.rgb
-                    + (pixel_noise(position) - 0.5) * level), background_color.a);
+                let noise = (pixel_noise(position) - 0.5) / 255.0;
+                let page = hsla_to_rgba(background.colors[0].color).rgb;
+                let more = background_color.rgb - page;
+                var light = background_color.rgb * background_color.a;
+                var alpha = background_color.a;
+                // A GPU may round what it leaves of the page by itself, which
+                // goes down a level all at once, in a ring. So all of the page is
+                // left, and the light only added, which takes this little alpha.
+                if (globals.premultiplied_alpha != 0u && all(more >= vec3<f32>(0.0))) {
+                    light = more * background_color.a;
+                    alpha = 0.0001;
+                }
+                light = max(light + noise, vec3<f32>(0.0));
+                background_color = vec4<f32>(light / alpha, alpha);
             }
         }
     }

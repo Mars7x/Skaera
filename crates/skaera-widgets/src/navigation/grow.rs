@@ -173,6 +173,7 @@ pub struct GrowEnd {
     shade: Option<AnyElement>,
     shared: Option<AnyElement>,
     shared_at: Option<Within>,
+    whole: Option<Size<Pixels>>,
 }
 
 /// Where something is in a picture of this size.
@@ -191,7 +192,18 @@ impl GrowEnd {
             shade: None,
             shared: None,
             shared_at: None,
+            whole: None,
         }
+    }
+
+    /// How large the picture is before it's cropped to fill its place, or
+    /// anything of that shape. It's cropped anew all the way with this, so that
+    /// the same picture in both lies on itself. Without, each is cropped as in
+    /// its own place, and the one is seen beside the other as it comes in.
+    pub fn whole(mut self, whole: Size<Pixels>) -> Self {
+        let there = whole.width > px(0.) && whole.height > px(0.);
+        self.whole = there.then_some(whole);
+        self
     }
 
     /// Something drawn over it, such as a name: laid out in the picture's
@@ -419,6 +431,16 @@ impl Way {
     }
 }
 
+/// Where the picture that is `whole` before it's cropped would lie to fill
+/// `place`, all of it, or as large as there's room for in `sight`: what's drawn
+/// out of the window isn't there on the way.
+fn uncropped(whole: Size<Pixels>, place: Bounds<Pixels>, sight: Size<Pixels>) -> Bounds<Pixels> {
+    let filling = whole.map(|length| length * cover(whole, place.size));
+    let fits = (sight.width / filling.width).min(sight.height / filling.height);
+    let size = filling.map(|length| length * fits.min(1.));
+    Bounds::centered_at(place.center(), size)
+}
+
 /// `own` moved by whole points to lie in `sight`, as much of it as can.
 fn in_sight(own: Bounds<Pixels>, sight: Bounds<Pixels>) -> Bounds<Pixels> {
     let into = |start: Pixels, end: Pixels, low: Pixels, high: Pixels| {
@@ -509,6 +531,7 @@ pub(super) fn grown_stack(
             .child(carried(coming, &card, under))
             .children(leaving.map(|old| carried(old, &page, over).inert(true)))
     };
+    let whole = [card.whole, page.whole];
     let mut pieces = Vec::new();
     let mut under = Vec::new();
     let mut shared = Vec::new();
@@ -546,7 +569,7 @@ pub(super) fn grown_stack(
     pieces.append(&mut lights);
     pieces.append(&mut names);
     pieces.append(&mut casts);
-    stack.child(film).child(Flying { pieces, way })
+    stack.child(film).child(Flying { pieces, way, whole })
 }
 
 /// A picture in its place: see [`PictureSpot::holds`].
@@ -560,6 +583,8 @@ struct Flying {
     /// The card's picture, the page's over it, and what's over both.
     pieces: Vec<(PictureSpot, AnyElement, Piece)>,
     way: Way,
+    /// How large the card's picture and the page's are before they're cropped.
+    whole: [Option<Size<Pixels>>; 2],
 }
 
 /// An element with no size, which lies where the spots say.
@@ -670,6 +695,13 @@ impl Element for Flying {
                     (Some(cast.at), shadow)
                 }
                 (None, Is::Cast) => continue,
+                (None, Is::Picture) => {
+                    let whole = self.whole[piece.page as usize];
+                    let sight = window.content_mask().bounds.size;
+                    let own = spot.bounds().filter(|own| !own.is_empty());
+                    let all = |own| whole.map_or(own, |whole| uncropped(whole, own, sight));
+                    (own.map(all), child)
+                }
                 _ => (spot.bounds(), child),
             };
             let Some(own) = own.filter(|own| !own.is_empty()) else {
@@ -934,6 +966,38 @@ mod tests {
         let float = way.float(card, CARD);
         assert_eq!((float.clip, float.within), (page, page));
         motion::freeze_clock(None);
+    }
+
+    /// The same picture in both lies on itself all the way, however each crops
+    /// it, and is cropped as in its place at either end.
+    #[test]
+    fn the_same_picture_lies_on_itself() {
+        let whole = size(px(1040.), px(316.));
+        let near = |a: Bounds<Pixels>, b: Bounds<Pixels>| {
+            let off = [a.left() - b.left(), a.top() - b.top(), a.right() - b.right()];
+            assert!(off.iter().all(|off| off.abs() < px(0.05)), "{a:?} {b:?}");
+        };
+        let sight = size(px(1080.), px(900.));
+        for (wide, tall) in [(736., 240.), (300., 260.), (900., 200.)] {
+            let way = way(true);
+            let place = Bounds::new(point(px(20.), px(60.)), size(px(wide), px(tall)));
+            way.card.spot.at.set(Some(place));
+            way.card.spot.seen.set(place);
+            let to = way.page.spot.bounds().unwrap();
+            let own = [place, to].map(|place| uncropped(whole, place, sight));
+            for step in 0..=10 {
+                let on_way = [CARD, PAGE].map(|piece| {
+                    let own = own[piece.page as usize];
+                    drawn(own, &way.float(own, piece))
+                });
+                near(on_way[0], on_way[1]);
+                if step == 0 {
+                    near(on_way[0], uncropped(whole, place, size(px(1e5), px(1e5))));
+                }
+                motion::advance(Duration::from_secs_f32(motion::PAGE / 9.));
+            }
+            motion::freeze_clock(None);
+        }
     }
 
     /// The shadow of a header is over what's scrolled under it from the start,
