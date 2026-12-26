@@ -169,7 +169,7 @@ fn a_row_opens_its_page_and_back_returns(cx: &mut TestAppContext) {
     let (heard, window) = open(cx);
     assert!(window.debug_bounds("about-version").is_some());
     for (row, page) in [
-        ("about-new", "about-page-What's new"),
+        ("about-new", "about-page-What’s new"),
         ("about-details", "about-page-System details"),
         ("about-credits", "about-page-Credits"),
     ] {
@@ -219,7 +219,7 @@ fn the_mouses_back_and_forward_buttons_move_between_pages(cx: &mut TestAppContex
     click(window, "about-new");
     click(window, "about-back");
     navigate(window, skaera::NavigationDirection::Forward);
-    assert!(window.debug_bounds("about-page-What's new").is_some());
+    assert!(window.debug_bounds("about-page-What’s new").is_some());
 }
 
 #[skaera::test]
@@ -289,7 +289,7 @@ fn screen_readers_hear_the_dialog_and_all_it_says(cx: &mut TestAppContext) {
     for words in ["Example", "Version 1.0", "An example"] {
         assert!(said.contains(&words), "{words:?} isn't heard in {said:?}");
     }
-    for row in ["What's new", "System details", "Credits", "Close"] {
+    for row in ["What’s new", "System details", "Credits", "Close"] {
         find(&nodes, Role::Button, row);
     }
 }
@@ -300,9 +300,9 @@ fn the_keyboard_opens_a_page_and_alt_left_comes_back(cx: &mut TestAppContext) {
     use skaera::Role;
     let (heard, window) = open(cx);
     window.simulate_keystrokes("tab");
-    assert_eq!(focused(window), Some((Role::Button, "What's new".into())));
+    assert_eq!(focused(window), Some((Role::Button, "What’s new".into())));
     window.simulate_keystrokes("enter");
-    assert!(window.debug_bounds("about-page-What's new").is_some());
+    assert!(window.debug_bounds("about-page-What’s new").is_some());
     // What the page says is heard.
     let nodes = window.a11y_tree();
     assert!(nodes.iter().any(|node| node.value() == Some("Everything")));

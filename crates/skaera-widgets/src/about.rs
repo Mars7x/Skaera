@@ -118,7 +118,7 @@ impl AboutPage {
     /// Its title, on its row and over the page.
     pub fn title(self) -> &'static str {
         match self {
-            AboutPage::ReleaseNotes => "What's new",
+            AboutPage::ReleaseNotes => "What’s new",
             AboutPage::Details => "System details",
             AboutPage::Credits => "Credits",
         }
