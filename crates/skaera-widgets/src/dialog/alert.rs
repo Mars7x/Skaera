@@ -478,6 +478,7 @@ impl RenderOnce for AlertDialog {
             // its label, Space and Enter toggling it.
             let mut check = CheckButton::new(id, on)
                 .label(choice.label)
+                .touch(self.touch)
                 .when_some(choice.detail, |check, detail| check.detail(detail));
             if let Some(ring) = &ring {
                 check = check.focus_ring(ring);

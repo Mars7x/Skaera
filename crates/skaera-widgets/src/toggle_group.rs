@@ -54,6 +54,7 @@ pub struct ToggleGroup {
     active: usize,
     on_activate: Option<ActivateHandler>,
     round: bool,
+    touch: bool,
 }
 
 impl ToggleGroup {
@@ -65,6 +66,7 @@ impl ToggleGroup {
             active: 0,
             on_activate: None,
             round: false,
+            touch: false,
         }
     }
 
@@ -72,6 +74,12 @@ impl ToggleGroup {
     /// control is.
     pub fn round(mut self) -> Self {
         self.round = true;
+        self
+    }
+
+    /// Sized for a touchscreen.
+    pub fn touch(mut self, touch: bool) -> Self {
+        self.touch = touch;
         self
     }
 
@@ -124,6 +132,7 @@ impl ToggleGroup {
             active,
             on_activate,
             round,
+            touch,
         } = self;
         // A toggle's corners and the track's.
         let (inner, outer) = if round {
@@ -167,7 +176,8 @@ impl ToggleGroup {
                 // truncates).
                 .flex_auto()
                 .min_w_0()
-                .h(px(28.))
+                // To touch, the track is as tall as a chip.
+                .h(px(if touch { 40. - 2. * EDGE } else { 28. }))
                 .px(px(6.))
                 .flex()
                 .items_center()
@@ -428,6 +438,20 @@ mod tests {
         let last = window.debug_bounds("status-3").unwrap();
         assert!(track.right() <= px(220.) + px(0.5), "{track:?}");
         assert!(last.right() <= track.right(), "{last:?} past {track:?}");
+    }
+
+    /// To touch, the group is as tall as a chip.
+    #[skaera::test]
+    fn a_touch_group_is_40_tall(cx: &mut TestAppContext) {
+        let style = Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT);
+        let window = cx.add_empty_window();
+        for (touch, tall) in [(false, 34.), (true, 40.)] {
+            let group = ToggleGroup::new("kinds").toggle(Toggle::new("one", "One")).touch(touch);
+            let group = group.build(&style).debug_selector(|| "kinds".into());
+            let room = skaera::size(px(300.), px(100.));
+            window.draw(Default::default(), room, |_, _| div().flex().items_start().child(group));
+            assert_eq!(window.debug_bounds("kinds").unwrap().size.height, px(tall));
+        }
     }
 
     struct Loose;

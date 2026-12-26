@@ -125,7 +125,7 @@ impl ColourRow {
         self
     }
 
-    /// The window's focus ring, round the swatch the keyboard is on.
+    /// The window's focus ring, round the swatch or the slider the keyboard is on.
     pub fn focus_ring(mut self, ring: &Ring) -> Self {
         self.ring = Some(ring.clone());
         self
@@ -280,12 +280,14 @@ impl ColourRow {
             return row;
         }
         // Hue in degrees, saturation and lightness in percent.
+        let ring = ring.as_ref();
         let mut slider =
             |part: &'static str, label: &'static str, now: f64, upper: f64, unit: &'static str| {
                 let on_change = on_change.clone();
                 Scale::new(format!("{id}-{part}"), Adjustment::new(now, 0., upper))
                     .label(label)
                     .format(move |v| format!("{v:.0}{unit}").into())
+                    .when_some(ring, |scale, ring| scale.focus_ring(ring))
                     .on_change(move |v, window, cx| {
                         let mut colour = value;
                         match part {
@@ -459,6 +461,39 @@ mod tests {
             find(&nodes, Role::RadioButton, "A colour of your own").toggled(),
             Some(Toggled::True)
         );
+    }
+
+    struct Ringed(Ring);
+
+    impl Render for Ringed {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            self.0.begin();
+            let style = cx.global::<Style>().clone();
+            let row = ColourRow::new("tint", "Bar colour", colour(180., 0.3, 0.5))
+                .custom_open(true)
+                .focus_ring(&self.0)
+                .build(&style, window, cx);
+            div().size_full().child(row).child(self.0.overlay(true, false))
+        }
+    }
+
+    #[skaera::test]
+    fn the_sliders_have_the_focus_ring(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            let accent = crate::style::DEFAULT_ACCENT;
+            cx.set_global(Style::for_scheme("Inter".into(), false, accent));
+        });
+        let (view, cx) = cx.add_window_view(|_, _| Ringed(Ring::default()));
+        cx.run_until_parked();
+        // Past the one swatch, a colour of your own.
+        for _ in 0..2 {
+            cx.update(|window, _| window.focus_next());
+            cx.run_until_parked();
+        }
+        let ring = view.read_with(cx, |view, _| view.0.clone());
+        let hue = cx.debug_bounds("tint-hue").unwrap();
+        let (at, _) = ring.trajectory().expect("a ring");
+        assert!(at.contains(&hue.center()), "{at:?} round {hue:?}");
     }
 
     #[test]

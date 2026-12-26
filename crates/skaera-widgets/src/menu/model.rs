@@ -191,11 +191,11 @@ pub(crate) enum Entry {
 ///
 /// ```ignore
 /// Menu::new()
-///     .item(MenuItem::new("new-window", "New Window").shortcut("ctrl-n"))
+///     .item(MenuItem::new("new-window", "New window").shortcut("ctrl-n"))
 ///     .section(Some("Sort by"), Menu::new()
 ///         .item(MenuItem::radio("name", "Name", true))
 ///         .item(MenuItem::radio("size", "Size", false)))
-///     .submenu(MenuItem::new("icon-size", "Icon Size"), Menu::new()...)
+///     .submenu(MenuItem::new("icon-size", "Icon size"), Menu::new()...)
 /// ```
 #[derive(Clone, Default)]
 pub struct Menu {

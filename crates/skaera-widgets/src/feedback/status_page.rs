@@ -2,8 +2,8 @@
 //! title, a line saying what to do next, and whatever the app puts under it (a
 //! button or two), centred.
 //!
-//! The title is a name, not a sentence ("Folder Is Empty", "Can't Reach
-//! the Store"); the description is a sentence. Its words wrap in a column
+//! The title is a few words in sentence case ("Folder is empty", "Can't reach
+//! the store"); the description is a sentence. Its words wrap in a column
 //! at most [`DESCRIPTION_MAX`] wide, narrower on a phone.
 //!
 //! Screen readers hear a group named by its title, its description as its
@@ -28,7 +28,7 @@ const TITLE: TextSize = TextSize {
 };
 
 /// A page saying how things stand:
-/// `StatusPage::new("folder-empty", "Folder Is Empty").icon("folder")
+/// `StatusPage::new("folder-empty", "Folder is empty").icon("folder")
 /// .description("Drop files here, or paste with Ctrl+V.")`.
 ///
 /// It fills what it's put in, its content centred both ways. Compact

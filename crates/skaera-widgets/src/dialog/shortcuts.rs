@@ -12,7 +12,7 @@ use crate::focus::Ring;
 use crate::input::SearchEntry;
 use crate::motion::Phase;
 use crate::shortcut_label::{ShortcutLabel, spoken};
-use crate::style::{Style, radius, space, text};
+use crate::style::{Style, space, text};
 use crate::text_input::TextInput;
 use skaera::prelude::*;
 use skaera::{
@@ -141,7 +141,7 @@ struct Kept {
 
 /// The keyboard shortcuts dialog: a header with its title and Close, a
 /// search field, and the sections in two columns (one at a phone's width
-/// or in a narrow window). Typing filters them at once; "No Results Found"
+/// or in a narrow window). Typing filters them at once; "No results found"
 /// when nothing matches.
 ///
 /// It opens with the keyboard in the search field. Escape empties the
@@ -246,8 +246,8 @@ fn section(
 ) -> Stateful<Div> {
     let list_id = SharedString::from(format!("{id}-section-{index}"));
     let rows = section.items.iter().map(|item| {
-        // Ids by the item's place in the whole model, so a row keeps its id
-        // (and its fill) as the search narrows what's shown.
+        // Ids by the item's place in the whole model, so a row keeps its id as
+        // the search narrows what's shown.
         let place = original
             .iter()
             .find(|s| s.title == section.title)
@@ -255,7 +255,6 @@ fn section(
             .unwrap_or(0);
         let row_id = SharedString::from(format!("{id}-{index}-{place}"));
         let selector = row_id.clone();
-        let fill_id = format!("{row_id}-fill");
         let mut keys = div().flex_none().flex().items_center().gap(px(space::XS));
         for (n, accelerator) in item.accelerators.iter().enumerate() {
             if n > 0 {
@@ -282,12 +281,8 @@ fn section(
             .items_center()
             .justify_between()
             .gap(px(space::M))
-            .rounded(px(radius::SURFACE))
             .text_size(text::BODY.px())
             .line_height(text::BODY.line_px())
-            // The row under the pointer fills in place.
-            .relative()
-            .child(crate::press::hover_fill(fill_id, style.on(style.sidebar).hover, radius::SURFACE))
             .child(
                 div()
                     .min_w_0()
@@ -380,7 +375,7 @@ impl RenderOnce for ShortcutsDialog {
             .collect();
         let content = if sections.is_empty() {
             div().pt(px(space::XL)).child(
-                StatusPage::new(format!("{id}-empty"), "No Results Found")
+                StatusPage::new(format!("{id}-empty"), "No results found")
                     .icon("system-search")
                     .description("Try a different search")
                     .compact(true),

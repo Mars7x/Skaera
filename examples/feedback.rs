@@ -280,7 +280,7 @@ impl Render for Gallery {
             )
             .build(&style);
 
-        let empty = StatusPage::new("empty", "Folder Is Empty")
+        let empty = StatusPage::new("empty", "Folder is empty")
             .icon("document-open-recent")
             .description("Drop files here, or paste with Ctrl+V.")
             .compact(true)

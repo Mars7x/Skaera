@@ -87,7 +87,7 @@ impl Render for Empty {
         let style = cx.global::<Style>().clone();
         let retried = self.retried.clone();
         div().size_full().child(
-            StatusPage::new("store-error", "Can't Reach the Store")
+            StatusPage::new("store-error", "Can't reach the store")
                 .icon("dialog-warning")
                 .description("Check your connection. Installed games still start.")
                 .compact(self.compact)
@@ -112,12 +112,12 @@ fn a_status_page_is_centred_and_named_by_its_title(cx: &mut TestAppContext) {
         compact: false,
     });
     let nodes = window.a11y_tree();
-    let page = find(&nodes, Role::Group, "Can't Reach the Store");
+    let page = find(&nodes, Role::Group, "Can't reach the store");
     assert_eq!(
         page.description(),
         Some("Check your connection. Installed games still start.")
     );
-    let heading = find(&nodes, Role::Heading, "Can't Reach the Store");
+    let heading = find(&nodes, Role::Heading, "Can't reach the store");
     assert_eq!(heading.level(), Some(1));
 
     // It fills the window, its content centred both ways.

@@ -416,7 +416,7 @@ ToggleGroup::new("open-with")
 ```
 
 Its track is a shade of whatever it's on, so it shows on a card as well as on the
-page. `round` gives it round ends. The chosen fill slides to the next one, as it does
+page. `round` gives it round ends, and `touch` makes it taller for a finger. The chosen fill slides to the next one, as it does
 in tabs.
 
 Give each toggle the focus ring with `build_with` and `Ring::toggle`, which keeps it in
@@ -436,6 +436,7 @@ A check box, or a radio button, with its label.
 - `detail` adds a line under the label.
 - `flat` is a row with a round check in a colour you give, for something known
   by that colour, such as a calendar.
+- `touch` makes the line it's on taller, so a finger can press it.
 - `over_picture` is a round check that can be read over a photo. `size` sets how
   large it is.
 
@@ -673,7 +674,7 @@ Screen readers: a combo box, its value, and whether its menu is open.
 
 ### EntryRow and PasswordEntryRow
 
-A text field across a row, with the same `error` and `disabled` as an
+A text field across a row, with the same `error`, `disabled` and `touch` as an
 [`Entry`](#entry-and-passwordentry).
 
 Screen readers: a text or password field, named by the row's title.
@@ -1207,7 +1208,7 @@ Banner::new("offline", "Steam is offline")
 
 - Kinds are `Info`, `Warning` and `Error`.
 - Draw it in every frame, so that `revealed` can open and close it smoothly.
-- `narrow` puts its buttons under the words.
+- `narrow` puts its buttons under the words, and `touch` makes them larger.
 
 Keys: its buttons can be reached.
 
