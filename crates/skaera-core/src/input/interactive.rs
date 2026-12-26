@@ -65,6 +65,23 @@ pub struct ModifiersChangedEvent {
     pub modifiers: Modifiers,
     /// The new state of the capslock key
     pub capslock: Capslock,
+    /// The same as the platform has it, with what [`Modifiers`] has no name
+    /// for: AltGr, Num Lock and which of the keyboard's layouts is used.
+    pub masks: ModifierMasks,
+}
+
+/// Modifiers as XKB's masks, for passing them on to another program. All
+/// nothing where the platform has none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ModifierMasks {
+    /// Those whose keys are held.
+    pub held: u32,
+    /// Those that are on for the next key only.
+    pub latched: u32,
+    /// Those that stay on, as Caps Lock does.
+    pub locked: u32,
+    /// The layout used, by its place among the keyboard's.
+    pub layout: u32,
 }
 
 impl Sealed for ModifiersChangedEvent {}

@@ -14,6 +14,8 @@ was made: year, month, day.
   window being drawn again.
 - `OrderedRows` are rows the user drags into order, or moves with Alt+Up and Alt+Down.
   `row_grip` is the grip before a row's title.
+- `ModifiersChangedEvent::masks` has AltGr, Num Lock and the keyboard's layout as XKB has
+  them, for an app that passes its keys on to another program.
 - `Glide::bouncy` goes a little past its place and back.
 - `CheckRow::subtitle_colour` and `RadioRow::subtitle_colour` are for a subtitle that warns.
 - `SaveTurn` has an app that's opened again wait for the last copy to finish saving.
@@ -126,6 +128,8 @@ was made: year, month, day.
 - A finger can drag a `Scale`. It only set it with a tap.
 - Enter no longer gives an `AlertDialog`'s default answer while that's faded.
 - A `SpinButton`'s buttons, arrows and wheel go on from a number being typed.
+- Another program's picture with less memory than it says, or that the driver won't take, is
+  left out. It ended the app.
 - A faint light on a dark page fades in with no steps. The noise that hides them was up to
   four times too weak, and twice too strong in a soft shadow on a light page.
 - Down from Back goes into a page whose content is in a narrow column. It did nothing.

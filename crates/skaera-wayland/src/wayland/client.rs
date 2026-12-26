@@ -98,8 +98,9 @@ use skaera_core::platform::PlatformWindow;
 use skaera_core::platform::WindowParams;
 use skaera_core::{
     AnyWindowHandle, Bounds, Capslock, CursorStyle, DevicePixels, FileDropEvent,
-    ForegroundExecutor, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent,
-    MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection,
+    ForegroundExecutor, KeyDownEvent, KeyUpEvent, Keystroke, ModifierMasks, Modifiers,
+    ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
+    MouseUpEvent, NavigationDirection,
     PinchEvent, Pixels, PlatformDisplay, PlatformInput, PlatformKeyboardLayout, Point, ScrollDelta,
     ScrollWheelEvent, Size, TouchHold, TouchHoldEvent, TouchPhase, point, px, size,
 };
@@ -2081,6 +2082,12 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                 let input = PlatformInput::ModifiersChanged(ModifiersChangedEvent {
                     modifiers: state.modifiers,
                     capslock: state.capslock,
+                    masks: ModifierMasks {
+                        held: mods_depressed,
+                        latched: mods_latched,
+                        locked: mods_locked,
+                        layout: group,
+                    },
                 });
                 drop(state);
 

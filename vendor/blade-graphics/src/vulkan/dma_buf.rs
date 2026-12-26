@@ -238,7 +238,10 @@ impl super::Context {
         .map(|()| fd_properties.memory_type_bits)
         .unwrap_or(0);
         requirements.memory_type_bits &= fd_types;
-        if requirements.memory_type_bits == 0 {
+        // Nor more than there is of it: not every driver looks, and the GPU
+        // would read what's past its end.
+        let whole = size_of_file(fd).is_none_or(|size| requirements.size <= size);
+        if requirements.memory_type_bits == 0 || !whole {
             unsafe { self.device.core.destroy_image(raw, None) };
             return None;
         }
@@ -272,4 +275,13 @@ impl super::Context {
             drm_modifier: Some(modifier),
         })
     }
+}
+
+/// How much memory a dma-buf has. None if it doesn't say.
+fn size_of_file(fd: i32) -> Option<u64> {
+    use std::io::{Seek, SeekFrom};
+    use std::os::fd::FromRawFd;
+    // SAFETY: only borrowed: it's never dropped, so never closed.
+    let file = unsafe { std::fs::File::from_raw_fd(fd) };
+    std::mem::ManuallyDrop::new(file).seek(SeekFrom::End(0)).ok()
 }
