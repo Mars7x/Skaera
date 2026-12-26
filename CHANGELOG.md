@@ -19,6 +19,9 @@ was made: year, month, day.
 - `press::whole_light` lights a whole card or picture, buttons on it included, and
   `Style::picture_light` is the light over a picture.
 - `PictureCard::inside` is the style for the button on a card, which goes lighter with it.
+- `PictureCard::large` is for the one that matters most on a page, with a larger name, and
+  `PictureCard::heading` makes the name a heading. `PictureCard::inside_of` is the style
+  for the button on a card with a `fill`, whose words are now read on any colour.
 - `PagerState::ends` says how many pages there are each way. A swipe stops at the first
   and the last, which give a little and spring back.
 - `Button::glass` is a button that lies on a picture, which shows through it blurred.
