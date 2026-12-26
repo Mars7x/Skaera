@@ -37,9 +37,13 @@ was made: year, month, day.
   `Calendar` sizes them for a finger, as it does other controls.
 - A dragged tab moves on a spring, stretches a little, and can be thrown along its strip,
   as the others bounce aside.
+- A window being resized no longer shows its last picture stretched to the new size every
+  few frames, which had a sidebar jitter.
 - The focus ring round a toggle of a round `ToggleGroup` is round too.
 - Tabs that each have a focus ring stay side by side: `Ring::control` leaves alone where an
   element is placed.
+- `Popover::glass` and `PopoverMenu::glass` blur what's behind them, for those over a
+  picture or a video. `Style::on_glass` is the palette for what's in them.
 - `TabBar::on_detach` lets a tab be pulled out of the window into one of its own, which
   follows the pointer where the desktop can do that. `Window::start_window_drag`,
   `WindowOptions::carried` and `Window::open_out` are what it's made of. The `tabs`

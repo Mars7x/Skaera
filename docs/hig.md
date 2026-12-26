@@ -461,8 +461,10 @@ least 4.5:1.
 ### Surfaces
 
 - Everything that floats is solid: menus, popovers, dialogs, toasts, tooltips,
-  `ItemStatus` and `ActionBar`. Nothing blurs what's under it, but for a button
-  that lies on a picture (`Button::glass`).
+  `ItemStatus` and `ActionBar`. Only what lies on a picture or a video blurs what's
+  under it: a button (`Button::glass`), and the popover or menu it opens
+  (`Popover::glass`, `PopoverMenu::glass`), whose content uses `Style::on_glass`. High
+  contrast keeps them solid.
 - In the dark style they are a step lighter than the page (`Style::raised`).
 - Only floating things have a shadow.
 - HDR pictures can be brighter than the interface. Don't brighten interface
@@ -750,6 +752,7 @@ Look and words:
 
 - [ ] Light, dark, high contrast and large text all work.
 - [ ] Motion stops when the desktop's animations are off.
-- [ ] Everything that floats is solid. Only a button on a picture has blur.
+- [ ] Everything that floats is solid. Only a button on a picture, and what it opens, has
+      blur.
 - [ ] Text is in sentence case and plain words, with no middle dots.
 - [ ] About has release notes, system details and credits.
