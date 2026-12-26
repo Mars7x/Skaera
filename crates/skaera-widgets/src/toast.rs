@@ -10,7 +10,8 @@
 //! - [`ToastOverlay`]: the element drawing it, which tells the app of a
 //!   press on a toast's button ([`ToastOverlay::on_action`]).
 //!
-//! One toast shows at a time: a new one takes the place of the one showing.
+//! One toast shows at a time: a new one takes the place of the one showing,
+//! or waits for it if that has Undo or the like ([`Toasts::queue`]).
 //! A toast rises and fades in from the foot ([`Presence`]), and fades out
 //! as it goes. It goes after the timeout [`Toasts::new`] is given (or its
 //! own), counted only while the pointer isn't on it; a failure
@@ -41,6 +42,7 @@ use skaera::{
     AnyElement, App, Bounds, Context, Div, Entity, FontWeight, Hsla, Path, PathBuilder, Pixels,
     SharedString, Stateful, Task, Window, canvas, div, point, px,
 };
+use std::collections::VecDeque;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -284,6 +286,8 @@ pub struct Toasts {
     shown: Option<Shown>,
     presence: Presence<Shown>,
     timer: Option<Task<()>>,
+    /// Those waiting their turn: [`Toasts::queue`].
+    waiting: VecDeque<(ToastId, Toast)>,
 }
 
 impl Toasts {
@@ -295,13 +299,42 @@ impl Toasts {
             shown: None,
             presence: Presence::new(),
             timer: None,
+            waiting: VecDeque::new(),
         }
     }
 
     /// Shows `toast` in place of any showing, and gives back its id.
     pub fn push(&mut self, toast: Toast, cx: &mut Context<Self>) -> ToastId {
+        let id = self.next_id();
+        self.show(id, toast, cx);
+        id
+    }
+
+    /// Shows `toast` once the one showing has gone, if that has a button that
+    /// goes with it, such as Undo. Otherwise it's shown at once, in its place.
+    ///
+    /// One that stays till it's closed isn't waited for, and goes after the
+    /// usual time while others wait.
+    pub fn queue(&mut self, toast: Toast, cx: &mut Context<Self>) -> ToastId {
+        let waits = self.shown.as_ref().is_some_and(|shown| {
+            let goes = !shown.toast.actions.is_empty() && self.stay(&shown.toast).is_some();
+            goes || !self.waiting.is_empty()
+        });
+        if !waits {
+            return self.push(toast, cx);
+        }
+        let id = self.next_id();
+        self.waiting.push_back((id, toast));
+        id
+    }
+
+    fn next_id(&mut self) -> ToastId {
         let id = ToastId(self.next);
         self.next += 1;
+        id
+    }
+
+    fn show(&mut self, id: ToastId, toast: Toast, cx: &mut Context<Self>) {
         self.shown = Some(Shown {
             id,
             toast,
@@ -311,20 +344,25 @@ impl Toasts {
         });
         self.schedule(cx);
         cx.notify();
-        id
     }
 
-    /// Takes the toast `id` away, if it's showing: it fades out.
+    /// Takes the toast `id` away, if it's showing or waiting. It fades out, or
+    /// the next one waiting takes its place.
     pub fn dismiss(&mut self, id: ToastId, cx: &mut Context<Self>) {
+        self.waiting.retain(|(waiting, _)| *waiting != id);
         if self.shown.as_ref().is_some_and(|shown| shown.id == id) {
             self.shown = None;
             self.timer = None;
+            if let Some((next, toast)) = self.waiting.pop_front() {
+                self.show(next, toast, cx);
+            }
             cx.notify();
         }
     }
 
-    /// Takes away whatever toast is showing.
+    /// Takes away whatever toast is showing, and those waiting.
     pub fn dismiss_all(&mut self, cx: &mut Context<Self>) {
+        self.waiting.clear();
         if let Some(shown) = &self.shown {
             let id = shown.id;
             self.dismiss(id, cx);
@@ -362,7 +400,7 @@ impl Toasts {
     fn stay(&self, toast: &Toast) -> Option<Duration> {
         match toast.stay {
             Stay::Usual => Some(self.timeout),
-            Stay::Closed => None,
+            Stay::Closed => (!self.waiting.is_empty()).then_some(self.timeout),
             Stay::For(timeout) => Some(timeout),
         }
     }
@@ -1018,6 +1056,48 @@ mod tests {
         wait(window, Duration::from_secs(2));
         let title = window.update(|_, cx| toasts.read(cx).current().map(|(_, t)| t.title().clone()));
         assert_eq!(title.as_ref().map(|t| t.as_ref()), Some("Two"));
+    }
+
+    #[skaera::test]
+    fn a_queued_toast_waits_for_one_with_a_button(cx: &mut TestAppContext) {
+        let (toasts, _, window) = open(cx);
+        let queue = |window: &mut VisualTestContext, toast| {
+            let id = window.update(|_, cx| toasts.update(cx, |toasts, cx| toasts.queue(toast, cx)));
+            window.run_until_parked();
+            id
+        };
+        let says = |window: &mut VisualTestContext| {
+            let title = |cx: &App| toasts.read(cx).current().map(|(_, t)| t.title().to_string());
+            window.update(|_, cx| title(cx))
+        };
+        // Nothing with a button shows: it's as if it was pushed.
+        queue(window, Toast::new("One"));
+        let gone = queue(window, Toast::new("Deleted").action("undo", "Undo"));
+        assert_eq!(says(window).as_deref(), Some("Deleted"));
+        queue(window, Toast::new("Two"));
+        let taken_back = queue(window, Toast::new("Three"));
+        queue(window, Toast::new("Four"));
+        assert_eq!(says(window).as_deref(), Some("Deleted"));
+        window.update(|_, cx| toasts.update(cx, |toasts, cx| toasts.dismiss(taken_back, cx)));
+        window.update(|_, cx| toasts.update(cx, |toasts, cx| toasts.dismiss(gone, cx)));
+        assert_eq!(says(window).as_deref(), Some("Two"));
+        // Each has its own time.
+        wait(window, Duration::from_secs(7));
+        assert_eq!(says(window).as_deref(), Some("Four"));
+        wait(window, Duration::from_secs(7));
+        assert_eq!(says(window), None);
+        // One that stays till it's closed keeps nobody waiting, before or after.
+        queue(window, Toast::new("Deleted").action("undo", "Undo"));
+        queue(window, Toast::new("Failed").failed());
+        queue(window, Toast::new("Gone").action("undo", "Undo"));
+        wait(window, Duration::from_secs(7));
+        assert_eq!(says(window).as_deref(), Some("Failed"));
+        wait(window, Duration::from_secs(7));
+        assert_eq!(says(window).as_deref(), Some("Gone"));
+        wait(window, Duration::from_secs(7));
+        queue(window, Toast::new("Full").action("storage", "Storage").stays());
+        queue(window, Toast::new("Five"));
+        assert_eq!(says(window).as_deref(), Some("Five"));
     }
 
     #[skaera::test]

@@ -1183,6 +1183,8 @@ toasts.update(cx, |toasts, cx| {
 - `drain` shows the time it has left, in a ring round its close button. `timeout` gives
   it a time of its own.
 - `ToastOverlay::on_action` runs when a button is pressed.
+- `push` shows a toast in place of the one showing. `queue` waits if that one has a
+  button that goes with it, so that a message nobody asked for doesn't take Undo away.
 - `ToastOverlay::live` shows work under way, drawn from the app's own state.
 - A new toast replaces the one showing. The time stops while the pointer is on
   it.
