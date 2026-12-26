@@ -638,6 +638,96 @@ fn the_ring_moves_from_item_to_item(cx: &mut TestAppContext) {
     motion::freeze_clock(None);
 }
 
+/// How tall the bar at the foot of [`Footed`] is.
+const FOOT: f32 = 60.;
+
+/// Files between a header and a bar at the foot, as on a phone, and the ring
+/// over it all.
+struct Footed(Entity<Files>);
+
+impl Render for Footed {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let ring = self.0.read(cx).ring.clone();
+        ring.begin();
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(div().h(px(40.)).flex_none())
+            .child(div().flex_1().min_h_0().child(self.0.clone()))
+            .child(div().h(px(FOOT)).flex_none())
+            .child(ring.overlay(true, true))
+    }
+}
+
+/// Down and Up through a grid that scrolls to follow, pressed again before it
+/// has got there: each frame the ring is round its item, and it's never over
+/// the bar at the foot or the header.
+#[skaera::test]
+fn the_ring_keeps_to_its_item_as_the_page_follows_the_keyboard(cx: &mut TestAppContext) {
+    // Nothing slides by itself while a screen reader listens.
+    cx.disable_accessibility();
+    for shown in [Shown::Grid, Shown::List] {
+        set_style(cx, false, true);
+        let (page, window) =
+            cx.add_window_view(|_, cx| Footed(cx.new(|cx| Files::new(shown, 200, cx))));
+        window.simulate_resize(size(px(460.), px(400.)));
+        window.run_until_parked();
+        redraw(window);
+        let files = page.read_with(window, |page, _| page.0.clone());
+        let (focus, ring, scroll) = files.read_with(window, |files, _| {
+            let scroll = files.scroll.0.borrow().base_handle.clone();
+            (files.focus.clone(), files.ring.clone(), scroll)
+        });
+        window.update(|window, _| {
+            window.focus(&focus);
+            window.set_focus_visible(true);
+        });
+        window.simulate_keystrokes("down");
+        window.run_until_parked();
+        let (mut scrolled, mut before) = (0, scroll.offset_now().y);
+        let mut wrong = Vec::new();
+        let keys = std::iter::repeat_n("down", 12).chain(std::iter::repeat_n("up", 12));
+        for key in keys {
+            window.simulate_keystrokes(key);
+            window.run_until_parked();
+            for _ in 0..7 {
+                std::thread::sleep(std::time::Duration::from_millis(8));
+                window.update(|window, cx| window.run_next_frame(cx));
+                window.run_until_parked();
+                let view = window.debug_bounds("files").expect("the view");
+                let at = files.read_with(window, |files, _| {
+                    files.selection.cursor_index(&files.keys).expect("an item")
+                });
+                let offset = scroll.offset_now().y;
+                scrolled += usize::from(offset != before);
+                before = offset;
+                let (pitch, tall) = match shown {
+                    Shown::Grid => (CELL + GAP, CELL),
+                    _ => (ROW, ROW),
+                };
+                let row = if shown == Shown::Grid { at / 4 } else { at };
+                let middle = view.top() + offset + px(row as f32 * pitch + tall / 2.);
+                let area = scroll.bounds();
+                assert_eq!(area.bottom(), px(400. - FOOT));
+                // Out of sight, it has none to be round.
+                let Some((item, clip)) = ring.drawn() else {
+                    continue;
+                };
+                let off = item.center().y - middle;
+                // Past the top edge only as far as nothing is out of sight there.
+                let room = (px(skaera::RING_ROOM) + offset).max(px(0.));
+                let over_header = offset < px(0.) && clip.top() < area.top() - room - px(0.1);
+                if off.abs() >= px(1.) || clip.bottom() > area.bottom() + px(0.1) || over_header {
+                    wrong.push(format!("{key} to {at}, at {offset:?}: {off:?} off, in {clip:?}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{} frames:\n{}", wrong.len(), wrong.join("\n"));
+        assert!(scrolled > 20, "it scrolled by itself: {scrolled}");
+    }
+}
+
 /// Places down the left, one to each 60 points, and files beside them.
 struct Beside {
     files: Entity<Files>,
