@@ -761,34 +761,14 @@ impl BladeRenderer {
         config: BladeSurfaceConfig,
     ) -> anyhow::Result<Self> {
         let surface_config = Self::surface_config(&config);
-        let surface = super::frames::Frames::new(&context.gpu, surface_config, sharing, layouts);
-        Self::with_surface(context, surface, surface_config, config)
-    }
-
-    fn surface_config(config: &BladeSurfaceConfig) -> gpu::SurfaceConfig {
-        gpu::SurfaceConfig {
-            size: config.size,
-            usage: gpu::TextureUsage::TARGET,
-            display_sync: gpu::DisplaySync::Recent,
-            // Unused (frames aren't a Vulkan swapchain's): the frames'
-            // format is `FrameFormat`, set by `set_output`.
-            color_space: gpu::ColorSpace::Srgb,
-            allow_exclusive_full_screen: false,
-            transparent: config.transparent,
-        }
-    }
-
-    fn with_surface(
-        context: &BladeContext,
-        surface: super::frames::Frames,
-        surface_config: gpu::SurfaceConfig,
-        config: BladeSurfaceConfig,
-    ) -> anyhow::Result<Self> {
-        let _ = &config;
+        // The driver makes one thing at a time, on whichever thread. So first
+        // what's waited for here, then what's made aside, by when it's wanted.
         let command_encoder = context.gpu.create_command_encoder(gpu::CommandEncoderDesc {
             name: "main",
             buffer_count: 2,
         });
+        context.atlas.get_ready();
+        let surface = super::frames::Frames::new(&context.gpu, surface_config, sharing, layouts);
         let rendering_parameters = RenderingParameters::from_env(&context.gpu);
         let instance_belt = BufferBelt::new(BufferBeltDescriptor {
             memory: gpu::Memory::Shared,
@@ -837,6 +817,19 @@ impl BladeRenderer {
             frame_times: skaera_core::measurements_enabled().then(FrameTimes::default),
             damage: Damage::new(),
         })
+    }
+
+    fn surface_config(config: &BladeSurfaceConfig) -> gpu::SurfaceConfig {
+        gpu::SurfaceConfig {
+            size: config.size,
+            usage: gpu::TextureUsage::TARGET,
+            display_sync: gpu::DisplaySync::Recent,
+            // Unused (frames aren't a Vulkan swapchain's): the frames'
+            // format is `FrameFormat`, set by `set_output`.
+            color_space: gpu::ColorSpace::Srgb,
+            allow_exclusive_full_screen: false,
+            transparent: config.transparent,
+        }
     }
 
     /// The pipelines for the frames as they are now.
