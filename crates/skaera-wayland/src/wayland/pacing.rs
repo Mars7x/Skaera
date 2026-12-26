@@ -144,10 +144,13 @@ impl Pacer {
             return Fire::Schedule(wait, self.schedule());
         }
         // Idle until now: draw at once unless the last frame was within a
-        // refresh, when a callback paces it.
-        if self
-            .last_frame
-            .is_none_or(|at| now.saturating_duration_since(at) >= refresh)
+        // refresh, when a callback paces it. Not if a configure waits for a
+        // commit: asking for the callback would take up the window's new size
+        // with the old picture, stretched to it until the frame after.
+        if self.commit_wanted
+            || self
+                .last_frame
+                .is_none_or(|at| now.saturating_duration_since(at) >= refresh)
         {
             Fire::Draw
         } else {
@@ -198,7 +201,8 @@ impl Pacer {
         if request_callback {
             self.callback_since = Some(now);
         }
-        let commit = presented || request_callback || std::mem::take(&mut self.commit_wanted);
+        let wanted = std::mem::take(&mut self.commit_wanted);
+        let commit = presented || request_callback || wanted;
         // Wanting another with a callback already asked for (and held
         // back, or the frame wouldn't have been drawn without it): the
         // withheld timer draws it.
@@ -288,6 +292,22 @@ mod tests {
         // Woken again before the timer: one timer.
         assert_eq!(pacer.wake(now), Next::Nothing);
         assert_eq!(pacer.fire(1, now, REFRESH), Fire::Draw);
+    }
+
+    /// A window being resized: its new size never goes with its old picture.
+    #[test]
+    fn a_configure_soon_after_a_frame_is_drawn_at_once() {
+        let t0 = Instant::now();
+        let mut pacer = idle(t0);
+        let now = t0 + ms(4);
+        pacer.want_commit();
+        assert_eq!(pacer.wake(now), Next::Schedule(Duration::ZERO, 1));
+        assert_eq!(pacer.fire(1, now, REFRESH), Fire::Draw);
+        pacer.begin_frame(now, false);
+        assert!(pacer.end_frame(now, true, false).commit);
+        // That took it up: what comes next is paced as ever.
+        assert_eq!(pacer.wake(now + ms(1)), Next::Schedule(Duration::ZERO, 2));
+        assert_eq!(pacer.fire(2, now + ms(1), REFRESH), Fire::RequestCallback);
     }
 
     #[test]
