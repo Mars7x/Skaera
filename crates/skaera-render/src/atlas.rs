@@ -6,7 +6,7 @@ use skaera_core::collections::FxHashMap;
 use skaera_core::platform::{
     AtlasKey, AtlasTextureId, AtlasTextureKind, AtlasTile, PlatformAtlas, TileId,
 };
-use skaera_core::{Bounds, DevicePixels, Size};
+use skaera_core::{Bounds, DevicePixels, Later, Size};
 use std::{borrow::Cow, ops, sync::Arc};
 
 use crate::shelves::Shelves;
@@ -28,6 +28,9 @@ struct BladeAtlasState {
     upload_belt: BufferBelt,
     storage: BladeAtlasStorage,
     tiles_by_key: FxHashMap<AtlasKey, AtlasTile>,
+    /// The first textures, made aside ([`BladeAtlas::get_ready`]) and not
+    /// wanted yet.
+    ready: Vec<(AtlasTextureKind, Later<BladeAtlasTexture>)>,
     initializations: Vec<AtlasTextureId>,
     uploads: Vec<PendingUpload>,
     /// Textures emptied, destroyed once the GPU is past the sync point of
@@ -43,6 +46,7 @@ struct BladeAtlasState {
 
 impl BladeAtlasState {
     fn destroy(&mut self) {
+        self.forget_ready();
         self.storage.destroy(&self.gpu);
         self.upload_belt.destroy(&self.gpu);
         for (mut texture, _) in self.retired.drain(..) {
@@ -52,6 +56,23 @@ impl BladeAtlasState {
         for buffer in self.staged.drain(..).chain(copying) {
             self.gpu.destroy_buffer(buffer);
         }
+    }
+
+    fn forget_ready(&mut self) {
+        for (_, texture) in self.ready.drain(..) {
+            texture.take().destroy(&self.gpu);
+        }
+    }
+
+    /// The texture made ahead for tiles of `kind`, if one of `size` fits it.
+    fn take_ready(
+        &mut self,
+        size: Size<DevicePixels>,
+        kind: AtlasTextureKind,
+    ) -> Option<BladeAtlasTexture> {
+        let fits = size.max(&DEFAULT_ATLAS_SIZE) == DEFAULT_ATLAS_SIZE;
+        let at = self.ready.iter().position(|(its, _)| fits && *its == kind)?;
+        Some(self.ready.swap_remove(at).1.take())
     }
 
     /// Destroys the retired textures and the copied buffers the GPU is done
@@ -97,6 +118,7 @@ impl BladeAtlas {
             }),
             storage: BladeAtlasStorage::default(),
             tiles_by_key: Default::default(),
+            ready: Vec::new(),
             initializations: Vec::new(),
             uploads: Vec::new(),
             retired: Vec::new(),
@@ -106,6 +128,20 @@ impl BladeAtlas {
         BladeAtlas {
             state,
             making: Mutex::new(()),
+        }
+    }
+
+    /// Has the textures a first frame puts its letters and pictures in made
+    /// while it's laid out: the driver takes 4 ms over them.
+    pub fn get_ready(&self) {
+        let mut state = self.state.lock();
+        if !state.tiles_by_key.is_empty() || !state.ready.is_empty() {
+            return;
+        }
+        for kind in [AtlasTextureKind::Monochrome, AtlasTextureKind::Polychrome] {
+            let gpu = Arc::clone(&state.gpu);
+            let make = move || BladeAtlasTexture::new(&gpu, DEFAULT_ATLAS_SIZE, kind);
+            state.ready.push((kind, Later::new("atlas", make)));
         }
     }
 
@@ -124,6 +160,7 @@ impl BladeAtlas {
     /// Call with the sync point of the frame just submitted.
     pub fn after_frame(&self, sync_point: &gpu::SyncPoint) {
         let mut lock = self.state.lock();
+        lock.forget_ready();
         lock.upload_belt.flush(sync_point);
         let BladeAtlasState {
             gpu, upload_belt, ..
@@ -212,10 +249,15 @@ impl PlatformAtlas for BladeAtlas {
             std::ptr::copy_nonoverlapping(bytes.as_ptr(), staged.data(), bytes.len());
         }
 
-        let room = self.state.lock().find_room(size, kind);
+        let (room, ready) = {
+            let mut state = self.state.lock();
+            let room = state.find_room(size, kind);
+            let ready = room.is_none().then(|| state.take_ready(size, kind));
+            (room, ready.flatten())
+        };
         let made = room
             .is_none()
-            .then(|| BladeAtlasTexture::new(&gpu, size, kind));
+            .then(|| ready.unwrap_or_else(|| BladeAtlasTexture::new(&gpu, size, kind)));
 
         let mut state = self.state.lock();
         let tile = match (room, made) {
@@ -288,7 +330,9 @@ impl BladeAtlasState {
         if let Some(tile) = self.find_room(size, kind) {
             return tile;
         }
-        let texture = BladeAtlasTexture::new(&self.gpu, size, kind);
+        let texture = self
+            .take_ready(size, kind)
+            .unwrap_or_else(|| BladeAtlasTexture::new(&self.gpu, size, kind));
         self.add_texture(texture).allocate(size).unwrap()
     }
 
@@ -395,6 +439,12 @@ impl BladeAtlasStorage {
     }
 }
 
+/// A texture's size, unless one tile needs more.
+const DEFAULT_ATLAS_SIZE: Size<DevicePixels> = Size {
+    width: DevicePixels(1024),
+    height: DevicePixels(1024),
+};
+
 struct BladeAtlasTexture {
     id: AtlasTextureId,
     room: Shelves,
@@ -408,11 +458,6 @@ impl BladeAtlasTexture {
     /// One with room for `min_size`, not in the atlas yet
     /// ([`BladeAtlasState::add_texture`] gives it its index).
     fn new(gpu: &gpu::Context, min_size: Size<DevicePixels>, kind: AtlasTextureKind) -> Self {
-        const DEFAULT_ATLAS_SIZE: Size<DevicePixels> = Size {
-            width: DevicePixels(1024),
-            height: DevicePixels(1024),
-        };
-
         let size = min_size.max(&DEFAULT_ATLAS_SIZE);
         let format = match kind {
             AtlasTextureKind::Monochrome => gpu::TextureFormat::R8Unorm,
@@ -611,6 +656,36 @@ mod tests {
         // Its slot takes the next texture.
         let d = insert(&atlas, &glyph(4));
         assert_eq!(d.texture_id, a.texture_id);
+        atlas.destroy();
+        gpu.destroy_command_encoder(&mut encoder);
+    }
+
+    #[test]
+    fn a_texture_made_ahead_is_used_or_goes_after_a_frame() {
+        let Some(gpu) = gpu() else {
+            eprintln!("no GPU: skipped");
+            return;
+        };
+        let atlas = BladeAtlas::new(&gpu);
+        atlas.get_ready();
+        atlas.get_ready();
+        assert_eq!(atlas.state.lock().ready.len(), 2);
+        insert(&atlas, &glyph(1));
+        assert_eq!(atlas.state.lock().ready.len(), 1);
+        // With tiles in it, it has what it needs.
+        atlas.get_ready();
+        assert_eq!(atlas.state.lock().ready.len(), 1);
+
+        let mut encoder = gpu.create_command_encoder(gpu::CommandEncoderDesc {
+            name: "test",
+            buffer_count: 1,
+        });
+        encoder.start();
+        atlas.before_frame(&mut encoder);
+        let sync_point = gpu.submit(&mut encoder);
+        atlas.after_frame(&sync_point);
+        assert!(atlas.state.lock().ready.is_empty());
+        assert_eq!(gpu.wait_for(&sync_point, 10_000), Ok(true));
         atlas.destroy();
         gpu.destroy_command_encoder(&mut encoder);
     }

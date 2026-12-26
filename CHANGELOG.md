@@ -112,7 +112,8 @@ was made: year, month, day.
 - An app's window opens sooner. Each start waited 25 ms for what can be done aside, or
   not at all: the keyboard's map and compose sequences are read on a thread of their
   own, a window is made at its display's scale at once rather than made again at it,
-  and one image is made for its first frame, not three.
+  one image is made for its first frame, not three, and the first atlas textures are made
+  while it's laid out.
 - With one GPU, only its own Vulkan driver is loaded, not every one that's installed: 24
   ms less at the start, and 25 MB less memory.
 - The system's fonts are looked into on several threads, and each once: 7 ms where it was
