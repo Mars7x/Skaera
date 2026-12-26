@@ -94,6 +94,7 @@ was made: year, month, day.
 - A faint light on a dark page fades in with no steps. The noise that hides them was up to
   four times too weak, and twice too strong in a soft shadow on a light page.
 - Down from Back goes into a page whose content is in a narrow column. It did nothing.
+- With animations off, a focus ring part way through its fade goes at once.
 - The button on a `PictureCard` lights under the pointer. With its card lit, it was the
   same grey as at rest.
 - What an app saves in `on_app_quit` has 10 seconds to finish, not 100 ms, which a busy

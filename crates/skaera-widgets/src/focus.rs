@@ -662,7 +662,11 @@ impl Ring {
                     let now = motion::now();
                     let Some((id, to)) = target.clone() else {
                         // Hidden, it goes in under its item.
-                        if let Some(glide) = s.glide.take().filter(|_| animations) {
+                        let glide = s.glide.take();
+                        if !animations {
+                            // One on its way out goes too.
+                            s.fading = None;
+                        } else if let Some(glide) = glide {
                             s.fading = Some(glide.left(now));
                         }
                         if let Some(left) = &s.fading {
@@ -948,6 +952,7 @@ mod tests {
         scroll: skaera::ScrollHandle,
         drawn: usize,
         animations: bool,
+        shown: bool,
     }
 
     impl skaera::Render for Rows {
@@ -970,8 +975,44 @@ mod tests {
                 .size(px(100.))
                 .pt(px(20.))
                 .child(page)
-                .child(self.ring.overlay(true, self.animations))
+                .child(self.ring.overlay(self.shown, self.animations))
         }
+    }
+
+    /// With animations off, as while a page leaves, it's gone at once, even
+    /// part way through a fade. The focus is back where it was after.
+    #[skaera::test]
+    fn it_goes_at_once_and_comes_back(cx: &mut skaera::TestAppContext) {
+        cx.disable_accessibility();
+        cx.update(|cx| {
+            let accent = crate::style::DEFAULT_ACCENT;
+            cx.set_global(Style::for_scheme("Inter".into(), false, accent));
+        });
+        let ring = Ring::default();
+        let (rows, cx) = cx.add_window_view(|_, _| Rows {
+            ring: ring.clone(),
+            scroll: skaera::ScrollHandle::new(),
+            drawn: 0,
+            animations: true,
+            shown: true,
+        });
+        let row = |cx: &mut App, at: usize| ring.handle(ElementId::from(("row", at)), cx);
+        cx.update(|window, cx| window.focus(&row(cx, 1)));
+        cx.run_until_parked();
+        let place = cx.update(|window, cx| ring.place(window, cx)).unwrap();
+        for (animations, fades) in [(true, true), (false, false)] {
+            rows.update(cx, |rows, cx| {
+                (rows.shown, rows.animations) = (false, animations);
+                cx.notify();
+            });
+            cx.run_until_parked();
+            assert_eq!(ring.0.borrow().fading.is_some(), fades, "animations {animations}");
+        }
+        cx.update(|window, cx| {
+            window.focus(&row(cx, 3));
+            ring.give_back(&place, window, cx);
+            assert!(row(cx, 1).is_focused(window));
+        });
     }
 
     #[skaera::test]
@@ -987,6 +1028,7 @@ mod tests {
             scroll: skaera::ScrollHandle::new(),
             drawn: 0,
             animations: false,
+            shown: true,
         });
         cx.run_until_parked();
         let ring = page.read_with(cx, |page, _| page.ring.clone());
@@ -1055,6 +1097,7 @@ mod tests {
             scroll: skaera::ScrollHandle::new(),
             drawn: 0,
             animations: true,
+            shown: true,
         });
         let (ring, scroll) = page.read_with(cx, |page, _| (page.ring.clone(), page.scroll.clone()));
         let to = |cx: &mut skaera::VisualTestContext, row: usize, scrolled: f32| {
