@@ -584,6 +584,53 @@ fn a_row_is_dragged_to_its_place(cx: &mut TestAppContext) {
     assert!((middle(cx, "three").y - middle(cx, "two").y - step).abs() < px(0.5));
 }
 
+/// Escape is the row's while it's held: the page hears the next one.
+#[skaera::test]
+fn escape_puts_a_held_row_back(cx: &mut TestAppContext) {
+    let (page, cx) = order(cx);
+    let heard = std::rc::Rc::new(std::cell::Cell::new(0));
+    let hears = heard.clone();
+    let _keys = cx.update(|_, cx| {
+        cx.observe_keystrokes(move |_, _, _| hears.set(hears.get() + 1))
+    });
+    let middle = |cx: &mut VisualTestContext, name| cx.debug_bounds(name).unwrap().center();
+    let (one, three) = (middle(cx, "one"), middle(cx, "three"));
+    let left = Some(MouseButton::Left);
+    cx.simulate_mouse_down(one, MouseButton::Left, Modifiers::default());
+    for down in [8., 20.] {
+        cx.simulate_mouse_move(one + point(px(0.), px(down)), left, Modifiers::default());
+        cx.run_until_parked();
+    }
+    cx.simulate_mouse_move(three, left, Modifiers::default());
+    cx.run_until_parked();
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(heard.get(), 0, "it's the row's");
+    // The button is down still: it isn't picked up again.
+    for up in [10., 30.] {
+        cx.simulate_mouse_move(three - point(px(0.), px(up)), left, Modifiers::default());
+        cx.run_until_parked();
+    }
+    cx.update(|_, cx| assert!(!cx.has_active_drag()));
+    cx.simulate_mouse_up(three, MouseButton::Left, Modifiers::default());
+    crate::motion::freeze_clock(Some(crate::motion::now()));
+    for _ in 0..120 {
+        crate::motion::advance(std::time::Duration::from_millis(16));
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+    crate::motion::freeze_clock(None);
+    page.read_with(cx, |page, _| {
+        assert_eq!(page.names, ["one", "two", "three"]);
+        assert!(page.moves.is_empty());
+        assert_eq!(page.clicks, 0, "nor is it a click");
+    });
+    assert!((middle(cx, "one").y - one.y).abs() < px(0.5));
+    assert!((middle(cx, "three").y - three.y).abs() < px(0.5));
+    cx.simulate_keystrokes("escape");
+    assert_eq!(heard.get(), 1, "with nothing held it's the page's");
+}
+
 /// The others hop past their places and back, and it all comes to rest.
 #[skaera::test]
 fn rows_bounce_into_place_and_come_to_rest(cx: &mut TestAppContext) {

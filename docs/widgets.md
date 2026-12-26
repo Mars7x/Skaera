@@ -637,6 +637,7 @@ OrderedRows::new("packs")
     .build(&style, window, cx)
 ```
 
+- Escape puts a row that's held back where it was, without calling `on_move`.
 - `on_move` is called once, when the row is let go. Change the app's own order in it at
   once, not when it has been saved.
 - `row_grip` is what shows that a row can be dragged. The whole row drags, not only that.

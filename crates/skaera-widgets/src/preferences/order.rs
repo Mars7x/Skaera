@@ -2,9 +2,9 @@
 //! [`super::PreferencesGroup`].
 //!
 //! A row follows the pointer as it's dragged, its highlight long with its
-//! speed, and the others hop aside. Let go, it bounces into its place. Alt
-//! with Up or Down moves the one with the focus. New ones fade in as the rest
-//! make room.
+//! speed, and the others hop aside. Let go, it bounces into its place, and
+//! Escape puts it back where it was. Alt with Up or Down moves the one with the
+//! focus. New ones fade in as the rest make room.
 
 use super::CARD_PADDING;
 use super::rows::{LIT_GAP, LIT_INSET, LIT_RADIUS};
@@ -13,8 +13,8 @@ use crate::motion::{self, Fade, Glide};
 use crate::style::Style;
 use skaera::prelude::*;
 use skaera::{
-    AnyElement, App, Context, DragMoveEvent, Entity, Pixels, Role, SharedString, Window, canvas,
-    div, px,
+    AnyElement, App, Context, DragMoveEvent, Entity, Pixels, Role, SharedString, Subscription,
+    Window, canvas, div, px,
 };
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -55,6 +55,10 @@ struct Held {
     pointer: f32,
     /// Let go, and on its way to its place.
     loose: bool,
+    /// Escape was pressed: that's the place it was picked up from.
+    back: bool,
+    /// Hears Escape before the page does, while it's held.
+    escape: Option<Subscription>,
     /// Where it was last, how fast it moved and when that was.
     at: f32,
     speed: f32,
@@ -75,6 +79,8 @@ impl Held {
             grabbed,
             pointer,
             loose: false,
+            back: false,
+            escape: None,
             at,
             speed: 0.,
             seen: motion::now(),
@@ -282,7 +288,9 @@ impl OrderedRows {
                                     let grabbed: f32 = grabbed.y.into();
                                     let at = pointer - grabbed - kept.top;
                                     let name = dragged.name.clone();
-                                    kept.held = Some(Held::new(name, at, grabbed, pointer));
+                                    let mut held = Held::new(name, at, grabbed, pointer);
+                                    held.escape = Some(back_on_escape(cx));
+                                    kept.held = Some(held);
                                     cx.notify();
                                 });
                                 cx.new(|_| Nothing)
@@ -354,6 +362,25 @@ impl OrderedRows {
                 })
             })
     }
+}
+
+/// Escape puts the row in hand back, and does nothing else.
+fn back_on_escape(cx: &mut Context<Kept>) -> Subscription {
+    let state = cx.weak_entity();
+    cx.intercept_keystrokes(move |event, window, cx| {
+        let key = &event.keystroke;
+        if key.key != "escape" || key.modifiers.modified() {
+            return;
+        }
+        let back = state.update(cx, |kept, cx| {
+            let held = kept.held.as_mut().filter(|held| !held.loose);
+            held.map(|held| held.back = true).map(|()| cx.notify()).is_some()
+        });
+        if back.unwrap_or(false) {
+            cx.stop_active_drag(window);
+            cx.stop_propagation();
+        }
+    })
 }
 
 fn follow(state: &Entity<Kept>, pointer: Pixels, cx: &mut App) {
@@ -485,13 +512,14 @@ impl Kept {
             held.follow(at, time);
             held.size.head_for(SUNK, now_moves);
             let name = order.remove(from);
-            let to = place(at, &order, &self.heights);
+            let to = if held.back { from } else { place(at, &order, &self.heights) };
             order.insert(to, name.clone());
             let row = self.rows.entry(name).or_insert_with(|| hop(at));
             row.carry(at, if now_moves { held.speed } else { 0. });
-            if !cx.is_dragging::<DraggedRow>() {
+            if held.back || !cx.is_dragging::<DraggedRow>() {
                 moved = (from != to).then_some((from, to));
                 held.loose = true;
+                held.escape = None;
                 held.size.head_for(1., now_moves);
                 if now_moves {
                     held.squash.carry(0., (60. + held.speed.abs() / 4.).min(260.));
