@@ -18,6 +18,8 @@ was made: year, month, day.
   `ashpd`.
 - The `jpeg-xl` feature, on by default: an app that never shows a JPEG XL is about 900 KB
   smaller without it (`default-features = false`).
+- The `svg-text` feature, on by default: an app whose SVGs have no words in them goes
+  without a second text shaper, and its picture workers start without loading the fonts.
 - `OrderedRows` are rows the user drags into order, or moves with Alt+Up and Alt+Down.
   `row_grip` is the grip before a row's title.
 - `ActionRow::outside` is for a row that opens the browser: a link's arrow at its end.
