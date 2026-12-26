@@ -48,12 +48,6 @@ impl Clamp {
         self
     }
 
-    /// The width from which the column grows more slowly than its room.
-    pub fn tightening_threshold(mut self, tightening: f32) -> Self {
-        self.tightening = tightening;
-        self
-    }
-
     /// The room the clamp has across, for it to tighten.
     pub fn within(mut self, width: f32) -> Self {
         self.within = Some(width);

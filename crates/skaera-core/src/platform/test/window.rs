@@ -2,7 +2,7 @@ use crate::collections::HashMap;
 use crate::{
     AnyWindowHandle, AtlasKey, AtlasTextureId, AtlasTile, Bounds, Decorations,
     DispatchEventResult, GpuSpecs, Pixels, PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow,
-    Point, PromptButton, RequestFrameOptions, Size, TestPlatform, TileId, Tiling,
+    Point, RequestFrameOptions, Size, TestPlatform, TileId, Tiling,
     WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowControlArea,
     WindowDecorations, WindowParams,
 };
@@ -274,23 +274,6 @@ impl PlatformWindow for TestWindow {
 
     fn take_input_handler(&mut self) -> Option<PlatformInputHandler> {
         self.0.lock().input_handler.take()
-    }
-
-    fn prompt(
-        &self,
-        _level: crate::PromptLevel,
-        msg: &str,
-        detail: Option<&str>,
-        answers: &[PromptButton],
-    ) -> Option<futures::channel::oneshot::Receiver<usize>> {
-        Some(
-            self.0
-                .lock()
-                .platform
-                .upgrade()
-                .expect("platform dropped")
-                .prompt(msg, detail, answers),
-        )
     }
 
     fn activate(&self) {

@@ -31,10 +31,9 @@ use crate::{
     ClipboardItem, CursorStyle, DispatchPhase, DisplayId, EventEmitter, FocusHandle, FocusMap,
     FileType, ForegroundExecutor, KeyBinding, KeyContext, Keymap, Keystroke, LayoutId, PathPromptOptions,
     Pixels, Platform, PlatformDisplay, PlatformKeyboardLayout, PlatformKeyboardMapper, Point,
-    PromptBuilder, PromptButton, PromptHandle, PromptLevel, Render, RenderablePromptHandle,
+    Render, 
     Reservation, SvgRenderer, Task, TextSystem, Window, WindowAppearance, WindowHandle, WindowId,
     WindowInvalidator,
-    colors::{Colors, GlobalColors},
 };
 
 mod asset_cache;
@@ -295,7 +294,6 @@ pub struct App {
     pub(crate) window_closed_observers: SubscriberSet<(), WindowClosedHandler>,
     pub(crate) layout_id_buffer: Vec<LayoutId>, // We recycle this memory across layout requests.
     pub(crate) propagate_event: bool,
-    pub(crate) prompt_builder: Option<PromptBuilder>,
     pub(crate) window_invalidators_by_entity:
         FxHashMap<EntityId, FxHashMap<WindowId, WindowInvalidator>>,
     pub(crate) tracked_entities: FxHashMap<WindowId, FxHashSet<EntityId>>,
@@ -372,7 +370,6 @@ impl App {
                 window_closed_observers: SubscriberSet::new(),
                 layout_id_buffer: Default::default(),
                 propagate_event: true,
-                prompt_builder: Some(PromptBuilder::Default),
                 quitting: false,
                 save_turn: None,
                 only_copy: None,
@@ -1164,24 +1161,6 @@ impl App {
         self.globals_by_type.insert(global_type, Box::new(global));
     }
 
-    /// Clear all stored globals. Does not notify global observers.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn clear_globals(&mut self) {
-        self.globals_by_type.drain();
-    }
-
-    /// Remove the global of the given type from the app context. Does not notify global observers.
-    pub fn remove_global<G: Global>(&mut self) -> G {
-        let global_type = TypeId::of::<G>();
-        self.push_effect(Effect::NotifyGlobalObservers { global_type });
-        *self
-            .globals_by_type
-            .remove(&global_type)
-            .unwrap_or_else(|| panic!("no global added for {}", std::any::type_name::<G>()))
-            .downcast()
-            .unwrap()
-    }
-
     /// Register a callback to be invoked when a global of the given type is updated.
     pub fn observe_global<G: Global>(
         &mut self,
@@ -1215,37 +1194,6 @@ impl App {
 
         self.push_effect(Effect::NotifyGlobalObservers { global_type });
         self.globals_by_type.insert(global_type, lease.global);
-    }
-
-    pub(crate) fn new_entity_observer(
-        &self,
-        key: TypeId,
-        value: NewEntityListener,
-    ) -> Subscription {
-        let (subscription, activate) = self.new_entity_observers.insert(key, value);
-        activate();
-        subscription
-    }
-
-    /// Arrange for the given function to be invoked whenever a view of the specified type is created.
-    /// The function will be passed a mutable reference to the view along with an appropriate context.
-    pub fn observe_new<T: 'static>(
-        &self,
-        on_new: impl 'static + Fn(&mut T, Option<&mut Window>, &mut Context<T>),
-    ) -> Subscription {
-        self.new_entity_observer(
-            TypeId::of::<T>(),
-            Box::new(
-                move |any_entity: AnyEntity, window: &mut Option<&mut Window>, cx: &mut App| {
-                    any_entity
-                        .downcast::<T>()
-                        .unwrap()
-                        .update(cx, |entity_state, cx| {
-                            on_new(entity_state, window.as_deref_mut(), cx)
-                        })
-                },
-            ),
-        )
     }
 
     /// Observe the release of a entity. The callback is invoked after the entity
@@ -1341,17 +1289,6 @@ impl App {
     pub fn bind_keys(&mut self, bindings: impl IntoIterator<Item = KeyBinding>) {
         self.keymap.borrow_mut().add_bindings(bindings);
         self.pending_effects.push_back(Effect::RefreshWindows);
-    }
-
-    /// Clear all key bindings in the app.
-    pub fn clear_key_bindings(&mut self) {
-        self.keymap.borrow_mut().clear();
-        self.pending_effects.push_back(Effect::RefreshWindows);
-    }
-
-    /// Get all key bindings in the app.
-    pub fn key_bindings(&self) -> Rc<RefCell<Keymap>> {
-        self.keymap.clone()
     }
 
     /// Register a global handler for actions invoked via the keyboard. These handlers are run at
@@ -1514,11 +1451,6 @@ impl App {
             .is_some_and(|drag| drag.value.as_ref().is::<T>())
     }
 
-    /// Gets the cursor style of the currently active drag operation.
-    pub fn active_drag_cursor_style(&self) -> Option<CursorStyle> {
-        self.active_drag.as_ref().and_then(|drag| drag.cursor_style)
-    }
-
     /// Stops active drag and clears any related effects.
     pub fn stop_active_drag(&mut self, window: &mut Window) -> bool {
         if self.active_drag.is_some() {
@@ -1528,44 +1460,6 @@ impl App {
         } else {
             false
         }
-    }
-
-    /// Sets the cursor style for the currently active drag operation.
-    pub fn set_active_drag_cursor_style(
-        &mut self,
-        cursor_style: CursorStyle,
-        window: &mut Window,
-    ) -> bool {
-        if let Some(ref mut drag) = self.active_drag {
-            drag.cursor_style = Some(cursor_style);
-            window.refresh();
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Set the prompt renderer for Skaera. This will replace the default or platform specific
-    /// prompts with this custom implementation.
-    pub fn set_prompt_builder(
-        &mut self,
-        renderer: impl Fn(
-            PromptLevel,
-            &str,
-            Option<&str>,
-            &[PromptButton],
-            PromptHandle,
-            &mut Window,
-            &mut App,
-        ) -> RenderablePromptHandle
-        + 'static,
-    ) {
-        self.prompt_builder = Some(PromptBuilder::Custom(Box::new(renderer)));
-    }
-
-    /// Reset the prompt builder to the default implementation.
-    pub fn reset_prompt_builder(&mut self) {
-        self.prompt_builder = Some(PromptBuilder::Default);
     }
 
     /// Remove an asset from Skaera's cache
@@ -1627,33 +1521,23 @@ impl App {
             .insert(entity_id, window_invalidators);
     }
 
-    /// Returns the name for this [`App`].
-    #[cfg(any(test, feature = "test-support", debug_assertions))]
-    pub fn get_name(&self) -> Option<&'static str> {
-        self.name
+    /// Lets go of an image on every window, on the graphics card too. With no
+    /// `current_window` it's done once the update under way is over, as a
+    /// window that's being drawn or updated isn't among the app's till then.
+    pub fn drop_image(&mut self, image: Arc<RenderImage>, current_window: Option<&mut Window>) {
+        match current_window {
+            Some(window) => {
+                _ = window.drop_image(image.clone());
+                self.drop_image_elsewhere(image);
+            }
+            None => self.defer(move |cx| cx.drop_image_elsewhere(image)),
+        }
     }
 
-    /// Removes an image from the sprite atlas on all windows.
-    ///
-    /// If the current window is being updated, it will be removed from `App.windows`, you can use `current_window` to specify the current window.
-    /// This is a no-op if the image is not in the sprite atlas.
-    pub fn drop_image(&mut self, image: Arc<RenderImage>, current_window: Option<&mut Window>) {
-        // remove the texture from all other windows
+    fn drop_image_elsewhere(&mut self, image: Arc<RenderImage>) {
         for window in self.windows.values_mut().flatten() {
             _ = window.drop_image(image.clone());
         }
-
-        // remove the texture from the current window
-        if let Some(window) = current_window {
-            _ = window.drop_image(image);
-        }
-    }
-
-    /// Initializes Skaera's default colors for the application.
-    ///
-    /// These colors can be accessed through `cx.default_colors()`.
-    pub fn init_colors(&mut self) {
-        self.set_global(GlobalColors(Arc::new(Colors::default())));
     }
 }
 

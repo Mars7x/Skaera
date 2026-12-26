@@ -1,6 +1,4 @@
 mod color;
-/// The default colors used by Skaera.
-pub mod colors;
 mod styled;
 
 pub use color::*;
@@ -535,13 +533,6 @@ impl Hash for HighlightStyle {
 }
 
 impl Style {
-    /// Returns true if the style is visible and the background is opaque.
-    pub fn has_opaque_background(&self) -> bool {
-        self.background
-            .as_ref()
-            .is_some_and(|fill| fill.color().is_some_and(|color| !color.is_transparent()))
-    }
-
     /// Get the text style in this element style.
     pub fn text_style(&self) -> Option<&TextStyleRefinement> {
         if self.text.is_some() {

@@ -97,11 +97,6 @@ impl PathBuilder {
         Self::default()
     }
 
-    /// Sets the style of the [`PathBuilder`].
-    pub fn with_style(self, style: PathStyle) -> Self {
-        Self { style, ..self }
-    }
-
     /// Sets the dash array of the [`PathBuilder`].
     ///
     /// [MDN](https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Attribute/stroke-dasharray)
@@ -142,12 +137,6 @@ impl PathBuilder {
     #[inline]
     pub fn line_to(&mut self, to: Point<Pixels>) {
         self.raw.line_to(to.into());
-    }
-
-    /// Draw a curve from the current point to the given point, using the given control point.
-    #[inline]
-    pub fn curve_to(&mut self, to: Point<Pixels>, ctrl: Point<Pixels>) {
-        self.raw.quadratic_bezier_to(ctrl.into(), to.into());
     }
 
     /// Adds a cubic Bézier to the [`Path`] given its two control points

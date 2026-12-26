@@ -101,17 +101,6 @@ pub fn next_frame(window: &Window) {
     window.request_animation_frame();
 }
 
-/// Asks for another frame for something that moves for as long as it's
-/// shown (a sweep for work of unknown length), only while `bounds` can be
-/// seen: scrolled out of view or clipped away, it would keep the window
-/// drawing every frame for nothing. Its timing is the clock's, so it's
-/// where it should be when it shows again.
-pub fn next_frame_while_shown(window: &Window, bounds: Bounds<Pixels>) {
-    if window.content_mask().bounds.intersects(&bounds) {
-        next_frame(window);
-    }
-}
-
 /// Paints shapes that change by themselves for a while, drawing nothing else
 /// of the window again meanwhile ([`Window::paint_moving`]): `paint` says
 /// whether they still are. Whether they're moving now. For what only changes

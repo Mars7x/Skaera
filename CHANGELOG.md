@@ -42,6 +42,8 @@ was made: year, month, day.
 - `motion::Places` moves what an app lays out itself to its new places.
 - `Fitting` is a row of controls that drops the least important as it narrows.
 - A path too long for its `PathBar` fades within the bar's rounded start.
+- `App::drop_image` lets go of a picture on every window, when it's called as one is drawn
+  too.
 - What an opaque picture hides isn't drawn, nor the empty inside of an outline. A window
   showing one large picture, such as a game or a video, takes the GPU a third of the time.
 - A full-screen window tells the desktop nothing shows through it, so a game or a video
@@ -250,6 +252,10 @@ was made: year, month, day.
 - `PictureSpot::mark` and `GrowEnd::on`. `PictureSpot::holds` takes the picture itself.
 - `ContextMenuArea::long_press`. A finger held on a touchscreen opens its menu without
   it, and `Lift` has an item rise as it's held.
+- About 2,300 lines that Skaera and its apps don't use. Among them: `Window::prompt` and
+  what drew it (`AlertDialog` is the widget for that), the `colors` module,
+  `focus_next_section` and `focus_prev_section`, `with_rem_size` and `set_rem_size`, `Svg`'s `with_scaling`, `with_translation` and
+  `with_rotation`, and helpers of `Context`, `ScrollHandle`, `Bounds` and `Keystroke`.
 
 ## 2026.12.25
 

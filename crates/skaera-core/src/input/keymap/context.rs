@@ -27,13 +27,6 @@ impl<'a> TryFrom<&'a str> for KeyContext {
 }
 
 impl KeyContext {
-    /// Initialize a new [`KeyContext`] that contains an `os` key set to `linux`.
-    pub fn new_with_defaults() -> Self {
-        let mut context = Self::default();
-        context.set("os", "linux");
-        context
-    }
-
     /// Returns the primary context entry (usually the name of the component)
     pub fn primary(&self) -> Option<&ContextEntry> {
         self.0.iter().find(|p| p.value.is_none())

@@ -612,18 +612,6 @@ pub fn header_shadow(id: &'static str, scroll: skaera::ScrollHandle, style: &Sty
         .h(px(14.))
 }
 
-/// The same shadow over a footer, rising from it: showing while there's
-/// more to scroll to beneath, fading as the end comes into view. Place it
-/// at the bottom of a `relative` container holding the scrolled page.
-pub fn footer_shadow(id: &'static str, scroll: skaera::ScrollHandle, style: &Style) -> skaera::Canvas<()> {
-    skaera::scroll_shadow(id, scroll, skaera::ShadowEdge::Bottom, shadow_colour(style))
-        .absolute()
-        .bottom_0()
-        .left_0()
-        .right_0()
-        .h(px(14.))
-}
-
 /// How dark the shadow is at its edge: light, so it reads as content
 /// passing under the header rather than a band across it.
 pub(crate) fn shadow_colour(style: &Style) -> Hsla {

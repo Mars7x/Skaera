@@ -1,8 +1,8 @@
 use crate::util::Deferred;
 use crate::{
     AnyView, AnyWindowHandle, AppContext, AsyncApp, DispatchPhase, Effect, EntityId, EventEmitter,
-    FocusHandle, FocusOutEvent, Focusable, Global, KeystrokeObserver, Reservation, SubscriberSet,
-    Subscription, Task, WeakEntity, WeakFocusHandle, Window, WindowHandle,
+    FocusHandle, Focusable, Global, KeystrokeObserver, Reservation, SubscriberSet,
+    Subscription, Task, WeakEntity, Window, WindowHandle,
 };
 use anyhow::Result;
 use futures::FutureExt;
@@ -11,7 +11,6 @@ use std::{
     borrow::{Borrow, BorrowMut},
     future::Future,
     ops,
-    sync::Arc,
 };
 
 use super::{App, AsyncWindowContext, Entity, KeystrokeEvent};
@@ -80,20 +79,6 @@ impl<'a, T: 'static> Context<'a, T> {
         })
     }
 
-    /// Observe changes to ourselves
-    pub fn observe_self(
-        &mut self,
-        mut on_event: impl FnMut(&mut T, &mut Context<T>) + 'static,
-    ) -> Subscription
-    where
-        T: 'static,
-    {
-        let this = self.entity();
-        self.app.observe(&this, move |this, cx| {
-            this.update(cx, |this, cx| on_event(this, cx))
-        })
-    }
-
     /// Subscribe to an event type from another entity
     pub fn subscribe<T2, Evt>(
         &mut self,
@@ -113,21 +98,6 @@ impl<'a, T: 'static> Context<'a, T> {
             } else {
                 false
             }
-        })
-    }
-
-    /// Subscribe to an event type from ourself
-    pub fn subscribe_self<Evt>(
-        &mut self,
-        mut on_event: impl FnMut(&mut T, &Evt, &mut Context<T>) + 'static,
-    ) -> Subscription
-    where
-        T: 'static + EventEmitter<Evt>,
-        Evt: 'static,
-    {
-        let this = self.entity();
-        self.app.subscribe(&this, move |this, evt, cx| {
-            this.update(cx, |this, cx| on_event(this, evt, cx))
         })
     }
 
@@ -299,42 +269,6 @@ impl<'a, T: 'static> Context<'a, T> {
         });
     }
 
-    /// Observe another entity for changes to its state, as tracked by [`Context::notify`].
-    pub fn observe_in<V2>(
-        &mut self,
-        observed: &Entity<V2>,
-        window: &mut Window,
-        mut on_notify: impl FnMut(&mut T, Entity<V2>, &mut Window, &mut Context<T>) + 'static,
-    ) -> Subscription
-    where
-        V2: 'static,
-        T: 'static,
-    {
-        let observed_id = observed.entity_id();
-        let observed = observed.downgrade();
-        let window_handle = window.handle;
-        let observer = self.weak_entity();
-        self.new_observer(
-            observed_id,
-            Box::new(move |cx| {
-                window_handle
-                    .update(cx, |_, window, cx| {
-                        if let Some((observer, observed)) =
-                            observer.upgrade().zip(observed.upgrade())
-                        {
-                            observer.update(cx, |observer, cx| {
-                                on_notify(observer, observed, window, cx);
-                            });
-                            true
-                        } else {
-                            false
-                        }
-                    })
-                    .unwrap_or(false)
-            }),
-        )
-    }
-
     /// Subscribe to events emitted by another entity.
     /// The entity to which you're subscribing must implement the [`EventEmitter`] trait.
     /// The callback will be invoked with a reference to the current view, a handle to the emitting `Entity`, the event, a mutable reference to the `Window`, and the context for the entity.
@@ -374,19 +308,6 @@ impl<'a, T: 'static> Context<'a, T> {
                 }),
             ),
         )
-    }
-
-    /// Register a callback to be invoked when the view is released.
-    ///
-    /// The callback receives a handle to the view's window. This handle may be
-    /// invalid, if the window was closed before the view was released.
-    pub fn on_release_in(
-        &mut self,
-        window: &Window,
-        on_release: impl FnOnce(&mut T, &mut Window, &mut App) + 'static,
-    ) -> Subscription {
-        let entity = self.entity();
-        self.app.observe_release_in(&entity, window, on_release)
     }
 
     /// Register a callback to be invoked when the given Entity is released.
@@ -515,24 +436,6 @@ impl<'a, T: 'static> Context<'a, T> {
         )
     }
 
-    /// Register a callback to be invoked when the window's pending input changes.
-    pub fn observe_pending_input(
-        &self,
-        window: &mut Window,
-        mut callback: impl FnMut(&mut T, &mut Window, &mut Context<T>) + 'static,
-    ) -> Subscription {
-        let view = self.weak_entity();
-        let (subscription, activate) = window.pending_input_observers.insert(
-            (),
-            Box::new(move |window, cx| {
-                view.update(cx, |view, cx| callback(view, window, cx))
-                    .is_ok()
-            }),
-        );
-        activate();
-        subscription
-    }
-
     /// Register a listener to be called when the given focus handle receives focus.
     /// Returns a subscription and persists until the subscription is dropped.
     pub fn on_focus(
@@ -549,30 +452,6 @@ impl<'a, T: 'static> Context<'a, T> {
                     if event.previous_focus_path.last() != Some(&focus_id)
                         && event.current_focus_path.last() == Some(&focus_id)
                     {
-                        listener(view, window, cx)
-                    }
-                })
-                .is_ok()
-            }));
-        self.defer(|_| activate());
-        subscription
-    }
-
-    /// Register a listener to be called when the given focus handle or one of its descendants receives focus.
-    /// This does not fire if the given focus handle - or one of its descendants - was previously focused.
-    /// Returns a subscription and persists until the subscription is dropped.
-    pub fn on_focus_in(
-        &mut self,
-        handle: &FocusHandle,
-        window: &mut Window,
-        mut listener: impl FnMut(&mut T, &mut Window, &mut Context<T>) + 'static,
-    ) -> Subscription {
-        let view = self.weak_entity();
-        let focus_id = handle.id;
-        let (subscription, activate) =
-            window.new_focus_listener(Box::new(move |event, window, cx| {
-                view.update(cx, |view, cx| {
-                    if event.is_focus_in(focus_id) {
                         listener(view, window, cx)
                     }
                 })
@@ -599,58 +478,6 @@ impl<'a, T: 'static> Context<'a, T> {
                         && event.current_focus_path.last() != Some(&focus_id)
                     {
                         listener(view, window, cx)
-                    }
-                })
-                .is_ok()
-            }));
-        self.defer(|_| activate());
-        subscription
-    }
-
-    /// Register a listener to be called when nothing in the window has focus.
-    /// This typically happens when the node that was focused is removed from the tree,
-    /// and this callback lets you chose a default place to restore the users focus.
-    /// Returns a subscription and persists until the subscription is dropped.
-    pub fn on_focus_lost(
-        &mut self,
-        window: &mut Window,
-        mut listener: impl FnMut(&mut T, &mut Window, &mut Context<T>) + 'static,
-    ) -> Subscription {
-        let view = self.weak_entity();
-        let (subscription, activate) = window.focus_lost_listeners.insert(
-            (),
-            Box::new(move |window, cx| {
-                view.update(cx, |view, cx| listener(view, window, cx))
-                    .is_ok()
-            }),
-        );
-        self.defer(|_| activate());
-        subscription
-    }
-
-    /// Register a listener to be called when the given focus handle or one of its descendants loses focus.
-    /// Returns a subscription and persists until the subscription is dropped.
-    pub fn on_focus_out(
-        &mut self,
-        handle: &FocusHandle,
-        window: &mut Window,
-        mut listener: impl FnMut(&mut T, FocusOutEvent, &mut Window, &mut Context<T>) + 'static,
-    ) -> Subscription {
-        let view = self.weak_entity();
-        let focus_id = handle.id;
-        let (subscription, activate) =
-            window.new_focus_listener(Box::new(move |event, window, cx| {
-                view.update(cx, |view, cx| {
-                    if let Some(blurred_id) = event.previous_focus_path.last().copied()
-                        && event.is_focus_out(focus_id)
-                    {
-                        let event = FocusOutEvent {
-                            blurred: WeakFocusHandle {
-                                id: blurred_id,
-                                handles: Arc::downgrade(&cx.focus_handles),
-                            },
-                        };
-                        listener(view, event, window, cx)
                     }
                 })
                 .is_ok()
@@ -710,17 +537,6 @@ impl<'a, T: 'static> Context<'a, T> {
                 })
                 .ok();
         });
-    }
-
-    /// Move focus to the current view, assuming it implements [`Focusable`].
-    pub fn focus_self(&mut self, window: &mut Window)
-    where
-        T: Focusable,
-    {
-        let view = self.entity();
-        window.defer(self, move |window, cx| {
-            view.read(cx).focus_handle(cx).focus(window)
-        })
     }
 }
 

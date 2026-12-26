@@ -1277,11 +1277,6 @@ impl AboutDialog {
             .child(fingers)
             .child(stack)
     }
-
-    /// [`AboutDialog::build_body_with`], its rows and buttons as they are.
-    pub fn build_body(self, style: &Style, window: &mut Window, cx: &mut App) -> Div {
-        self.build_body_with(style, window, cx, |_, element, _, _| element)
-    }
 }
 
 impl RenderOnce for AboutDialog {

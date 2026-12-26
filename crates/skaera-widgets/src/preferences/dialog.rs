@@ -595,11 +595,6 @@ impl PreferencesDialog {
             .child(side)
             .child(page)
     }
-
-    /// [`PreferencesDialog::build_body_with`], its entries as they are.
-    pub fn build_body(self, style: &Style) -> Div {
-        self.build_body_with(style, |_, entry| entry)
-    }
 }
 
 impl RenderOnce for PreferencesDialog {
