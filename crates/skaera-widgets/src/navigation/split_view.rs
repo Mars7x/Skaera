@@ -16,13 +16,18 @@
 //! `OverlaySplitView`'s sidebar can be hidden and shown
 //! ([`OverlaySplitView::show_sidebar`]) and can sit at either side; collapsed,
 //! the content is the first page and the sidebar the one pushed over it. A
-//! sidebar shown on a desktop takes its room at once and fades in; hidden, it
-//! goes at once. Nothing slides.
+//! sidebar shown or hidden on a desktop slides at its edge, and the content
+//! gives or takes the room.
+//!
+//! As either collapses, the page that stays grows to fill the window and the
+//! other gives up its room, and back again as it's widened: the app only says
+//! `collapsed`.
 //!
 //! Neither is heard by screen readers itself: its pages are, the sidebar
 //! first. Collapsed, the keys are a navigation view's: Back, Alt+Left, the
 //! mouse's back button and Escape go back to the first page.
 
+use super::breakpoints::SPLIT;
 use super::navigation_view::{
     Handler, Look, Moves, NavigationPage, navigation_keys, stack, swiped,
 };
@@ -32,7 +37,7 @@ use crate::island::island;
 use crate::motion::{self, Glide};
 use crate::style::Style;
 use skaera::prelude::*;
-use skaera::{App, Div, ElementId, Hsla, SharedString, Stateful, Window, div, px};
+use skaera::{App, Div, ElementId, Entity, Hsla, SharedString, Stateful, Window, div, px};
 use std::rc::Rc;
 
 /// A sidebar's width when the app gives none: the mockups' 224 points.
@@ -44,6 +49,15 @@ pub enum SidebarPosition {
     #[default]
     Start,
     End,
+}
+
+/// How far a split view is from side by side, as it collapses.
+#[derive(Clone, Copy)]
+enum Beside {
+    /// This much of the sidebar shows, from its edge of the window.
+    Sidebar(f32),
+    /// The sidebar has this much of the content's room too.
+    Grown(f32),
 }
 
 /// What both split views share: their pages, their look, and their
@@ -93,27 +107,67 @@ impl Split {
         }
     }
 
+    /// How far it's collapsed, 0 to 1, on its way there or back.
+    fn collapse(&self, window: &mut Window, cx: &mut App) -> f32 {
+        let (animate, to) = (motion::animate(cx), f32::from(self.collapsed));
+        let key = ElementId::Name(format!("{}-collapse", self.id).into());
+        let glide = window.use_keyed_state(key, cx, |_, _| Glide::new(to));
+        let (at, moving) = glide.update(cx, |glide, _| {
+            glide.head_for(to, animate);
+            glide.sample(motion::now())
+        });
+        if moving {
+            motion::next_frame(window);
+        }
+        if at < 1. {
+            // Whichever page it collapses to next is there already.
+            self.moves(window, cx)
+                .update(cx, |moves, _| *moves = Moves::default());
+        }
+        at.clamp(0., 1.)
+    }
+
+    /// The moves between its pages, collapsed.
+    fn moves(&self, window: &mut Window, cx: &mut App) -> Entity<Moves> {
+        let key = ElementId::Name(format!("{}-moves", self.id).into());
+        window.use_keyed_state(key, cx, |_, _| Moves::default())
+    }
+
     /// Side by side: the sidebar (at `end` or the start) full height on its
-    /// colour, with a clear edge on its content side, slid out by `shown` from
-    /// its edge of the window, and the content beside it. The window buttons go to the header at each edge.
-    fn wide(&mut self, look: &Look, sidebar_shown: f32, end: bool, cx: &App) -> Stateful<Div> {
+    /// colour, with a clear edge on its content side, and the content beside
+    /// it, `beside` saying how much of each there is. The window buttons go to
+    /// the header at each edge.
+    fn wide(&mut self, look: &Look, beside: Beside, end: bool, cx: &App) -> Stateful<Div> {
+        let (sidebar_shown, grown) = match beside {
+            Beside::Sidebar(shown) => (shown, 0.),
+            Beside::Grown(grown) => (1., grown),
+        };
         let id = self.id.clone();
         let style = &look.style;
         let sidebar = self.sidebar.take().filter(|_| sidebar_shown > 0.);
         let has_sidebar = sidebar.is_some();
         let sidebar = sidebar.map(|page| {
             let selector = format!("{id}-sidebar");
-            let buttons = if end { (false, true) } else { (true, false) };
+            // Nearly all of the window's, it has the buttons at both edges.
+            let all = grown > 0.95;
+            let buttons = (!end || all, end || all);
+            // Collapsed, it's in the window's colour, as any page.
+            let whole = page.background.unwrap_or(style.main);
+            let colour = self.sidebar_background.unwrap_or(style.sidebar);
             let pane = div()
                 .id(ElementId::Name(selector.clone().into()))
                 .debug_selector(move || selector)
                 .flex_none()
                 .w(px(self.width))
+                .when(grown > 0., |mut pane| {
+                    pane.style().flex_grow = Some(grown);
+                    pane
+                })
                 .h_full()
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .bg(self.sidebar_background.unwrap_or(style.sidebar))
+                .bg(colour.blend(whole.opacity(grown)))
                 .map(|pane| {
                     // Clear unless the app asks for a line: the two colours
                     // already part the sidebar from the content.
@@ -146,18 +200,31 @@ impl Split {
             (true, false) => (false, true),
             (true, true) => (true, false),
         };
+        // As wide as it was before it gave up its room: it's covered, rather
+        // than its words wrapped anew.
+        let least = (SPLIT - self.width).max(0.);
         let content = self.content.take().map(|page| {
             let selector = format!("{id}-content");
             div()
                 .id(ElementId::Name(selector.clone().into()))
                 .debug_selector(move || selector)
                 .flex_1()
+                .when(grown > 0., |mut pane| {
+                    pane.style().flex_grow = Some(1. - grown);
+                    // From its far edge, where the window's buttons stay.
+                    let pane = pane.overflow_hidden();
+                    if end { pane.items_start() } else { pane.items_end() }
+                })
                 .min_w_0()
                 .h_full()
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .child(island(page.build(&id, None, buttons, look, cx)).size_full())
+                .child(
+                    island(page.build(&id, None, buttons, look, cx))
+                        .size_full()
+                        .when(grown > 0., |page| page.min_w(px(least))),
+                )
         });
         let selector = id.clone();
         let root = div()
@@ -202,10 +269,7 @@ impl Split {
             .unwrap_or_default();
         let depth = usize::from(pushed);
         let animate = motion::animate(cx);
-        let moves =
-            window.use_keyed_state(ElementId::Name(format!("{id}-moves").into()), cx, |_, _| {
-                Moves::default()
-            });
+        let moves = self.moves(window, cx);
         let swipe = self.swipe.take();
         // A page a swipe uncovered is in its place already.
         let there = swipe.as_ref().is_some_and(|swipe| swipe.follow(&tag));
@@ -366,7 +430,8 @@ impl NavigationSplitView {
 impl RenderOnce for NavigationSplitView {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let look = self.split.look(cx);
-        if self.split.collapsed {
+        let away = self.split.collapse(window, cx);
+        if self.split.collapsed && away >= 1. {
             self.split.collapsed(
                 &look,
                 true,
@@ -376,7 +441,11 @@ impl RenderOnce for NavigationSplitView {
                 cx,
             )
         } else {
-            self.split.wide(&look, 1., false, cx)
+            let beside = match self.show_content {
+                true => Beside::Sidebar(1. - away),
+                false => Beside::Grown(away),
+            };
+            self.split.wide(&look, beside, false, cx)
         }
     }
 }
@@ -428,7 +497,16 @@ impl OverlaySplitView {
 impl RenderOnce for OverlaySplitView {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let look = self.split.look(cx);
-        if self.split.collapsed {
+        let away = self.split.collapse(window, cx);
+        let target = f32::from(self.show_sidebar);
+        let slide = window.use_keyed_state(
+            ElementId::Name(format!("{}-sidebar-slide", self.split.id).into()),
+            cx,
+            move |_, _| Glide::new(target),
+        );
+        if self.split.collapsed && away >= 1. {
+            // Widened again, it's as it is now.
+            slide.update(cx, |slide, _| slide.head_for(target, false));
             return self.split.collapsed(
                 &look,
                 false,
@@ -441,15 +519,6 @@ impl RenderOnce for OverlaySplitView {
         // On a desktop, a sidebar shown or hidden slides, as a flap, and the
         // content takes or gives up the room as it goes.
         let animate = motion::animate(cx);
-        let slide = window.use_keyed_state(
-            ElementId::Name(format!("{}-sidebar-slide", self.split.id).into()),
-            cx,
-            {
-                let shown = self.show_sidebar;
-                move |_, _| Glide::new(if shown { 1. } else { 0. })
-            },
-        );
-        let target = if self.show_sidebar { 1. } else { 0. };
         let (shown, moving) = slide.update(cx, |slide, _| {
             slide.head_for(target, animate);
             slide.sample(motion::now())
@@ -459,7 +528,11 @@ impl RenderOnce for OverlaySplitView {
             window.set_moving();
             motion::next_frame(window);
         }
+        let beside = match self.show_sidebar && shown >= 1. {
+            true => Beside::Grown(away),
+            false => Beside::Sidebar(shown),
+        };
         self.split
-            .wide(&look, shown, self.position == SidebarPosition::End, cx)
+            .wide(&look, beside, self.position == SidebarPosition::End, cx)
     }
 }

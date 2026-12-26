@@ -37,6 +37,15 @@ was made: year, month, day.
   `Calendar` sizes them for a finger, as it does other controls.
 - A dragged tab moves on a spring, stretches a little, and can be thrown along its strip,
   as the others bounce aside.
+- A split view grows and shrinks its pages as it collapses, and a grid's items move to
+  their new places as another column fits. Apps have nothing to change.
+- `motion::Places` moves what an app lays out itself to its new places.
+- `Fitting` is a row of controls that drops the least important as it narrows.
+- A path too long for its `PathBar` fades within the bar's rounded start.
+- What an opaque picture hides isn't drawn, nor the empty inside of an outline. A window
+  showing one large picture, such as a game or a video, takes the GPU a third of the time.
+- A full-screen window tells the desktop nothing shows through it, so a game or a video
+  needn't be blended over what's behind.
 - A window being resized no longer shows its last picture stretched to the new size every
   few frames, which had a sidebar jitter.
 - The focus ring round a toggle of a round `ToggleGroup` is round too.

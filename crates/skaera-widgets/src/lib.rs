@@ -19,6 +19,7 @@
 //!
 //! - [`window`]: the window's frame, its buttons and the area that moves it.
 //! - [`HeaderBar`]: the bar across the top of a window or pane.
+//! - [`Fitting`]: controls in a row that drops the least important as it narrows.
 //! - [`Button`]: buttons, by role and size.
 //! - [`Switch`]: on/off switches.
 //! - [`TextInput`]: a one-line text field, drawing only its line.
@@ -85,6 +86,7 @@ pub mod collections;
 pub mod desktop;
 pub mod dialog;
 pub mod feedback;
+pub mod fitting;
 pub mod focus;
 pub mod header_bar;
 pub mod icons;
@@ -130,6 +132,7 @@ pub use feedback::{
     Avatar, Badge, Banner, BannerKind, ItemStatus, Presence, ProgressRow, ProgressState,
     StatusIndicator, StatusPage, Tag, TagTone, Tooltip,
 };
+pub use fitting::Fitting;
 pub use header_bar::HeaderBar;
 pub use icons::{FONT_FAMILY, icon};
 pub use input::{

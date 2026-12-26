@@ -25,6 +25,9 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Instant;
 
+mod places;
+pub use places::{Placed, Places};
+
 /// How long a colour or opacity takes to change in place.
 pub const QUICK: f32 = 0.16;
 /// How long something takes to change size or place, or to appear.

@@ -524,6 +524,13 @@ pub(crate) fn build(
     }
     let config = Rc::new(config);
     let style = style.clone();
+    // As another column fits, the items go to their new places.
+    let places = motion::Places::new(
+        ElementId::Name(format!("{}-places", config.id).into()),
+        config.layout.columns,
+        window,
+        cx,
+    );
     let rows = config.layout.rows(config.count);
     let role = match config.kind {
         Kind::List => skaera::Role::List,
@@ -540,7 +547,7 @@ pub(crate) fn build(
     let build_row = {
         let (config, state, style) = (config.clone(), state.clone(), style.clone());
         Rc::new(move |row: usize, window: &mut Window, cx: &mut App| {
-            row_element(&config, &state, &style, row, window, cx)
+            row_element(&config, &state, &style, &places, row, window, cx)
         })
     };
     let (top, side, bottom) = config.padding;
@@ -881,6 +888,7 @@ fn row_element(
     config: &Rc<Config>,
     state: &Shared,
     style: &Style,
+    places: &motion::Places,
     row: usize,
     window: &mut Window,
     cx: &mut App,
@@ -905,7 +913,8 @@ fn row_element(
                 .pb(px(layout.row_gap))
                 .gap(px(layout.column_gap))
                 .children((first..end).map(|index| {
-                    item_element(config, state, style, index, row, window, cx).mx(inset)
+                    let item = item_element(config, state, style, index, row, window, cx);
+                    places.holds(index, item.mx(inset))
                 }))
                 .into_any_element()
         }

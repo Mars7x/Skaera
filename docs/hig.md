@@ -153,6 +153,8 @@ Design for a window 360 points wide. The layout changes at these widths:
 - An `OverlaySplitView` starts on the page, and the sidebar opens over it.
 - Tabs at the foot show an icon above a smaller label.
 - Menus and popovers get narrower but never become sheets.
+- Nothing jumps as the layout changes. What stays grows or shrinks to its new size,
+  cards go to their new places, and a button that no longer fits shrinks away.
 
 ### Spacing and sizes
 
