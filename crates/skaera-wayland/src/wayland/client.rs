@@ -961,11 +961,14 @@ impl WaylandClient {
                 move |event, _, client| match event {
                     XDPEvent::WindowAppearance(appearance) => {
                         if let Some(client) = client.0.upgrade() {
-                            let mut client = client.borrow_mut();
-
-                            client.common.appearance = appearance;
-
-                            for window in client.windows.values_mut() {
+                            // Let go of before the windows hear of it: what
+                            // they do about it may need the client.
+                            let windows: Vec<_> = {
+                                let mut client = client.borrow_mut();
+                                client.common.appearance = appearance;
+                                client.windows.values().cloned().collect()
+                            };
+                            for mut window in windows {
                                 window.set_appearance(appearance);
                             }
                         }
@@ -1166,19 +1169,17 @@ impl LinuxClient for WaylandClient {
             state.cursor_style = Some(style);
 
             if let CursorStyle::None = style {
-                let wl_pointer = state
-                    .wl_pointer
-                    .clone()
-                    .expect("window is focused by pointer");
-                wl_pointer.set_cursor(serial, None, 0, 0);
+                // None once the mouse is unplugged.
+                if let Some(wl_pointer) = &state.wl_pointer {
+                    wl_pointer.set_cursor(serial, None, 0, 0);
+                }
             } else if let Some(cursor_shape_device) = &state.cursor_shape_device {
                 cursor_shape_device.set_shape(serial, cursor_shape(style));
             } else if let Some(focused_window) = &state.mouse_focused_window {
                 // cursor-shape-v1 isn't supported, set the cursor using a surface.
-                let wl_pointer = state
-                    .wl_pointer
-                    .clone()
-                    .expect("window is focused by pointer");
+                let Some(wl_pointer) = state.wl_pointer.clone() else {
+                    return;
+                };
                 let scale = focused_window.primary_output_scale();
                 state
                     .cursor
@@ -2066,12 +2067,16 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
             } => {
                 let focused_window = state.keyboard_focused_window.clone();
 
-                let keymap_state = state.keymap_state.as_mut().unwrap();
+                // None until a keymap arrives that can be read.
+                let Some(keymap_state) = state.keymap_state.as_mut() else {
+                    return;
+                };
                 let old_layout = keymap_state.layout();
                 keymap_state.update_mask(mods_depressed, mods_latched, mods_locked, group);
-                state.modifiers = modifiers_from_xkb(keymap_state);
-                let keymap_state = state.keymap_state.as_mut().unwrap();
-                state.capslock = capslock_from_xkb(keymap_state);
+                let modifiers = modifiers_from_xkb(keymap_state);
+                let capslock = capslock_from_xkb(keymap_state);
+                state.modifiers = modifiers;
+                state.capslock = capslock;
 
                 let input = PlatformInput::ModifiersChanged(ModifiersChangedEvent {
                     modifiers: state.modifiers,
@@ -2101,7 +2106,9 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                     return;
                 };
 
-                let keymap_state = state.keymap_state.as_ref().unwrap();
+                let Some(keymap_state) = state.keymap_state.as_ref() else {
+                    return;
+                };
                 let keycode = Keycode::from(key + MIN_KEYCODE);
                 let keysym = keymap_state.key_get_one_sym(keycode);
 

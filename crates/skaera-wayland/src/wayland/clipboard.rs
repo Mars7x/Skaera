@@ -1,7 +1,9 @@
 use std::{
+    cell::Cell,
     fs::File,
     io::{ErrorKind, Write},
     os::fd::{AsRawFd, BorrowedFd, OwnedFd},
+    time::Instant,
 };
 
 use calloop::{LoopHandle, PostAction};
@@ -57,6 +59,9 @@ impl ReceiveData for ZwpPrimarySelectionOfferV1 {
 pub(crate) struct DataOffer<T: ReceiveData> {
     pub inner: T,
     mime_types: Vec<String>,
+    /// When a paste from it is given up, however many of its types are
+    /// tried.
+    until: Cell<Option<Instant>>,
 }
 
 impl<T: ReceiveData> DataOffer<T> {
@@ -64,6 +69,7 @@ impl<T: ReceiveData> DataOffer<T> {
         Self {
             inner: offer,
             mime_types: Vec::new(),
+            until: Cell::new(None),
         }
     }
 
@@ -75,7 +81,17 @@ impl<T: ReceiveData> DataOffer<T> {
         self.mime_types.iter().any(|t| t == mime_type)
     }
 
+    /// A paste starts, on the UI thread: all it reads has
+    /// [`ReadLimits::PASTE`]'s time between it.
+    fn start_reading(&self) {
+        self.until.set(Some(Instant::now() + ReadLimits::PASTE.total));
+    }
+
     fn read_bytes(&self, connection: &Connection, mime_type: &str) -> Option<Vec<u8>> {
+        let limits = ReadLimits::PASTE.until(self.until.get());
+        if limits.total.is_zero() {
+            return None;
+        }
         let (fd, write) = std::io::pipe().log_err()?;
         self.inner.receive_data(mime_type.to_string(), unsafe {
             BorrowedFd::borrow_raw(write.as_raw_fd())
@@ -87,7 +103,7 @@ impl<T: ReceiveData> DataOffer<T> {
             return None;
         }
 
-        match unsafe { read_fd(fd.into(), ReadLimits::PASTE) } {
+        match unsafe { read_fd(fd.into(), limits) } {
             Ok(bytes) => Some(bytes),
             Err(err) => {
                 log::error!("error reading clipboard pipe: {err:?}");
@@ -288,6 +304,7 @@ impl Clipboard {
             return self.contents.clone();
         }
 
+        offer.start_reading();
         let item = offer
             .read_files(&self.connection)
             .or_else(|| offer.read_image(&self.connection))
@@ -309,6 +326,7 @@ impl Clipboard {
             return self.primary_contents.clone();
         }
 
+        offer.start_reading();
         let item = offer
             .read_text(&self.connection)
             .or_else(|| offer.read_image(&self.connection))?;

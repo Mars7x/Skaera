@@ -497,6 +497,10 @@ impl RenderOnce for AlertDialog {
                 .child(incoming.build(format!("{}-incoming", self.id).into(), &style))
         });
         let on_response = self.on_response;
+        // One that's faded isn't given by Enter either.
+        let default_response = self.default_response.filter(|default| {
+            !self.responses.iter().any(|one| one.id == *default && one.disabled)
+        });
         let mut initial: Option<FocusHandle> = None;
         let buttons: Vec<_> = self
             .responses
@@ -582,7 +586,7 @@ impl RenderOnce for AlertDialog {
         if let Some(close) = self.on_close {
             dialog = dialog.on_close(move |window, cx| close(window, cx));
         }
-        if let (Some(default), Some(on_response)) = (self.default_response, on_response) {
+        if let (Some(default), Some(on_response)) = (default_response, on_response) {
             dialog = dialog.on_enter(move |window, cx| on_response(&default, window, cx));
         }
         dialog

@@ -117,6 +117,8 @@ pub struct Capabilities {
     pub ray_query: ShaderVisibility,
     /// Bit mask of supported MSAA sample counts.
     pub sample_count_mask: u32,
+    /// The most pixels a 2D texture's side has.
+    pub max_texture_side: u32,
 }
 
 #[derive(Clone, Debug, Default)]

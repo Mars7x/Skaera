@@ -22,14 +22,14 @@ use skaera::{
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// "Tuesday 22 December".
+/// "Tuesday, December 22".
 fn day(date: Date) -> String {
-    date.strftime("%A %-d %B").to_string()
+    date.strftime("%A, %B %-d").to_string()
 }
 
-/// "Tue 22 Dec".
+/// "Tue, Dec 22".
 fn short_day(date: Date) -> String {
-    date.strftime("%a %-d %b").to_string()
+    date.strftime("%a, %b %-d").to_string()
 }
 
 impl Diary {
@@ -159,7 +159,7 @@ impl Diary {
         if source.own {
             let edit = Button::new("edit").label("Edit").icon("document-edit");
             let delete = Button::new("delete")
-                .label("Delete…")
+                .label("Delete")
                 .icon("user-trash")
                 .destructive();
             card.push(
@@ -241,7 +241,7 @@ impl Diary {
                 .build(style)
         };
         let delete = Button::new("delete")
-            .label("Delete event…")
+            .label("Delete event")
             .icon("user-trash")
             .destructive();
         let content = div()

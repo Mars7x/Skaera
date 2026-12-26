@@ -4,6 +4,7 @@
 //! would each have to be shared and described too.
 
 use ash::vk;
+use std::os::fd::{AsRawFd as _, IntoRawFd as _};
 
 impl super::Context {
     /// The tiled layouts (DRM format modifiers, besides linear) `format` can
@@ -181,19 +182,23 @@ impl super::Context {
 impl super::Context {
     /// A texture over a dma-buf made elsewhere (another process's GPU
     /// frame): one plane of `desc.format`, laid out by `modifier` with
-    /// `stride` bytes a row from `offset`, to sample from. `fd` is given to
-    /// the texture's memory if it's made; None if it can't be (then `fd`
-    /// is still the caller's to close). Freed with `destroy_texture`.
+    /// `stride` bytes a row from `offset`, to sample from. None if it can't
+    /// be made. Freed with `destroy_texture`.
     pub fn import_dma_buf_texture(
         &self,
         desc: crate::TextureDesc,
-        fd: i32,
+        fd: std::os::fd::OwnedFd,
         modifier: u64,
         offset: u64,
         stride: u64,
     ) -> Option<super::Texture> {
         let fd_device = self.device.external_memory.as_ref()?;
         self.device.drm_format_modifier.as_ref()?;
+        // The size is what the other process says it is.
+        let sides = 1..=self.capabilities().max_texture_side;
+        if !sides.contains(&desc.size.width) || !sides.contains(&desc.size.height) {
+            return None;
+        }
         let plane = [vk::SubresourceLayout {
             offset,
             size: 0,
@@ -226,7 +231,7 @@ impl super::Context {
         let fd_types = unsafe {
             fd_device.get_memory_fd_properties(
                 vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT,
-                fd,
+                fd.as_raw_fd(),
                 &mut fd_properties,
             )
         }
@@ -237,11 +242,16 @@ impl super::Context {
             unsafe { self.device.core.destroy_image(raw, None) };
             return None;
         }
-        let allocation = self.allocate_memory(
+        let Some(allocation) = self.try_allocate_memory(
             requirements,
-            crate::Memory::External(crate::ExternalMemorySource::Dma(Some(fd))),
+            crate::Memory::External(crate::ExternalMemorySource::Dma(Some(fd.as_raw_fd()))),
             Some(raw),
-        );
+        ) else {
+            unsafe { self.device.core.destroy_image(raw, None) };
+            return None;
+        };
+        // The memory's from here, closed as it's freed.
+        let _ = fd.into_raw_fd();
         if unsafe {
             self.device
                 .core

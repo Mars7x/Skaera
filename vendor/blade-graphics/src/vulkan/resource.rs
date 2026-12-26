@@ -17,6 +17,17 @@ impl super::Context {
         memory: crate::Memory,
         dedicated: Option<vk::Image>,
     ) -> Allocation {
+        self.try_allocate_memory(requirements, memory, dedicated)
+            .expect("no memory for it")
+    }
+
+    /// None if memory made elsewhere can't be used.
+    pub(super) fn try_allocate_memory(
+        &self,
+        requirements: vk::MemoryRequirements,
+        memory: crate::Memory,
+        dedicated: Option<vk::Image>,
+    ) -> Option<Allocation> {
         let mut manager = self.memory.lock().unwrap();
         let device_address_usage = if self.device.ray_tracing.is_some() {
             gpu_alloc::UsageFlags::DEVICE_ADDRESS
@@ -109,7 +120,7 @@ impl super::Context {
                     self.device
                         .core
                         .allocate_memory(&allocation_info, None)
-                        .unwrap()
+                        .ok()?
                 };
 
                 unsafe {
@@ -154,13 +165,13 @@ impl super::Context {
                     .as_ptr()
             },
         };
-        Allocation {
+        Some(Allocation {
             memory: *block.memory(),
             offset: block.offset(),
             data,
             handle: manager.slab.insert(block),
             memory_type: memory,
-        }
+        })
     }
 
     pub(super) fn free_memory(&self, handle: usize) {

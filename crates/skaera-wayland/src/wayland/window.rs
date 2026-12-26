@@ -765,8 +765,9 @@ impl WaylandWindowStatePtr {
     pub(crate) fn release_frame(&self, drawn: skaera_render::Drawn) {
         let skipped = self.state.borrow_mut().release_frame(drawn);
         if skipped {
-            // The frame skipped while every image was held, drawn now.
-            self.run_frame(false);
+            // The frame skipped while every image was held, drawn now. The
+            // core counts it as shown, so it's asked to show it again.
+            self.run_frame(false, true);
         }
     }
 
@@ -788,12 +789,13 @@ impl WaylandWindowStatePtr {
 
     /// The compositor answered the frame callback.
     pub fn frame(&self) {
-        self.run_frame(true);
+        self.run_frame(true, false);
     }
 
     /// Draws a frame: for a frame callback, or one the compositor hasn't
-    /// sent (the first, or drawn without one).
-    fn run_frame(&self, from_callback: bool) {
+    /// sent (the first, or drawn without one). `show` has it drawn even if
+    /// nothing changed.
+    fn run_frame(&self, from_callback: bool, show: bool) {
         if let Ok(mut state) = self.state.try_borrow_mut() {
             state.resize_throttle = false;
         }
@@ -813,7 +815,10 @@ impl WaylandWindowStatePtr {
         );
         self.pacing.beat.set(beat);
         if let Some(fun) = cb.request_frame.as_mut() {
-            skaera_core::clock::during_frame(at, || fun(Default::default()));
+            let options = RequestFrameOptions {
+                require_presentation: show,
+            };
+            skaera_core::clock::during_frame(at, || fun(options));
         }
         drop(cb);
         // The core completes its frames (`completed_frame`); one it didn't
@@ -905,7 +910,7 @@ impl WaylandWindowStatePtr {
             .fire(timer, Instant::now(), refresh);
         match fire {
             Fire::Nothing => {}
-            Fire::Draw => self.run_frame(false),
+            Fire::Draw => self.run_frame(false, false),
             Fire::RequestCallback => {
                 if let Ok(state) = self.state.try_borrow() {
                     state.surface.frame(&state.globals.qh, state.surface.id());
@@ -961,7 +966,7 @@ impl WaylandWindowStatePtr {
     /// Draws the first frame, if it's held.
     pub(super) fn release_first_frame(&self) {
         if self.pacing.first_frame_held.take() {
-            self.run_frame(false);
+            self.run_frame(false, false);
         }
     }
 
@@ -1076,7 +1081,7 @@ impl WaylandWindowStatePtr {
                 if deciding {
                     self.hold_first_frame();
                 } else {
-                    self.run_frame(false);
+                    self.run_frame(false, false);
                 }
             } else {
                 // The acknowledgement takes effect on a commit: the next
@@ -2033,7 +2038,7 @@ fn update_window(mut state: RefMut<WaylandWindowState>) {
 
     state.renderer.update_transparency(!opaque);
     let opaque_area = state.window_bounds.map(|v| v.as_f32() as i32);
-    opaque_area.inset(state.inset().as_f32() as i32);
+    let opaque_area = opaque_area.inset(state.inset().as_f32() as i32);
 
     let region = state
         .globals

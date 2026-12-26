@@ -116,3 +116,9 @@ functions as the type's own, is written out. It brought an old `syn` with it.
   lost device is told apart from a timeout.
 - `Context`'s `Drop` cleans up on a panic too (upstream `316c64e`), and frees
   memory that was never given back (upstream `33ad812`, which also names it).
+
+**Buffers from other processes can't stop the app** (`src/vulkan/dma_buf.rs`,
+`src/vulkan/resource.rs`): `import_dma_buf_texture` gives None for a size the
+GPU doesn't take or memory it can't use, where it panicked, and owns the file
+descriptor it's given, which was closed twice when binding failed.
+`Capabilities::max_texture_side` is the most pixels a texture's side has.

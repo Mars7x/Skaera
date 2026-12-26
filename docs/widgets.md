@@ -713,8 +713,8 @@ sheet.
   it.
 - `scroll` takes the page's scroll handle, for the shadow under the header.
 
-Keys: the arrow keys move between pages, Home and End to the first and last.
-Escape closes it.
+Keys: the arrow keys move between pages, Home and End to the first and last,
+and Enter or Space shows one. Escape closes it.
 
 Screen readers: a dialog with a list of tabs.
 

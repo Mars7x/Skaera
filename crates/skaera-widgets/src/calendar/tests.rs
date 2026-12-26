@@ -32,7 +32,7 @@ fn all_day(id: &'static str, first: i8, last: i8) -> CalendarEvent {
     CalendarEvent::new(id, id, time)
 }
 
-/// Monday 21 December 2026's week: two overlapping on Tuesday, and a visit
+/// Monday, December 21 2026's week: two overlapping on Tuesday, and a visit
 /// from Monday to Wednesday. Given out of order, as a store may.
 fn events() -> Rc<[CalendarEvent]> {
     Rc::new([
@@ -265,14 +265,14 @@ fn a_week_goes_on_past_its_ends(cx: &mut TestAppContext) {
 fn a_week_is_heard_as_lists_of_events(cx: &mut TestAppContext) {
     let (diary, window) = open(cx, Shown::Week);
     let nodes = window.a11y_tree();
-    find(&nodes, Role::Group, "Monday 21 December to Sunday 27 December");
-    find(&nodes, Role::Button, "Monday 21 December, today, 3 events");
+    find(&nodes, Role::Group, "Monday, December 21 to Sunday, December 27");
+    find(&nodes, Role::Button, "Monday, December 21, today, 3 events");
     find(&nodes, Role::List, "All day");
-    find(&nodes, Role::List, "Tuesday 22 December, 3 events");
+    find(&nodes, Role::List, "Tuesday, December 22, 3 events");
     find(
         &nodes,
         Role::ListItem,
-        "Visit, Monday 21 December to Wednesday 23 December",
+        "Visit, Monday, December 21 to Wednesday, December 23",
     );
     let release = "Release, 10:00 to 11:00, Work, Online";
     let release = find(&nodes, Role::ListItem, release);
@@ -284,7 +284,7 @@ fn a_week_is_heard_as_lists_of_events(cx: &mut TestAppContext) {
 
     // What the arrows reach is what's focused, all the way down.
     press(&diary, window, "down");
-    let visit = "Visit, Monday 21 December to Wednesday 23 December";
+    let visit = "Visit, Monday, December 21 to Wednesday, December 23";
     assert_eq!(focused(window), (Role::ListItem, visit.into()));
     press(&diary, window, "down");
     let stand_up = "Stand-up, 09:00 to 09:30, Work";
@@ -296,7 +296,7 @@ fn a_screen_reader_opens_a_days_heading_as_enter_does(cx: &mut TestAppContext) {
     let (diary, window) = open(cx, Shown::Week);
     let nodes = window.a11y_tree_with_ids();
     let heading = |node: &skaera::accesskit::Node| {
-        let day = |label: &str| label.starts_with("Tuesday 22 December");
+        let day = |label: &str| label.starts_with("Tuesday, December 22");
         node.role() == Role::Button && node.label().is_some_and(day)
     };
     let (target_node, _) = nodes.iter().find(|(_, node)| heading(node)).unwrap();
@@ -416,7 +416,7 @@ fn a_months_arrows_move_by_day_and_enter_goes_into_one(cx: &mut TestAppContext) 
     assert_eq!(press(&diary, window, "escape"), day(12, 22));
     let nodes = window.a11y_tree();
     find(&nodes, Role::Grid, "December 2026");
-    find(&nodes, Role::GridCell, "Tuesday 22 December, 4 events");
+    find(&nodes, Role::GridCell, "Tuesday, December 22, 4 events");
     // One title row and the weeks from 30 November to 3 January.
     assert_eq!(all(&nodes, Role::Row).len(), 6);
 }
@@ -429,7 +429,7 @@ fn a_date_is_picked_by_key(cx: &mut TestAppContext) {
     assert_eq!(picked, CalendarCursor::day(date(12, 22)));
     let (role, label) = focused(window);
     assert_eq!(role, Role::GridCell);
-    assert!(label.starts_with("Tuesday 22 December"), "{label}");
+    assert!(label.starts_with("Tuesday, December 22"), "{label}");
 }
 
 /// A month shows its own days and no other's.
@@ -655,7 +655,7 @@ fn days_without_end_go_by_under_a_swipe_a_whole_one_at_rest(cx: &mut TestAppCont
     diary.read_with(window, |diary, _| assert_eq!(diary.cursor.date, date(12, 22)));
     assert_eq!(drawn(window, "column-2026-12-22"), monday);
     let nodes = window.a11y_tree();
-    find(&nodes, Role::Group, "Tuesday 22 December to Wednesday 23 December");
+    find(&nodes, Role::Group, "Tuesday, December 22 to Wednesday, December 23");
 }
 
 #[skaera::test]

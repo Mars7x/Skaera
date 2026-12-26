@@ -15,6 +15,7 @@
 mod color;
 mod decode;
 mod decode_hdr;
+mod files;
 pub mod hdr;
 mod resize;
 pub mod sandbox;
@@ -25,6 +26,7 @@ pub use decode::{
     probe_image,
 };
 /// A half-precision float, as HDR frames hold their samples.
+pub use files::{MOST_READ, open_picture, read_picture};
 pub use half::f16;
 pub use svg::system_fonts;
 

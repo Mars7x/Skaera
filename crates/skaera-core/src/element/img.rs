@@ -13,7 +13,7 @@ use crate::util::ResultExt;
 use futures::Future;
 use image::ImageError;
 use std::{
-    fs, io,
+    io,
     ops::{Deref, DerefMut},
     path::{Path, PathBuf},
     sync::Arc,
@@ -830,7 +830,7 @@ impl Asset for ImageAssetLoader {
         let asset_source = cx.asset_source().clone();
         async move {
             let bytes = match source.clone() {
-                Resource::Path(uri) => fs::read(uri.as_ref())?,
+                Resource::Path(uri) => skaera_decode::read_picture(uri.as_ref())?,
                 Resource::Uri(uri) => {
                     return Err(ImageCacheError::Asset(
                         format!("Remote images aren't loaded: {uri}").into(),

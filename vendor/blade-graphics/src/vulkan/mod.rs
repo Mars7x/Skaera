@@ -167,6 +167,7 @@ pub struct Context {
     shader_debug_path: Option<PathBuf>,
     min_buffer_alignment: u64,
     sample_count_flags: vk::SampleCountFlags,
+    max_texture_side: u32,
     instance: Instance,
     entry: ash::Entry,
     dma_buf: bool,

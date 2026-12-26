@@ -6,7 +6,7 @@
 //! list (its pages, each saying whether it's shown and its place among
 //! them) beside the shown page. Each page in the list is a Tab stop; Enter
 //! and Space show it, and the arrow keys (up and down the side list, left
-//! and right along the tabs), Home and End move to another and show it.
+//! and right along the tabs), Home and End move to another.
 //! Escape closes the dialog.
 
 use crate::navigation::view_switcher::{BAR_INSET, slid_colour};
@@ -400,7 +400,6 @@ impl PreferencesDialog {
                         })
                 };
                 if let Some(on_page) = self.on_page.clone() {
-                    let keys = on_page.clone();
                     let slide = slide.clone();
                     entry = entry.on_click(move |event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
@@ -440,12 +439,7 @@ impl PreferencesDialog {
                             }
                             cx.stop_propagation();
                             // The pages are Tab stops one after another.
-                            if to > index {
-                                (index..to).for_each(|_| window.focus_next());
-                            } else {
-                                (to..index).for_each(|_| window.focus_prev());
-                            }
-                            keys(&to, window, cx);
+                            crate::navigation::move_focus(index, to, window);
                         });
                     }
                 }

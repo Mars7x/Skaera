@@ -275,8 +275,8 @@ impl SpinButton {
         };
         let (height, _) = ButtonSize::Icon.metrics(touch);
         let step_button =
-            |name: &'static str, icon: &'static str, label: &'static str, to: f64, off: bool| {
-                let change = change.clone();
+            |name: &'static str, icon: &'static str, label: &'static str, by: f64, off: bool| {
+                let (change, state) = (change.clone(), state.clone());
                 let button_id = SharedString::from(format!("{id}-{name}"));
                 let selector = button_id.clone();
                 Button::new(button_id)
@@ -288,7 +288,10 @@ impl SpinButton {
                     .disabled(disabled || off)
                     // The pill is the Tab stop.
                     .tab_stop(false)
-                    .on_click(move |_, window, cx| change(&to, window, cx))
+                    .on_click(move |_, window, cx| {
+                        let to = with_typed(adjustment, &state, cx).moved(by);
+                        change(&to, window, cx)
+                    })
                     .build(style)
                     .debug_selector(move || selector.to_string())
             };
@@ -296,14 +299,14 @@ impl SpinButton {
             "down",
             "list-remove",
             "Decrease",
-            adjustment.moved(-adjustment.step),
+            -adjustment.step,
             value <= adjustment.lower,
         );
         let plus = step_button(
             "up",
             "list-add",
             "Increase",
-            adjustment.moved(adjustment.step),
+            adjustment.step,
             value >= adjustment.upper,
         );
         let shown: SharedString = typing.clone().map(Into::into).unwrap_or(words.clone());
@@ -413,6 +416,27 @@ pub(crate) fn a11y_steps(
         )
 }
 
+/// `adjustment` at the number being typed, if there is one, which steps go on
+/// from; it's no longer being typed.
+fn with_typed(
+    adjustment: Adjustment,
+    state: &skaera::Entity<SpinState>,
+    cx: &mut App,
+) -> Adjustment {
+    let typed = state.update(cx, |state, cx| {
+        cx.notify();
+        state.invalid = false;
+        state.typing.take()
+    });
+    match typed.as_deref().and_then(typed_number) {
+        Some(number) => Adjustment {
+            value: adjustment.clamp(number),
+            ..adjustment
+        },
+        None => adjustment,
+    }
+}
+
 /// A key on a focused spin button: steps, or typing. Whether it took it.
 fn spin_key(
     event: &KeyDownEvent,
@@ -464,8 +488,9 @@ fn spin_key(
             true
         }
         _ => {
-            if let Some(to) = adjustment.for_key(key, false) {
-                set(None, cx);
+            if adjustment.for_key(key, false).is_some()
+                && let Some(to) = with_typed(adjustment, state, cx).for_key(key, false)
+            {
                 if !event.is_held {
                     adjustment.stop_at_end(key, to, window);
                 }
@@ -508,7 +533,9 @@ fn wheel_step(
             whole
         }),
     };
-    (steps != 0.).then(|| adjustment.moved(f64::from(steps) * adjustment.step))
+    (steps != 0.).then(|| {
+        with_typed(adjustment, state, cx).moved(f64::from(steps) * adjustment.step)
+    })
 }
 
 /// A row in a [`crate::PreferencesGroup`] with a [`SpinButton`] at its end.

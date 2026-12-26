@@ -371,17 +371,17 @@ fn month_title(date: Date) -> String {
     format!("{} {}", month_name(date), date.year())
 }
 
-/// "Tuesday 22 December".
+/// "Tuesday, December 22".
 fn spoken_date(date: Date) -> String {
     format!(
-        "{} {} {}",
+        "{}, {} {}",
         day_name(date.weekday()),
-        date.day(),
-        month_name(date)
+        month_name(date),
+        date.day()
     )
 }
 
-/// "Tuesday 22 December, 5 events", with "today" where it is.
+/// "Tuesday, December 22, 5 events", with "today" where it is.
 fn spoken_day(date: Date, today: Option<Date>, events: usize) -> String {
     let mut spoken = spoken_date(date);
     if today == Some(date) {

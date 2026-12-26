@@ -384,8 +384,6 @@ impl A11yUpdate {
 pub struct RequestFrameOptions {
     /// Whether the frame must be presented even if nothing changed.
     pub require_presentation: bool,
-    /// Force refresh of all rendering states when true
-    pub force_render: bool,
 }
 
 /// How far outside a client-decorated window's edge, into its shadow, presses

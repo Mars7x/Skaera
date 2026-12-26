@@ -45,6 +45,12 @@ impl SvgRenderer {
                 select_font: font_resolver,
                 select_fallback: usvg::FontResolver::default_fallback_selector(),
             },
+            // usvg's default reads any file an `<image>` names; only what's
+            // in the icon itself is drawn, as in a picture.
+            image_href_resolver: usvg::ImageHrefResolver {
+                resolve_data: usvg::ImageHrefResolver::default_data_resolver(),
+                resolve_string: Box::new(|_, _| None),
+            },
             ..Default::default()
         };
         Self {

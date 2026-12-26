@@ -65,7 +65,7 @@ impl LoadSource {
 
     fn read(&self, assets: &dyn AssetSource) -> Result<Cow<'_, [u8]>, ImageCacheError> {
         match self {
-            LoadSource::Resource(Resource::Path(path)) => Ok(Cow::Owned(std::fs::read(path)?)),
+            LoadSource::Resource(Resource::Path(path)) => Ok(Cow::Owned(skaera_decode::read_picture(path)?)),
             LoadSource::Resource(Resource::Uri(uri)) => Err(ImageCacheError::Asset(
                 format!("Remote images aren't loaded: {uri}").into(),
             )),
@@ -207,6 +207,19 @@ pub(crate) struct Job {
 }
 
 impl Job {
+    /// [`Self::run`], with a panic in it an error: the decoder's slot is
+    /// given back, and the picture isn't waited for for ever.
+    pub(crate) fn run_safely(&self, assets: &dyn AssetSource) -> Outcome {
+        let run = std::panic::AssertUnwindSafe(|| self.run(assets));
+        std::panic::catch_unwind(run).unwrap_or_else(|_| {
+            let error = ImageCacheError::Asset("the decoder stopped".into());
+            match self.key.bucket {
+                Bucket::Probe => Outcome::Info(Err(error)),
+                _ => Outcome::Image(Err(error)),
+            }
+        })
+    }
+
     /// Reads and decodes (or probes) the picture.
     pub(crate) fn run(&self, assets: &dyn AssetSource) -> Outcome {
         let bytes = match (&self.source, self.key.bucket) {
@@ -260,13 +273,13 @@ fn probe_file(
     probe: impl Fn(&[u8]) -> Result<ImageInfo, ImageCacheError>,
 ) -> Result<ImageInfo, ImageCacheError> {
     use std::io::Read as _;
-    let mut file = std::fs::File::open(path)?;
+    let mut file = skaera_decode::open_picture(path)?;
     let mut bytes = Vec::new();
     let mut want = PROBE_PREFIX;
     loop {
         let missing = want.saturating_sub(bytes.len()) as u64;
         let read = (&mut file).take(missing).read_to_end(&mut bytes)?;
-        let whole = (read as u64) < missing;
+        let whole = (read as u64) < missing || bytes.len() as u64 > skaera_decode::MOST_READ;
         match probe(&bytes) {
             Ok(info) => return Ok(info),
             Err(error) if whole => return Err(error),
@@ -991,7 +1004,7 @@ impl ImageLoader {
                         // the decode and deadlock on `finish`.
                         let job = state.lock().next_job_or_release();
                         let Some(job) = job else { break };
-                        let outcome = job.run(assets.as_ref());
+                        let outcome = job.run_safely(assets.as_ref());
                         let windows = state.lock().waiting(&job);
                         let prepared = Prepared::new(&outcome, &windows, &atlases);
                         let (views, kept) = {

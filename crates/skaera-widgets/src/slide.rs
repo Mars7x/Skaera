@@ -53,6 +53,12 @@ pub(crate) fn has_finger(position: Point<Pixels>) -> bool {
     FINGER.get() == Some(position)
 }
 
+/// Has a finger that went down at `position` slide something along, as
+/// [`has_finger`] says; None once it's let go of.
+pub(crate) fn hold_finger(position: Option<Point<Pixels>>) {
+    FINGER.set(position);
+}
+
 /// Shows the tab it's given, once the highlight is let go on it.
 pub(crate) type Choose = Rc<dyn Fn(&usize, &mut Window, &mut App)>;
 

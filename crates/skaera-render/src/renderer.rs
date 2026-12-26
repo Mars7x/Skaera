@@ -1213,7 +1213,6 @@ impl BladeRenderer {
         (format, width, height): (gpu::TextureFormat, u32, u32),
         (modifier, offset, stride): (u64, u32, u32),
     ) -> Option<(gpu::Texture, gpu::TextureView)> {
-        use std::os::fd::IntoRawFd as _;
         let desc = gpu::TextureDesc {
             name,
             format,
@@ -1230,18 +1229,14 @@ impl BladeRenderer {
             external: None,
         };
         // The texture's memory takes the duplicate; the frame keeps its own.
-        let fd = fd.try_clone().ok()?.into_raw_fd();
-        let Some(texture) = gpu.import_dma_buf_texture(
+        let fd = fd.try_clone().ok()?;
+        let texture = gpu.import_dma_buf_texture(
             desc,
             fd,
             modifier,
             u64::from(offset),
             u64::from(stride),
-        ) else {
-            // Not taken: close it.
-            drop(unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fd) });
-            return None;
-        };
+        )?;
         let view = gpu.create_texture_view(
             texture,
             gpu::TextureViewDesc {
@@ -1673,8 +1668,10 @@ impl BladeRenderer {
                     texture_id,
                     sprites,
                 } => {
-                    let tex_info = self.atlas.get_texture_info(texture_id);
                     let (buffer, from) = mono_drawn.next(sprites.len(), &mut self.instance_belt, &self.gpu);
+                    let Some(tex_info) = self.atlas.get_texture_info(texture_id) else {
+                        continue;
+                    };
                     let mut encoder = pass.with(&pipelines.mono_sprites);
                     encoder.bind_kept(0, mono_drawn.group(Some(texture_id)), || ShaderMonoSpritesData {
                         globals,
@@ -1692,8 +1689,10 @@ impl BladeRenderer {
                     texture_id,
                     sprites,
                 } => {
-                    let tex_info = self.atlas.get_texture_info(texture_id);
                     let (buffer, from) = poly_drawn.next(sprites.len(), &mut self.instance_belt, &self.gpu);
+                    let Some(tex_info) = self.atlas.get_texture_info(texture_id) else {
+                        continue;
+                    };
                     let mut encoder = pass.with(&pipelines.poly_sprites);
                     encoder.bind_kept(0, poly_drawn.group(Some(texture_id)), || ShaderPolySpritesData {
                         globals,
