@@ -982,7 +982,11 @@ PictureCard::new("open-pond", "Pond")
   words, for a narrow window. The card rounds its corners.
 - `end` holds one button, for what is most often done without opening it. Build it in
   `PictureCard::inside(&style)`, so that it goes lighter with the card.
-- `fill` is a colour of its own, such as one from its picture.
+- `fill` is a colour of its own, such as one from its picture. Its words are white or
+  black, whichever is read best. Build its button in `PictureCard::inside_of(fill, &style)`.
+- `large` is for the one that matters most on a page, such as what was played last.
+  `heading` makes its name a heading.
+- Without `on_click` it is only looked at.
 - It lights under the pointer, where it stays still, and sinks in under a press. In a
   `GridView`, use the grid's `fill(None)`.
 - It is as wide as what it is in. Its picture has `PictureCard::PADDING` round it.

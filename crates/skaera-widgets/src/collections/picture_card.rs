@@ -9,7 +9,7 @@
 use super::press_in;
 use crate::focus::Ring;
 use crate::press::whole_light;
-use crate::style::{Style, radius, space, text};
+use crate::style::{Style, on_accent, radius, space, text};
 use skaera::prelude::*;
 use skaera::{
     AnyElement, App, ClickEvent, ElementId, FocusHandle, FontWeight, Hsla, Rgba, SharedString,
@@ -61,6 +61,8 @@ pub struct PictureCard {
     line: Option<AnyElement>,
     end: Option<AnyElement>,
     fill: Option<Hsla>,
+    large: bool,
+    heading: Option<usize>,
     ring: Option<Ring>,
     focus: Option<FocusHandle>,
     on_click: Option<ClickHandler>,
@@ -84,6 +86,8 @@ impl PictureCard {
             line: None,
             end: None,
             fill: None,
+            large: false,
+            heading: None,
             ring: None,
             focus: None,
             on_click: None,
@@ -137,7 +141,39 @@ impl PictureCard {
         self
     }
 
-    /// The card's own colour, such as one from its picture.
+    /// The one on the page that matters most, such as what was played last: a
+    /// larger name, and more room round the words.
+    pub fn large(mut self) -> Self {
+        self.large = true;
+        self
+    }
+
+    /// Its name is a heading of this level, for a screen reader.
+    pub fn heading(mut self, level: usize) -> Self {
+        self.heading = Some(level);
+        self
+    }
+
+    /// `style` for the button on a card with a colour of its own
+    /// ([`PictureCard::fill`]): darker than that, with the card's words.
+    pub fn inside_of(fill: impl Into<Hsla>, style: &Style) -> Style {
+        let mut inside = style.clone();
+        inside.text = Self::ink(fill.into());
+        inside.fill = black().opacity(0.24);
+        inside.window_button_hover = black().opacity(0.34);
+        inside.window_button_pressed = black().opacity(0.42);
+        inside
+    }
+
+    /// Words on that colour: white or black, whichever is read best.
+    fn ink(fill: Hsla) -> Hsla {
+        let parts = Rgba::from(fill);
+        let whole = |part: f32| (part * 255.).round() as u32;
+        on_accent(whole(parts.r) << 16 | whole(parts.g) << 8 | whole(parts.b))
+    }
+
+    /// The card's own colour, such as one from its picture. Its words are
+    /// white or black, whichever is read best on that.
     pub fn fill(mut self, fill: impl Into<Hsla>) -> Self {
         self.fill = Some(fill.into());
         self
@@ -161,7 +197,7 @@ impl PictureCard {
         self
     }
 
-    /// Opens what it's of.
+    /// Opens what it's of. Without this, it's only looked at.
     pub fn on_click(
         mut self,
         on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -175,10 +211,12 @@ impl PictureCard {
         let part = |part: &str| ElementId::Name(format!("{}-{part}", self.id).into());
         let id = ElementId::Name(self.id.clone());
         let selector = self.id.clone();
+        let ink = self.fill.map(Self::ink);
         let fill = self.fill.unwrap_or(style.inset);
+        let opens = self.on_click.is_some();
         let hover = style.on(fill).hover;
         let (lit, over) = whole_light(format!("{}-lit", self.id), hover, radius::SURFACE, None);
-        let over = self.on_click.is_some().then_some(over);
+        let over = opens.then_some(over);
         // What's pressed lies under the rest, not round it: a button within a
         // button is one that a screen reader can't reach.
         let press = div()
@@ -187,8 +225,9 @@ impl PictureCard {
             .absolute()
             .inset_0()
             .rounded(px(radius::SURFACE))
-            .role(skaera::Role::Button)
-            .aria_label(self.name.clone())
+            .when(opens, |press| {
+                press.role(skaera::Role::Button).aria_label(self.name.clone())
+            })
             .when_some(self.description, |press, said| press.aria_description(said))
             .when_some(self.on_click, |press, click| {
                 press
@@ -224,21 +263,32 @@ impl PictureCard {
                 Place::Beside(width, height) => shown.w(px(width)).h(px(height)),
             }
         });
+        let (named, lined, weight) = match self.large {
+            true => (text::TITLE_3, text::BODY, FontWeight::SEMIBOLD),
+            false => (text::BODY, text::SECONDARY, FontWeight::MEDIUM),
+        };
+        let name = div()
+            .id(part("name"))
+            .when_some(self.heading, |name, level| {
+                let name = name.role(skaera::Role::Heading).aria_level(level);
+                name.aria_label(self.name.clone())
+            })
+            .truncate()
+            .text_size(named.px())
+            .line_height(named.line_px())
+            .font_weight(weight)
+            .child(self.name.clone());
         let words = div()
             .flex_1()
             .min_w_0()
-            .child(
-                div()
-                    .truncate()
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(self.name),
-            )
+            .when_some(ink, |words, ink| words.text_color(ink))
+            .child(name)
             .children(self.line.map(|line| {
                 div()
-                    .text_size(text::SECONDARY.px())
-                    .line_height(text::SECONDARY.line_px())
+                    .text_size(lined.px())
+                    .line_height(lined.line_px())
                     .font_weight(FontWeight::NORMAL)
-                    .text_color(style.muted)
+                    .text_color(ink.map_or(style.muted, |ink| ink.opacity(0.86)))
                     .child(line)
             }));
         let foot = div()
@@ -246,7 +296,7 @@ impl PictureCard {
             .items_center()
             .gap(px(space::S))
             .min_w_0()
-            .px(px(2.))
+            .px(px(if self.large { 8. } else { 2. }))
             .when(beside, |foot| foot.flex_1())
             .child(words)
             .children(self.end.map(|end| div().flex_none().block_mouse_except_scroll().child(end)));
@@ -294,6 +344,16 @@ mod tests {
             let lit = Rgba::from(style.on(style.inset).hover);
             assert_eq!(on(lit) > lit.g, !light, "it still stands out");
         }
+    }
+
+    #[test]
+    fn words_on_its_own_colour_are_read() {
+        let ink = |fill: u32| PictureCard::ink(skaera::rgb(fill).into());
+        assert_eq!(ink(0x1c71d8), skaera::white());
+        assert!(ink(0xf0c020).l < 0.2);
+        let style = Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT);
+        let inside = PictureCard::inside_of(skaera::rgb(0xf0c020), &style);
+        assert_eq!(inside.text, ink(0xf0c020));
     }
 
     #[derive(Default)]
@@ -406,6 +466,34 @@ mod tests {
         let end = window.debug_bounds("end").unwrap();
         assert!(end.right() <= px(216. - PictureCard::PADDING));
         assert!(end.left() > picture.right());
+    }
+
+    /// A large one that opens nothing.
+    struct Top;
+
+    impl Render for Top {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let style = cx.global::<Style>().clone();
+            let end = div().debug_selector(|| "end".into()).size(px(40.));
+            let card = PictureCard::new("top", "Pond").large().heading(1);
+            let card = card.picture(div(), 100.).line("Played today").end(end);
+            div().w(px(300.)).child(card.build(&style, cx))
+        }
+    }
+
+    #[skaera::test]
+    fn a_large_one_that_opens_nothing_is_no_button(cx: &mut TestAppContext) {
+        cx.update(|cx| init(cx, crate::Desktop::default()));
+        let (_, window) = cx.add_window_view(|_, _| Top);
+        window.run_until_parked();
+        let card = window.debug_bounds("top").unwrap();
+        let end = window.debug_bounds("end").unwrap();
+        // The words are taller than what's beside them.
+        assert!(card.size.height > px(100. + 40. + PictureCard::PADDING * 2.));
+        assert_eq!(card.right() - end.right(), px(PictureCard::PADDING + 8.));
+        window.update(|window, _| window.focus_next());
+        window.run_until_parked();
+        assert!(window.a11y_focused().is_none_or(|node| node.role() != Role::Button));
     }
 
     /// Cards down a page that scrolls.
