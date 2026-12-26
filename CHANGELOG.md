@@ -34,6 +34,8 @@ was made: year, month, day.
 - `GrowEnd::whole` says how large a picture is before it's cropped, so that the same
   picture in a card and on its page lies on itself on the way, with no jump.
 - `radial_light` fills with a soft round light, with no steps in its shade.
+- `Window::keep_focus` and `return_focus`, and `Ring::place` and `give_back`, put the focus
+  back where it was on a page that's shown again.
 - `PagerState::ends` says how many pages there are each way. A swipe stops at the first
   and the last, which give a little and spring back.
 - `Button::glass` is a button that lies on a picture, which shows through it blurred.
@@ -62,6 +64,10 @@ was made: year, month, day.
   it always. `TabBar::below` is the room under it.
 - The arrows move along a `ToggleGroup` without choosing any, as along tabs. Enter or
   Space chooses one.
+- Down from a card goes to the button at its foot, and Up or Left from that to the card.
+  From something as wide as its page, Up and Down take every row in turn. Arrows across
+  no longer go to what's far up or down, or into a header or a bottom bar.
+- Up and Down go on from a `Scale`, which only Left and Right change now.
 - The focus ring takes 250 ms to fade as it hides, where 70 ms looked like a cut.
 - `InlineViewSwitcher` has no strip behind its tabs, as `ViewSwitcher` has none. The
   count beside a tab's label is a plain number.
@@ -87,6 +93,9 @@ was made: year, month, day.
 
 - A faint light on a dark page fades in with no steps. The noise that hides them was up to
   four times too weak, and twice too strong in a soft shadow on a light page.
+- Down from Back goes into a page whose content is in a narrow column. It did nothing.
+- The button on a `PictureCard` lights under the pointer. With its card lit, it was the
+  same grey as at rest.
 - What an app saves in `on_app_quit` has 10 seconds to finish, not 100 ms, which a busy
   disk could take longer than.
 - An app's windows go as soon as it quits. They stayed until it was done with what it

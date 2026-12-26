@@ -849,6 +849,14 @@ pub struct FocusedTabStop {
     pub ring_edge: Option<Bounds<Pixels>>,
 }
 
+/// What had the focus ([`Window::keep_focus`]).
+#[derive(Clone, Debug)]
+pub struct KeptFocus {
+    /// The element, where the handle is its own.
+    element: Option<GlobalElementId>,
+    focus: FocusHandle,
+}
+
 /// How far a focus ring may reach outside its item, in points.
 pub const RING_ROOM: f32 = 6.5;
 
@@ -1071,7 +1079,7 @@ pub struct Window {
     pub(crate) scroll_areas: Vec<ScrollArea>,
     /// The focus sections round what's painting now, innermost last
     /// ([`crate::InteractiveElement::focus_section`]).
-    pub(crate) focus_sections: Vec<u64>,
+    pub(crate) focus_sections: Vec<(u64, Bounds<Pixels>)>,
     /// The stop each focus section had the focus at last as the keyboard
     /// left it, where Tab enters it again.
     section_focus: FxHashMap<u64, FocusId>,
@@ -1100,6 +1108,10 @@ pub struct Window {
     focus_arrival: Option<(FocusId, crate::FocusArrival)>,
     /// Where the focus was drawn last, to go on from when what had it goes.
     last_stop: Option<(FocusId, crate::StopPlace)>,
+    /// The element that has the focus by a handle of its own.
+    pub(crate) own_focus: Option<(GlobalElementId, FocusHandle)>,
+    /// The one that gets it back as it's drawn again.
+    pub(crate) returning_focus: Option<(GlobalElementId, FocusHandle)>,
     /// Home or End is scrolling this area to its top or (`true`) its end,
     /// where its first or last stop takes the focus: a list draws only the
     /// rows in sight, so it isn't there before.
@@ -1615,6 +1627,8 @@ impl Window {
             pointer_lock: Default::default(),
             focus_arrival: None,
             last_stop: None,
+            own_focus: None,
+            returning_focus: None,
             heading_to_end: None,
             focus_keepers: Vec::new(),
             key_press: None,
@@ -2002,6 +2016,24 @@ impl Window {
     pub fn disable_focus(&mut self) {
         self.blur();
         self.focus_enabled = false;
+    }
+
+    /// What has the focus, for [`Window::return_focus`] once it's shown again,
+    /// such as a page that another opens over.
+    pub fn keep_focus(&self, cx: &App) -> Option<KeptFocus> {
+        let focus = self.focused(cx)?;
+        let own = self.own_focus.as_ref().filter(|(_, own)| *own == focus);
+        Some(KeptFocus {
+            element: own.map(|(element, _)| *element),
+            focus,
+        })
+    }
+
+    /// Gives the focus back to what had it. An element that made its own
+    /// handle, as any with a `tab_index` does, takes it as it's drawn next.
+    pub fn return_focus(&mut self, kept: &KeptFocus) {
+        self.returning_focus = kept.element.map(|element| (element, kept.focus.clone()));
+        self.focus(&kept.focus);
     }
 
     /// Move focus to next tab stop.

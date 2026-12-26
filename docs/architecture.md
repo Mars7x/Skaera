@@ -271,6 +271,8 @@ keys start at the nearest parent still drawn.
 - `Window::return_focus_after` gives the focus back to what had it when a dialog
   or menu closes. When a focused control goes, the focus moves to what took its
   place.
+- `Window::keep_focus` and `return_focus` do that for a page that another opens over,
+  once it's shown again.
 - Enter and Space press a control as they come up, if they went down on it.
 - `Window::keep_arrows_within` keeps the arrows inside an open dialog.
 - `Window::focus_visible` is true while the keyboard is in use. The focus ring

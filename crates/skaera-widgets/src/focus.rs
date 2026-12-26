@@ -23,7 +23,7 @@ use crate::style::Style;
 use skaera::prelude::*;
 use skaera::{
     App, BorderStyle, Bounds, ContentMask, Corners, Div, Edges, ElementId,
-    FocusDirection, FocusHandle, Pixels, Point, Shapes, Stateful, Window,
+    FocusDirection, FocusHandle, KeptFocus, Pixels, Point, Shapes, Stateful, Window,
     canvas, point, px, quad, transparent_black,
 };
 use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Instant};
@@ -409,6 +409,14 @@ struct State {
     follow_focus: bool,
 }
 
+/// Where the focus was ([`Ring::place`]).
+#[derive(Clone, Debug)]
+pub struct FocusPlace {
+    /// The control that had it, if it's one of the ring's.
+    control: Option<ElementId>,
+    kept: KeptFocus,
+}
+
 /// A window's focus ring. Cloning it shares it.
 #[derive(Clone, Default)]
 pub struct Ring(Rc<RefCell<State>>);
@@ -480,6 +488,27 @@ impl Ring {
             .handles
             .get(id)
             .map(|(handle, _)| handle.clone())
+    }
+
+    /// Where the focus is, for [`Ring::give_back`] once what it's on is shown
+    /// again, such as the page another opens over. None if nothing has it.
+    pub fn place(&self, window: &Window, cx: &App) -> Option<FocusPlace> {
+        let kept = window.keep_focus(cx)?;
+        let focus = window.focused(cx)?;
+        let state = self.0.borrow();
+        let control = state.handles.iter().find(|(_, (handle, _))| *handle == focus);
+        let control = control.map(|(id, _)| id.clone());
+        Some(FocusPlace { control, kept })
+    }
+
+    /// Gives the focus back to what had it at `place`. A control has it as
+    /// it's drawn next: with the ring only if the keyboard is in use.
+    pub fn give_back(&self, place: &FocusPlace, window: &mut Window, cx: &App) {
+        // Its handle may be another since: one is kept only while it's drawn.
+        match &place.control {
+            Some(id) => window.focus(&self.handle(id.clone(), cx)),
+            None => window.return_focus(&place.kept),
+        }
     }
 
     /// The focus handle for `id`, made the first time it's asked for and

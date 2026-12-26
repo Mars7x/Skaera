@@ -138,7 +138,7 @@ impl PictureCard {
 
     /// `style` for the button on it ([`PictureCard::end`]): its fill is seen
     /// through, as light as ever at rest, so that it goes lighter with the
-    /// card under the pointer.
+    /// card under the pointer, and lighter still under it itself.
     pub fn inside(style: &Style) -> Style {
         let (card, fill) = (Rgba::from(style.inset), Rgba::from(style.fill));
         if style.high_contrast || card.a < 1. || fill.a < 1. {
@@ -148,7 +148,13 @@ impl PictureCard {
         let over = if style.light { 0. } else { 1. };
         let share = (fill.g - card.g) / (over - card.g);
         let mut inside = style.clone();
-        inside.fill = skaera::hsla(0., 0., over, share.clamp(0., 1.));
+        let laid = |share: f32| skaera::hsla(0., 0., over, share.clamp(0., 1.));
+        inside.fill = laid(share);
+        // As far from its rest as any button's, on a card that's lit already.
+        let lit = Rgba::from(style.on(style.inset).hover).g;
+        let step = |to: Hsla| laid(share + (Rgba::from(to).g - fill.g) / (over - lit));
+        inside.window_button_hover = step(style.window_button_hover);
+        inside.window_button_pressed = step(style.window_button_pressed);
         inside
     }
 
@@ -423,6 +429,13 @@ mod tests {
             assert!((on(card) - Rgba::from(style.fill).g).abs() < 0.003);
             let lit = Rgba::from(style.on(style.inset).hover);
             assert_eq!(on(lit) > lit.g, !light, "it still stands out");
+            // And lights itself, on a card that's lit already.
+            let inside = PictureCard::inside(&style);
+            let laid = |over: Hsla| Rgba::from(over).g * over.a + lit.g * (1. - over.a);
+            let steps = [inside.fill, inside.window_button_hover, inside.window_button_pressed];
+            let [rest, hover, pressed] = steps.map(laid);
+            assert!((hover - rest).abs() > 0.04 && (pressed - hover).abs() > 0.02);
+            assert_eq!(hover > rest, !light);
         }
     }
 

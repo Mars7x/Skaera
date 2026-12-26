@@ -2016,9 +2016,21 @@ impl Interactivity {
                 {
                     let mut handle = element_state
                         .focus_handle
-                        .get_or_insert_with(|| cx.focus_handle())
+                        .get_or_insert_with(|| {
+                            // The one it had, if it's here again and has the
+                            // focus back (`Window::return_focus`).
+                            let back = window
+                                .returning_focus
+                                .take_if(|(element, _)| Some(*element) == global_id.copied());
+                            back.map_or_else(|| cx.focus_handle(), |(_, handle)| handle)
+                        })
                         .clone()
                         .tab_stop(self.tab_stop);
+                    if handle.is_focused(window)
+                        && let Some(element) = global_id
+                    {
+                        window.own_focus = Some((*element, handle.clone()));
+                    }
 
                     if let Some(index) = self.tab_index {
                         handle = handle.tab_index(index);
@@ -2313,7 +2325,8 @@ impl Interactivity {
                             .scroll_areas
                             .last()
                             .map(|area| (area.id(), area.bounds)),
-                        section: window.focus_sections.last().copied(),
+                        section: window.focus_sections.last().map(|(id, _)| *id),
+                        bar: window.focus_sections.last().map(|(_, bounds)| *bounds),
                     };
                     window
                         .next_frame
@@ -2420,7 +2433,7 @@ impl Interactivity {
                                             "a focus section needs an id"
                                         );
                                         if let Some(section) = section {
-                                            window.focus_sections.push(section);
+                                            window.focus_sections.push((section, bounds));
                                             window.next_frame.tab_stops.begin_section(section);
                                         }
                                         // A scroll area: what's in it can be
