@@ -7,7 +7,7 @@ use std::{
 use std::{
     fs::File,
     io::Read as _,
-    os::fd::{AsFd, AsRawFd, FromRawFd},
+    os::fd::{AsRawFd, FromRawFd},
     time::Duration,
 };
 
@@ -17,6 +17,7 @@ use async_task::Runnable;
 use calloop::{LoopSignal, channel::Channel};
 use futures::channel::oneshot;
 use skaera_core::platform::ResultExt as _;
+use skaera_portal as portal;
 
 use crate::LinuxDispatcher;
 use skaera_core::platform::{Platform, PlatformTextSystem, PlatformWindow, WindowParams};
@@ -73,8 +74,8 @@ pub trait LinuxClient {
 
     fn window_identifier(
         &self,
-    ) -> impl Future<Output = Option<ashpd::WindowIdentifier>> + Send + 'static {
-        std::future::ready::<Option<ashpd::WindowIdentifier>>(None)
+    ) -> impl Future<Output = Option<String>> + Send + 'static {
+        std::future::ready(None)
     }
 }
 
@@ -231,48 +232,23 @@ impl<C: LinuxClient + 'static> Platform for LinuxPlatform<C> {
                     "Open File"
                 };
 
-                let request = match ashpd::desktop::file_chooser::OpenFileRequest::default()
-                    .identifier(identifier.await)
-                    .modal(true)
-                    .title(title)
-                    .accept_label(
-                        options
-                            .prompt
-                            .as_ref()
-                            .map(skaera_core::SharedString::as_str),
-                    )
-                    .multiple(options.multiple)
-                    .directory(options.directories)
-                    .filters(types.iter().map(|kind| {
-                        kind.patterns().iter().fold(
-                            ashpd::desktop::file_chooser::FileFilter::new(&kind.name),
-                            |filter, pattern| filter.glob(pattern),
-                        )
-                    }))
-                    .send()
-                    .await
-                {
-                    Ok(request) => request,
-                    Err(err) => {
-                        let result = match err {
-                            ashpd::Error::PortalNotFound(_) => anyhow!(FILE_PICKER_PORTAL_MISSING),
-                            err => err.into(),
-                        };
-                        let _ = done_tx.send(Err(result));
-                        return;
-                    }
+                let filters = types.iter().map(|kind| portal::Filter {
+                    name: kind.name.to_string(),
+                    globs: kind.patterns().iter().map(|glob| glob.to_string()).collect(),
+                });
+                let files = portal::OpenFiles {
+                    parent: identifier.await,
+                    title: title.into(),
+                    accept: options.prompt.as_ref().map(ToString::to_string),
+                    multiple: options.multiple,
+                    folders: options.directories,
+                    filters: filters.collect(),
                 };
-
-                let result = match request.response() {
-                    Ok(response) => Ok(Some(
-                        response
-                            .uris()
-                            .iter()
-                            .filter_map(|uri| uri.to_file_path().ok())
-                            .collect::<Vec<_>>(),
-                    )),
-                    Err(ashpd::Error::Response(_)) => Ok(None),
-                    Err(e) => Err(e.into()),
+                let result = match files.ask().await {
+                    Ok(paths) => Ok(Some(paths)),
+                    Err(portal::Error::Cancelled) => Ok(None),
+                    Err(portal::Error::Missing) => Err(anyhow!(FILE_PICKER_PORTAL_MISSING)),
+                    Err(error) => Err(error.into()),
                 };
                 let _ = done_tx.send(result);
             })
@@ -295,39 +271,17 @@ impl<C: LinuxClient + 'static> Platform for LinuxPlatform<C> {
                 let suggested_name = suggested_name.map(|s| s.to_owned());
 
                 async move {
-                    let mut request_builder =
-                        ashpd::desktop::file_chooser::SaveFileRequest::default()
-                            .identifier(identifier.await)
-                            .modal(true)
-                            .title("Save File")
-                            .current_folder(directory)
-                            .expect("pathbuf should not be nul terminated");
-
-                    if let Some(suggested_name) = suggested_name {
-                        request_builder = request_builder.current_name(suggested_name.as_str());
-                    }
-
-                    let request = match request_builder.send().await {
-                        Ok(request) => request,
-                        Err(err) => {
-                            let result = match err {
-                                ashpd::Error::PortalNotFound(_) => {
-                                    anyhow!(FILE_PICKER_PORTAL_MISSING)
-                                }
-                                err => err.into(),
-                            };
-                            let _ = done_tx.send(Err(result));
-                            return;
-                        }
+                    let file = portal::SaveFile {
+                        parent: identifier.await,
+                        title: "Save File".into(),
+                        folder: Some(directory),
+                        name: suggested_name,
                     };
-
-                    let result = match request.response() {
-                        Ok(response) => Ok(response
-                            .uris()
-                            .first()
-                            .and_then(|uri| uri.to_file_path().ok())),
-                        Err(ashpd::Error::Response(_)) => Ok(None),
-                        Err(e) => Err(e.into()),
+                    let result = match file.ask().await {
+                        Ok(path) => Ok(path),
+                        Err(portal::Error::Cancelled) => Ok(None),
+                        Err(portal::Error::Missing) => Err(anyhow!(FILE_PICKER_PORTAL_MISSING)),
+                        Err(error) => Err(error.into()),
                     };
                     let _ = done_tx.send(result);
                 }
@@ -349,8 +303,7 @@ impl<C: LinuxClient + 'static> Platform for LinuxPlatform<C> {
         self.background_executor()
             .spawn(async move {
                 let file = File::open(&path).log_err()?;
-                ashpd::desktop::open_uri::OpenFileRequest::default()
-                    .send_file(&file.as_fd())
+                portal::open_file(&file, None)
                     .await
                     .context("opening a file through the OpenURI portal")
                     .log_err()?;
@@ -411,21 +364,19 @@ pub(crate) fn open_uri_internal(
     uri: &str,
     activation_token: Option<String>,
 ) {
-    if let Some(uri) = ashpd::url::Url::parse(uri).log_err() {
-        executor
-            .spawn(async move {
-                // Only the OpenURI portal: inside Flatpak's sandbox there's
-                // no `xdg-open` or browser to start ourselves.
-                if let Err(e) = ashpd::desktop::open_uri::OpenFileRequest::default()
-                    .activation_token(activation_token.map(ashpd::ActivationToken::from))
-                    .send_uri(&uri)
-                    .await
-                {
-                    log::error!("Failed to open {uri} through the OpenURI portal: {e}");
-                }
-            })
-            .detach();
-    }
+    let Some(uri) = portal::uri::link(uri) else {
+        log::error!("Not a link: {uri}");
+        return;
+    };
+    executor
+        .spawn(async move {
+            // Only the OpenURI portal: inside Flatpak's sandbox there's
+            // no `xdg-open` or browser to start ourselves.
+            if let Err(e) = portal::open_uri(&uri, activation_token.as_deref()).await {
+                log::error!("Failed to open {uri} through the OpenURI portal: {e}");
+            }
+        })
+        .detach();
 }
 
 pub(crate) fn reveal_path_internal(
@@ -438,10 +389,7 @@ pub(crate) fn reveal_path_internal(
             // Only the OpenURI portal: inside Flatpak's sandbox there's no
             // file manager to start ourselves.
             if let Some(dir) = File::open(&path).log_err()
-                && let Err(e) = ashpd::desktop::open_uri::OpenDirectoryRequest::default()
-                    .activation_token(activation_token.map(ashpd::ActivationToken::from))
-                    .send(&dir.as_fd())
-                    .await
+                && let Err(e) = portal::show_file(&dir, activation_token.as_deref()).await
             {
                 log::error!(
                     "Failed to show {} through the OpenURI portal: {e}",

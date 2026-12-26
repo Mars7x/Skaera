@@ -17,6 +17,7 @@ repository, unless a path is given.
 | `crates/skaera-render/` | `gpui`'s `platform/blade/`, moved out of `skaera-core` | Apache 2.0 (`crates/skaera-render/LICENSE-APACHE`) |
 | `crates/skaera-macros/` | `gpui-macros` and `gpui_derive_refineable` 0.2.2 (zed-industries/zed) | Apache 2.0 (`crates/skaera-macros/LICENSE-APACHE`) |
 | `crates/skaera-decode/` | New: decoders first written in `skaera-core` | Apache 2.0 (`LICENSE-APACHE`) |
+| `crates/skaera-portal/` | New | Apache 2.0 (`LICENSE-APACHE`) |
 | `crates/skaera-widgets/` | New: moved in from Cubby and Jellyfiche, except the parts below | MIT or Apache 2.0 (`LICENSE-MIT`, `LICENSE-APACHE`) |
 | `examples/` | New, except `window_shadow.rs`, from `gpui` 0.2.2 | Apache 2.0 (`LICENSE-APACHE`) |
 

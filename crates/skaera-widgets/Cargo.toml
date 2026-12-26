@@ -26,7 +26,7 @@ frozen-clock = ["skaera-core/frozen-clock"]
 
 [dependencies]
 skaera-core = { path = "../skaera-core" }
-ashpd = { version = "0.11", default-features = false, features = ["async-std"] }
+skaera-portal = { path = "../skaera-portal" }
 futures-lite = "2"
 unicode-segmentation = "1.10"
 # The calendar widgets' dates: civil dates and times only, no time zones.

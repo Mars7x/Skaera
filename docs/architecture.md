@@ -104,6 +104,7 @@ named until the app is moved.
 | `skaera-wayland` | The platform: Wayland windows and input, and the desktop's portals |
 | `skaera-render` | The renderer, which draws with Vulkan |
 | `skaera-decode` | Picture decoding, and the workers it runs in ([Sandboxing](sandboxing.md)) |
+| `skaera-portal` | The desktop's portals: files, links, settings, the camera and notifications |
 | `skaera-macros` | Macros such as `#[derive(IntoElement)]` and `#[skaera::test]` |
 
 `skaera-core` knows nothing about Wayland or the GPU. `skaera-wayland` depends

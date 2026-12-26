@@ -4,8 +4,7 @@
 //! Settings portal, followed for as long as the app runs.
 //!
 //! Skaera follows the colour scheme itself (`Window::appearance`), but none of
-//! these, so they're read here, through `ashpd`, the portal crate Skaera
-//! already uses:
+//! these, so they're read here, through `skaera-portal`:
 //!
 //! - the accent, `org.freedesktop.appearance accent-color`;
 //! - reduced motion, `org.gnome.desktop.interface enable-animations` (off,
@@ -21,10 +20,10 @@
 
 use crate::style::{DEFAULT_ACCENT, Style};
 use crate::window::{ButtonLayout, TitlebarAction};
-use ashpd::desktop::settings::Namespace;
-use ashpd::zvariant::{OwnedValue, Value};
 use futures_lite::StreamExt;
 use skaera::App;
+use skaera_portal::OwnedValue;
+use skaera_portal::settings::{self, Namespace, plain};
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -107,11 +106,7 @@ impl Desktop {
         let started = std::thread::Builder::new()
             .name("desktop settings".into())
             .spawn(move || {
-                let read = futures_lite::future::block_on(async {
-                    let settings = ashpd::desktop::settings::Settings::new().await.ok()?;
-                    settings.read_all(&NAMESPACES).await.ok()
-                });
-                let _ = send.send(read);
+                let _ = send.send(skaera_portal::wait(settings::read(&NAMESPACES)).ok());
             })
             .is_ok();
         PendingDesktop {
@@ -191,14 +186,11 @@ impl Change {
     /// The setting `key` in `namespace` at `value`, if it's one the widgets
     /// follow and it reads.
     fn of(namespace: &str, key: &str, value: &OwnedValue) -> Option<Change> {
-        let value = match value.downcast_ref::<Value>() {
-            Ok(inner) => inner.try_to_owned().ok()?,
-            Err(_) => value.try_clone().ok()?,
-        };
+        let value = plain(value);
         Some(match (namespace, key) {
             (APPEARANCE, ACCENT) => {
-                let (r, g, b) = <(f64, f64, f64)>::try_from(value).ok()?;
-                Change::Accent(rgb(&ashpd::desktop::Color::new(r, g, b))?)
+                let (r, g, b) = <(f64, f64, f64)>::try_from(value.try_clone().ok()?).ok()?;
+                Change::Accent(rgb((r, g, b))?)
             }
             (APPEARANCE, CONTRAST) => Change::Contrast(u32::try_from(value).ok()? == 1),
             (INTERFACE, ANIMATIONS) => Change::Animations(bool::try_from(value).ok()?),
@@ -207,10 +199,10 @@ impl Change {
                 Change::GnomeHighContrast(bool::try_from(value).ok()?)
             }
             (WM, BUTTON_LAYOUT) => {
-                Change::Buttons(ButtonLayout::parse(&String::try_from(value).ok()?))
+                Change::Buttons(ButtonLayout::parse(<&str>::try_from(value).ok()?))
             }
             (WM, DOUBLE_CLICK) => {
-                Change::Titlebar(TitlebarAction::parse(&String::try_from(value).ok()?))
+                Change::Titlebar(TitlebarAction::parse(<&str>::try_from(value).ok()?))
             }
             _ => return None,
         })
@@ -291,17 +283,14 @@ impl skaera::Global for FollowingWindowSettings {}
 
 /// Follows the settings the widgets take (`look`: the accent, motion,
 /// contrast and text size) and the window settings (`window`, read now as
-/// well), through one proxy and one stream of the portal's changes.
+/// well), through one stream of the portal's changes.
 fn follow_settings(cx: &mut App, look: bool, window: bool) {
     cx.spawn(async move |cx| {
-        let Ok(settings) = ashpd::desktop::settings::Settings::new().await else {
-            return;
-        };
         // Listening before reading, so a change between the two isn't lost.
-        let Ok(changes) = settings.receive_setting_changed().await else {
+        let Ok(mut changes) = settings::changes().await else {
             return;
         };
-        if window && let Ok(all) = settings.read_all(&[WM]).await {
+        if window && let Ok(all) = settings::read(&[WM]).await {
             let now: Vec<Change> = all
                 .iter()
                 .flat_map(|(namespace, keys)| {
@@ -317,9 +306,8 @@ fn follow_settings(cx: &mut App, look: bool, window: bool) {
                 return;
             }
         }
-        let mut changes = std::pin::pin!(changes);
         while let Some(setting) = changes.next().await {
-            let Some(change) = Change::of(setting.namespace(), setting.key(), setting.value())
+            let Some(change) = Change::of(&setting.namespace, &setting.key, &setting.value)
             else {
                 continue;
             };
@@ -335,10 +323,10 @@ fn follow_settings(cx: &mut App, look: bool, window: bool) {
     .detach();
 }
 
-/// A portal colour as 0xRRGGBB. The portal sends channels out of range when
+/// A portal colour (its red, green and blue) as 0xRRGGBB. The portal sends channels out of range when
 /// the desktop has no accent; that is `None`.
-pub fn rgb(colour: &ashpd::desktop::Color) -> Option<u32> {
-    [colour.red(), colour.green(), colour.blue()]
+pub fn rgb((red, green, blue): (f64, f64, f64)) -> Option<u32> {
+    [red, green, blue]
         .into_iter()
         .try_fold(0, |out, channel| {
             (0. ..=1.)
@@ -350,12 +338,12 @@ pub fn rgb(colour: &ashpd::desktop::Color) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use skaera_portal::Value;
 
     #[test]
     fn portal_colours_become_rgb() {
-        let blue = ashpd::desktop::Color::new(0.208, 0.518, 0.894);
-        assert_eq!(rgb(&blue), Some(0x3584e4));
-        assert_eq!(rgb(&ashpd::desktop::Color::new(-1., -1., -1.)), None);
+        assert_eq!(rgb((0.208, 0.518, 0.894)), Some(0x3584e4));
+        assert_eq!(rgb((-1., -1., -1.)), None);
     }
 
     fn owned<'a>(value: impl Into<Value<'a>>) -> OwnedValue {
