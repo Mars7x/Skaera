@@ -40,7 +40,7 @@ use std::{
     rc::Rc,
     sync::{
         Arc, Weak,
-        atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
+        atomic::{AtomicUsize, Ordering::SeqCst},
     },
     time::Duration,
 };
@@ -3091,6 +3091,7 @@ impl Window {
         }
         let drawing = slide::begin_drawing();
         self.draw_roots(cx);
+        crate::mark_startup("laid out");
         slide::end_drawing();
         self.drawn_as = drawing;
         // The image loader cancels what this frame didn't ask for and
@@ -3192,11 +3193,7 @@ impl Window {
     fn present(&self) {
         self.platform_window.draw(&self.rendered_frame.scene);
         self.needs_present.set(false);
-        // The app's first frame, for `SKAERA_MEASUREMENTS`' startup times.
-        static PRESENTED: AtomicBool = AtomicBool::new(false);
-        if !PRESENTED.swap(true, SeqCst) {
-            crate::mark_startup("first frame drawn");
-        }
+        crate::mark_startup(crate::util::FIRST_FRAME);
     }
 
     fn draw_roots(&mut self, cx: &mut App) {

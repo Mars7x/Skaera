@@ -12,6 +12,7 @@ was made: year, month, day.
   shown, and Escape puts it back. A settings sheet's tabs do the same.
 - `Window::paint_inked` paints words and icons lit in part, turned or scaled, without the
   window being drawn again.
+- `Button::quiet` is muted, for an arrow in a row that does something else itself.
 - `skaera::portal` is the desktop's portals: the file picker, links and files to open,
   settings, the camera and notifications. An app that only needs these can go without
   `ashpd`.

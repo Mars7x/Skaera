@@ -674,8 +674,10 @@ impl App {
             let handle = WindowHandle::new(id);
             match Window::new(handle.into(), options, cx) {
                 Ok(mut window) => {
+                    crate::mark_startup("window made");
                     cx.window_update_stack.push(id);
                     let root_view = build_root_view(&mut window, cx);
+                    crate::mark_startup("its first view made");
                     cx.window_update_stack.pop();
                     window.root.replace(root_view.into());
                     window.defer(cx, |window: &mut Window, cx| window.appearance_changed(cx));

@@ -4,7 +4,10 @@ use std::{
     ops::AddAssign,
     panic::Location,
     pin::Pin,
-    sync::OnceLock,
+    sync::{
+        OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
     task::{Context, Poll},
     time::Instant,
 };
@@ -38,14 +41,19 @@ pub fn measurements_enabled() -> bool {
     })
 }
 
+/// What the last step of starting is called: later ones aren't said.
+pub const FIRST_FRAME: &str = "first frame drawn";
+
 /// With `SKAERA_MEASUREMENTS` set, prints how long after the first mark
 /// (the app being made) a startup step finished: `startup: <step> at 12.3 ms`.
 pub fn mark_startup(step: &str) {
     static FIRST: OnceLock<Instant> = OnceLock::new();
+    static DONE: AtomicBool = AtomicBool::new(false);
     let first = *FIRST.get_or_init(Instant::now);
-    if measurements_enabled() {
+    if measurements_enabled() && !DONE.load(Ordering::Relaxed) {
         let at = first.elapsed().as_secs_f64() * 1000.;
         eprintln!("startup: {step} at {at:.1} ms");
+        DONE.store(step == FIRST_FRAME, Ordering::Relaxed);
     }
 }
 

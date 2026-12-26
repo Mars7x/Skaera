@@ -327,7 +327,9 @@ impl PipelineCache {
             .name("skaera shaders".into())
             .spawn(move || {
                 let samples = RenderingParameters::from_env(&context).path_sample_count;
-                BladePipelines::new(&context, Self::USUAL, samples)
+                let pipelines = BladePipelines::new(&context, Self::USUAL, samples);
+                skaera_core::mark_startup("shaders ready");
+                pipelines
             });
         let cache = Self::default();
         cache.gpu.get_or_init(|| gpu.clone());
