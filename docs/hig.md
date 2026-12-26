@@ -119,8 +119,11 @@ its choices are one setting.
   asked for from the keyboard or a menu opens in front.
 - A new tab grows in as the others make room, and a closed one shrinks away. The page
   under them changes at once.
-- Dragging a tab moves it along the strip, or to another strip. In its strip it follows
-  the pointer, and the others step aside.
+- Dragging a tab moves it along the strip, or to another strip. It has some weight: it
+  follows the pointer on a spring and stretches a little, the others bounce aside, and it
+  can be thrown. The strip holds on for a moment before a tab comes off.
+- A tab let go outside the window becomes a window there. Until then it's still a tab, and
+  can be brought back.
 - Closing a tab shows the one beside it.
 - Ctrl+T opens a tab, Ctrl+W closes it, and Ctrl+Tab and Ctrl+Shift+Tab go to the next
   and the one before.
@@ -591,8 +594,9 @@ What a control does under a press depends on what it is.
   front goes ahead, the fill thins as it goes, and each label brightens as the fill
   passes over it.
 - A view switcher's fill, and a toggle group's, can be held and slid along, or thrown.
-  Pushed past the last tab, it squashes. Icons it goes over are knocked and rock back, and names stay
-  still. The choice changes only once it's let go, and Escape puts it back.
+  Pushed past the last tab, it squashes. The icon it comes to is knocked and rocks back,
+  those it only passes less than half as much, and names stay still. The choice changes
+  only once it's let go, and Escape puts it back.
 - A switch's knob can be slid across, as far as the finger goes, and turns over if it's
   let go past the middle. It doesn't stretch: with two places, that would be fussy.
 - What a tab shows fades out as what the next one shows fades in. It doesn't slide: the

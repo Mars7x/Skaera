@@ -577,6 +577,11 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn native_file_drag_active(&self) -> bool {
         false
     }
+    /// Hands the pointer's drag to the compositor, for a window to go with
+    /// it; see [`crate::Window::start_window_drag`].
+    fn start_window_drag(&self, _heard: Box<dyn Fn(WindowDrag)>) -> bool {
+        false
+    }
     /// Starts resizing it from `edge` with the pointer.
     fn start_window_resize(&self, _edge: ResizeEdge) {}
     /// The decorations it has, and which edges are tiled.
@@ -1169,6 +1174,11 @@ pub struct WindowOptions {
     /// portal is given. It stays above that window. A handle that's no longer
     /// good leaves it a window of its own. Wayland only.
     pub foreign_parent: Option<String>,
+
+    /// Opened during a window drag ([`crate::Window::start_window_drag`]), it
+    /// goes along with the pointer, which has hold of it here: measured from
+    /// the window's own corner, its shadow left out. Wayland only.
+    pub carried: Option<Point<Pixels>>,
 }
 
 /// A window to open, as the core passes it to [`Platform::open_window`]
@@ -1214,6 +1224,22 @@ pub struct WindowParams {
     /// The other app's window it's a dialog of; see
     /// [`WindowOptions::foreign_parent`].
     pub foreign_parent: Option<String>,
+
+    /// Where a window drag has hold of it; see [`WindowOptions::carried`].
+    pub carried: Option<Point<Pixels>>,
+}
+
+/// What becomes of a window drag ([`crate::Window::start_window_drag`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowDrag {
+    /// It has gone out of the window it began in.
+    Out,
+    /// It's back in that window, which hears the pointer again.
+    In,
+    /// It was let go outside that window.
+    Dropped,
+    /// It was given up, as Escape does.
+    Cancelled,
 }
 
 /// Represents the status of how a window should be opened.
@@ -1271,6 +1297,7 @@ impl Default for WindowOptions {
             window_decorations: None,
             popup_anchor: None,
             foreign_parent: None,
+            carried: None,
         }
     }
 }

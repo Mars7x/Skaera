@@ -1445,6 +1445,15 @@ impl WaylandWindowStatePtr {
         }
     }
 
+    /// Whether `at` is on the window that's seen, not in the room round it
+    /// for its shadow and its resize edge.
+    pub fn shows_at(&self, at: Point<Pixels>) -> bool {
+        let state = self.state.borrow();
+        let (inset, whole) = (state.inset(), state.bounds.size);
+        let along = |at: Pixels, whole: Pixels| at >= inset && at < whole - inset;
+        along(at.x, whole.width) && along(at.y, whole.height)
+    }
+
     /// Gives `input` to the window: whether something in it prevented what
     /// would come of it by default.
     pub fn handle_input(&self, input: PlatformInput) -> bool {
@@ -1962,6 +1971,10 @@ impl PlatformWindow for WaylandWindow {
     ) -> bool {
         let state = self.borrow();
         state.client.start_file_drag(paths, image, finished)
+    }
+    fn start_window_drag(&self, heard: Box<dyn Fn(skaera_core::WindowDrag)>) -> bool {
+        let client = self.borrow().client.clone();
+        client.start_window_drag(heard)
     }
     fn native_file_drag_active(&self) -> bool {
         self.borrow().client.native_file_drag_active()

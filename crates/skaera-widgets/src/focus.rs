@@ -452,7 +452,6 @@ impl Ring {
     ) -> Stateful<Div> {
         let handle = self.handle(id.clone(), cx);
         el.track_focus(&handle)
-            .relative()
             .child(self.marker(id, radius, Some(handle)))
     }
 
@@ -463,21 +462,23 @@ impl Ring {
         let handle = self.handle(id.clone(), cx);
         let marker = self.marker(id, crate::preferences::LIT_RADIUS, Some(handle.clone()));
         el.track_focus(&handle)
-            .relative()
             .child(crate::preferences::lit_place().child(marker))
     }
 
     /// [`Ring::control`] for a toggle of a [`crate::ToggleGroup`]: the line
     /// lies in the track's edge, close round the toggle, rather than across the
     /// track and the toggle beside it.
-    pub fn toggle(&self, el: Stateful<Div>, id: ElementId, cx: &App) -> Stateful<Div> {
+    pub fn toggle(&self, mut el: Stateful<Div>, id: ElementId, cx: &App) -> Stateful<Div> {
         use crate::toggle_group::{EDGE, INNER};
         // As far in as the ring reaches past the track.
         let within = REACH - EDGE;
         let handle = self.handle(id.clone(), cx);
-        let marker = self.marker(id, INNER - within, Some(handle.clone()));
+        // A round group's toggles have round ends, and so has their ring.
+        let corner = el.style().corner_radii.top_left;
+        let round = corner.is_some_and(|corner| corner.to_pixels(px(16.)) > px(INNER));
+        let corners = if round { 999. } else { INNER - within };
+        let marker = self.marker(id, corners, Some(handle.clone()));
         el.track_focus(&handle)
-            .relative()
             .child(skaera::div().absolute().inset(px(within)).child(marker))
     }
 

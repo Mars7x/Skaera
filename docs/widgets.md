@@ -261,6 +261,7 @@ TabBar::new("folder-tabs", &self.tab_bar, width)
     .on_activate(show_tab)
     .on_close(close_tab)
     .on_move(move_tab)
+    .on_detach(|_, cx| window_options(cx), open_in_window)
     .on_new(new_tab)
     .on_list(list_tabs)
     .build(&style)
@@ -273,6 +274,13 @@ TabBar::new("folder-tabs", &self.tab_bar, width)
 - `list_open` keeps that button lit while its menu is open.
 - `on_adopt` takes a tab dragged from another strip. Anything else can take one with
   `on_drop::<DraggedTab>`.
+- A dragged tab is on a spring, and can be thrown along the strip. Pulled off it, the
+  others close up.
+- `on_detach` lets a tab go outside the window, which makes it a window of its own. It
+  takes that window's options, and what fills it: call `window.replace_root` with the
+  tab's page, and close the tab in the first window. Skaera opens the window, has it
+  follow the pointer where the desktop can (`xdg_toplevel_drag_v1`), and takes it away
+  if the tab is brought back. Elsewhere it opens once the tab is let go.
 - Build it always. It shows with more than one tab, and opens and closes by itself.
 - `below` is the room under it, which comes and goes with it.
 

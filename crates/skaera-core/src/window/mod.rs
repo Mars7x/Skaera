@@ -1192,6 +1192,8 @@ pub struct Window {
     pub(crate) pending_input_observers: SubscriberSet<(), AnyObserver>,
     prompt: Option<RenderablePromptHandle>,
     pub(crate) client_inset: Option<Pixels>,
+    /// What's in it is still opening out ([`Window::open_out`]).
+    opening: Option<Opening>,
     /// The blur shapes last sent to the platform window.
     blur_shapes_sent: Option<(Option<Corners<Pixels>>, Vec<crate::BlurShape>)>,
     /// The backdrop panels found in the frame just drawn, kept to compare
@@ -1294,6 +1296,7 @@ impl Window {
             window_decorations,
             popup_anchor,
             foreign_parent,
+            carried,
         } = options;
 
         let bounds = window_bounds
@@ -1315,6 +1318,7 @@ impl Window {
                 app_id: app_id.clone(),
                 popup_anchor,
                 foreign_parent,
+                carried,
             },
         )?;
 
@@ -1679,6 +1683,7 @@ impl Window {
             pending_input_observers: SubscriberSet::new(),
             prompt: None,
             client_inset: None,
+            opening: None,
             blur_shapes_sent: None,
             blur_panels_scratch: Vec::new(),
             background_blurred: Cell::new(window_background == WindowBackgroundAppearance::Blurred),
@@ -1720,6 +1725,46 @@ pub struct ContentMask<P: Clone + Debug + Default + PartialEq> {
     /// half under a list's edge), so its corners keep their own radius
     /// however little of it shows.
     pub corner_bounds: Bounds<P>,
+}
+
+/// What's in a window opening out from a part of it ([`Window::open_out`]).
+struct Opening {
+    from: Bounds<Pixels>,
+    radius: Pixels,
+    began: std::time::Instant,
+    cover: Box<dyn Fn(f32) -> AnyElement>,
+}
+
+impl Opening {
+    /// Its spring: how fast, how damped, and how long until it's still.
+    const SPRING: (f32, f32) = (17., 0.8);
+    const LASTS: f32 = 0.55;
+
+    /// How far it has got, and whether it still moves.
+    fn sample(&self) -> (f32, bool) {
+        let t = crate::clock::now().saturating_duration_since(self.began).as_secs_f32();
+        if t >= Self::LASTS {
+            return (1., false);
+        }
+        let (rate, damping) = Self::SPRING;
+        let swing = rate * (1. - damping * damping).sqrt();
+        let (sin, cos) = (swing * t).sin_cos();
+        let left = (-damping * rate * t).exp() * (cos + damping * rate / swing * sin);
+        (1. - left, true)
+    }
+
+    /// What shows once it's `at` of the way to the whole of `window`.
+    fn mask(&self, at: f32, window: Size<Pixels>) -> ContentMask<Pixels> {
+        let between = |from: Pixels, to: Pixels| from + (to - from) * at;
+        let bounds = Bounds::from_corners(
+            point(between(self.from.left(), px(0.)), between(self.from.top(), px(0.))),
+            point(
+                between(self.from.right(), window.width),
+                between(self.from.bottom(), window.height),
+            ),
+        );
+        ContentMask::rounded(bounds, Corners::all(self.radius))
+    }
 }
 
 impl ContentMask<ScaledPixels> {
@@ -1958,6 +2003,13 @@ impl Window {
         self.next_frame
             .focused_tab_stop
             .filter(|stop| Some(stop.focus) == self.focus)
+    }
+
+    /// Where what has the keyboard's focus was last drawn, if that's a Tab
+    /// stop: for what hears an event, between frames.
+    pub fn focused_bounds(&self) -> Option<Bounds<Pixels>> {
+        let stop = self.rendered_frame.focused_tab_stop?;
+        (Some(stop.focus) == self.focus).then_some(stop.bounds)
     }
 
     /// Says that the focused control being painted lights all of `bounds`,
@@ -2721,6 +2773,42 @@ impl Window {
         self.platform_window
             .start_file_drag(paths, image, Box::new(finished))
     }
+    /// Hands the drag under way in this window to the compositor, so that a
+    /// window opened from now on can go with the pointer
+    /// ([`WindowOptions::carried`](crate::WindowOptions::carried)). Back in
+    /// this window, the drag goes on as it was: it hears the pointer move, and
+    /// let go. `heard` is told as that changes. False where the compositor
+    /// can't, or nothing is pressed.
+    pub fn start_window_drag(
+        &self,
+        cx: &App,
+        heard: impl Fn(crate::WindowDrag, &mut App) + 'static,
+    ) -> bool {
+        let app = cx.to_async();
+        self.platform_window.start_window_drag(Box::new(move |event| {
+            let _ = app.update(|cx| heard(event, cx));
+        }))
+    }
+
+    /// Opens what's in the window out from `from`, rounded at `radius`, until
+    /// it fills it. `cover` draws over it meanwhile, given how far it has got,
+    /// from 0 to 1. With animations off it's simply there.
+    pub fn open_out(
+        &mut self,
+        from: Bounds<Pixels>,
+        radius: Pixels,
+        cover: impl Fn(f32) -> AnyElement + 'static,
+        cx: &App,
+    ) {
+        self.opening = cx.animations_enabled().then(|| Opening {
+            from,
+            radius,
+            began: crate::clock::now(),
+            cover: Box::new(cover),
+        });
+        self.refresh();
+    }
+
     /// Whether the compositor owns the current file drag visual.
     pub fn native_file_drag_active(&self) -> bool {
         self.platform_window.native_file_drag_active()
@@ -3197,6 +3285,19 @@ impl Window {
     }
 
     fn draw_roots(&mut self, cx: &mut App) {
+        let opened = self.opening.as_ref().map(|opening| opening.sample());
+        let mask = opened.map(|(at, _)| {
+            let opening = self.opening.as_ref().expect("it was just asked");
+            opening.mask(at, self.viewport_size)
+        });
+        if let Some((_, moving)) = opened {
+            // What's kept from the last frame was cut off elsewhere.
+            self.refreshing = true;
+            self.on_next_frame(|window, _| window.refresh());
+            if !moving {
+                self.opening = None;
+            }
+        }
         self.invalidator.set_phase(DrawPhase::Prepaint);
         self.tooltip_bounds.take();
 
@@ -3236,6 +3337,13 @@ impl Window {
             tooltip_element = self.prepaint_tooltip(cx);
         }
 
+        let mut cover = opened.zip(self.opening.as_ref()).map(|((at, _), opening)| {
+            (opening.cover)(at)
+        });
+        if let Some(cover) = cover.as_mut() {
+            cover.prepaint_as_root(Point::default(), root_size.into(), self, cx);
+        }
+
         self.mouse_hit_test = match self.pointer_outside {
             true => HitTest::default(),
             false => self.next_frame.hit_test_at_rest(self.mouse_position),
@@ -3243,9 +3351,13 @@ impl Window {
 
         // Now actually paint the elements.
         self.invalidator.set_phase(DrawPhase::Paint);
-        root_element.paint(self, cx);
-
-        self.paint_deferred_draws(&sorted_deferred_draws, cx);
+        self.with_content_mask(mask, |window| {
+            root_element.paint(window, cx);
+            window.paint_deferred_draws(&sorted_deferred_draws, cx);
+            if let Some(cover) = cover.as_mut() {
+                cover.paint(window, cx);
+            }
+        });
 
         if let Some(mut prompt_element) = prompt_element {
             prompt_element.paint(self, cx);

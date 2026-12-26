@@ -1,6 +1,9 @@
 //! Where a strip's tabs are as they come, go and are dragged. Each keeps its
 //! own place and width by its name, on a spring to where it belongs, so a
 //! new one grows as the others make room and a closed one shrinks away.
+//!
+//! The one that's dragged is lifted: drawn over everything, on a spring to the
+//! pointer, and on its way home once it's let go ([`Lifted`]).
 
 use super::tab_bar::{GAP, INSET, Shares, Tab};
 use crate::motion;
@@ -11,6 +14,26 @@ use std::time::Instant;
 
 /// The tabs' spring, and the strip's: how fast, and damped with no bounce.
 const SPRING: (f32, f32) = (24., 1.);
+/// The same as they step aside for one that's dragged: with a small bounce.
+const ASIDE: (f32, f32) = (21., 0.58);
+/// The dragged one's to the pointer, along the strip and down it.
+const FOLLOWS: ((f32, f32), (f32, f32)) = ((46., 0.9), (46., 0.8));
+/// How it takes its stretch, and the most of that, at how many points a second.
+const STRETCHES: (f32, f32) = (34., 0.55);
+const STRETCH: f32 = 0.1;
+const STRETCHED_AT: f32 = 900.;
+/// How far it gives as it's pulled up or down, or past the strip's end.
+const GIVES: f32 = 13.;
+const SQUASHES: f32 = 26.;
+/// How far from the strip it's still held on to, above or below and past its
+/// ends, and how near it's taken back.
+const HOLDS: (f32, f32) = (26., 60.);
+const TAKES: f32 = 6.;
+/// Thrown, how far on it goes of a second's movement, the fastest that
+/// counts, and how long a pointer rests before it's no throw.
+const CARRIES: f32 = 0.13;
+const FASTEST: f32 = 2600.;
+const STILL: f32 = 0.06;
 /// How near counts as there, in points, and for what goes from 0 to 1.
 const NEAR: f32 = 0.15;
 const NEARLY: f32 = 0.003;
@@ -42,16 +65,79 @@ impl Spot {
     }
 }
 
-/// The tab being dragged.
+/// The tab being dragged, by the pointer. Places are the window's.
 #[derive(Clone, Debug)]
 pub(super) struct Held {
     pub name: SharedString,
-    /// How far along it the pointer took it.
-    pub grabbed: f32,
-    /// Where the pointer is across the window.
-    pub pointer: f32,
-    /// Whether the pointer's in the strip, where the tab follows it.
-    pub inside: bool,
+    /// How far along and down it the pointer took it, and how wide it was.
+    pub grabbed: (f32, f32),
+    pub wide: f32,
+    /// Where the pointer took it, and where it is now.
+    pub from: (f32, f32),
+    pub pointer: (f32, f32),
+    /// How fast it goes along, and when that was heard.
+    speed: f32,
+    heard: Instant,
+    /// Off the strip, which has closed up without it.
+    pub out: bool,
+    /// A window of its own carries it, outside this one.
+    pub carried: bool,
+}
+
+impl Held {
+    pub fn new(name: SharedString, grabbed: (f32, f32), wide: f32, at: (f32, f32)) -> Held {
+        Held {
+            name,
+            grabbed,
+            wide,
+            from: at,
+            pointer: at,
+            speed: 0.,
+            heard: motion::now(),
+            out: false,
+            carried: false,
+        }
+    }
+
+    /// The pointer is at `to`, with the strip's tabs in `track`: its left,
+    /// top, right and bottom. The strip holds on for a moment before it lets
+    /// go.
+    pub fn moved(&mut self, to: (f32, f32), track: (f32, f32, f32, f32), now: Instant) {
+        let took = now.saturating_duration_since(self.heard).as_secs_f32().max(0.004);
+        self.speed = self.speed * 0.6 + 0.4 * (to.0 - self.pointer.0) / took;
+        (self.pointer, self.heard) = (to, now);
+        let past = |at: f32, from: f32, to: f32| (from - at).max(at - to).max(0.);
+        let away = (past(to.1, track.1, track.3), past(to.0, track.0, track.2));
+        self.out = match self.out {
+            true => away.0 > TAKES || away.1 > TAKES,
+            false => away.0 > HOLDS.0 || away.1 > HOLDS.1,
+        };
+    }
+
+    /// How fast it's let go, if that throws it.
+    pub fn thrown(&self, now: Instant) -> f32 {
+        match now.saturating_duration_since(self.heard).as_secs_f32() < STILL {
+            true => self.speed.clamp(-FASTEST, FASTEST),
+            false => 0.,
+        }
+    }
+}
+
+/// The tab that's dragged, or on its way home from that: where its box is in
+/// the window.
+#[derive(Clone, Debug)]
+pub(super) struct Lifted {
+    pub name: SharedString,
+    pub left: Sprung,
+    pub top: Sprung,
+    pub width: Sprung,
+    /// How much longer and thinner it is for its speed.
+    pub stretch: Sprung,
+}
+
+/// `by`, but giving less the further it goes, and never as far as `most`.
+fn soft(by: f32, most: f32) -> f32 {
+    by.signum() * most * (1. - 1. / (by.abs() / most * 0.55 + 1.))
 }
 
 /// What a strip is drawn for.
@@ -62,8 +148,11 @@ pub(super) struct Wanted<'a> {
     pub over: bool,
     /// The strip's own width.
     pub width: f32,
-    /// Where the tab that's held is pulled to.
-    pub pulled: Option<f32>,
+    /// Where the tabs' row and the part of it in sight begin across the
+    /// window, and the top of the tabs.
+    pub row: f32,
+    pub sight: f32,
+    pub top: f32,
 }
 
 /// See the module's notes.
@@ -75,6 +164,7 @@ pub(super) struct Spots {
     pub icons: Sprung,
     pub track: Sprung,
     pub held: Option<Held>,
+    pub lifted: Option<Lifted>,
     /// The tabs' names in order, moved as a drag asks for it: two moves of
     /// the pointer can come before the app is drawn again.
     pub order: Vec<SharedString>,
@@ -93,6 +183,7 @@ impl Default for Spots {
             icons: Sprung::rest(1.),
             track: Sprung::rest(0.),
             held: None,
+            lifted: None,
             order: Vec::new(),
             animate: true,
             moving: false,
@@ -111,7 +202,9 @@ impl Spots {
             shares,
             over,
             width,
-            pulled,
+            row,
+            sight,
+            top,
         } = wanted;
         let seconds = now.saturating_duration_since(self.last).as_secs_f32();
         let seconds = seconds.min(1. / 30.);
@@ -123,14 +216,17 @@ impl Spots {
 
         let open = if tabs.len() > 1 { 1. } else { 0. };
         let icons = if *over { 0. } else { 1. };
+        let out = self.held.as_ref().filter(|held| held.out).map(|held| held.name.clone());
         let mut index = 0;
         for spot in &mut self.all {
             let was = spot.to;
-            spot.to = match spot.leaving {
+            // The others close up without the one that's off the strip.
+            let gone = spot.leaving || out.as_ref() == Some(&spot.tab.name);
+            spot.to = match gone {
                 true => (shares.left(index), 0.),
                 false => (shares.left(index), shares.tab),
             };
-            if !spot.leaving {
+            if !gone {
                 index += 1;
                 spot.whole = spot.whole.map(|_| shares.tab);
             }
@@ -148,28 +244,127 @@ impl Spots {
         let still = !self.drawn || !self.animate || (open == 0. && self.open.at == 0.);
         self.drawn = true;
         self.moving = false;
-        let mut go = |value: &mut Sprung, to: f32, near: f32| match still {
+        let mut go = |value: &mut Sprung, to: f32, spring: (f32, f32), near: f32| match still {
             true => *value = Sprung::rest(to),
-            false => self.moving |= value.run(to, SPRING, seconds, near),
+            false => self.moving |= value.run(to, spring, seconds, near),
         };
-        go(&mut self.open, open, NEARLY);
-        go(&mut self.icons, icons, NEARLY);
-        go(&mut self.track, shares.track, NEAR);
-        let held = self.held.as_ref().map(|held| &held.name);
+        go(&mut self.open, open, SPRING, NEARLY);
+        go(&mut self.icons, icons, SPRING, NEARLY);
+        go(&mut self.track, shares.track, SPRING, NEAR);
+        let aside = match self.held.is_some() || self.lifted.is_some() {
+            true => ASIDE,
+            false => SPRING,
+        };
+        // The dragged one's place goes with it ([`Spots::carry`]).
+        let carried = match (&self.held, &self.lifted) {
+            (Some(held), _) => (!held.out).then(|| held.name.clone()),
+            (None, lifted) => lifted.as_ref().map(|lifted| lifted.name.clone()),
+        };
         for spot in &mut self.all {
-            go(&mut spot.width, spot.to.1, NEAR);
-            match pulled.filter(|_| held == Some(&spot.tab.name) && !spot.leaving) {
-                Some(left) => {
-                    let most = shares.whole(tabs.len()) - INSET - spot.width.at;
-                    spot.left = Sprung::rest(left.min(most).max(INSET));
-                }
-                None => go(&mut spot.left, spot.to.0, NEAR),
+            go(&mut spot.width, spot.to.1, SPRING, NEAR);
+            if spot.leaving || carried.as_ref() != Some(&spot.tab.name) {
+                go(&mut spot.left, spot.to.0, aside, NEAR);
             }
             if !spot.leaving && spot.width.at == spot.to.1 {
                 spot.whole = None;
             }
         }
+        self.lift(seconds, still, (*row, *sight, *top), shares.track);
         self.all.retain(|spot| !spot.leaving || spot.width.at >= 1.);
+    }
+
+    /// Moves the tab that's dragged on to where the pointer has it, or home.
+    fn lift(&mut self, seconds: f32, still: bool, (row, sight, top): (f32, f32, f32), track: f32) {
+        let name = match (&self.held, &self.lifted) {
+            (Some(held), _) => held.name.clone(),
+            (None, Some(lifted)) => lifted.name.clone(),
+            (None, None) => return,
+        };
+        let spot = self.all.iter().find(|spot| spot.tab.name == name && !spot.leaving);
+        let Some(spot) = spot else {
+            // Closed meanwhile, or taken somewhere else.
+            (self.held, self.lifted) = (None, None);
+            return;
+        };
+        let held = self.held.as_ref();
+        let lifted = self.lifted.get_or_insert_with(|| Lifted {
+            name,
+            left: Sprung::rest(row + spot.left.at),
+            top: Sprung::rest(top),
+            width: Sprung::rest(spot.width.at),
+            stretch: Sprung::rest(0.),
+        });
+        let (left, down, wide) = match held {
+            Some(held) if held.out => {
+                let corner = (held.pointer.0 - held.grabbed.0, held.pointer.1 - held.grabbed.1);
+                (corner.0, corner.1, held.wide)
+            }
+            Some(held) => {
+                // As far along it as it was taken, however wide it is now.
+                let wide = spot.to.1;
+                let left = held.pointer.0 - held.grabbed.0 * wide / held.wide.max(1.);
+                let (first, last) = (sight + INSET, sight + track - INSET - wide);
+                // Pushed past an end, it squashes against that.
+                let past = soft((first - left).max(left - last).max(0.), SQUASHES);
+                let left = if left > last { last + past } else { left.max(first) };
+                (left, top + soft(held.pointer.1 - held.from.1, GIVES), wide - past)
+            }
+            None => (row + spot.to.0, top, spot.to.1),
+        };
+        if still {
+            lifted.left = Sprung::rest(left);
+            lifted.top = Sprung::rest(match held.is_some_and(|held| held.out) {
+                true => down,
+                false => top,
+            });
+            lifted.width = Sprung::rest(wide);
+            lifted.stretch = Sprung::rest(0.);
+        } else {
+            let (along, up) = if held.is_some() { FOLLOWS } else { (ASIDE, ASIDE) };
+            let mut moving = lifted.left.run(left, along, seconds, NEAR);
+            moving |= lifted.top.run(down, up, seconds, NEAR);
+            moving |= lifted.width.run(wide, SPRING, seconds, NEAR);
+            let speed = lifted.left.speed.abs() / STRETCHED_AT * STRETCH;
+            let stretch = speed.min(STRETCH);
+            moving |= lifted.stretch.run(stretch, STRETCHES, seconds, NEARLY);
+            self.moving |= moving;
+            if moving {
+                self.carry(row);
+                return;
+            }
+        }
+        self.carry(row);
+        if self.held.is_none() {
+            self.lifted = None;
+        }
+    }
+
+    /// The dragged tab's own place in the strip goes with it, while it's in.
+    fn carry(&mut self, row: f32) {
+        let out = self.is_out();
+        let Some(lifted) = self.lifted.as_ref().filter(|_| !out) else {
+            return;
+        };
+        if let Some(spot) = self.all.iter_mut().find(|spot| spot.tab.name == lifted.name) {
+            spot.left = Sprung {
+                at: lifted.left.at - row,
+                speed: lifted.left.speed,
+            };
+        }
+    }
+
+    /// The dragged tab is let go: how far along the row its left would come
+    /// to, if it was thrown in the strip. It goes home from there.
+    pub fn let_go(&mut self, row: f32) -> Option<f32> {
+        let held = self.held.take()?;
+        self.moving = true;
+        let lifted = self.lifted.as_mut().filter(|_| !held.out)?;
+        let thrown = held.thrown(motion::now());
+        if thrown == 0. || !self.animate {
+            return None;
+        }
+        lifted.left.speed = thrown;
+        Some(lifted.left.at - row + thrown * CARRIES)
     }
 
     /// The tabs there are in their order, with those just closed among them
@@ -216,11 +411,15 @@ impl Spots {
         last + INSET
     }
 
-    /// Whether the tab being dragged is in the strip.
-    pub fn holds(&self, name: &SharedString) -> bool {
-        self.held
-            .as_ref()
-            .is_some_and(|held| held.inside && held.name == *name)
+    /// Whether the one that's dragged is off the strip.
+    pub fn is_out(&self) -> bool {
+        self.held.as_ref().is_some_and(|held| held.out)
+    }
+
+    /// Whether the tab called `name` is dragged, or on its way home from that.
+    pub fn lifts(&self, name: &SharedString) -> bool {
+        self.held.as_ref().is_some_and(|held| held.name == *name)
+            || self.lifted.as_ref().is_some_and(|lifted| lifted.name == *name)
     }
 }
 
@@ -239,19 +438,22 @@ mod tests {
         }
 
         fn frame(&mut self, names: &[&str]) {
-            self.pull(names, None);
+            self.run(names);
         }
 
-        fn pull(&mut self, names: &[&str], pulled: Option<f32>) {
+        fn run(&mut self, names: &[&str]) {
             let tab = |name: &&str| Tab::new(name.to_string(), name.to_string());
             let tabs: Vec<Tab> = names.iter().map(tab).collect();
             self.1 += Duration::from_millis(16);
+            let out = usize::from(self.0.is_out());
             let wanted = Wanted {
                 tabs: &tabs,
-                shares: Shares::new(tabs.len(), 50., self.2, self.2),
+                shares: Shares::new(tabs.len() - out, 50., self.2, self.2),
                 over: false,
                 width: self.2,
-                pulled,
+                row: 10.,
+                sight: 10.,
+                top: 3.,
             };
             self.0.run(&wanted, self.1);
         }
@@ -305,26 +507,92 @@ mod tests {
         assert_eq!(strip.at("c"), (204., 199.));
     }
 
+    /// The strip's tabs, as [`Held::moved`] takes them.
+    const TRACK: (f32, f32, f32, f32) = (10., 0., 416., 36.);
+
+    /// Takes hold of a strip's "a", 20 along it and 15 down.
+    fn hold(strip: &mut Strip) -> f32 {
+        let (left, wide) = strip.at("a");
+        let at = (10. + left + 20., 18.);
+        strip.0.held = Some(Held::new("a".into(), (20., 15.), wide, at));
+        wide
+    }
+
+    fn pull(strip: &mut Strip, to: (f32, f32)) {
+        let now = strip.1;
+        strip.0.held.as_mut().expect("it's held").moved(to, TRACK, now);
+    }
+
     #[test]
-    fn a_tab_that_moves_goes_there_and_one_held_follows() {
+    fn a_dragged_tab_follows_on_a_spring_as_the_others_bounce_aside() {
         let mut strip = Strip::new(&["a", "b", "c"]);
-        let (home, wide) = strip.at("a");
-        strip.0.held = Some(Held {
-            name: "a".into(),
-            grabbed: 0.,
-            pointer: 0.,
-            inside: true,
-        });
-        strip.pull(&["b", "a", "c"], Some(100.));
-        assert_eq!(strip.at("a").0, 100.);
-        assert!(strip.at("b").0 > home + wide / 2., "it's on its way, not there");
-        // No further than the strip's end.
-        strip.pull(&["b", "a", "c"], Some(9000.));
-        assert!((strip.at("a").0 + wide - 403.).abs() < 0.01);
-        strip.0.held = None;
-        strip.settle(&["b", "a", "c"]);
-        assert_eq!(strip.at("b").0, home);
+        let (home, _) = strip.at("a");
+        let wide = hold(&mut strip);
+        let names = ["b", "a", "c"];
+        pull(&mut strip, (170., 20.));
+        strip.frame(&names);
+        let lifted = strip.0.lifted.clone().expect("it's lifted");
+        assert!(lifted.left.at > 20. && lifted.left.at < 100., "{lifted:?}");
+        let (mut stretched, mut least) = (0f32, f32::MAX);
+        for _ in 0..60 {
+            strip.frame(&names);
+            stretched = stretched.max(strip.0.lifted.as_ref().unwrap().stretch.at);
+            least = least.min(strip.at("b").0);
+        }
+        assert!(stretched > 0.02, "{stretched}");
+        assert!(least < home - 1., "it goes a little past, and back: {least}");
+        assert_eq!(strip.0.lifted.as_ref().unwrap().left.at, 150.);
+        // Its own place in the strip is where it is.
+        assert_eq!(strip.at("a").0, 140.);
+        // Past the end, it squashes against that.
+        pull(&mut strip, (460., 20.));
+        strip.settle(&names);
+        let lifted = strip.0.lifted.clone().unwrap();
+        assert!(lifted.width.at < wide - 5., "{lifted:?}");
+        assert!((lifted.left.at + lifted.width.at - 413.).abs() < 0.5, "{lifted:?}");
+        // Let go after a rest, it isn't thrown, and goes home.
+        strip.0.held.as_mut().unwrap().speed = 0.;
+        assert_eq!(strip.0.let_go(10.), None);
+        strip.settle(&names);
+        assert!(strip.0.lifted.is_none());
         assert!((strip.at("a").0 - (home + wide + GAP)).abs() < 0.01);
+    }
+
+    #[test]
+    fn the_strip_holds_on_before_a_tab_comes_off() {
+        let mut strip = Strip::new(&["a", "b", "c"]);
+        let wide = hold(&mut strip);
+        let out = |strip: &Strip| strip.0.held.as_ref().unwrap().out;
+        for (down, off) in [(58., false), (64., true), (50., true), (40., false), (90., true)] {
+            pull(&mut strip, (60., down));
+            assert_eq!(out(&strip), off, "{down}");
+        }
+        let names = ["a", "b", "c"];
+        strip.settle(&names);
+        assert_eq!(strip.at("a").1, 0., "the others have closed up");
+        let lifted = strip.0.lifted.clone().unwrap();
+        assert_eq!((lifted.left.at, lifted.top.at, lifted.width.at), (40., 75., wide));
+        // Nobody took it: it goes back.
+        assert_eq!(strip.0.let_go(10.), None);
+        strip.settle(&names);
+        assert_eq!(strip.at("a"), (INSET, wide));
+    }
+
+    #[test]
+    fn a_thrown_tab_goes_on_and_one_that_rested_doesnt() {
+        let mut strip = Strip::new(&["a", "b", "c"]);
+        for (rest, thrown) in [(0, true), (200, false)] {
+            hold(&mut strip);
+            let begins = motion::now();
+            let held = strip.0.held.as_mut().unwrap();
+            for step in 1..=5u64 {
+                let at = begins + Duration::from_millis(8 * step);
+                held.moved((40. + 16. * step as f32, 18.), TRACK, at);
+            }
+            let last = begins + Duration::from_millis(40 + rest);
+            assert_eq!(held.thrown(last) > 1000., thrown);
+            assert!(held.thrown(last) <= FASTEST);
+        }
     }
 
     #[test]

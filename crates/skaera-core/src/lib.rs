@@ -63,7 +63,7 @@ pub use platform::{
     Image, ImageFormat, InputHandler, PathPromptOptions, PlatformDispatcher, PlatformDisplay,
     PlatformKeyboardLayout, PlatformKeyboardMapper, PointerLockEvent, PromptButton, PromptLevel, ResizeEdge, Tiling,
     TitlebarOptions, UTF16Selection, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
-    WindowControls, WindowDecorations, WindowKind, WindowOptions,
+    WindowControls, WindowDecorations, WindowKind, WindowDrag, WindowOptions,
 };
 pub use render::*;
 pub use skaera_macros::{AppContext, IntoElement, Render, VisualContext, register_action, test};

@@ -437,6 +437,9 @@ mod tests {
             window.run_until_parked();
             view.read_with(window, |choice, _| assert_eq!(choice.chosen, ends));
         }
+        // The focus goes with it, for the arrows to go on from there.
+        let focused = window.update(|window, _| window.focused_bounds());
+        assert!(focused.is_some_and(|at| at.contains(&first)), "{focused:?}");
         // The next click is one.
         window.simulate_click(last, none);
         window.run_until_parked();

@@ -73,6 +73,7 @@ use wayland_protocols::xdg::foreign::zv2::client::{
     zxdg_exported_v2, zxdg_exporter_v2, zxdg_imported_v2, zxdg_importer_v2,
 };
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
+use wayland_protocols::xdg::toplevel_drag::v1::client::xdg_toplevel_drag_manager_v1;
 use wayland_protocols_plasma::blur::client::{org_kde_kwin_blur, org_kde_kwin_blur_manager};
 
 use super::{
@@ -82,6 +83,7 @@ use super::{
     display::WaylandDisplay,
     serial::{SerialKind, SerialTracker},
     touch::{self, Gesture, Touch},
+    window_drag,
     window::{ImeInput, WaylandWindow, WaylandWindowStatePtr},
 };
 use crate::linux::xkb::{self, Keycode};
@@ -134,6 +136,8 @@ pub struct Globals {
     /// Keeping the screen on.
     pub idle_inhibit_manager: Option<zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1>,
     pub decoration_manager: Option<zxdg_decoration_manager_v1::ZxdgDecorationManagerV1>,
+    /// Windows that go with the pointer during a drag (`window_drag.rs`).
+    pub toplevel_drags: Option<xdg_toplevel_drag_manager_v1::XdgToplevelDragManagerV1>,
     pub blur_manager: Option<org_kde_kwin_blur_manager::OrgKdeKwinBlurManager>,
     /// The standard background blur (GNOME 51, Plasma 6.7).
     pub background_effect_manager:
@@ -203,6 +207,7 @@ impl Globals {
             relative_pointer_manager: globals.bind(&qh, 1..=1, ()).ok(),
             idle_inhibit_manager: globals.bind(&qh, 1..=1, ()).ok(),
             decoration_manager: globals.bind(&qh, 1..=1, ()).ok(),
+            toplevel_drags: globals.bind(&qh, 1..=1, ()).ok(),
             blur_manager: globals.bind(&qh, 1..=1, ()).ok(),
             background_effect_manager: globals.bind(&qh, 1..=1, ()).ok(),
             text_input_manager: globals.bind(&qh, 1..=1, ()).ok(),
@@ -276,7 +281,7 @@ impl Drop for PortalSlot {
     }
 }
 
-struct NativeFileDrag {
+pub(super) struct NativeFileDrag {
     source: wl_data_source::WlDataSource,
     uris: String,
     sends: usize,
@@ -324,8 +329,16 @@ impl Drop for NativeFileDrag {
     }
 }
 
+impl WaylandClientState {
+    /// Done with an offer that was dragged over a window.
+    pub(super) fn forget_offer(&mut self, offer: &wl_data_offer::WlDataOffer) {
+        self.data_offers.retain(|kept| kept.inner != *offer);
+        offer.destroy();
+    }
+}
+
 pub(crate) struct WaylandClientState {
-    serial_tracker: SerialTracker,
+    pub(super) serial_tracker: SerialTracker,
     pub(super) globals: Globals,
     gpu_context: BladeContext,
     wl_seat: wl_seat::WlSeat, // TODO: Multi seat support
@@ -340,14 +353,15 @@ pub(crate) struct WaylandClientState {
     pinching: Option<(WaylandWindowStatePtr, Point<Pixels>, f32)>,
     /// The touchscreen, its finger, and the window it's on.
     wl_touch: Option<wl_touch::WlTouch>,
-    touch: Touch,
-    touch_window: Option<WaylandWindowStatePtr>,
+    pub(super) touch: Touch,
+    pub(super) touch_window: Option<WaylandWindowStatePtr>,
     /// The last press was a finger's.
     touch_pressed: bool,
     wl_keyboard: Option<wl_keyboard::WlKeyboard>,
     cursor_shape_device: Option<wp_cursor_shape_device_v1::WpCursorShapeDeviceV1>,
-    data_device: Option<wl_data_device::WlDataDevice>,
-    native_drag: Option<NativeFileDrag>,
+    pub(super) data_device: Option<wl_data_device::WlDataDevice>,
+    pub(super) native_drag: Option<NativeFileDrag>,
+    pub(super) window_drag: Option<super::window_drag::NativeWindowDrag>,
     primary_selection: Option<zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1>,
     text_input: Option<zwp_text_input_v3::ZwpTextInputV3>,
     pre_edit_text: Option<String>,
@@ -384,8 +398,8 @@ pub(crate) struct WaylandClientState {
     /// with a scroll event in [`TouchPhase::Ended`], for kinetic scrolling.
     axis_stopped: bool,
     enter_token: Option<()>,
-    button_pressed: Option<MouseButton>,
-    mouse_focused_window: Option<WaylandWindowStatePtr>,
+    pub(super) button_pressed: Option<MouseButton>,
+    pub(super) mouse_focused_window: Option<WaylandWindowStatePtr>,
     keyboard_focused_window: Option<WaylandWindowStatePtr>,
     loop_handle: LoopHandle<'static, WaylandClientStatePtr>,
     cursor_style: Option<CursorStyle>,
@@ -1020,6 +1034,7 @@ impl WaylandClient {
             cursor_shape_device: None,
             data_device,
             native_drag: None,
+            window_drag: None,
             primary_selection,
             text_input: None,
             pre_edit_text: None,
@@ -1132,6 +1147,7 @@ impl LinuxClient for WaylandClient {
     ) -> anyhow::Result<Box<dyn PlatformWindow>> {
         let mut state = self.0.borrow_mut();
 
+        let carried = params.carried;
         let input = state.serial_tracker.popup_input();
         if params.kind == skaera_core::WindowKind::PopUp && input.is_none() {
             anyhow::bail!("Native popup requires an input serial");
@@ -1171,6 +1187,11 @@ impl LinuxClient for WaylandClient {
             (!state.touch_pressed).then_some(popup_serial),
         )?;
         state.windows.insert(surface_id, window.0.clone());
+        if let (Some(at), Some(drag), Some(toplevel)) =
+            (carried, &state.window_drag, window.0.toplevel())
+        {
+            drag.carry(&toplevel, at);
+        }
 
         Ok(Box::new(window))
     }
@@ -2399,7 +2420,7 @@ fn touch_act(
 
 /// A touch gesture, given to `window` as the pointer input it means. Whether
 /// something was there to pick up, or came with the finger.
-fn touch_gesture(
+pub(super) fn touch_gesture(
     window: &WaylandWindowStatePtr,
     gesture: Gesture,
     modifiers: Modifiers,
@@ -3020,6 +3041,28 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
         _: &QueueHandle<Self>,
     ) {
         let client = this.get_client();
+        // A window's drag, not the files' below.
+        let ours = match &event {
+            wl_data_device::Event::Enter {
+                serial,
+                surface,
+                x,
+                y,
+                id: Some(offer),
+            } => {
+                let position = Point::new((*x).into(), (*y).into());
+                window_drag::enter(&client, surface, (*serial, position), offer)
+            }
+            wl_data_device::Event::Motion { x, y, .. } => {
+                window_drag::motion(&client, Point::new((*x).into(), (*y).into()))
+            }
+            wl_data_device::Event::Leave => window_drag::leave(&client, false),
+            wl_data_device::Event::Drop => window_drag::leave(&client, true),
+            _ => false,
+        };
+        if ours {
+            return;
+        }
         let mut state = client.borrow_mut();
 
         match event {
@@ -3262,6 +3305,9 @@ impl Dispatch<wl_data_source::WlDataSource, ()> for WaylandClientStatePtr {
         _: &QueueHandle<Self>,
     ) {
         let client = this.get_client();
+        if window_drag::source_event(&client, data_source, &event) {
+            return;
+        }
         let mut state = client.borrow_mut();
 
         if state

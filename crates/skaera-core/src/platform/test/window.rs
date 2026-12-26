@@ -31,6 +31,9 @@ pub(crate) struct TestWindowState {
     pub(crate) pointer_let_go: Option<Point<Pixels>>,
     pub(crate) keeps_screen_on: bool,
     pub(crate) hidden: bool,
+    /// A compositor that can carry windows, and who hears of the drag.
+    pub(crate) carries_windows: bool,
+    pub(crate) window_drag: Option<Rc<dyn Fn(crate::WindowDrag)>>,
     resize_callback: Option<Box<dyn FnMut(Size<Pixels>, f32)>>,
     moved_callback: Option<Box<dyn FnMut()>>,
     display_colour: crate::DisplayColour,
@@ -89,6 +92,8 @@ impl TestWindow {
             pointer_let_go: None,
             keeps_screen_on: false,
             hidden: false,
+            carries_windows: false,
+            window_drag: None,
             resize_callback: None,
             moved_callback: None,
             display_colour: crate::DisplayColour::SDR,
@@ -170,6 +175,15 @@ impl TestWindow {
 }
 
 impl PlatformWindow for TestWindow {
+    fn start_window_drag(&self, heard: Box<dyn Fn(crate::WindowDrag)>) -> bool {
+        let mut state = self.0.lock();
+        let starts = state.carries_windows && state.window_drag.is_none();
+        if starts {
+            state.window_drag = Some(heard.into());
+        }
+        starts
+    }
+
     fn hide(&self) {
         self.0.lock().hidden = true;
     }
