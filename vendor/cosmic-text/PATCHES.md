@@ -18,6 +18,10 @@ workspace, as `kbvm` is, and built as `skaera-core`'s dependency.
   font file of the system for each new weight, style or family that was matched, to
   look for its `wght` axis: 2.7 ms with 380 faces, five times as an app started and
   again in the middle of a frame when bold or italic first came up.
+- `Cargo.toml`, `src/shape.rs`: `harfrust` 0.12, `skrifa` 0.44 and `fontdb` 0.24,
+  where upstream has 0.5, 0.40 and 0.23, so that they're the ones `resvg` shapes
+  the words in SVGs with. `swash` takes no newer `skrifa` yet, which holds `resvg`
+  at 0.49. Letters come out as they did, in every script and font tried.
 
 ## Left out
 
