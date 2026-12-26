@@ -84,6 +84,7 @@ was made: year, month, day.
   512 MiB shows its first frame.
 - `desktop::rgb` takes a colour's red, green and blue, where it took `ashpd`'s colour.
 - Skaera talks to the portals itself, which is 32 packages fewer than through `ashpd`.
+  `profiling`, `smol` and what they brought are gone too.
 - `TabBar`'s tabs grow, shrink and move smoothly as they open, close and are dragged,
   where they jumped. The strip opens and closes by itself with the second tab, so build
   it always. `TabBar::below` is the room under it.

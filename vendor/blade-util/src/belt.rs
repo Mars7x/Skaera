@@ -61,7 +61,6 @@ impl BufferBelt {
     }
 
     /// Allocate a region of `size` bytes.
-    #[profiling::function]
     pub fn alloc(&mut self, size: u64, gpu: &gpu::Context) -> gpu::BufferPiece {
         if self.desc.dedicated_size != 0 && size > self.desc.dedicated_size {
             let buffer = gpu.create_buffer(gpu::BufferDesc {

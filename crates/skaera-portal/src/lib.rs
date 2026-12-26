@@ -92,7 +92,13 @@ fn is_missing(name: &ErrorName<'_>) -> bool {
     let name = name.as_str().strip_prefix("org.freedesktop.DBus.Error.");
     matches!(
         name,
-        Some("ServiceUnknown" | "NameHasNoOwner" | "UnknownInterface" | "UnknownMethod" | "UnknownObject")
+        Some(
+            "ServiceUnknown"
+                | "NameHasNoOwner"
+                | "UnknownInterface"
+                | "UnknownMethod"
+                | "UnknownObject"
+        )
     )
 }
 
@@ -109,7 +115,11 @@ async fn connection() -> Result<Connection> {
 
 /// Something at `path` on the bus. Its signals are only taken from whoever
 /// owns `name`, not from any program that sends one like it.
-async fn proxy(name: &'static str, path: String, interface: &'static str) -> Result<Proxy<'static>> {
+async fn proxy(
+    name: &'static str,
+    path: String,
+    interface: &'static str,
+) -> Result<Proxy<'static>> {
     Ok(zbus::proxy::Builder::new(&connection().await?)
         .destination(name)?
         .path(path)?

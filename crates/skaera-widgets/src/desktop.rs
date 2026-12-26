@@ -323,8 +323,8 @@ fn follow_settings(cx: &mut App, look: bool, window: bool) {
     .detach();
 }
 
-/// A portal colour (its red, green and blue) as 0xRRGGBB. The portal sends channels out of range when
-/// the desktop has no accent; that is `None`.
+/// A portal colour (its red, green and blue) as 0xRRGGBB. The portal sends
+/// channels out of range when the desktop has no accent; that is `None`.
 pub fn rgb((red, green, blue): (f64, f64, f64)) -> Option<u32> {
     [red, green, blue]
         .into_iter()

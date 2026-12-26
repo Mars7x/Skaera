@@ -1083,7 +1083,6 @@ impl BladeRenderer {
     /// Rasterizes `paths` into the path texture, `area` of the frame at its
     /// top left, so what's cleared and resolved is only as big as the
     /// paths. Returns the texture, to draw them from.
-    #[profiling::function]
     fn draw_paths_to_intermediate(
         &mut self,
         paths: &[Path<ScaledPixels>],
@@ -1316,7 +1315,6 @@ impl BladeRenderer {
     /// the scratch textures. Returns how many backdrops that covers, and the
     /// instances drawing them from there with the number of downsamples,
     /// if any is visible. The main pass must be ended.
-    #[profiling::function]
     fn blur_backdrops(
         &mut self,
         frame: gpu::Texture,
@@ -1568,7 +1566,6 @@ impl BladeRenderer {
             },
         );
 
-        profiling::scope!("render pass");
         let mut paths_drawn = false;
         let mut quads_drawn = Drawn::of(scene.quads());
         let mut shadows_drawn = Drawn::of(scene.shadows());
@@ -1872,7 +1869,6 @@ impl BladeRenderer {
             (self.gpu.submit(&mut self.command_encoder), None)
         };
 
-        profiling::scope!("finish");
         self.instance_belt.flush(&sync_point);
         self.instance_belt.trim(&self.gpu);
         self.atlas.after_frame(&sync_point);

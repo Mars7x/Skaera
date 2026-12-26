@@ -67,7 +67,7 @@ pub use platform::{
 };
 pub use render::*;
 pub use skaera_macros::{AppContext, IntoElement, Render, VisualContext, register_action, test};
-pub use smol::Timer;
+pub use async_io::Timer;
 pub use style::*;
 #[cfg(any(test, feature = "test-support"))]
 pub use test::*;
