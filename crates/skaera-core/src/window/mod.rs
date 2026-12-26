@@ -954,7 +954,7 @@ impl Frame {
     pub(crate) fn hit_test(&self, position: Point<Pixels>) -> HitTest {
         self.hit_test_by(|hitbox| {
             let bounds = hitbox.bounds.intersect(&hitbox.content_mask.bounds);
-            bounds.contains(&position)
+            bounds.is_under(&position)
         })
     }
 
@@ -967,7 +967,7 @@ impl Frame {
             // not, as the edge of the scroll area isn't.
             let there = position + hitbox.pulled;
             let clip = &hitbox.content_mask.bounds;
-            hitbox.bounds.contains(&there) && (clip.contains(&there) || clip.contains(&position))
+            hitbox.bounds.is_under(&there) && (clip.is_under(&there) || clip.is_under(&position))
         })
     }
 
@@ -6905,6 +6905,32 @@ mod pointer_tests {
             ..Default::default()
         });
         assert_eq!(*heard.borrow(), [true, false, true]);
+    }
+
+    /// Two rows that touch.
+    struct Rows(Rc<RefCell<Vec<(usize, bool)>>>);
+
+    impl Render for Rows {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().children((0..2).map(|row| {
+                let heard = self.0.clone();
+                div()
+                    .id(row)
+                    .size(px(100.))
+                    .on_hover(move |hovered, _, _| heard.borrow_mut().push((row, *hovered)))
+            }))
+        }
+    }
+
+    #[skaera::test]
+    fn the_line_between_two_rows_is_one_of_theirs(cx: &mut TestAppContext) {
+        let heard = Rc::new(RefCell::new(Vec::new()));
+        let (_, cx) = cx.add_window_view(|_, _| Rows(heard.clone()));
+        cx.run_until_parked();
+        cx.simulate_mouse_move(point(px(50.), px(100.)), None, Modifiers::default());
+        assert_eq!(*heard.borrow(), [(1, true)]);
+        cx.simulate_mouse_move(point(px(50.), px(200.)), None, Modifiers::default());
+        assert_eq!(*heard.borrow(), [(1, true), (1, false)], "past the last");
     }
 }
 
