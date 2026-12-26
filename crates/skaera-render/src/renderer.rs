@@ -2262,7 +2262,7 @@ impl RenderingParameters {
 mod tests {
     use super::*;
     use skaera_core::platform::{PaintSurface, PolychromeSprite};
-    use skaera_core::{point, px, size};
+    use skaera_core::{Rgba, point, px, size};
 
     /// A renderer drawing 300×200 shared-memory frames, where there's a GPU.
     pub(crate) fn renderer() -> Option<BladeRenderer> {
@@ -2701,6 +2701,88 @@ mod tests {
             }
             renderer.destroy();
         }
+    }
+
+    /// A faint round light has no step in its shade from one ring to the next,
+    /// each taken over all of its pixels. A GPU may round what's left of the
+    /// page, so a ring can be up to half a level out, but not all at once.
+    ///
+    /// Faint: once more than 25 levels of a page this light go, that rounding
+    /// turns from down to up, and there's a step of one level there.
+    #[test]
+    fn a_round_light_falls_off_evenly() {
+        let Some(mut renderer) = renderer() else {
+            eprintln!("no GPU: skipped");
+            return;
+        };
+        let red = |alpha| Rgba {
+            a: alpha,
+            ..skaera_core::rgb(0xe0301c)
+        };
+        // Lighter than the page in every channel, darker in some, in all.
+        for (light, page) in [
+            (red(0.2), 0x0f0f0f),
+            (red(0.1), 0xfafafa),
+            (
+                Rgba {
+                    a: 0.1,
+                    ..skaera_core::rgb(0x202020)
+                },
+                0xfafafa,
+            ),
+        ] {
+            let page = skaera_core::rgb(page);
+            let quad = |background: skaera_core::Background, x: f32, width: f32| {
+                let bounds = Bounds {
+                    origin: point(ScaledPixels(x), ScaledPixels(0.)),
+                    size: size(ScaledPixels(width), ScaledPixels(200.)),
+                };
+                Quad {
+                    bounds,
+                    content_mask: ContentMask {
+                        bounds,
+                        ..Default::default()
+                    },
+                    background,
+                    ..Default::default()
+                }
+            };
+            renderer.draw(&Scene::of_quads([
+                quad(page.into(), 0., 300.),
+                quad(skaera_core::radial_light(light, page), 50., 200.),
+            ]));
+            let drawn = renderer.take_drawn().unwrap();
+            renderer.wait_for_gpu();
+            let pixels = renderer.frames().pixels(drawn.index).unwrap();
+            let mut rings = [([0f32; 3], 0f32); 48];
+            for (at, pixel) in pixels.chunks_exact(4).enumerate() {
+                let (x, y) = ((at % 300) as f32 - 149.5, (at / 300) as f32 - 99.5);
+                let out = x.hypot(y) / 100.;
+                let Some((off, count)) = rings.get_mut((out * 50.) as usize) else {
+                    continue;
+                };
+                let lit = light.a * (1. - out).powi(2);
+                let channels = [
+                    (pixel[2], light.r, page.r),
+                    (pixel[1], light.g, page.g),
+                    (pixel[0], light.b, page.b),
+                ];
+                for (off, (got, light, page)) in off.iter_mut().zip(channels) {
+                    *off += f32::from(got) - (page + (light - page) * lit) * 255.;
+                }
+                *count += 1.;
+                assert_eq!(pixel[3], 255);
+            }
+            // The first few have too few pixels to go by.
+            let off = rings.map(|(off, count)| off.map(|off| off / count));
+            for (ring, pair) in off.windows(2).enumerate().skip(4) {
+                let near = pair[0].iter().zip(pair[1]).all(|(a, b)| (a - b).abs() < 0.2);
+                assert!(near, "{light:?} on {page:?}, from ring {ring}: {pair:?} levels out");
+                assert!(pair[0].iter().all(|off| off.abs() < 0.6), "{light:?}: {pair:?}");
+            }
+            renderer.release(drawn);
+        }
+        renderer.destroy();
     }
 
     #[test]
