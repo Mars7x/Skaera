@@ -88,6 +88,8 @@ was made: year, month, day.
 - `desktop::rgb` takes a colour's red, green and blue, where it took `ashpd`'s colour.
 - Skaera talks to the portals itself, which is 32 packages fewer than through `ashpd`.
   `profiling`, `smol` and what they brought are gone too.
+- `resvg` 0.49 shapes the words in SVGs with the same shaper as Skaera's own text, so
+  there's one, not two: seven packages fewer, and an app is 0.4 MB smaller.
 - `TabBar`'s tabs grow, shrink and move smoothly as they open, close and are dragged,
   where they jumped. The strip opens and closes by itself with the second tab, so build
   it always. `TabBar::below` is the room under it.
