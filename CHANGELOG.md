@@ -84,8 +84,8 @@ was made: year, month, day.
 - The press that chooses a tab or a toggle no longer squeezes the fill on its way there.
 - The pointer reaches the edges of the screen in full screen. A window that had floated
   lost it in the outer 10 points.
-- The focus ring ends where its item does as a page scrolls it under the header. It
-  went on 6 points over the header.
+- The focus ring ends where its item does as a page scrolls it under a header or behind
+  a bar at the foot. It went on 6 points over them.
 - The focus ring moves from item to item in a grid or a list as it does between
   controls. It jumped, with nothing to see of it.
 - A page scrolls with the pointer on a `PictureCard`'s button.

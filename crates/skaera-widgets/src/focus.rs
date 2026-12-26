@@ -79,6 +79,9 @@ fn easing(seconds: f32, length: f32, late: f32) -> f32 {
 struct Shape {
     item: Bounds<Pixels>,
     clip: Bounds<Pixels>,
+    /// Which sides of that the ring may go past as it's thicker: none where
+    /// more is scrolled out of sight, as a bar may be there.
+    open: Edges<bool>,
     /// Each corner's radius.
     radius: Corners<Pixels>,
     /// How many dialogs lay over its item when it was laid out.
@@ -91,6 +94,7 @@ impl Shape {
             item,
             // Clipped like its item, plus room for the ring outside it.
             clip: clip.dilate(px(skaera::RING_ROOM)),
+            open: Edges::all(true),
             radius: radius.map(|r| (*r).min(item.size.height / 2.).min(item.size.width / 2.)),
             layer,
         }
@@ -99,6 +103,14 @@ impl Shape {
     /// Cut off by the edge of what it scrolls in, too.
     fn cut(mut self, edge: Option<Bounds<Pixels>>) -> Self {
         if let Some(edge) = edge {
+            // A hundredth of a point is only rounding.
+            let near = px(0.01);
+            self.open = Edges {
+                top: edge.top() <= self.clip.top() + near,
+                right: edge.right() >= self.clip.right() - near,
+                bottom: edge.bottom() >= self.clip.bottom() - near,
+                left: edge.left() <= self.clip.left() + near,
+            };
             self.clip = self.clip.intersect(&edge);
         }
         self
@@ -307,7 +319,8 @@ impl Glide {
         };
         line.thick += extra;
         // Room for what it's thicker by, where its item is cut off.
-        line.clip = line.clip.dilate(px(extra));
+        let past = self.to.open.map(|open| if *open { px(extra) } else { px(0.) });
+        line.clip = line.clip.extend(past);
         let moving = t < 0.19;
         if !moving {
             line = self.to.drawn();
@@ -726,6 +739,14 @@ impl Ring {
         let state = self.0.borrow();
         let glide = state.glide.as_ref()?;
         Some((glide.seen.outer(), glide.to.drawn().outer()))
+    }
+
+    /// What the ring is round, as last drawn, and what cuts it off there.
+    #[cfg(test)]
+    pub(crate) fn drawn(&self) -> Option<(Bounds<Pixels>, Bounds<Pixels>)> {
+        let state = self.0.borrow();
+        let seen = state.glide.as_ref()?.seen;
+        Some((seen.item, seen.clip))
     }
 
     /// Where the last ring to leave, still fading, was when it began to.
