@@ -83,7 +83,6 @@ pub trait LinuxClient {
 pub(crate) struct PlatformHandlers {
     pub(crate) open_urls: Option<Box<dyn FnMut(Vec<String>)>>,
     pub(crate) quit: Option<Box<dyn FnMut()>>,
-    pub(crate) reopen: Option<Box<dyn FnMut()>>,
     pub(crate) keyboard_layout_change: Option<Box<dyn FnMut()>>,
 }
 
@@ -315,12 +314,6 @@ impl<C: LinuxClient + 'static> Platform for LinuxPlatform<C> {
     fn on_quit(&self, callback: Box<dyn FnMut()>) {
         self.0.with_common(|common| {
             common.callbacks.quit = Some(callback);
-        });
-    }
-
-    fn on_reopen(&self, callback: Box<dyn FnMut()>) {
-        self.0.with_common(|common| {
-            common.callbacks.reopen = Some(callback);
         });
     }
 

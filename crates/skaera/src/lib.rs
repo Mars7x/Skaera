@@ -53,6 +53,12 @@ impl Application {
         Self(self.0.with_assets(asset_source))
     }
 
+    /// Has the app's window come forward when another copy of it is opened:
+    /// [`skaera_core::Application::with_only_copy`].
+    pub fn with_only_copy(self, only: OnlyCopy) -> Self {
+        Self(self.0.with_only_copy(only))
+    }
+
     /// Has the app take its turn to save as it quits:
     /// [`skaera_core::Application::with_save_turn`].
     pub fn with_save_turn(self, turn: SaveTurn) -> Self {
@@ -78,7 +84,8 @@ impl Application {
         self
     }
 
-    /// Called when the app is started again while it runs:
+    /// Called when another copy of the app was opened, and this one came
+    /// forward:
     /// [`skaera_core::Application::on_reopen`].
     pub fn on_reopen<F>(self, callback: F) -> Self
     where

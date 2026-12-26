@@ -251,6 +251,10 @@ before anything saved is read, waits for the last copy, and
 `Application::with_save_turn` has this one take its turn as it quits. Copies that stay
 open don't wait for each other.
 
+An app with one window opens `OnlyCopy::open_in` before that. If a copy is open already,
+its window comes forward and the new one ends, so the two don't write over each other's
+files. `Application::with_only_copy` has the app hear of it.
+
 Don't save on the main thread as a window closes: on a busy disk the window stays until
 it's written.
 
