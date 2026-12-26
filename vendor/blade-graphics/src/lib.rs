@@ -23,7 +23,7 @@
     clippy::pattern_type_mismatch,
 )]
 
-pub use naga::{back::PipelineConstants, StorageAccess, VectorSize};
+pub use shader::{EntryPoint, Shader, ShaderGlobal, ShaderStage, StorageAccess};
 pub type Transform = mint::RowMatrix3x4<f32>;
 
 pub const IDENTITY_TRANSFORM: Transform = mint::RowMatrix3x4 {
@@ -602,26 +602,18 @@ pub struct AccelerationStructureSizes {
     pub scratch: u64,
 }
 
-pub struct Shader {
-    module: naga::Module,
-    info: naga::valid::ModuleInfo,
-    source: String,
-}
-
 #[derive(Clone, Copy)]
 pub struct ShaderFunction<'a> {
     pub shader: &'a Shader,
     pub entry_point: &'a str,
-    pub constants: &'a PipelineConstants,
 }
 
-impl ShaderFunction<'_> {
-    fn entry_point_index(&self) -> usize {
+impl<'a> ShaderFunction<'a> {
+    fn entry(&self) -> &'a EntryPoint {
         self.shader
-            .module
             .entry_points
             .iter()
-            .position(|ep| ep.name == self.entry_point)
+            .find(|entry| entry.name == self.entry_point)
             .expect("Entry point not found in the shader")
     }
 }
@@ -675,11 +667,6 @@ pub struct VertexAttribute {
     pub format: VertexFormat,
 }
 
-struct VertexAttributeMapping {
-    buffer_index: usize,
-    attribute_index: usize,
-}
-
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct VertexLayout {
     pub attributes: Vec<(&'static str, VertexAttribute)>,
@@ -694,10 +681,6 @@ pub trait Vertex {
 pub struct VertexFetchState<'a> {
     pub layout: &'a VertexLayout,
     pub instanced: bool,
-}
-
-pub struct ShaderDesc<'a> {
-    pub source: &'a str,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

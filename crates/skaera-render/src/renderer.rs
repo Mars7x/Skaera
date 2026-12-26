@@ -409,9 +409,7 @@ impl BladePipelines {
             "Initializing Blade pipelines for surface {:?}",
             surface_info
         );
-        let shader = gpu.create_shader(gpu::ShaderDesc {
-            source: include_str!("shaders.wgsl"),
-        });
+        let shader = &crate::shaders::SHADERS;
         shader.check_struct_size::<GlobalParams>();
         shader.check_struct_size::<SurfaceParams>();
         shader.check_struct_size::<VideoParams>();
@@ -2757,28 +2755,23 @@ mod tests {
         renderer.destroy();
     }
 
-    /// The shader structs this change touched are the size their Rust
-    /// mirrors are (Blade checks every one when a window opens; this
-    /// catches it without a GPU).
+    /// The shaders' structs are the size their Rust mirrors are (each one is
+    /// checked when a window opens; this catches it without a GPU), and every
+    /// resource has a place of its own in the code.
     #[test]
     fn shader_structs_match_their_rust_mirrors() {
-        let source = include_str!("shaders.wgsl");
-        let module = naga::front::wgsl::parse_str(source).unwrap();
-        let mut layouter = naga::proc::Layouter::default();
-        layouter.update(module.to_ctx()).unwrap();
-        let size = |name: &str| {
-            let (handle, _) = module
-                .types
-                .iter()
-                .find(|(_, ty)| ty.name.as_deref() == Some(name))
-                .unwrap_or_else(|| panic!("no {name} in the shaders"));
-            layouter[handle].size as usize
-        };
-        assert_eq!(size("GlobalParams"), std::mem::size_of::<GlobalParams>());
-        assert_eq!(
-            size("PolychromeSprite"),
-            std::mem::size_of::<PolychromeSprite>()
-        );
-        assert_eq!(size("SurfaceParams"), std::mem::size_of::<SurfaceParams>());
+        let shaders = &crate::shaders::SHADERS;
+        shaders.check_struct_size::<GlobalParams>();
+        shaders.check_struct_size::<PolychromeSprite>();
+        shaders.check_struct_size::<SurfaceParams>();
+        assert!(!shaders.entry_points.is_empty());
+        for entry in shaders.entry_points {
+            // What every SPIR-V module begins with.
+            assert_eq!(entry.code[0], 0x0723_0203, "{}", entry.name);
+            let words = entry.globals.iter();
+            let words = words.flat_map(|global| [global.set_word, global.binding_word]);
+            let words: std::collections::BTreeSet<_> = words.collect();
+            assert_eq!(words.len(), entry.globals.len() * 2, "{}", entry.name);
+        }
     }
 }
