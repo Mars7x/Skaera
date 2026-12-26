@@ -6,7 +6,8 @@
 //! - Pushed past the last tab, it squashes against the end. Thrown into it,
 //!   it bounces.
 //! - It thins with its speed, and pops a little as it lands.
-//! - An icon it goes over is knocked, and rocks back. Names stay still.
+//! - An icon it goes over is knocked, and rocks back: less if it's only passed on the
+//!   way to another. Names stay still.
 //!
 //! With animations off it's under the pointer while it's held, and nothing
 //! springs.
@@ -44,6 +45,8 @@ const GRIPS: [(f32, f32); 2] = [(50., 1.), (24., 1.)];
 const TURNS: (f32, f32) = (21., 0.28);
 const SHIFTS: (f32, f32) = (24., 0.4);
 const SWELLS: (f32, f32) = (23., 0.32);
+/// How much of a knock an icon takes that's only passed, on the way to another.
+const PASSED: f32 = 0.45;
 
 /// Where an item is along the track: its left and right.
 pub(super) type Place = Option<(f32, f32)>;
@@ -400,13 +403,15 @@ impl Play {
         let middle = (travel.left.at + travel.right.at) / 2.;
         let was = self.middle.replace(middle).unwrap_or(middle);
         let hit = (speed / 900.).clamp(-1., 1.);
-        for (knock, place) in self.knocks.iter_mut().zip(places) {
+        for (index, (knock, place)) in self.knocks.iter_mut().zip(places).enumerate() {
             if let Some((left, right)) = place {
                 let icon = (left + right) / 2.;
                 if (was < icon && middle >= icon) || (was > icon && middle <= icon) {
-                    knock.turn.speed += 5.6 * hit;
-                    knock.aside.speed += 63. * hit;
-                    knock.swell.speed += 2.8 * hit.abs() + 0.4;
+                    let lands = hand.is_none() && index == chosen;
+                    let hard = if lands { 1. } else { PASSED };
+                    knock.turn.speed += 5.6 * hit * hard;
+                    knock.aside.speed += 63. * hit * hard;
+                    knock.swell.speed += (2.8 * hit.abs() + 0.4) * hard;
                 }
             }
             knock.step(dt);
@@ -646,7 +651,7 @@ mod tests {
         assert_eq!(fill.let_go(), Some(1));
     }
 
-    /// Only what it goes over is knocked, the way it went.
+    /// Only what it goes over is knocked, the way it went, and gently.
     #[test]
     fn icons_it_goes_over_rock_and_come_to_rest() {
         let mut fill = Try::new();
@@ -658,7 +663,7 @@ mod tests {
                 *most = most.max(knock.turn.at);
             }
         }
-        assert!((0.03..0.3).contains(&most[1]), "{most:?}");
+        assert!((0.02..0.12).contains(&most[1]), "{most:?}");
         assert_eq!((most[0], most[3]), (0., 0.));
         for knock in &fill.play.knocks {
             assert_eq!((knock.turn.at, knock.aside.at, knock.swell.at), (0., 0., 0.));

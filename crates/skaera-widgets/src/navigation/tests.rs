@@ -7,8 +7,8 @@ use crate::motion;
 use crate::style::Style;
 use skaera::prelude::*;
 use skaera::{
-    Context, Modifiers, MouseButton, Render, Role, ScrollHandle, TestAppContext, VisualTestContext,
-    Window, div, point, px, size,
+    Context, Modifiers, MouseButton, Render, Role, ScrollHandle, SharedString, TestAppContext,
+    VisualTestContext, Window, div, point, px, size,
 };
 use std::time::Duration;
 
@@ -1610,6 +1610,7 @@ struct Strips {
     states: [TabBarState; 2],
     width: f32,
     heard: Vec<String>,
+    ring: crate::focus::Ring,
 }
 
 impl Render for Strips {
@@ -1639,6 +1640,17 @@ impl Render for Strips {
                     }),
                 );
             let view = cx.entity().downgrade();
+            bar = bar.on_detach(
+                |_, _| skaera::WindowOptions::default(),
+                move |tab, window, cx| {
+                    let heard = format!("{} out", tab.tab.label);
+                    view.update(cx, |s, _| s.heard.push(heard)).ok();
+                    window.replace_root(cx, |_, _| Rows {
+                        ring: Default::default(),
+                    });
+                },
+            );
+            let view = cx.entity().downgrade();
             bar = bar.on_list(move |_, cx| {
                 view.update(cx, |s, _| s.heard.push("list".into())).ok();
             });
@@ -1649,7 +1661,12 @@ impl Render for Strips {
             for name in &self.tabs[side] {
                 bar = bar.tab(Tab::new(*name, *name).icon("folder"));
             }
-            bar.build(&style)
+            // Each with its focus ring, as an app has them.
+            let ring = &self.ring;
+            bar.build_with(&style, |part, el| {
+                let name = SharedString::from(format!("{id}-{part:?}"));
+                ring.control(el, name.into(), 9., cx)
+            })
         };
         div()
             .size_full()
@@ -1676,6 +1693,7 @@ fn strips<'a>(
         states: Default::default(),
         width: 500.,
         heard: Vec::new(),
+        ring: Default::default(),
     })
 }
 
@@ -1685,6 +1703,7 @@ fn a_strips_tabs_share_it_and_are_chosen_and_closed(cx: &mut TestAppContext) {
     let at = |window: &mut VisualTestContext, name| window.debug_bounds(name).expect("a tab");
     let (one, three) = (at(window, "one"), at(window, "three"));
     assert_eq!(one.size, three.size);
+    assert_eq!(one.top(), three.top(), "side by side, rings and all");
     assert!(three.right() <= at(window, "first-new").left());
     assert!(window.debug_bounds("first-list").is_none(), "they all show");
     click(window, "two");
@@ -1768,6 +1787,74 @@ fn a_tab_opened_past_the_end_comes_whole_into_sight(cx: &mut TestAppContext) {
     assert!((list.left() - tab.right() - px(4. + 3.)).abs() < px(0.5), "{tab:?} {list:?}");
 }
 
+/// On by so many frames, until what moves has come to rest.
+fn settle(window: &mut VisualTestContext) {
+    crate::motion::freeze_clock(Some(crate::motion::now()));
+    for _ in 0..60 {
+        crate::motion::advance(std::time::Duration::from_millis(16));
+        window.update(|window, _| window.refresh());
+        window.run_until_parked();
+    }
+    crate::motion::freeze_clock(None);
+}
+
+/// Pulls the tab called "one" out past the window's left edge.
+fn pull_out(window: &mut VisualTestContext) {
+    let from = window.debug_bounds("one").expect("a tab").center();
+    let left = Some(MouseButton::Left);
+    window.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+    for to in [from + point(px(9.), px(0.)), point(px(20.), px(300.)), point(px(-30.), px(300.))] {
+        window.simulate_mouse_move(to, left, Modifiers::default());
+        window.run_until_parked();
+    }
+}
+
+/// With nothing to carry it, a tab let go outside opens a window then.
+#[skaera::test]
+fn a_tab_let_go_outside_gets_a_window(cx: &mut TestAppContext) {
+    let (view, window) = strips(cx, &["one", "two", "three"]);
+    pull_out(window);
+    assert_eq!(window.windows().len(), 1);
+    // In the room round the window for its shadow, as good as outside.
+    window.update(|window, _| window.set_client_inset(px(12.)));
+    let out = point(px(5.), px(300.));
+    window.simulate_mouse_up(out, MouseButton::Left, Modifiers::default());
+    window.run_until_parked();
+    assert_eq!(window.windows().len(), 2);
+    view.read_with(window, |s, _| assert_eq!(s.heard, ["one out"]));
+}
+
+/// The window goes with the tab, and away again as that's brought back. Let go
+/// outside, it's kept; given up, it isn't.
+#[skaera::test]
+fn a_window_goes_with_a_tab_outside(cx: &mut TestAppContext) {
+    use skaera::WindowDrag;
+    let (view, window) = strips(cx, &["one", "two", "three"]);
+    let source = window.update(|window, _| window.window_handle());
+    window.carry_windows(source);
+    let dragging = |window: &mut VisualTestContext| {
+        window.update(|_, cx| cx.is_dragging::<DraggedTab>())
+    };
+    pull_out(window);
+    assert_eq!(window.windows().len(), 2);
+    for (event, windows) in [(WindowDrag::In, 1), (WindowDrag::Out, 2)] {
+        assert!(window.simulate_window_drag(source, event));
+        assert_eq!(window.windows().len(), windows, "{event:?}");
+        assert!(dragging(window));
+    }
+    assert!(window.simulate_window_drag(source, WindowDrag::Cancelled));
+    assert_eq!(window.windows().len(), 1);
+    assert!(!dragging(window));
+    view.read_with(window, |s, _| assert!(s.heard.is_empty()));
+    settle(window);
+
+    pull_out(window);
+    assert!(window.simulate_window_drag(source, WindowDrag::Dropped));
+    assert_eq!(window.windows().len(), 2);
+    assert!(!dragging(window));
+    view.read_with(window, |s, _| assert_eq!(s.heard, ["one out"]));
+}
+
 #[skaera::test]
 fn a_tab_is_dragged_along_its_strip_and_to_another(cx: &mut TestAppContext) {
     let (view, window) = strips(cx, &["one", "two", "three"]);
@@ -1782,7 +1869,7 @@ fn a_tab_is_dragged_along_its_strip_and_to_another(cx: &mut TestAppContext) {
     // In its strip, it's the tab itself that follows the pointer.
     let part_way = from + point(px(40.), px(0.));
     window.simulate_mouse_move(part_way, left, Modifiers::default());
-    window.run_until_parked();
+    settle(window);
     // By where it was held once it was a drag, 9 along from its middle.
     let held = centre(window, "one").x + px(9.);
     assert!((held - part_way.x).abs() < px(0.5), "{held:?} {part_way:?}");

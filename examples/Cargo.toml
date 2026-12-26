@@ -93,6 +93,10 @@ name = "scroll_bench"
 path = "scroll_bench.rs"
 
 [[example]]
+name = "tabs"
+path = "tabs.rs"
+
+[[example]]
 name = "text_input"
 path = "text_input.rs"
 

@@ -475,6 +475,36 @@ impl TestAppContext {
         .unwrap();
     }
 
+    /// Has `window` on a compositor where a window can go with a drag
+    /// ([`crate::Window::start_window_drag`]).
+    pub fn carry_windows(&self, window: AnyWindowHandle) {
+        self.test_window(window).0.lock().carries_windows = true;
+    }
+
+    /// Tells the drag begun in `window` what became of it. Whether there is
+    /// one.
+    pub fn simulate_window_drag(
+        &mut self,
+        window: AnyWindowHandle,
+        event: crate::WindowDrag,
+    ) -> bool {
+        let test = self.test_window(window);
+        let ended = !matches!(event, crate::WindowDrag::Out | crate::WindowDrag::In);
+        let heard = {
+            let mut state = test.0.lock();
+            match ended {
+                true => state.window_drag.take(),
+                false => state.window_drag.clone(),
+            }
+        };
+        let Some(heard) = heard else {
+            return false;
+        };
+        heard(event);
+        self.run_until_parked();
+        true
+    }
+
     /// Returns the `TestWindow` backing the given handle.
     pub(crate) fn test_window(&self, window: AnyWindowHandle) -> TestWindow {
         self.app

@@ -806,8 +806,29 @@ impl Row {
         drop(kept);
         drop(escape);
         window.refresh();
+        if let Some(to) = to.filter(|_| !self.carried) {
+            self.focus_goes(to, window);
+        }
         if let Some(to) = to.filter(|to| *to != self.chosen) {
             choose(&to, window, cx);
+        }
+    }
+
+    /// The focus, on the one that was pressed, goes to the one it was let go
+    /// on, as a click there has it.
+    fn focus_goes(&self, to: usize, window: &mut Window) {
+        let Some(focused) = window.focused_bounds().map(|bounds| bounds.center()) else {
+            return;
+        };
+        let along = f32::from(focused.x - self.track.left());
+        let on = |place: &Option<(f32, f32)>| {
+            place.is_some_and(|(left, right)| (left..=right).contains(&along))
+        };
+        let from = self.places.iter().position(on);
+        if let Some(from) = from.filter(|_| self.track.contains(&focused)) {
+            // Those that can't be chosen are no Tab stops.
+            let rank = |index: usize| self.enabled[..index].iter().filter(|on| **on).count();
+            crate::navigation::move_focus(rank(from), rank(to), window);
         }
     }
 

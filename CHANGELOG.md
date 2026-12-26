@@ -8,8 +8,9 @@ was made: year, month, day.
 ### Added
 
 - A view switcher's highlight can be held and slid along its tabs, thrown, and pushed into
-  an end. It bounces a little, and knocks the icons it goes over. The tab it's let go on is
-  shown, and Escape puts it back. A settings sheet's tabs do the same.
+  an end. It bounces a little, and knocks the icons it goes over, gently on its way past.
+  The tab it's let go on is shown, and Escape puts it back. A settings sheet's tabs do the
+  same.
 - `Window::paint_inked` paints words and icons lit in part, turned or scaled, without the
   window being drawn again.
 - `Button::quiet` is muted, for an arrow in a row that does something else itself.
@@ -34,6 +35,15 @@ was made: year, month, day.
   `Application::with_only_copy` listens for it, and `on_reopen` is called.
 - `touch` on `ToggleGroup`, `CheckButton`, `EntryRow`, `PasswordEntryRow`, `Banner` and
   `Calendar` sizes them for a finger, as it does other controls.
+- A dragged tab moves on a spring, stretches a little, and can be thrown along its strip,
+  as the others bounce aside.
+- The focus ring round a toggle of a round `ToggleGroup` is round too.
+- Tabs that each have a focus ring stay side by side: `Ring::control` leaves alone where an
+  element is placed.
+- `TabBar::on_detach` lets a tab be pulled out of the window into one of its own, which
+  follows the pointer where the desktop can do that. `Window::start_window_drag`,
+  `WindowOptions::carried` and `Window::open_out` are what it's made of. The `tabs`
+  example shows it.
 - A toggle group's fill can be slid along and thrown, as a view switcher's can, and a
   switch's knob can be slid across. Apps have nothing to change.
 - `Toasts::queue` shows a toast once one with a button, such as Undo, has gone.

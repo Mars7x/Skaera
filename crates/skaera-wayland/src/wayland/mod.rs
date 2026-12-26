@@ -8,6 +8,7 @@ mod pointer_lock;
 mod serial;
 mod touch;
 mod window;
+mod window_drag;
 
 pub(crate) use client::*;
 

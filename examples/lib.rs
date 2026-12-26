@@ -34,6 +34,8 @@
 //! - `preferences`: preference groups, rows, a page and a dialog.
 //! - `scroll_bench`: a benchmark timing frames while scrolling 600 covers
 //!   and a list of 50,000 files.
+//! - `tabs`: a strip of tabs to drag, throw and pull out into windows of
+//!   their own.
 //! - `text_input`: two text fields, plain and password.
 //! - `window_shadow`: a client-side decorated window.
 //!
