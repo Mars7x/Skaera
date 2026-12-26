@@ -99,6 +99,21 @@ Each entry also says what a screen reader hears. A widget's `label` is its name.
 
 The `navigation` and `header_bar` examples show these.
 
+### Fitting
+
+A row of controls that drops the least important as it runs out of room. One that
+goes shrinks as its room closes, and grows as it comes back.
+
+```rust
+Fitting::new("tools", 8.)
+    .at_end()
+    .item("search", 2, search_button)
+    .item("sort", 1, sort_button)
+```
+
+- It takes the room its row has to spare, so give it one that grows.
+- The number is how important it is: the lowest goes first.
+
 ### HeaderBar
 
 The bar across the top of a window or pane. Dragging it moves the window.
@@ -171,6 +186,8 @@ NavigationSplitView::new("split")
   `sidebar_position` puts the sidebar at the end.
 - `divider` draws a line between the two, for where they share a colour.
 - `swipe` lets a swipe go back in a narrow window.
+- As `collapsed` changes, the page that stays grows and the other gives up its
+  room. The app does nothing for it.
 
 Keys: in a narrow window, going back works as in a `NavigationView`.
 
@@ -984,6 +1001,14 @@ A grid's `GridLayout` places its items:
 | `fixed` | A set number of columns |
 | `spread_gaps` | As many columns as fit, with spare room between the items |
 | `spread_lanes` | As many columns as fit, with each item centred in its column |
+
+As the number of columns changes, the items move to their new places. For cards
+laid out another way, `motion::Places` does the same:
+
+```rust
+let places = Places::new("cards", columns, window, cx);
+row.children(cards.map(|card| places.holds(card.id, card)))
+```
 
 A table has `Column`s, each a set `width` or filling what is left. Its rows are
 made with `Item::row`. `on_sort` runs when a title is pressed, and the app does

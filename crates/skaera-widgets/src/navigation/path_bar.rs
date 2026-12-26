@@ -21,7 +21,7 @@ use crate::press::{Fill, press_fill};
 use crate::style::{Style, radius, size, text};
 use skaera::prelude::*;
 use skaera::{
-    App, Bounds, Div, ElementId, Entity, FontWeight, KeyBinding, SharedString, Stateful, Window,
+    App, Bounds, Corners, Div, ElementId, Entity, FontWeight, KeyBinding, SharedString, Stateful, Window,
     canvas, div, fill, linear_color_stop, linear_gradient, px, size as extent,
 };
 use std::cell::Cell;
@@ -347,17 +347,22 @@ impl PathBar {
                     move |b, _, w, _| {
                         let (content, room) = edge.get();
                         if content > room + 0.5 {
-                            w.paint_quad(fill(
-                                Bounds::new(
-                                    b.origin,
-                                    extent(px(32.).min(b.size.width / 2.), b.size.height),
-                                ),
-                                linear_gradient(
-                                    90.,
-                                    linear_color_stop(fade, 0.),
-                                    linear_color_stop(fade.opacity(0.), 1.),
-                                ),
-                            ));
+                            // Round at its start, as the track is.
+                            let round = px(radius::BUTTON);
+                            let start = Bounds::new(
+                                b.origin,
+                                extent(px(32.).min(b.size.width / 2.), b.size.height),
+                            );
+                            let colours = linear_gradient(
+                                90.,
+                                linear_color_stop(fade, 0.),
+                                linear_color_stop(fade.opacity(0.), 1.),
+                            );
+                            w.paint_quad(fill(start, colours).corner_radii(Corners {
+                                top_left: round,
+                                bottom_left: round,
+                                ..Corners::default()
+                            }));
                         }
                     },
                 )

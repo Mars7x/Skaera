@@ -471,6 +471,54 @@ fn an_overlay_split_views_sidebar_hides_and_collapses_to_a_page(cx: &mut TestApp
     assert!(window.debug_bounds("folder").is_some());
 }
 
+/// The split view drawn `milliseconds` on.
+fn later(window: &mut skaera::VisualTestContext, milliseconds: u64) {
+    crate::motion::advance(std::time::Duration::from_millis(milliseconds));
+    window.update(|window, _| window.refresh());
+    window.run_until_parked();
+}
+
+/// Neither page comes or goes at once as the window is narrowed.
+#[skaera::test]
+fn a_split_view_grows_and_shrinks_as_it_collapses(cx: &mut TestAppContext) {
+    // Down to the sidebar, and to the content.
+    for show_content in [false, true] {
+        let (view, window) = open(cx, 900., |_, _| Browser::new(900., false));
+        window.update(|_, cx| cx.set_animations_enabled(true));
+        crate::motion::freeze_clock(Some(std::time::Instant::now()));
+        let narrow = |window: &mut skaera::VisualTestContext, width: f32| {
+            view.update(window, |browser, cx| {
+                (browser.width, browser.show_content) = (width, show_content);
+                cx.notify();
+            });
+            window.run_until_parked();
+        };
+        let widths = |window: &mut skaera::VisualTestContext| {
+            let folder = window.debug_bounds("split-content").unwrap();
+            (f32::from(folder.left()), f32::from(folder.size.width))
+        };
+        assert_eq!(widths(window), (224., 676.));
+        narrow(window, 380.);
+        assert_eq!(widths(window), (224., 676.), "where it was, as it begins");
+        later(window, 80);
+        let (left, wide) = widths(window);
+        assert!((left + wide - 900.).abs() < 1., "no gap: {left} {wide}");
+        if show_content {
+            assert!(left > 0. && left < 224., "{left}");
+        } else {
+            assert!(left > 224. && left < 900., "{left}");
+        }
+        later(window, 2_000);
+        assert!(window.debug_bounds("split-content").is_none());
+        let page = window.debug_bounds("split-page").unwrap();
+        assert_eq!((page.left(), page.size.width), (px(0.), px(900.)));
+        narrow(window, 900.);
+        later(window, 2_000);
+        assert_eq!(widths(window), (224., 676.));
+        crate::motion::freeze_clock(None);
+    }
+}
+
 #[skaera::test]
 fn a_collapsed_split_view_slides_the_content_in(cx: &mut TestAppContext) {
     let (view, window) = open(cx, 380., |_, _| Browser::new(380., false));

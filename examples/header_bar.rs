@@ -1,10 +1,11 @@
 //! A window drawn with the widgets' frame and header bar: drag the header to
 //! move the window, double click it, right click it, and resize the window
-//! from its edges. The window buttons follow the desktop's settings.
+//! from its edges. The window buttons follow the desktop's settings. As the
+//! window narrows, the tools beside them go, the least important first.
 //!
 //! `cargo run -p skaera-examples --example header_bar`
 
-use skaera::widgets::{HeaderBar, Style, window};
+use skaera::widgets::{Fitting, HeaderBar, Style, window};
 use skaera::{
     App, Application, Bounds, Context, ScrollHandle, Window, WindowBackgroundAppearance,
     WindowBounds, WindowDecorations, WindowOptions, div, prelude::*, px, size,
@@ -19,6 +20,20 @@ impl Render for Example {
         let style = cx.global::<Style>().clone();
         let floating = window::floating(window);
         window::set_inset(floating, window);
+        let tools = [
+            ("search", "system-search", "Search", 4),
+            ("list", "list", "Show as a list", 3),
+            ("grid", "grid", "Show as a grid", 2),
+            ("about", "help-about", "About", 1),
+        ];
+        let tools = tools.into_iter().fold(
+            Fitting::new("tools", 6.).at_end(),
+            |tools, (id, glyph, label, importance)| {
+                let look = window::Look::default();
+                let tool = window::round_button(id, glyph, label, look, &style);
+                tools.item(id, importance, tool)
+            },
+        );
         let header = HeaderBar::new("header")
             .px(px(12.))
             .gap(px(8.))
@@ -29,9 +44,9 @@ impl Render for Example {
                 window::Look::default(),
                 &style,
             ))
+            .end(tools)
             .title(
                 div()
-                    .flex_1()
                     .text_size(px(15.))
                     .font_weight(skaera::FontWeight::SEMIBOLD)
                     .child("Header bar"),
