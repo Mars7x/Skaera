@@ -29,7 +29,6 @@ repository = "https://github.com/kvark/blade"
 allowed_external_types = [
     "bitflags::*",
     "mint::*",
-    "naga::*",
     "raw_window_handle::*",
 ]
 
@@ -44,21 +43,11 @@ version = "2"
 version = "1"
 features = ["derive"]
 
-[dependencies.codespan-reporting]
-version = "0.12"
-
 [dependencies.log]
 version = "0.4"
 
 [dependencies.mint]
 version = "0.5"
-
-[dependencies.naga]
-version = "25.0"
-features = ["wgsl-in"]
-
-[dependencies.once_cell]
-version = "1"
 
 [dependencies.raw-window-handle]
 version = "0.6"
@@ -74,13 +63,6 @@ version = "0.6"
 
 [target.'cfg(target_os = "linux")'.dependencies.gpu-alloc-ash]
 version = "0.7"
-
-[target.'cfg(target_os = "linux")'.dependencies.naga]
-version = "25.0"
-features = [
-    "wgsl-in",
-    "spv-out",
-]
 
 [target.'cfg(target_os = "linux")'.dependencies.slab]
 version = "0.4"

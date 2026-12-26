@@ -58,3 +58,5 @@ Skaera's core lays out with it. It is excluded from the workspace, as
   picture with `size_full` came out 300 tall: too large, and too low. In a flex
   box it was right, as those lay their items out by another way in. Skaera's
   test: `element::img::tests::a_picture_that_shows_while_another_loads_fits_the_box_too`.
+- `Cargo.toml`: `grid` 1.0.1, where upstream has 0.18, which has a known security
+  problem.

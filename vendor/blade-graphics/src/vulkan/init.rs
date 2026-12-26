@@ -1,5 +1,4 @@
 use ash::{amd, ext, khr, vk};
-use naga::back::spv;
 use std::{ffi, fs, sync::Mutex};
 
 use crate::NotSupportedError;
@@ -742,17 +741,6 @@ impl super::Context {
             vk::Semaphore::null()
         };
 
-        let mut naga_flags = spv::WriterFlags::FORCE_POINT_SIZE;
-        let shader_debug_path = if desc.validation || desc.capture {
-            use std::{env, fs};
-            naga_flags |= spv::WriterFlags::DEBUG;
-            let dir = env::temp_dir().join("blade");
-            let _ = fs::create_dir(&dir);
-            Some(dir)
-        } else {
-            None
-        };
-
         Ok(super::Context {
             memory: Mutex::new(memory_manager),
             device,
@@ -764,8 +752,6 @@ impl super::Context {
                 last_progress,
             }),
             physical_device,
-            naga_flags,
-            shader_debug_path,
             min_buffer_alignment,
             sample_count_flags: capabilities
                 .properties

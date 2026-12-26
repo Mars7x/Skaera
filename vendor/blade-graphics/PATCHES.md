@@ -122,3 +122,11 @@ functions as the type's own, is written out. It brought an old `syn` with it.
 GPU doesn't take or memory it can't use, where it panicked, and owns the file
 descriptor it's given, which was closed twice when binding failed.
 `Capabilities::max_texture_side` is the most pixels a texture's side has.
+
+**Shaders are compiled ahead of time** (`src/shader.rs`,
+`src/vulkan/pipeline.rs`): `Shader` holds SPIR-V, written by the build script
+of the crate that has the shaders, and a pipeline only puts each resource's
+descriptor set and binding in it. Upstream compiles WGSL with `naga` whenever
+a pipeline is made. Gone with it: `naga`, `codespan-reporting` and
+`once_cell`, `create_shader`, pipeline constants, shader dumps, and vertex
+buffers, which Skaera's shaders don't use.

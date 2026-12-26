@@ -2,7 +2,7 @@ use ash::{
     khr,
     vk::{self},
 };
-use std::{mem, num::NonZeroU32, path::PathBuf, ptr, sync::Mutex};
+use std::{mem, num::NonZeroU32, ptr, sync::Mutex};
 
 mod dma_buf;
 mod mapped_buffer;
@@ -163,8 +163,6 @@ pub struct Context {
     queue_family_index: u32,
     queue: Mutex<Queue>,
     physical_device: vk::PhysicalDevice,
-    naga_flags: naga::back::spv::WriterFlags,
-    shader_debug_path: Option<PathBuf>,
     min_buffer_alignment: u64,
     sample_count_flags: vk::SampleCountFlags,
     max_texture_side: u32,

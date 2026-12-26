@@ -1,129 +1,23 @@
 use ash::vk;
-use naga::back::spv;
-use std::{ffi, mem, str};
-
-const DUMP_PREFIX: Option<&str> = None;
+use std::{ffi, mem};
 
 struct CompiledShader<'a> {
     vk_module: vk::ShaderModule,
     _entry_point: ffi::CString,
     create_info: vk::PipelineShaderStageCreateInfo<'a>,
-    attribute_mappings: Vec<crate::VertexAttributeMapping>,
     wg_size: [u32; 3],
 }
 
 impl super::Context {
-    fn make_spv_options(&self, data_layouts: &[&crate::ShaderDataLayout]) -> spv::Options<'_> {
-        // collect all the array bindings into overrides
-        let mut binding_map = spv::BindingMap::default();
-        for (group_index, layout) in data_layouts.iter().enumerate() {
-            for (binding_index, &(_, binding)) in layout.bindings.iter().enumerate() {
-                match binding {
-                    crate::ShaderBinding::TextureArray { count }
-                    | crate::ShaderBinding::BufferArray { count } => {
-                        let rb = naga::ResourceBinding {
-                            group: group_index as u32,
-                            binding: binding_index as u32,
-                        };
-                        binding_map.insert(
-                            rb,
-                            spv::BindingInfo {
-                                binding_array_size: Some(count),
-                            },
-                        );
-                    }
-                    _ => {}
-                }
-            }
-        }
-
-        spv::Options {
-            lang_version: match self.device.ray_tracing {
-                // Required for ray queries
-                Some(_) => (1, 4),
-                None => (1, 3),
-            },
-            flags: self.naga_flags,
-            binding_map,
-            capabilities: None,
-            bounds_check_policies: naga::proc::BoundsCheckPolicies::default(),
-            zero_initialize_workgroup_memory: spv::ZeroInitializeWorkgroupMemoryMode::None,
-            force_loop_bounding: false,
-            debug_info: None,
-        }
-    }
-
     fn load_shader(
         &self,
         sf: crate::ShaderFunction,
-        naga_options_base: &spv::Options,
         group_layouts: &[&crate::ShaderDataLayout],
         group_infos: &mut [crate::ShaderDataInfo],
-        vertex_fetch_states: &[crate::VertexFetchState],
     ) -> CompiledShader<'_> {
-        let ep_index = sf.entry_point_index();
-        let ep = &sf.shader.module.entry_points[ep_index];
-        let ep_info = sf.shader.info.get_entry_point(ep_index);
-
-        let (mut module, module_info) = sf.shader.resolve_constants(&sf.constants);
-        crate::Shader::fill_resource_bindings(
-            &mut module,
-            group_infos,
-            ep.stage,
-            ep_info,
-            group_layouts,
-        );
-        let attribute_mappings =
-            crate::Shader::fill_vertex_locations(&mut module, ep_index, vertex_fetch_states);
-
-        let pipeline_options = spv::PipelineOptions {
-            shader_stage: ep.stage,
-            entry_point: sf.entry_point.to_string(),
-        };
-        let file_path;
-        let mut naga_options_debug;
-        let naga_options = if let Some(ref temp_dir) = self.shader_debug_path {
-            use std::{
-                fs,
-                hash::{DefaultHasher, Hash as _, Hasher as _},
-            };
-            let mut hasher = DefaultHasher::new();
-            sf.shader.source.hash(&mut hasher);
-            file_path = temp_dir.join(format!("{}-{:x}.wgsl", sf.entry_point, hasher.finish()));
-            log::debug!("Dumping processed shader code to: {}", file_path.display());
-            let _ = fs::write(&file_path, &sf.shader.source);
-
-            naga_options_debug = naga_options_base.clone();
-            naga_options_debug.debug_info = Some(naga::back::spv::DebugInfo {
-                source_code: &sf.shader.source,
-                file_name: &file_path,
-                //TODO: switch to WGSL once NSight Graphics recognizes it
-                language: naga::back::spv::SourceLanguage::GLSL,
-            });
-            &naga_options_debug
-        } else {
-            naga_options_base
-        };
-
-        let spv =
-            spv::write_vec(&module, &module_info, naga_options, Some(&pipeline_options)).unwrap();
-
-        if let Some(dump_prefix) = DUMP_PREFIX {
-            let mut file_name = String::new();
-            for i in 1.. {
-                file_name = format!("{}{}_{:?}{}.spv", dump_prefix, sf.entry_point, ep.stage, i);
-                if !std::path::Path::new(&file_name).exists() {
-                    break;
-                }
-            }
-            let spv_bytes =
-                unsafe { std::slice::from_raw_parts(spv.as_ptr() as *const u8, spv.len() * 4) };
-            println!("Dumping {}", file_name);
-            std::fs::write(file_name, spv_bytes).unwrap();
-        }
-
-        let vk_info = vk::ShaderModuleCreateInfo::default().code(&spv);
-
+        let entry = sf.entry();
+        let code = entry.placed(group_layouts, group_infos);
+        let vk_info = vk::ShaderModuleCreateInfo::default().code(&code);
         let vk_module = unsafe {
             self.device
                 .core
@@ -131,11 +25,10 @@ impl super::Context {
                 .unwrap()
         };
 
-        let vk_stage = match ep.stage {
-            naga::ShaderStage::Compute => vk::ShaderStageFlags::COMPUTE,
-            naga::ShaderStage::Vertex => vk::ShaderStageFlags::VERTEX,
-            naga::ShaderStage::Fragment => vk::ShaderStageFlags::FRAGMENT,
-            _ => panic!("Unsupported shader stage: {:?}", ep.stage),
+        let vk_stage = match entry.stage {
+            crate::ShaderStage::Compute => vk::ShaderStageFlags::COMPUTE,
+            crate::ShaderStage::Vertex => vk::ShaderStageFlags::VERTEX,
+            crate::ShaderStage::Fragment => vk::ShaderStageFlags::FRAGMENT,
         };
 
         let entry_point = ffi::CString::new(sf.entry_point).unwrap();
@@ -150,8 +43,7 @@ impl super::Context {
             vk_module,
             _entry_point: entry_point,
             create_info,
-            attribute_mappings,
-            wg_size: ep.workgroup_size,
+            wg_size: entry.workgroup_size,
         }
     }
 
@@ -350,13 +242,10 @@ impl crate::traits::ShaderDevice for super::Context {
             .map(|layout| layout.to_info())
             .collect::<Vec<_>>();
 
-        let options = self.make_spv_options(desc.data_layouts);
         let cs = self.load_shader(
             desc.compute,
-            &options,
             desc.data_layouts,
             &mut group_infos,
-            &[],
         );
 
         let layout = self.create_pipeline_layout(desc.data_layouts, &group_infos);
@@ -413,21 +302,16 @@ impl crate::traits::ShaderDevice for super::Context {
             .map(|layout| layout.to_info())
             .collect::<Vec<_>>();
 
-        let options = self.make_spv_options(desc.data_layouts);
         let vs = self.load_shader(
             desc.vertex,
-            &options,
             desc.data_layouts,
             &mut group_infos,
-            desc.vertex_fetches,
         );
         let fs = desc.fragment.map(|desc_fragment| {
             self.load_shader(
                 desc_fragment,
-                &options,
                 desc.data_layouts,
                 &mut group_infos,
-                &[],
             )
         });
 
@@ -441,39 +325,9 @@ impl crate::traits::ShaderDevice for super::Context {
 
         let layout = self.create_pipeline_layout(desc.data_layouts, &group_infos);
 
-        let vertex_buffers = desc
-            .vertex_fetches
-            .iter()
-            .enumerate()
-            .map(|(i, vf)| vk::VertexInputBindingDescription {
-                binding: i as u32,
-                stride: vf.layout.stride,
-                input_rate: if vf.instanced {
-                    vk::VertexInputRate::INSTANCE
-                } else {
-                    vk::VertexInputRate::VERTEX
-                },
-            })
-            .collect::<Vec<_>>();
-        let vertex_attributes = vs
-            .attribute_mappings
-            .into_iter()
-            .enumerate()
-            .map(|(index, mapping)| {
-                let (_, ref at) = desc.vertex_fetches[mapping.buffer_index].layout.attributes
-                    [mapping.attribute_index];
-                vk::VertexInputAttributeDescription {
-                    location: index as u32,
-                    binding: mapping.buffer_index as u32,
-                    format: super::map_vertex_format(at.format),
-                    offset: at.offset,
-                }
-            })
-            .collect::<Vec<_>>();
-
-        let vk_vertex_input = vk::PipelineVertexInputStateCreateInfo::default()
-            .vertex_binding_descriptions(&vertex_buffers)
-            .vertex_attribute_descriptions(&vertex_attributes);
+        // Shaders read their vertices from storage buffers.
+        assert!(desc.vertex_fetches.is_empty(), "no vertex buffers");
+        let vk_vertex_input = vk::PipelineVertexInputStateCreateInfo::default();
         let (raw_topology, supports_restart) = map_primitive_topology(desc.primitive.topology);
         let vk_input_assembly = vk::PipelineInputAssemblyStateCreateInfo::default()
             .topology(raw_topology)

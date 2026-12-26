@@ -22,6 +22,7 @@ mod damage;
 mod frames;
 mod mapped_images;
 mod renderer;
+mod shaders;
 mod shared_images;
 
 /// Blade's GPU types, as the renderer's API uses them.

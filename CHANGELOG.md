@@ -95,6 +95,8 @@ was made: year, month, day.
 
 ### Speed
 
+- The shaders are compiled with Skaera, not each time an app starts. An app is 0.8 MB
+  smaller, and shows its first frame about 10 ms sooner.
 - What floats isn't drawn while it's faded out whole. A page growing out of a large
   picture takes the GPU about 8 ms a frame, where it took 13 and missed frames on a
   90 Hz display.

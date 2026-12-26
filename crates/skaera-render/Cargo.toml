@@ -29,10 +29,8 @@ profiling = "1"
 skaera-core = { path = "../skaera-core" }
 
 [build-dependencies]
-naga = { version = "25.0", features = ["wgsl-in"] }
+naga = { version = "25.0", features = ["wgsl-in", "spv-out"] }
 
 [dev-dependencies]
-# The shaders' struct layouts, checked against the Rust structs they mirror.
-naga = { version = "25.0", features = ["wgsl-in"] }
 # The HDR output pass's mirror tests against the decoder's colour maths.
 skaera-decode = { path = "../skaera-decode" }
