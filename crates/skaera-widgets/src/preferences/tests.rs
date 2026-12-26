@@ -700,12 +700,13 @@ struct Fingers {
 
 impl Render for Fingers {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        use crate::{Banner, Calendar, CheckButton};
+        use crate::{Banner, Calendar, CheckButton, Toggle, ToggleGroup};
         let style = cx.global::<Style>().clone();
         let touch = self.touch;
         let check = CheckButton::new("check", true).label("Check").touch(touch);
         let flat = CheckButton::new("flat", true).flat(style.accent, 0.).touch(touch);
         let banner = Banner::new("news", "News").button("Retry", |_, _, _| {});
+        let kinds = ToggleGroup::new("kinds").toggle(Toggle::new("one", "One")).touch(touch);
         let month = Calendar::new("month", jiff::civil::Date::constant(2026, 12, 12)).touch(touch);
         div()
             .w(px(500.))
@@ -715,6 +716,7 @@ impl Render for Fingers {
             .child(flat.build(&style, cx))
             .child(EntryRow::new("entry", self.input.clone()).touch(touch))
             .child(banner.on_dismiss(|_, _, _| {}).touch(touch))
+            .child(kinds.build(&style).debug_selector(|| "kinds".into()))
             .child(month.build(&style, window, cx))
     }
 }
@@ -728,8 +730,19 @@ fn controls_grow_to_be_touched(cx: &mut TestAppContext) {
         touch: false,
         input: cx.new(|cx| TextInput::new("", "", cx)),
     });
-    let names = ["check", "flat", "entry-field", "news-button", "news-dismiss", "month-next"];
-    for (touch, tall) in [(false, [22., 36., 36., 34., 30., 36.]), (true, [44., 48., 40., 40., 40., 48.])] {
+    let names = [
+        "check",
+        "flat",
+        "entry-field",
+        "news-button",
+        "news-dismiss",
+        "kinds",
+        "month-next",
+    ];
+    for (touch, tall) in [
+        (false, [20., 36., 36., 34., 30., 34., 36.]),
+        (true, [44., 48., 40., 40., 40., 40., 48.]),
+    ] {
         fingers.update(cx, |fingers, cx| {
             fingers.touch = touch;
             cx.notify();

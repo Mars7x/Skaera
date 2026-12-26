@@ -455,7 +455,11 @@ impl SwitchRow {
         let selector = id.clone();
         let hover = SwitchHover::default();
         let description = subtitle.clone().filter(|subtitle| !subtitle.is_empty());
-        let switch = Switch::new(id.clone(), on).row_hover(hover.clone());
+        let mut switch = Switch::new(id.clone(), on).row_hover(hover.clone());
+        if let Some(toggle) = &on_toggle {
+            let toggle = toggle.clone();
+            switch = switch.on_slide(move |on, window, cx| toggle(on, window, cx));
+        }
         let row = div()
             .id(id)
             .debug_selector(move || selector.to_string())

@@ -34,6 +34,8 @@ was made: year, month, day.
   `Application::with_only_copy` listens for it, and `on_reopen` is called.
 - `touch` on `ToggleGroup`, `CheckButton`, `EntryRow`, `PasswordEntryRow`, `Banner` and
   `Calendar` sizes them for a finger, as it does other controls.
+- A toggle group's fill can be slid along and thrown, as a view switcher's can, and a
+  switch's knob can be slid across. Apps have nothing to change.
 - `Toasts::queue` shows a toast once one with a button, such as Undo, has gone.
 - `MenuButton::picture` and `Button::picture` put a small picture before the label, such
   as an account's face.

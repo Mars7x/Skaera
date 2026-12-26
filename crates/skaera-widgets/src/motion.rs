@@ -262,8 +262,13 @@ pub struct SwitchSpring {
     position: f32,
     velocity: f32,
     target: f32,
+    /// Held by hand: it keeps close, and doesn't bounce.
+    held: bool,
     updated: Instant,
 }
+
+/// How closely a held knob keeps to the hand, per second.
+const HELD_KNOB: f32 = 90.;
 
 impl SwitchSpring {
     /// A spring at rest, on or off.
@@ -273,15 +278,31 @@ impl SwitchSpring {
             position: at,
             velocity: 0.,
             target: at,
+            held: false,
             updated: now(),
         }
+    }
+
+    /// Has the knob keep to a hand that holds it at `at`, 0 (off) to 1, until
+    /// it's sent on ([`SwitchSpring::retarget`]).
+    pub fn hold(&mut self, at: f32, animate: bool) {
+        self.sample(now());
+        (self.target, self.held) = (at, true);
+        if !animate {
+            self.settle();
+        }
+    }
+
+    /// Whether a hand holds it.
+    pub fn is_held(&self) -> bool {
+        self.held
     }
 
     /// Sets where the knob is heading: it slides there from where it is
     /// when `animate`, and is there at once otherwise.
     pub fn retarget(&mut self, on: bool, animate: bool) {
         self.sample(now());
-        self.target = f32::from(u8::from(on));
+        (self.target, self.held) = (f32::from(u8::from(on)), false);
         if !animate {
             self.settle();
         }
@@ -299,7 +320,15 @@ impl SwitchSpring {
     pub fn sample(&mut self, now: Instant) -> (f32, bool) {
         let dt = now.saturating_duration_since(self.updated).as_secs_f32();
         self.updated = now;
-        let (offset, velocity) = bounce(self.position - self.target, self.velocity, dt);
+        let (offset, velocity) = match self.held {
+            true => {
+                let (from, rate) = (self.position - self.target, HELD_KNOB);
+                let pull = self.velocity + rate * from;
+                let left = (-rate * dt).exp();
+                ((from + pull * dt) * left, (self.velocity - rate * pull * dt) * left)
+            }
+            false => bounce(self.position - self.target, self.velocity, dt),
+        };
         self.position = self.target + offset;
         self.velocity = velocity;
         let active = (self.position - self.target).abs() > 0.001 || self.velocity.abs() > 0.02;
