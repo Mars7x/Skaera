@@ -31,6 +31,8 @@ was made: year, month, day.
   over the other picture, and `PictureCard::grows_from` takes a card's light along.
 - A page's header keeps its shadow on a picture that goes to another page and back. The
   shadow was gone on the way, and came at once as the picture landed.
+- `GrowEnd::whole` says how large a picture is before it's cropped, so that the same
+  picture in a card and on its page lies on itself on the way, with no jump.
 - `radial_light` fills with a soft round light, with no steps in its shade.
 - `PagerState::ends` says how many pages there are each way. A swipe stops at the first
   and the last, which give a little and spring back.

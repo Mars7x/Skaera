@@ -768,13 +768,14 @@ pub fn dithered_fill(color: impl Into<Hsla>, page: impl Into<Hsla>) -> Backgroun
     }
 }
 
-/// A soft round light: `color` in the middle of what it fills, and nothing by
-/// its edges. Its steps are broken up by a noise of one 8-bit level, too fine to
+/// A soft round light on `page`: `color` in the middle of what it fills, and
+/// nothing by its edges. Its steps are broken up by a noise of one 8-bit level, too fine to
 /// see. An HDR window has enough shades, and none is added.
-pub fn radial_light(color: impl Into<Hsla>) -> Background {
+pub fn radial_light(color: impl Into<Hsla>, page: impl Into<Hsla>) -> Background {
     Background {
         tag: BackgroundTag::RadialLight,
         solid: color.into(),
+        colors: [linear_color_stop(page, 0.), LinearColorStop::default()],
         ..Default::default()
     }
 }
@@ -891,7 +892,7 @@ mod tests {
     /// A light is as clear as its colour, and goes out with it.
     #[test]
     fn a_light_goes_out_with_its_colour() {
-        let light = radial_light(rgb(0xe0301c));
+        let light = radial_light(rgb(0xe0301c), rgb(0x0f0f0f));
         assert!(!light.is_transparent());
         assert_eq!(light.opacity(0.5).solid.a, 0.5);
         assert!(light.opacity(0.).is_transparent());
