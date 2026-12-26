@@ -805,6 +805,8 @@ A card opened from a widget, for content of the app's own.
 - `beside` opens it to one side of its anchor instead of below.
 - `initial_focus` says where the keyboard starts.
 - `held(true)` keeps it open while a menu opened from it is open.
+- `glass(true)` blurs what's behind it, for one over a picture or a video. Draw what's in
+  it with `Style::on_glass`. `PopoverMenu` has the same.
 - It is 300 points wide unless `width` says otherwise.
 
 Keys: Tab and the arrows stay inside the card.

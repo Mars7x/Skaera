@@ -4,15 +4,18 @@
 //! easy to judge). Each pill blurs what's beneath it by its radius and tints
 //! it with its own translucent background; the bar at the bottom blurs the
 //! art and the button above it too. Shadows stay outside their elements, as
-//! in CSS, so the glass isn't darkened by its own shadow.
+//! in CSS, so the glass isn't darkened by its own shadow. A click on the art
+//! opens a menu on glass there, and a right click a card.
 //!
 //! `cargo run -p skaera-examples --example backdrop_blur`
 
 use std::sync::Arc;
 
+use skaera::widgets::{Desktop, Menu, MenuItem, Popover, PopoverMenu, Style};
 use skaera::{
-    App, Application, Bounds, Context, Div, Hsla, ImageSource, RenderImage, SharedString, Window,
-    WindowBounds, WindowOptions, div, hsla, img, prelude::*, px, rgb, size,
+    App, Application, Bounds, Context, Div, Hsla, ImageSource, MouseButton, MouseDownEvent, Pixels,
+    Point, RenderImage, SharedString, Window, WindowBounds, WindowOptions, div, hsla, img,
+    prelude::*, px, rgb, size,
 };
 use image::{Frame, RgbaImage};
 
@@ -47,6 +50,47 @@ fn art() -> Arc<RenderImage> {
 
 struct BackdropBlur {
     art: Arc<RenderImage>,
+    /// Where the menu and the card are open.
+    menu: Option<Point<Pixels>>,
+    card: Option<Point<Pixels>>,
+}
+
+impl BackdropBlur {
+    /// What opens on the art, on glass.
+    fn opened(&self, cx: &mut Context<Self>) -> [Option<skaera::AnyElement>; 2] {
+        let style = cx.global::<Style>().on_glass();
+        let menu = self.menu.map(|at| {
+            let speeds = ["0.5x", "1x", "1.5x", "2x"];
+            let items = speeds.map(|speed| MenuItem::check(speed, speed, speed == "1x"));
+            let view = cx.entity().downgrade();
+            PopoverMenu::new("menu", Menu::new().section(Some("Speed"), Menu::new().items(items)))
+                .at(at)
+                .glass(true)
+                .on_close(move |_, cx| {
+                    let _ = view.update(cx, |view, cx| {
+                        view.menu = None;
+                        cx.notify();
+                    });
+                })
+                .into_any_element()
+        });
+        let card = self.card.map(|at| {
+            let view = cx.entity().downgrade();
+            Popover::new("card")
+                .at(at)
+                .glass(true)
+                .on_close(move |_, cx| {
+                    let _ = view.update(cx, |view, cx| {
+                        view.card = None;
+                        cx.notify();
+                    });
+                })
+                .child("Words on glass")
+                .child(div().text_color(style.muted).child("The quieter ones read too"))
+                .into_any_element()
+        });
+        [menu, card]
+    }
 }
 
 fn pill(label: &str, radius: f32, tint: Hsla) -> Div {
@@ -63,12 +107,26 @@ fn pill(label: &str, radius: f32, tint: Hsla) -> Div {
 }
 
 impl Render for BackdropBlur {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let glass = hsla(0., 0., 1., 0.12);
         let dark = hsla(0.6, 0.3, 0.1, 0.35);
         div()
             .size_full()
             .bg(rgb(0x101018))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|view, event: &MouseDownEvent, _, cx| {
+                    view.menu = Some(event.position);
+                    cx.notify();
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|view, event: &MouseDownEvent, _, cx| {
+                    view.card = Some(event.position);
+                    cx.notify();
+                }),
+            )
             .child(
                 img(ImageSource::Render(self.art.clone()))
                     .absolute()
@@ -137,20 +195,29 @@ impl Render for BackdropBlur {
                     .text_color(skaera::white())
                     .child("A bar over the art and the button's edge, blurred by 30px"),
             )
+            .children(self.opened(cx).into_iter().flatten())
     }
 }
 
 fn main() {
     skaera::sandbox::dispatch();
     env_logger::init();
-    Application::new().run(|cx: &mut App| {
+    let app = Application::new().with_assets(skaera::widgets::icons::Assets);
+    app.run(|cx: &mut App| {
+        skaera::widgets::init(cx, Desktop::read());
         let bounds = Bounds::centered(None, size(px(960.), px(600.)), cx);
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 ..Default::default()
             },
-            |_, cx| cx.new(|_| BackdropBlur { art: art() }),
+            |_, cx| {
+                cx.new(|_| BackdropBlur {
+                    art: art(),
+                    menu: None,
+                    card: None,
+                })
+            },
         )
         .unwrap();
         cx.activate(true);

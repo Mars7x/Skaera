@@ -8,7 +8,7 @@
 //! where it was. Screen readers hear a dialog named by its `label`.
 
 use super::placement::{self, Align};
-use super::{Anchor, CARD_RADIUS, outside_closes, shadows};
+use super::{Anchor, CARD_RADIUS, on_surface, outside_closes};
 use crate::dialog::cycle_focus;
 use crate::motion::{self, Phase, Track};
 use crate::style::{Style, text};
@@ -51,6 +51,7 @@ pub struct Popover {
     anchor: Anchor,
     align: Align,
     beside: bool,
+    glass: bool,
     held: bool,
     initial_focus: Option<FocusHandle>,
     open: bool,
@@ -69,6 +70,7 @@ impl Popover {
             anchor: Anchor::Point(Point::default()),
             align: Align::End,
             beside: false,
+            glass: false,
             held: false,
             initial_focus: None,
             open: true,
@@ -102,6 +104,13 @@ impl Popover {
     /// a card about something in the page, such as a calendar's event.
     pub fn beside(mut self) -> Self {
         self.beside = true;
+        self
+    }
+
+    /// On a picture or a video: it's glass, with what's behind it blurred.
+    /// What's in it is drawn with [`Style::on_glass`].
+    pub fn glass(mut self, glass: bool) -> Self {
+        self.glass = glass;
         self
     }
 
@@ -164,7 +173,7 @@ impl RenderOnce for Popover {
             .palette
             .clone()
             .unwrap_or_else(|| cx.global::<Style>().clone());
-        let style = style.raised();
+        let style = if self.glass { style.on_glass() } else { style.raised() };
         let state = window.use_keyed_state(self.id.clone(), cx, |_, cx| {
             super::bind_escape(cx);
             PopoverState {
@@ -255,7 +264,7 @@ impl RenderOnce for Popover {
         let keys_close = close.clone();
         let own = focus.clone();
         let selector = self.id.clone();
-        let card = div()
+        let card = on_surface(div(), &style, self.glass)
             .id(self.id.clone())
             .debug_selector(move || selector.to_string())
             .role(skaera::Role::Dialog)
@@ -280,10 +289,6 @@ impl RenderOnce for Popover {
             .font_weight(FontWeight::MEDIUM)
             .text_size(text::BODY.px())
             .line_height(text::BODY.line_px())
-            .shadow(shadows(&style))
-            .bg(style.surface)
-            .border_1()
-            .border_color(style.edge)
             .on_key_down(
                 move |event, window, cx| match event.keystroke.key.as_str() {
                     "tab"

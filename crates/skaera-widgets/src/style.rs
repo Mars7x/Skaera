@@ -608,6 +608,21 @@ impl Style {
         }
     }
 
+    /// The palette on glass over a picture ([`crate::Popover::glass`]): the
+    /// floating one, its fills taking on the colour beneath, and the quieter
+    /// words stronger, to read on whatever the picture is. High contrast has
+    /// no glass.
+    pub fn on_glass(&self) -> Style {
+        let raised = self.raised();
+        if self.high_contrast {
+            return raised;
+        }
+        Style {
+            muted: crate::motion::mix(raised.muted, raised.text, 0.45),
+            ..raised.over_art()
+        }
+    }
+
     /// What lights a picture under the pointer, over it all.
     pub fn picture_light(&self) -> Hsla {
         self.text.opacity(0.09)
@@ -1390,6 +1405,22 @@ mod tests {
             assert!(high.with_accent(0xe01b24).high_contrast);
             assert_eq!(high.with_high_contrast(false), usual);
         }
+    }
+
+    /// Over a white picture in the dark, and a black one in the light.
+    #[test]
+    fn words_read_on_glass_whatever_the_picture_is() {
+        for light in [false, true] {
+            let style = Style::for_scheme("Inter".into(), light, DEFAULT_ACCENT).on_glass();
+            let picture = if light { skaera::black() } else { skaera::white() };
+            let glass = crate::motion::mix(picture, style.surface, crate::menu::GLASS_COLOUR);
+            for words in [style.text, style.muted] {
+                let contrast = contrast(words, glass);
+                assert!(contrast >= 4.5, "{light} {contrast}");
+            }
+        }
+        let high = Style::for_scheme("Inter".into(), false, DEFAULT_ACCENT).with_high_contrast(true);
+        assert_eq!(high.on_glass(), high.raised());
     }
 
     #[test]

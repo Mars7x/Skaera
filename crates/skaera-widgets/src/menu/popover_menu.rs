@@ -22,7 +22,7 @@
 
 use super::model::{Activate, ItemKind, Menu, MenuItem, Row, end, level_rows, step, type_ahead};
 use super::placement::{self, Align};
-use super::{Anchor, PADDING, RADIUS, outside_closes, shadows};
+use super::{Anchor, PADDING, RADIUS, on_surface, outside_closes};
 use crate::collections::{REVEAL_ROOM, ScrollBar, Scrolled as _, reveal};
 use crate::icons::icon;
 use crate::motion::{self, Phase, Track};
@@ -1054,6 +1054,7 @@ pub struct PopoverMenu {
     open: bool,
     keyboard: bool,
     palette: Option<Style>,
+    glass: bool,
     on_close: Option<Handler>,
     on_popup: Option<PopupHandler>,
 }
@@ -1076,6 +1077,7 @@ impl PopoverMenu {
             open: true,
             keyboard: false,
             palette: None,
+            glass: false,
             on_close: None,
             on_popup: None,
         }
@@ -1112,6 +1114,13 @@ impl PopoverMenu {
     /// the chosen one) has the focus and the ring as it opens.
     pub fn keyboard(mut self, keyboard: bool) -> Self {
         self.keyboard = keyboard;
+        self
+    }
+
+    /// On a picture or a video: it's glass, with what's behind it blurred. A
+    /// native popup stays solid, as it can't blur what's under it.
+    pub fn glass(mut self, glass: bool) -> Self {
+        self.glass = glass;
         self
     }
 
@@ -1285,7 +1294,7 @@ impl RenderOnce for PopoverMenu {
             .palette
             .clone()
             .unwrap_or_else(|| cx.global::<Style>().clone());
-        let style = style.raised();
+        let style = if self.glass { style.on_glass() } else { style.raised() };
         let state = window.use_keyed_state(self.config.id.clone(), cx, |_, cx| MenuState::new(cx));
         let animate = motion::animate(cx);
         let focused = window.focused(cx);
@@ -1370,13 +1379,14 @@ impl RenderOnce for PopoverMenu {
         });
         let leaving = !open;
         let dismiss = finish.clone();
-        let panel = framed(
+        let panel = on_surface(
             panel(&self.config, &state, &style, finish, window, cx),
             &style,
+            self.glass,
         )
+        .font_family(style.font.clone())
         .w(placed.bounds.size.width)
         .h(placed.bounds.size.height)
-        .shadow(shadows(&style))
         .when(!leaving, |panel| {
             panel.child(outside_closes(Rc::new(move |window, cx| {
                 dismiss(None, window, cx)
