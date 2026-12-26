@@ -24,6 +24,14 @@ was made: year, month, day.
 - `PictureCard::large` is for the one that matters most on a page, with a larger name, and
   `PictureCard::heading` makes the name a heading. `PictureCard::inside_of` is the style
   for the button on a card with a `fill`, whose words are now read on any colour.
+- `PictureCard::picture_behind` has a picture over the whole card that runs out of it at
+  its end, with the words and the button before it.
+- `GrowEnd::shared_at` says where what both pictures have is, for it to go from one side
+  of a card to the middle of a page. `GrowEnd::passing` is for words that look otherwise
+  over the other picture, and `PictureCard::grows_from` takes a card's light along.
+- A page's header keeps its shadow on a picture that goes to another page and back. The
+  shadow was gone on the way, and came at once as the picture landed.
+- `radial_light` fills with a soft round light, with no steps in its shade.
 - `PagerState::ends` says how many pages there are each way. A swipe stops at the first
   and the last, which give a little and spring back.
 - `Button::glass` is a button that lies on a picture, which shows through it blurred.

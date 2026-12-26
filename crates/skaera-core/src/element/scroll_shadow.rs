@@ -53,12 +53,7 @@ pub fn scroll_shadow(
             });
             let follows = scroll.clone();
             window.follow_scroll(&follows, move |shapes| {
-                let scrolled = -f32::from(scroll.offset_now().y);
-                let depth = match edge {
-                    ShadowEdge::Top => scrolled,
-                    ShadowEdge::Bottom => f32::from(scroll.max_offset().height) - scrolled,
-                };
-                let target = target(depth);
+                let target = scroll_shadow_strength(&scroll, edge);
                 let mut now = fade.get().filter(|_| animate).unwrap_or(Fade::at(target));
                 now.head_for(target);
                 fade.set(Some(now));
@@ -70,6 +65,21 @@ pub fn scroll_shadow(
             });
         },
     )
+}
+
+/// How much of a [`scroll_shadow`] falls from `edge` of the area `scroll`
+/// scrolls once it has come or gone: 0 for none, to 1.
+pub fn scroll_shadow_strength(scroll: &ScrollHandle, edge: ShadowEdge) -> f32 {
+    target(depth(scroll, edge))
+}
+
+/// How far content is past the edge.
+fn depth(scroll: &ScrollHandle, edge: ShadowEdge) -> f32 {
+    let scrolled = -f32::from(scroll.offset_now().y);
+    match edge {
+        ShadowEdge::Top => scrolled,
+        ShadowEdge::Bottom => f32::from(scroll.max_offset().height) - scrolled,
+    }
 }
 
 /// How strong the shadow should be with content `depth` past the edge: a

@@ -209,8 +209,10 @@ NavigationView::new("pages")
 - `grows` has the page grow out of a picture on the one before, rather than slide. Put
   each picture, and all that is on it, in `PictureSpot::holds`, and give the view a
   `GrowEnd` for each while the pages move. Neither page draws its picture meanwhile.
-  `GrowEnd::shared` what both have in the middle, `GrowEnd::shade` the shade over it,
-  and `GrowEnd::over` what is drawn over that, such as a name.
+  `GrowEnd::shared` what both have in the middle, or where `GrowEnd::shared_at` says,
+  `GrowEnd::shade` the shade over it,
+  and `GrowEnd::over` what is drawn over that, such as a name, or `GrowEnd::passing` if
+  it looks otherwise on the other.
 - `on_forward` goes forward, where the app can.
 - `swipe` takes a `SwipeState` that the app keeps, and lets two fingers on a
   touchpad, or one on a touchscreen, go back and forward. Draw the page beneath
@@ -980,6 +982,9 @@ PictureCard::new("open-pond", "Pond")
 
 - `picture` goes across the card, as tall as you say. `picture_beside` goes before the
   words, for a narrow window. The card rounds its corners.
+- `picture_behind` goes over the whole card, behind the words, for something large that
+  runs out of the card at its end. The button is under the words, which keep off as much
+  of the end as you say. Where a page grows out of it, `grows_from` takes its light along.
 - `end` holds one button, for what is most often done without opening it. Build it in
   `PictureCard::inside(&style)`, so that it goes lighter with the card.
 - `fill` is a colour of its own, such as one from its picture. Its words are white or
@@ -991,7 +996,8 @@ PictureCard::new("open-pond", "Pond")
 - Without `on_click` it is only looked at.
 - It lights under the pointer, where it stays still, and sinks in under a press. In a
   `GridView`, use the grid's `fill(None)`.
-- It is as wide as what it is in. Its picture has `PictureCard::PADDING` round it.
+- It is as wide as what it is in. Its picture has `PictureCard::PADDING` round it, unless
+  it is behind the words.
 - For words on a picture, put `picture_shade` over it. Round the picture and the shade
   each, and clip neither to those corners.
 

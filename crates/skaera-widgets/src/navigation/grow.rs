@@ -11,15 +11,16 @@
 //!
 //! [`NavigationView::grows`]: super::NavigationView::grows
 
+use super::toolbar_view::{SHADOW_HEIGHT, edge_gradient};
 use crate::motion::{self, ColourFade};
 use crate::style::Style;
 use skaera::prelude::*;
 use skaera::{
-    AnyElement, App, AvailableSpace, Bounds, Corner, Div, Element, ElementId, Float,
-    GlobalElementId, Hsla, IntoElement, LayoutId, Loose, Pixels, Size, Stays, Window, div, point,
-    px, size,
+    AnyElement, App, AvailableSpace, Bounds, Canvas, Corner, Div, Element, ElementId, Float, Global,
+    GlobalElementId, Hsla, IntoElement, LayoutId, Loose, Pixels, ScrollHandle, ShadowEdge, Size,
+    Stays, Window, canvas, div, point, px, size,
 };
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -41,6 +42,56 @@ pub struct PictureSpot {
     left: Rc<Cell<bool>>,
     /// What's there, which is away while it's on its way.
     loose: Loose,
+    /// The shadow its page's header casts there.
+    cast: Rc<RefCell<Option<Cast>>>,
+}
+
+/// The shadow a header casts on what's scrolled under it, for a picture there
+/// to have it over it as it sets off and as it arrives: over both pages, it
+/// would come and go at once.
+#[derive(Clone, Debug)]
+pub(super) struct Cast {
+    pub(super) scroll: ScrollHandle,
+    pub(super) colour: Hsla,
+    /// Where it falls, once that's known.
+    pub(super) at: Bounds<Pixels>,
+}
+
+/// The shadows over what's being put in its place now, the nearest last.
+#[derive(Default)]
+struct Casts(Vec<Option<Cast>>);
+
+impl Global for Casts {}
+
+impl Cast {
+    /// Has `cast` fall over what comes after this, up to where it
+    /// [ends](Cast::ends), `top` under the top of the element this fills.
+    pub(super) fn over_what_follows(cast: Option<Cast>, top: f32) -> Canvas<()> {
+        canvas(
+            move |bounds, _, cx| {
+                let mut at = bounds;
+                at.origin.y += px(top);
+                at.size.height = px(SHADOW_HEIGHT);
+                let cast = cast.map(|cast| Cast { at, ..cast });
+                cx.default_global::<Casts>().0.push(cast);
+            },
+            |_, _, _, _| {},
+        )
+    }
+
+    pub(super) fn ends() -> Canvas<()> {
+        canvas(
+            |_, _, cx| {
+                cx.default_global::<Casts>().0.pop();
+            },
+            |_, _, _, _| {},
+        )
+    }
+
+    /// How much of it there is, as its area is scrolled.
+    fn strength(&self) -> f32 {
+        skaera::scroll_shadow_strength(&self.scroll, ShadowEdge::Top)
+    }
 }
 
 /// The light on a picture, on its way or there, and what it is at its fullest.
@@ -108,6 +159,7 @@ impl PictureSpot {
         self.at.set(None);
         self.light.set(None);
         self.left.set(false);
+        self.cast.take();
     }
 }
 
@@ -116,10 +168,15 @@ pub struct GrowEnd {
     spot: PictureSpot,
     picture: AnyElement,
     over: Vec<(Corner, AnyElement)>,
+    passing: Vec<(Corner, AnyElement)>,
     corners: Pixels,
     shade: Option<AnyElement>,
     shared: Option<AnyElement>,
+    shared_at: Option<Within>,
 }
+
+/// Where something is in a picture of this size.
+type Within = Rc<dyn Fn(Size<Pixels>) -> Bounds<Pixels>>;
 
 impl GrowEnd {
     /// The one at `spot`, which looks like `picture`: something that fills
@@ -129,9 +186,11 @@ impl GrowEnd {
             spot: spot.clone(),
             picture: picture.into_any_element(),
             over: Vec::new(),
+            passing: Vec::new(),
             corners: px(0.),
             shade: None,
             shared: None,
+            shared_at: None,
         }
     }
 
@@ -140,6 +199,13 @@ impl GrowEnd {
     /// the other picture has nothing over it, it fades.
     pub fn over(mut self, corner: Corner, child: impl IntoElement) -> Self {
         self.over.push((corner, child.into_any_element()));
+        self
+    }
+
+    /// As [`GrowEnd::over`], for what looks otherwise over the other picture,
+    /// such as a name that's larger there: one is gone before the other comes.
+    pub fn passing(mut self, corner: Corner, child: impl IntoElement) -> Self {
+        self.passing.push((corner, child.into_any_element()));
         self
     }
 
@@ -155,6 +221,18 @@ impl GrowEnd {
     /// and what's behind this would show through it.
     pub fn shared(mut self, shared: impl IntoElement) -> Self {
         self.shared = Some(shared.into_any_element());
+        self
+    }
+
+    /// Where that is in a picture of this size, if it isn't in the middle, or
+    /// is another share of the height than in the other picture: it goes from
+    /// its place in the one to its place in the other. Draw it there in what
+    /// you give to [`GrowEnd::shared`].
+    pub fn shared_at(
+        mut self,
+        place: impl Fn(Size<Pixels>) -> Bounds<Pixels> + 'static,
+    ) -> Self {
+        self.shared_at = Some(Rc::new(place));
         self
     }
 
@@ -183,6 +261,15 @@ struct End {
     corners: Pixels,
     named: bool,
     shaded: bool,
+    shared_at: Option<Within>,
+}
+
+impl End {
+    /// Where what both have is, with the picture `at` this place.
+    fn shared_in(&self, at: Bounds<Pixels>) -> Bounds<Pixels> {
+        let Some(place) = &self.shared_at else { return at };
+        place(at.size) + at.origin
+    }
 }
 
 /// What's drawn on the way.
@@ -205,6 +292,10 @@ enum Is {
     /// Something over it, which keeps to this corner. All else fills the place
     /// the pictures share.
     Over(Corner),
+    /// The same, for what isn't alike over both.
+    Passing(Corner),
+    /// The shadow of its page's header, which stays where that is.
+    Cast,
 }
 
 /// How much `own` has to grow to fill `place`.
@@ -232,16 +323,17 @@ impl Way {
             };
         };
         let between = |from: Pixels, to: Pixels| from + (to - from) * t;
-        let here = Bounds::new(
-            point(
-                between(card.left(), page.left()),
-                between(card.top(), page.top()),
-            ),
-            size(
-                between(card.size.width, page.size.width),
-                between(card.size.height, page.size.height),
-            ),
-        );
+        let on_way = |from: Bounds<Pixels>, to: Bounds<Pixels>| {
+            Bounds::new(
+                point(between(from.left(), to.left()), between(from.top(), to.top())),
+                size(
+                    between(from.size.width, to.size.width),
+                    between(from.size.height, to.size.height),
+                ),
+            )
+        };
+        let here = on_way(card, page);
+        let (from_shared, to_shared) = (self.card.shared_in(card), self.page.shared_in(page));
         // Cut where its page cuts it, and no longer by the time it's all there.
         let (from, to) = (self.card.spot.seen.get(), self.page.spot.seen.get());
         let within = Bounds::from_corners(
@@ -252,13 +344,16 @@ impl Way {
         // Where both have the same, the one is there till the other is.
         let either = ((t >= HALF) == piece.page) as u8 as f32;
         let opacity = match piece.is {
-            Is::Over(_) => match (self.card.named && self.page.named, piece.page) {
-                (true, _) => either,
-                (false, true) => motion::stage(t, 0.6, 1.),
-                (false, false) => 1. - motion::stage(t, 0., 0.4),
+            Is::Over(_) if self.card.named && self.page.named => either,
+            Is::Over(_) | Is::Passing(_) => match piece.page {
+                true => motion::stage(t, 0.6, 1.),
+                false => 1. - motion::stage(t, 0., 0.4),
             },
             // The larger all the way: it's as sharp at either end.
-            Is::Shared => ((cover(page.size, card.size) <= 1.) == piece.page) as u8 as f32,
+            Is::Shared => {
+                let page = cover(to_shared.size, from_shared.size) <= 1.;
+                (page == piece.page) as u8 as f32
+            }
             // All the way, as the picture goes: it's a large part of how
             // bright that is.
             Is::Shade => match (self.card.shaded && self.page.shaded, piece.page) {
@@ -273,6 +368,16 @@ impl Way {
                 changing |= light.is_some_and(|(_, _, fading)| fading);
                 light.map_or(0., |(_, part, _)| part)
             }
+            // As its page goes, and comes.
+            Is::Cast => {
+                let end = if piece.page { &self.page } else { &self.card };
+                let strength = end.spot.cast.borrow().as_ref().map_or(0., Cast::strength);
+                strength
+                    * match piece.page {
+                        true => motion::stage(t, HALF, 0.95),
+                        false => 1. - motion::stage(t, 0., HALF),
+                    }
+            }
             Is::Picture => {
                 // The page's comes in over the card's: soon, or if it would
                 // have to be enlarged to fill the card, only once they're
@@ -286,8 +391,17 @@ impl Way {
             }
         };
         let (scale, offset) = match piece.is {
-            Is::Over(corner) => (1., here.corner(corner) - own.corner(corner)),
-            Is::Shared => (here.size.height / own.size.height, here.center() - own.center()),
+            Is::Over(corner) | Is::Passing(corner) => {
+                (1., here.corner(corner) - own.corner(corner))
+            }
+            Is::Shared => {
+                let end = if piece.page { &self.page } else { &self.card };
+                let (in_own, there) = (end.shared_in(own), on_way(from_shared, to_shared));
+                let scale = there.size.height / in_own.size.height;
+                let aside = (in_own.center() - own.center()) * scale;
+                (scale, there.center() - own.center() - aside)
+            }
+            Is::Cast => (1., point(px(0.), px(0.))),
             _ => (cover(own.size, here.size), here.center() - own.center()),
         };
         // The shade reaches a pixel past the picture, to be whole at its edge
@@ -331,6 +445,7 @@ pub(super) fn grown_stack(
         corners: end.corners,
         named: !end.over.is_empty(),
         shaded: end.shade.is_some(),
+        shared_at: end.shared_at.clone(),
     };
     let (left, back) = if opening { (&card, &page) } else { (&page, &card) };
     left.spot.left();
@@ -395,10 +510,12 @@ pub(super) fn grown_stack(
             .children(leaving.map(|old| carried(old, &page, over).inert(true)))
     };
     let mut pieces = Vec::new();
+    let mut under = Vec::new();
     let mut shared = Vec::new();
     let mut shades = Vec::new();
     let mut lights = Vec::new();
     let mut names = Vec::new();
+    let mut casts = Vec::new();
     for (end, page) in [(card, false), (page, true)] {
         let piece = |is| Piece { page, is };
         pieces.push((end.spot.clone(), end.picture, piece(Is::Picture)));
@@ -410,17 +527,25 @@ pub(super) fn grown_stack(
         }
         if let Some((full, ..)) = end.spot.light() {
             let light = div().size_full().bg(full).into_any_element();
-            lights.push((end.spot.clone(), light, piece(Is::Light)));
+            // A whole card's is a colour of its own, under all that's on it.
+            let on = if full.a < 1. { &mut lights } else { &mut under };
+            on.push((end.spot.clone(), light, piece(Is::Light)));
         }
         for (corner, child) in end.over {
             names.push((end.spot.clone(), child, piece(Is::Over(corner))));
         }
+        for (corner, child) in end.passing {
+            names.push((end.spot.clone(), child, piece(Is::Passing(corner))));
+        }
+        casts.push((end.spot, div().into_any_element(), piece(Is::Cast)));
     }
     // Over both pictures: under the page's, they would go as that came in.
+    pieces.append(&mut under);
     pieces.append(&mut shared);
     pieces.append(&mut shades);
     pieces.append(&mut lights);
     pieces.append(&mut names);
+    pieces.append(&mut casts);
     stack.child(film).child(Flying { pieces, way })
 }
 
@@ -482,6 +607,8 @@ impl Element for Held {
         // One that's scrolled out of sight goes there whole.
         let seen = bounds.intersect(&window.content_mask().bounds);
         self.spot.at.set(Some(bounds));
+        let cast = cx.default_global::<Casts>().0.last().cloned().flatten();
+        self.spot.cast.replace(cast);
         self.spot.seen.set(if seen.is_empty() { bounds } else { seen });
         self.picture.prepaint(window, cx);
     }
@@ -535,7 +662,17 @@ impl Element for Flying {
         // The pages are in place by now, so both spots are known.
         let mut laid = Vec::with_capacity(self.pieces.len());
         for (spot, child, piece) in self.pieces.drain(..) {
-            let Some(own) = spot.bounds().filter(|own| !own.is_empty()) else {
+            let cast = spot.cast.borrow().clone().filter(|_| matches!(piece.is, Is::Cast));
+            let (own, child) = match (cast, piece.is) {
+                (Some(cast), _) => {
+                    let shadow = edge_gradient(ShadowEdge::Top, cast.colour, 1.);
+                    let shadow = div().size_full().bg(shadow).into_any_element();
+                    (Some(cast.at), shadow)
+                }
+                (None, Is::Cast) => continue,
+                _ => (spot.bounds(), child),
+            };
+            let Some(own) = own.filter(|own| !own.is_empty()) else {
                 continue;
             };
             // Where all of it is in the window: what's outside isn't painted, and
@@ -601,6 +738,7 @@ mod tests {
                 corners: px(corners),
                 named: false,
                 shaded: false,
+                shared_at: None,
             }
         };
         motion::freeze_clock(Some(Instant::now()));
@@ -709,6 +847,27 @@ mod tests {
         motion::freeze_clock(None);
     }
 
+    /// A name that's larger on the page isn't seen twice, at two sizes.
+    #[test]
+    fn what_is_not_alike_is_gone_before_the_other_comes() {
+        let mut way = way(true);
+        (way.card.named, way.page.named) = (true, true);
+        let is = Is::Passing(Corner::TopLeft);
+        let there = |way: &Way| {
+            [(&way.card, false), (&way.page, true)].map(|(end, page)| {
+                way.float(end.spot.bounds().unwrap(), Piece { page, is }).opacity
+            })
+        };
+        assert_eq!(there(&way), [1., 0.]);
+        for _ in 0..60 {
+            let both = there(&way);
+            assert!(both[0] == 0. || both[1] == 0., "{both:?}");
+            motion::advance(Duration::from_millis(16));
+        }
+        assert_eq!(there(&way), [0., 1.]);
+        motion::freeze_clock(None);
+    }
+
     /// Two of it, each half there, would show what's behind them.
     #[test]
     fn what_both_have_is_there_once_and_whole() {
@@ -727,6 +886,38 @@ mod tests {
         }
     }
 
+    /// Something at the end of a card goes from there to the middle of its page.
+    #[test]
+    fn what_both_have_goes_from_its_place_in_the_one_to_that_in_the_other() {
+        let mut way = way(true);
+        // Larger than the card, and cut by it.
+        let place = |of: Size<Pixels>| {
+            Bounds::new(point(of.width - px(150.), px(10.)), size(px(190.), px(190.)))
+        };
+        way.card.shared_at = Some(Rc::new(place));
+        let (card, page) = (way.card.spot.bounds().unwrap(), way.page.spot.bounds().unwrap());
+        let seen = |own: Bounds<Pixels>, page: bool| {
+            let float = way.float(own, Piece { page, is: Is::Shared });
+            let end = if page { &way.page } else { &way.card };
+            let at = end.shared_in(own);
+            // As the window draws it: about the middle of what was laid out.
+            let middle = own.center() + (at.center() - own.center()) * float.scale + float.offset;
+            (middle, at.size.height * float.scale)
+        };
+        let near = |(at, tall): (skaera::Point<Pixels>, Pixels), to: Bounds<Pixels>| {
+            let off = at - to.center();
+            assert!(off.x.abs() < px(0.01) && off.y.abs() < px(0.01), "{at:?} {to:?}");
+            assert!((tall - to.size.height).abs() < px(0.01), "{tall:?} {to:?}");
+        };
+        let from = place(card.size) + card.origin;
+        near(seen(card, false), from);
+        near(seen(page, true), from);
+        motion::advance(Duration::from_secs_f32(motion::PAGE + 0.1));
+        near(seen(card, false), page);
+        near(seen(page, true), page);
+        motion::freeze_clock(None);
+    }
+
     /// One scrolled part way under a header stays under it as it sets off, and
     /// is all there when it arrives.
     #[test]
@@ -743,6 +934,57 @@ mod tests {
         let float = way.float(card, CARD);
         assert_eq!((float.clip, float.within), (page, page));
         motion::freeze_clock(None);
+    }
+
+    /// The shadow of a header is over what's scrolled under it from the start,
+    /// as it was on its page, and stays at the header as the picture goes.
+    #[test]
+    fn a_headers_shadow_goes_with_its_page() {
+        let way = way(true);
+        let at = Bounds::new(point(px(0.), px(50.)), size(px(800.), px(14.)));
+        let scroll = ScrollHandle::new();
+        scroll.set_offset(point(px(0.), px(-60.)));
+        let colour = skaera::black().opacity(0.19);
+        way.card.spot.cast.replace(Some(Cast { scroll: scroll.clone(), colour, at }));
+        let shadow = |page| way.float(at, Piece { page, is: Is::Cast });
+        assert_eq!((shadow(false).opacity, shadow(true).opacity), (1., 0.));
+        motion::advance(Duration::from_secs_f32(motion::PAGE / 6.));
+        let on_way = shadow(false);
+        assert!(on_way.opacity > 0. && on_way.opacity < 1., "{}", on_way.opacity);
+        assert_eq!((on_way.scale, on_way.offset), (1., point(px(0.), px(0.))));
+        motion::advance(Duration::from_secs_f32(motion::PAGE));
+        assert_eq!(shadow(false).opacity, 0.);
+        motion::freeze_clock(None);
+        // There's none on a page at its top.
+        let way = self::way(true);
+        scroll.set_offset(point(px(0.), px(0.)));
+        way.card.spot.cast.replace(Some(Cast { scroll, colour, at }));
+        assert_eq!(way.float(at, Piece { page: false, is: Is::Cast }).opacity, 0.);
+        motion::freeze_clock(None);
+    }
+
+    /// A picture knows the shadow of the view it's in, and one outside has none.
+    #[skaera::test]
+    fn a_picture_has_the_shadow_of_its_own_view(cx: &mut skaera::TestAppContext) {
+        let [inside, outside] = [(); 2].map(|_| PictureSpot::default());
+        let cx = cx.add_empty_window();
+        let scroll = ScrollHandle::new();
+        let (held, beside) = (inside.clone(), outside.clone());
+        cx.draw(point(px(0.), px(0.)), size(px(400.), px(300.)), move |_, _| {
+            let style = Style::for_scheme("Inter".into(), false, 0x3584e4);
+            let picture = |spot: &PictureSpot| spot.holds(div().h(px(40.)).w(px(60.)));
+            let view = crate::ToolbarView::new("view")
+                .top_bar(div().h(px(46.)))
+                .scroll(&scroll)
+                .content(picture(&held))
+                .build(&style);
+            let view = div().h(px(200.)).flex().flex_col().child(view);
+            div().size_full().child(view).child(picture(&beside))
+        });
+        let cast = inside.cast.borrow().as_ref().map(|cast| cast.at);
+        let falls = Bounds::new(point(px(0.), px(46.)), size(px(400.), px(SHADOW_HEIGHT)));
+        assert_eq!(cast, Some(falls));
+        assert!(outside.cast.borrow().is_none());
     }
 
     #[test]

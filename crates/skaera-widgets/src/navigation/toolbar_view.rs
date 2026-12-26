@@ -21,9 +21,12 @@
 //! bars, content and bottom bars are each a focus section, a stop for Tab
 //! ([`skaera::InteractiveElement::focus_section`]).
 
+use super::grow::Cast;
 use crate::style::Style;
 use skaera::prelude::*;
-use skaera::{AnyElement, Div, ElementId, Hsla, ScrollHandle, SharedString, Stateful, div, px};
+use skaera::{
+    AnyElement, Bounds, Div, ElementId, Hsla, ScrollHandle, SharedString, Stateful, div, px,
+};
 
 /// How far a frosted top bar blurs what's under it.
 pub const FROST_BLUR: f32 = 18.;
@@ -218,8 +221,7 @@ impl ToolbarView {
             .min_h_0()
             .min_w_0()
             .flex()
-            .flex_col()
-            .children(content);
+            .flex_col();
         // A frosted bar lies over the content, which runs on under it.
         let (over, above) = if frosted && has_top {
             let bar = top_bars(top)
@@ -241,6 +243,20 @@ impl ToolbarView {
                 .filter(|_| above.is_some())
                 .map(EdgeShadow::Scroll)
         });
+        // A picture on its way from here to another page goes with it.
+        let cast = match &top_shadow {
+            Some(EdgeShadow::Scroll(scroll)) => Some(Cast {
+                scroll: scroll.clone(),
+                colour: shadow,
+                at: Bounds::default(),
+            }),
+            _ => None,
+        };
+        let within = |mark: skaera::Canvas<()>| mark.absolute().inset_0();
+        body = body
+            .child(within(Cast::over_what_follows(cast, content_top)))
+            .children(content)
+            .child(within(Cast::ends()));
         let bottom_shadow = bottom_shadow
             .or_else(|| scroll.map(EdgeShadow::Scroll))
             .filter(|_| has_bottom);
@@ -310,7 +326,7 @@ impl ToolbarView {
 
 /// A shadow's feather at `strength`: `colour`, so far, at `edge`, fading to
 /// clear across it, as [`skaera::scroll_shadow`] paints its own.
-fn edge_gradient(edge: skaera::ShadowEdge, colour: Hsla, strength: f32) -> skaera::Background {
+pub(super) fn edge_gradient(edge: skaera::ShadowEdge, colour: Hsla, strength: f32) -> skaera::Background {
     let darkest = Hsla {
         a: colour.a * strength.clamp(0., 1.),
         ..colour

@@ -622,6 +622,7 @@ pub(crate) enum BackgroundTag {
     Solid = 0,
     LinearGradient = 1,
     PatternSlash = 2,
+    RadialLight = 3,
 }
 
 /// A color space for color interpolation.
@@ -680,6 +681,7 @@ impl std::fmt::Debug for Background {
                     self.solid, self.gradient_angle_or_pattern_height
                 )
             }
+            BackgroundTag::RadialLight => write!(f, "RadialLight({:?})", self.solid),
         }
     }
 }
@@ -766,6 +768,17 @@ pub fn dithered_fill(color: impl Into<Hsla>, page: impl Into<Hsla>) -> Backgroun
     }
 }
 
+/// A soft round light: `color` in the middle of what it fills, and nothing by
+/// its edges. Its steps are broken up by a noise of one 8-bit level, too fine to
+/// see. An HDR window has enough shades, and none is added.
+pub fn radial_light(color: impl Into<Hsla>) -> Background {
+    Background {
+        tag: BackgroundTag::RadialLight,
+        solid: color.into(),
+        ..Default::default()
+    }
+}
+
 /// An sRGB channel's value as linear light.
 fn linear_light(v: f32) -> f32 {
     match v <= 0.04045 {
@@ -843,7 +856,9 @@ impl Background {
         match self.tag {
             BackgroundTag::Solid => self.solid.is_transparent(),
             BackgroundTag::LinearGradient => self.colors.iter().all(|c| c.color.is_transparent()),
-            BackgroundTag::PatternSlash => self.solid.is_transparent(),
+            BackgroundTag::PatternSlash | BackgroundTag::RadialLight => {
+                self.solid.is_transparent()
+            }
         }
     }
 }
@@ -872,6 +887,15 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    /// A light is as clear as its colour, and goes out with it.
+    #[test]
+    fn a_light_goes_out_with_its_colour() {
+        let light = radial_light(rgb(0xe0301c));
+        assert!(!light.is_transparent());
+        assert_eq!(light.opacity(0.5).solid.a, 0.5);
+        assert!(light.opacity(0.).is_transparent());
+    }
 
     /// Its noise is one level where it is, whatever it's over: more of a
     /// faint fill's own colour the nearer that is to the page's.
