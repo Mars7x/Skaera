@@ -139,6 +139,8 @@ git log upstream/gpui-0.2.2..main
   games (the `game` example).
 - `SaveTurn`, for an app opened again while the last copy saves. An app that quits has
   10 seconds to save, not 100 ms, and its windows go first.
+- `OnlyCopy`, for an app that's opened while it's open. `Application::on_reopen` is called
+  then; nothing called it on Linux before.
 - `App::prompt_for_paths_of` and `FileType`, for files of one type.
 - `VisualTestContext::a11y_nodes` and `a11y_tree`.
 - In tests, `simulate_keystrokes` and `simulate_input` release each key as well

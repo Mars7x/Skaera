@@ -30,6 +30,8 @@ was made: year, month, day.
 - `CheckRow::subtitle_colour` and `RadioRow::subtitle_colour` are for a subtitle that warns.
 - `SaveTurn` has an app that's opened again wait for the last copy to finish saving.
   `Application::with_save_turn` takes the turn as an app quits.
+- `OnlyCopy` has an app that's opened while it's open come forward, rather than open twice.
+  `Application::with_only_copy` listens for it, and `on_reopen` is called.
 - `MenuButton::picture` and `Button::picture` put a small picture before the label, such
   as an account's face.
 - `Button::white` is the main action on a picture.

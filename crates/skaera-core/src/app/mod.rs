@@ -40,6 +40,7 @@ use crate::{
 mod asset_cache;
 mod assets;
 mod mapped_image;
+mod only_copy;
 mod save_turn;
 mod shared_image;
 mod async_context;
@@ -54,6 +55,7 @@ mod test_context;
 pub use asset_cache::*;
 pub use assets::*;
 pub use mapped_image::*;
+pub use only_copy::OnlyCopy;
 pub use save_turn::SaveTurn;
 pub use shared_image::{SharedImage, SharedImageDescriptor};
 pub use global::*;
@@ -171,6 +173,16 @@ impl Application {
         self
     }
 
+    /// Has the app's window come forward when another copy of it is opened:
+    /// [`OnlyCopy`].
+    pub fn with_only_copy(self, only: OnlyCopy) -> Self {
+        let mut app = self.0.borrow_mut();
+        let hearing = only.hear(&app);
+        app.only_copy = Some((only, hearing));
+        drop(app);
+        self
+    }
+
     /// Has the app take its turn to save as it quits, so that one opened again
     /// at once waits for it: [`SaveTurn`].
     pub fn with_save_turn(self, turn: SaveTurn) -> Self {
@@ -203,17 +215,13 @@ impl Application {
         self
     }
 
-    /// Invokes a handler when an already-running application is launched.
-    pub fn on_reopen<F>(&self, mut callback: F) -> &Self
+    /// Calls `callback` once another copy of the app was opened and this one's
+    /// window came forward instead: for an app with an [`OnlyCopy`].
+    pub fn on_reopen<F>(&self, callback: F) -> &Self
     where
         F: 'static + FnMut(&mut App),
     {
-        let this = Rc::downgrade(&self.0);
-        self.0.borrow_mut().platform.on_reopen(Box::new(move || {
-            if let Some(app) = this.upgrade() {
-                callback(&mut app.borrow_mut());
-            }
-        }));
+        self.0.borrow_mut().on_reopen = Some(Box::new(callback));
         self
     }
 
@@ -295,6 +303,9 @@ pub struct App {
     pub(crate) name: Option<&'static str>,
     quitting: bool,
     save_turn: Option<SaveTurn>,
+    /// With what hears of other copies.
+    only_copy: Option<(OnlyCopy, Option<Task<()>>)>,
+    on_reopen: Option<Box<dyn FnMut(&mut App)>>,
     /// Whether the app was created by [`Application::inaccessible`]. No
     /// accesskit APIs will be called when this flag is set.
     pub(crate) accessibility_force_disabled: bool,
@@ -364,6 +375,8 @@ impl App {
                 prompt_builder: Some(PromptBuilder::Default),
                 quitting: false,
                 save_turn: None,
+                only_copy: None,
+                on_reopen: None,
 
                 #[cfg(any(test, feature = "test-support", debug_assertions))]
                 name: None,
@@ -409,6 +422,10 @@ impl App {
         if let Some(turn) = &turn {
             turn.take(SHUTDOWN_TIMEOUT);
         }
+        // Only now: one that's opened from here on waits for that turn.
+        if let Some((only, _hearing)) = self.only_copy.take() {
+            only.close();
+        }
 
         let mut futures = Vec::new();
 
@@ -434,6 +451,14 @@ impl App {
         }
 
         self.quitting = false;
+    }
+
+    /// Another copy was opened, and this one's window came forward.
+    fn reopened(&mut self) {
+        if let Some(mut callback) = self.on_reopen.take() {
+            callback(self);
+            self.on_reopen.get_or_insert(callback);
+        }
     }
 
     /// Get the id of the current keyboard layout

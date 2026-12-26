@@ -147,8 +147,6 @@ pub trait Platform: 'static {
 
     /// Called as the app quits.
     fn on_quit(&self, callback: Box<dyn FnMut()>);
-    /// Called when the app is started again while it runs.
-    fn on_reopen(&self, callback: Box<dyn FnMut()>);
 
     /// The platform's name in logs ("Wayland", "Headless").
     fn compositor_name(&self) -> &'static str {
