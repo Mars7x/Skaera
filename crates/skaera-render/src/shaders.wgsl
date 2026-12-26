@@ -610,9 +610,18 @@ fn gradient_color(background: Background, position: vec2<f32>, bounds: Bounds,
                 // A GPU may round what it leaves of the page by itself, which
                 // goes down a level all at once, in a ring. So all of the page is
                 // left, and the light only added, which takes this little alpha.
-                if (globals.premultiplied_alpha != 0u && all(more >= vec3<f32>(0.0))) {
-                    light = more * background_color.a;
+                // Where it's darker than the page, as little of that goes as has
+                // to, in whole levels mixed from pixel to pixel, and the light
+                // makes up for the level it is.
+                if (globals.premultiplied_alpha != 0u) {
+                    let least = max(-more / max(page, vec3<f32>(0.001)), vec3<f32>(0.0));
+                    let gone = max(least.r, max(least.g, least.b)) * background_color.a;
                     alpha = 0.0001;
+                    if (gone > 0.0) {
+                        let other = pixel_noise(position + vec2<f32>(47.0, 17.0));
+                        alpha = min((floor(gone * 255.0 + other) + 1.0) / 255.0, 1.0);
+                    }
+                    light = more * background_color.a + page * alpha;
                 }
                 light = max(light + noise, vec3<f32>(0.0));
                 background_color = vec4<f32>(light / alpha, alpha);
