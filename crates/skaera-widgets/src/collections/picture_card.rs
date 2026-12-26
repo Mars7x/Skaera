@@ -8,12 +8,14 @@
 
 use super::press_in;
 use crate::focus::Ring;
+use crate::navigation::PictureSpot;
 use crate::press::whole_light;
 use crate::style::{Style, on_accent, radius, space, text};
 use skaera::prelude::*;
 use skaera::{
     AnyElement, App, ClickEvent, ElementId, FocusHandle, FontWeight, Hsla, Rgba, SharedString,
-    Stateful, Window, black, canvas, div, fill, linear_color_stop, linear_gradient, px, white,
+    Stateful, Window, black, canvas, div, fill, linear_color_stop, linear_gradient, px, relative,
+    white,
 };
 use std::rc::Rc;
 
@@ -50,6 +52,9 @@ enum Place {
     /// Before the words, this wide and tall: for a narrow window, or a small
     /// picture.
     Beside(f32, f32),
+    /// Over the whole card, which is this tall, behind the words. They keep
+    /// off this share of its end.
+    Behind(f32, f32),
 }
 
 /// A picture on a card that opens something.
@@ -65,6 +70,7 @@ pub struct PictureCard {
     heading: Option<usize>,
     ring: Option<Ring>,
     focus: Option<FocusHandle>,
+    spot: Option<PictureSpot>,
     on_click: Option<ClickHandler>,
 }
 
@@ -92,6 +98,7 @@ impl PictureCard {
             heading: None,
             ring: None,
             focus: None,
+            spot: None,
             on_click: None,
         }
     }
@@ -111,6 +118,21 @@ impl PictureCard {
     ) -> Self {
         let place = Place::Beside(width, height);
         self.picture = Some((picture.into_any_element(), place));
+        self
+    }
+
+    /// Its picture over the whole card, `height` tall, and cut by its corners:
+    /// something large that runs out of it at its end. The words are before
+    /// it, with the button under them, and keep off the last `clear` of its
+    /// width, a share of it. What there is of the picture under them should
+    /// be nearly nothing.
+    pub fn picture_behind(
+        mut self,
+        picture: impl IntoElement,
+        height: f32,
+        clear: f32,
+    ) -> Self {
+        self.picture = Some((picture.into_any_element(), Place::Behind(height, clear)));
         self
     }
 
@@ -211,6 +233,13 @@ impl PictureCard {
         self
     }
 
+    /// Where a page grows out of the whole card
+    /// ([`PictureCard::picture_behind`]), its light goes with it.
+    pub fn grows_from(mut self, spot: &PictureSpot) -> Self {
+        self.spot = Some(spot.clone());
+        self
+    }
+
     /// Opens what it's of. Without this, it's only looked at.
     pub fn on_click(
         mut self,
@@ -233,7 +262,8 @@ impl PictureCard {
             Some(ink) => Self::under(ink).opacity(Self::LIT),
             None => style.on(fill).hover,
         };
-        let (lit, over) = whole_light(format!("{}-lit", self.id), hover, radius::SURFACE, None);
+        let light = format!("{}-lit", self.id);
+        let (lit, over) = whole_light(light, hover, radius::SURFACE, self.spot);
         let over = opens.then_some(over);
         // What's pressed lies under the rest, not round it: a button within a
         // button is one that a screen reader can't reach.
@@ -274,21 +304,26 @@ impl PictureCard {
             (None, None) => press,
         };
         let beside = matches!(self.picture, Some((_, Place::Beside(..))));
+        let behind = match self.picture {
+            Some((_, Place::Behind(height, clear))) => Some((height, clear)),
+            _ => None,
+        };
         let picture = self.picture.map(|(picture, place)| {
-            let shown = div()
-                .relative()
-                .flex_none()
-                .overflow_hidden()
-                .rounded(px(radius::SURFACE - Self::PADDING))
-                .child(picture);
+            let shown = div().overflow_hidden().child(picture);
+            let held = |shown: skaera::Div| {
+                shown.relative().flex_none().rounded(px(radius::SURFACE - Self::PADDING))
+            };
             match place {
-                Place::Above(height) => shown.w_full().h(px(height)),
-                Place::Beside(width, height) => shown.w(px(width)).h(px(height)),
+                Place::Above(height) => held(shown).w_full().h(px(height)),
+                Place::Beside(width, height) => held(shown).w(px(width)).h(px(height)),
+                Place::Behind(..) => shown.absolute().inset_0().rounded(px(radius::SURFACE)),
             }
         });
-        let (named, lined, weight) = match self.large {
-            true => (text::TITLE_3, text::BODY, FontWeight::SEMIBOLD),
-            false => (text::BODY, text::SECONDARY, FontWeight::MEDIUM),
+        let (named, lined, weight) = match (self.large, behind) {
+            (true, Some(_)) => (text::TITLE_1, text::BODY, FontWeight::SEMIBOLD),
+            (true, None) => (text::TITLE_3, text::BODY, FontWeight::SEMIBOLD),
+            (_, Some(_)) => (text::TITLE_4, text::SECONDARY, FontWeight::SEMIBOLD),
+            _ => (text::BODY, text::SECONDARY, FontWeight::MEDIUM),
         };
         let name = div()
             .id(part("name"))
@@ -302,7 +337,7 @@ impl PictureCard {
             .font_weight(weight)
             .child(self.name.clone());
         let words = div()
-            .flex_1()
+            .when(behind.is_none(), |words| words.flex_1())
             .min_w_0()
             .when_some(ink, |words, ink| words.text_color(ink))
             .child(name)
@@ -314,22 +349,35 @@ impl PictureCard {
                     .text_color(ink.map_or(style.muted, |ink| ink.opacity(0.86)))
                     .child(line)
             }));
-        let foot = div()
-            .flex()
-            .items_center()
-            .gap(px(space::S))
-            .min_w_0()
-            .px(px(if self.large { 8. } else { 2. }))
-            .when(beside, |foot| foot.flex_1())
-            .child(words)
-            .children(self.end.map(|end| div().flex_none().block_mouse_except_scroll().child(end)));
-        let card = div()
-            .relative()
-            .w_full()
-            .rounded(px(radius::SURFACE))
-            .bg(fill)
-            .child(press)
-            .child(
+        let end = self.end.map(|end| div().flex_none().block_mouse_except_scroll().child(end));
+        let (under, within) = match behind {
+            Some(_) => (picture, None),
+            None => (None, picture),
+        };
+        let edge = if self.large { space::XL } else { space::L };
+        let inside = match behind {
+            // As tall as the card, or taller where the words are large.
+            Some((height, clear)) => div()
+                .relative()
+                .flex()
+                .flex_col()
+                .items_start()
+                .justify_between()
+                .gap(px(space::S))
+                .min_h(px(height))
+                .p(px(edge))
+                .child(words.w_full().pr(relative(clear)))
+                .children(end),
+            None => {
+                let foot = div()
+                    .flex()
+                    .items_center()
+                    .gap(px(space::S))
+                    .min_w_0()
+                    .px(px(if self.large { 8. } else { 2. }))
+                    .when(beside, |foot| foot.flex_1())
+                    .child(words)
+                    .children(end);
                 div()
                     .flex()
                     .gap(px(Self::GAP))
@@ -338,9 +386,18 @@ impl PictureCard {
                         true => inside.items_center(),
                         false => inside.flex_col().pb(px(Self::PADDING + Self::FOOT)),
                     })
-                    .children(picture)
-                    .child(foot),
-            )
+                    .children(within)
+                    .child(foot)
+            }
+        };
+        let card = div()
+            .relative()
+            .w_full()
+            .rounded(px(radius::SURFACE))
+            .bg(fill)
+            .child(press)
+            .children(under)
+            .child(inside)
             .children(over);
         div()
             .id(part("card"))
@@ -410,6 +467,7 @@ mod tests {
         opened: Rc<Cell<usize>>,
         played: Rc<Cell<usize>>,
         beside: bool,
+        behind: bool,
     }
 
     impl Render for Shelf {
@@ -424,6 +482,7 @@ mod tests {
             let picture = || div().debug_selector(|| "picture".into()).size_full();
             let card = PictureCard::new("pond", "Pond");
             let card = match self.beside {
+                _ if self.behind => card.picture_behind(picture(), 124., 0.4),
                 true => card.picture_beside(picture(), (64., 48.)),
                 false => card.picture(picture(), 100.),
             };
@@ -514,6 +573,30 @@ mod tests {
         let end = window.debug_bounds("end").unwrap();
         assert!(end.right() <= px(216. - PictureCard::PADDING));
         assert!(end.left() > picture.right());
+    }
+
+    #[skaera::test]
+    fn a_picture_behind_the_words_fills_the_card(cx: &mut TestAppContext) {
+        cx.update(|cx| init(cx, crate::Desktop::default()));
+        let (shelf, window) = cx.add_window_view(|_, _| Shelf {
+            behind: true,
+            ..Shelf::default()
+        });
+        window.run_until_parked();
+        let card = window.debug_bounds("pond").unwrap();
+        assert_eq!(card.size, skaera::size(px(216.), px(124.)));
+        assert_eq!(window.debug_bounds("picture"), Some(card));
+        // The button is under the words, as far from the one edge as the other.
+        let end = window.debug_bounds("end").unwrap();
+        assert_eq!(end.left() - card.left(), px(space::L));
+        assert_eq!(card.bottom() - end.bottom(), px(space::L));
+        // A press on the picture opens the card, and one on the button doesn't.
+        let at = card.top_right() + skaera::point(px(-30.), px(30.));
+        window.simulate_click(at, Modifiers::default());
+        window.simulate_click(end.center(), Modifiers::default());
+        shelf.read_with(window, |shelf, _| {
+            assert_eq!((shelf.opened.get(), shelf.played.get()), (1, 1));
+        });
     }
 
     /// A large one that opens nothing.

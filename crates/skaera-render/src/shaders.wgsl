@@ -91,6 +91,7 @@ struct Background {
     // 0u is Solid
     // 1u is LinearGradient
     // 2u is PatternSlash
+    // 3u is RadialLight
     tag: u32,
     // 0u is sRGB linear color
     // 1u is Oklab color
@@ -490,7 +491,7 @@ fn prepare_gradient_color(tag: u32, color_space: u32,
     solid: Hsla, colors: array<LinearColorStop, 2>) -> GradientColor {
     var result = GradientColor();
 
-    if (tag == 0u || tag == 2u) {
+    if (tag == 0u || tag == 2u || tag == 3u) {
         result.solid = hsla_to_rgba(solid);
     } else if (tag == 1u) {
         // The hsla_to_rgba is returns a linear sRGB color
@@ -590,6 +591,21 @@ fn gradient_color(background: Background, position: vec2<f32>, bounds: Bounds,
             let distance = min(pattern, pattern_period - pattern) - pattern_period * (pattern_width / pattern_height) /  2.0f;
             background_color = solid_color;
             background_color.a *= saturate(0.5 - distance);
+        }
+        case 3u: {
+            // A round light: all of it in the middle, and none at the edge.
+            let half_size = bounds.size / 2.0;
+            let out = length((position - bounds.origin - half_size) / half_size);
+            let left = saturate(1.0 - out);
+            let lit = left * left;
+            background_color = solid_color;
+            background_color.a *= lit;
+            if (globals.hdr_output == 0u && background_color.a > 0.0) {
+                // One level of noise once it's blended, in every channel.
+                let level = 1.0 / (255.0 * background_color.a);
+                background_color = vec4<f32>(saturate(background_color.rgb
+                    + (pixel_noise(position) - 0.5) * level), background_color.a);
+            }
         }
     }
 
