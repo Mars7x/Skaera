@@ -453,6 +453,9 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn activate_with_token(&self, _token: String) {
         self.activate();
     }
+    /// Takes the window off the screen at once, for good: it's about to be
+    /// dropped, which can wait for the GPU.
+    fn hide(&self) {}
     /// Whether it has keyboard focus.
     fn is_active(&self) -> bool;
     /// Whether the pointer is over it.

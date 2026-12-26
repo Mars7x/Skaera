@@ -73,6 +73,8 @@ was made: year, month, day.
 
 ### Fixed
 
+- An app's windows go as soon as it quits. They stayed until it was done with what it
+  was writing, which takes a while when the disk is busy.
 - Closing or moving a tab before the one shown in a `TabBar` no longer sends its fill
   sliding, and closing the first one while it's shown does.
 - The press that chooses a tab or a toggle no longer squeezes the fill on its way there.

@@ -508,6 +508,8 @@ pub enum ImeInput {
 
 impl Drop for WaylandWindow {
     fn drop(&mut self) {
+        // Before the wait for the GPU below, which is long when it's busy.
+        self.hide();
         let mut state = self.0.state.borrow_mut();
         let surface_id = state.surface.id();
         let client = state.client.clone();
@@ -1515,6 +1517,17 @@ impl raw_window_handle::HasDisplayHandle for WaylandWindow {
 }
 
 impl PlatformWindow for WaylandWindow {
+    fn hide(&self) {
+        let state = self.borrow();
+        state.surface.attach(None, 0, 0);
+        state.surface.commit();
+        // The loop sends what's asked for as it goes round, and it may not
+        // again. Should the socket be full, it's sent with the rest.
+        if let Some(backend) = state.surface.backend().upgrade() {
+            backend.flush().ok();
+        }
+    }
+
     fn bounds(&self) -> Bounds<Pixels> {
         self.borrow().bounds
     }
