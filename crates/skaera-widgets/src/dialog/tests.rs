@@ -598,7 +598,7 @@ fn shortcuts_open_on_their_search_and_filter_as_its_typed(cx: &mut TestAppContex
     window.run_until_parked();
     let nodes = window.a11y_tree();
     assert!(all(&nodes, Role::ListItem).is_empty());
-    find(&nodes, Role::Heading, "No Results Found");
+    find(&nodes, Role::Heading, "No results found");
 
     // Escape empties the search first, then closes.
     window.simulate_keystrokes("escape");

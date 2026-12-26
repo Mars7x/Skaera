@@ -439,7 +439,7 @@ struct Action {
 ///
 /// ```ignore
 /// Dialog::new("rename")
-///     .title("Rename File")
+///     .title("Rename file")
 ///     .cancel("Cancel")
 ///     .action("rename", "Rename", ResponseAppearance::Suggested)
 ///     .action_enabled(name_is_free)

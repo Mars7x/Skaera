@@ -86,6 +86,7 @@ pub struct Banner {
     buttons: Vec<(SharedString, bool, Handler)>,
     on_dismiss: Option<Handler>,
     narrow: bool,
+    touch: bool,
     inset: f32,
     ring: Option<Ring>,
     palette: Option<Style>,
@@ -102,6 +103,7 @@ impl Banner {
             buttons: Vec::new(),
             on_dismiss: None,
             narrow: false,
+            touch: false,
             inset: INSET,
             ring: None,
             palette: None,
@@ -159,6 +161,12 @@ impl Banner {
     /// At a phone's width: its buttons go under its words.
     pub fn narrow(mut self, narrow: bool) -> Self {
         self.narrow = narrow;
+        self
+    }
+
+    /// Its buttons sized for a touchscreen.
+    pub fn touch(mut self, touch: bool) -> Self {
+        self.touch = touch;
         self
     }
 
@@ -245,6 +253,7 @@ impl Banner {
             buttons,
             on_dismiss,
             narrow,
+            touch,
             ring,
             ..
         } = self;
@@ -264,6 +273,7 @@ impl Banner {
                 let selector = id.clone();
                 let mut button = Button::new(id.clone())
                     .size(ButtonSize::Small)
+                    .touch(touch)
                     .label(label)
                     .on_click(move |event, window, cx| handler(event, window, cx));
                 if primary {
@@ -282,7 +292,8 @@ impl Banner {
                 .label("Dismiss")
                 .on_click(move |event, window, cx| handler(event, window, cx))
                 .build(style)
-                .size(px(30.));
+                // As tall as its other buttons to touch.
+                .size(px(if touch { 40. } else { 30. }));
             wrap(button, id, cx).debug_selector(move || selector.to_string())
         });
         let has_end = !buttons.is_empty() || dismiss.is_some();

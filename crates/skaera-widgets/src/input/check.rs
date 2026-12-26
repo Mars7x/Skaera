@@ -367,6 +367,7 @@ pub struct CheckButton {
     over_picture: bool,
     size: f32,
     flat: Option<(skaera::Hsla, f32)>,
+    touch: bool,
     ring: Option<Ring>,
     on_toggle: Option<ToggleHandler>,
 }
@@ -386,6 +387,7 @@ impl CheckButton {
             over_picture: false,
             size: SIZE,
             flat: None,
+            touch: false,
             ring: None,
             on_toggle: None,
         }
@@ -413,6 +415,13 @@ impl CheckButton {
     /// 18 on a list row's picture.
     pub fn size(mut self, edge: f32) -> Self {
         self.size = edge;
+        self
+    }
+
+    /// Sized for a touchscreen: the box is drawn no larger, but the whole line
+    /// it's on takes a press.
+    pub fn touch(mut self, touch: bool) -> Self {
+        self.touch = touch;
         self
     }
 
@@ -485,6 +494,7 @@ impl CheckButton {
             over_picture,
             size,
             flat,
+            touch,
             ring,
             on_toggle,
         } = self;
@@ -501,6 +511,7 @@ impl CheckButton {
             // under the label.
             .when(detail.is_some(), |check| check.items_start())
             .when(detail.is_none(), |check| check.items_center())
+            .when(touch, |check| check.min_h(px(INSET_ROW_HEIGHT)).min_w(px(INSET_ROW_HEIGHT)))
             .gap(px(10.))
             .child(crate::pixels::snapped(indicator_sized(
                 &id,
@@ -533,7 +544,8 @@ impl CheckButton {
                     }))
             }));
         let mut check = match flat {
-            Some(flat) => flat_row(id.clone(), state, label.clone(), flat, disabled, style),
+            Some(flat) => flat_row(id.clone(), state, label.clone(), flat, disabled, style)
+                .when(touch, |row| row.h(px(crate::style::size::control_height(true)))),
             None => boxed(id.clone(), selector),
         };
         if spoken_for {

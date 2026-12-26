@@ -685,6 +685,7 @@ pub struct EntryRow {
     error: Option<SharedString>,
     disabled: bool,
     password: bool,
+    touch: bool,
     ring: Option<Ring>,
 }
 
@@ -699,6 +700,7 @@ impl EntryRow {
             error: None,
             disabled: false,
             password: false,
+            touch: false,
             ring: None,
         }
     }
@@ -725,6 +727,12 @@ impl EntryRow {
         self
     }
 
+    /// Sized for a touchscreen.
+    pub fn touch(mut self, touch: bool) -> Self {
+        self.touch = touch;
+        self
+    }
+
     /// The window's focus ring, round the field while it has the keyboard.
     pub fn focus_ring(mut self, ring: &Ring) -> Self {
         self.ring = Some(ring.clone());
@@ -748,6 +756,7 @@ impl EntryRow {
             error,
             disabled,
             password: _,
+            touch,
             ring,
         } = self;
         let selector = id.clone();
@@ -774,6 +783,7 @@ impl EntryRow {
         field.suffix = ends;
         field.error = error.is_some();
         field.disabled = disabled;
+        field.touch = touch;
         field.ring = ring;
         let under = match error {
             Some(error) => Some(error_under(error, style).into_any_element()),
@@ -840,6 +850,11 @@ impl PasswordEntryRow {
 
     pub fn disabled(self, disabled: bool) -> Self {
         PasswordEntryRow(self.0.disabled(disabled))
+    }
+
+    /// Sized for a touchscreen.
+    pub fn touch(self, touch: bool) -> Self {
+        PasswordEntryRow(self.0.touch(touch))
     }
 
     pub fn focus_ring(self, ring: &Ring) -> Self {

@@ -32,6 +32,8 @@ was made: year, month, day.
   `Application::with_save_turn` takes the turn as an app quits.
 - `OnlyCopy` has an app that's opened while it's open come forward, rather than open twice.
   `Application::with_only_copy` listens for it, and `on_reopen` is called.
+- `touch` on `ToggleGroup`, `CheckButton`, `EntryRow`, `PasswordEntryRow`, `Banner` and
+  `Calendar` sizes them for a finger, as it does other controls.
 - `Toasts::queue` shows a toast once one with a button, such as Undo, has gone.
 - `MenuButton::picture` and `Button::picture` put a small picture before the label, such
   as an account's face.
@@ -149,6 +151,9 @@ was made: year, month, day.
 
 ### Fixed
 
+- The sliders for a colour of your own show the focus ring.
+- Rows in the Keyboard shortcuts dialog no longer light up, as they do nothing. Its
+  "No results found" is in sentence case.
 - With the pointer exactly on the line between two items that touch, only one of them is
   hovered. `Bounds::is_under` tells which; `Bounds::contains` still has both edges in.
 - A very wide or tall picture no longer crashes the app. It's scaled to what a GPU can

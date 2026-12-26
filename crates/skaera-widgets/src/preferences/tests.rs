@@ -691,3 +691,53 @@ fn a_row_is_moved_with_the_keyboard(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter");
     page.read_with(cx, |page, _| assert_eq!(page.clicks, 1));
 }
+
+/// The controls that have a size for touch, in it or not.
+struct Fingers {
+    touch: bool,
+    input: Entity<TextInput>,
+}
+
+impl Render for Fingers {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        use crate::{Banner, Calendar, CheckButton};
+        let style = cx.global::<Style>().clone();
+        let touch = self.touch;
+        let check = CheckButton::new("check", true).label("Check").touch(touch);
+        let flat = CheckButton::new("flat", true).flat(style.accent, 0.).touch(touch);
+        let banner = Banner::new("news", "News").button("Retry", |_, _, _| {});
+        let month = Calendar::new("month", jiff::civil::Date::constant(2026, 12, 12)).touch(touch);
+        div()
+            .w(px(500.))
+            .flex()
+            .flex_col()
+            .child(check.build(&style, cx))
+            .child(flat.build(&style, cx))
+            .child(EntryRow::new("entry", self.input.clone()).touch(touch))
+            .child(banner.on_dismiss(|_, _, _| {}).touch(touch))
+            .child(month.build(&style, window, cx))
+    }
+}
+
+#[skaera::test]
+fn controls_grow_to_be_touched(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT));
+    });
+    let (fingers, cx) = cx.add_window_view(|_, cx| Fingers {
+        touch: false,
+        input: cx.new(|cx| TextInput::new("", "", cx)),
+    });
+    let names = ["check", "flat", "entry-field", "news-button", "news-dismiss", "month-next"];
+    for (touch, tall) in [(false, [22., 36., 36., 34., 30., 36.]), (true, [44., 48., 40., 40., 40., 48.])] {
+        fingers.update(cx, |fingers, cx| {
+            fingers.touch = touch;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        for (name, tall) in names.into_iter().zip(tall) {
+            let height = cx.debug_bounds(name).expect(name).size.height;
+            assert_eq!(height, px(tall), "{name}, touch {touch}");
+        }
+    }
+}

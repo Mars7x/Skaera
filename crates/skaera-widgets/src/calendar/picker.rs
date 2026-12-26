@@ -29,6 +29,7 @@ pub struct Calendar {
     today: Option<Date>,
     week_starts: Weekday,
     day_size: f32,
+    touch: bool,
     heading: bool,
     years: bool,
     week_numbers: bool,
@@ -54,6 +55,7 @@ impl Calendar {
             today: None,
             week_starts: Weekday::Monday,
             day_size: 34.,
+            touch: false,
             heading: true,
             years: false,
             week_numbers: false,
@@ -91,6 +93,13 @@ impl Calendar {
     /// How tall and wide a day is at most: 34 points, or more to touch.
     pub fn day_size(mut self, size: f32) -> Self {
         self.day_size = size;
+        self
+    }
+
+    /// The arrows sized for a touchscreen. The days are as
+    /// [`Calendar::day_size`] says.
+    pub fn touch(mut self, touch: bool) -> Self {
+        self.touch = touch;
         self
     }
 
@@ -206,6 +215,7 @@ impl Calendar {
             let button = Button::new(id.clone())
                 .flat()
                 .size(ButtonSize::Icon)
+                .touch(self.touch)
                 .icon(icon)
                 .label(label)
                 .when_some(self.on_cursor.clone(), |button, on_cursor| {
