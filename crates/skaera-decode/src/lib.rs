@@ -33,7 +33,7 @@ pub use decode::{
 /// A half-precision float, as HDR frames hold their samples.
 pub use files::{MOST_READ, open_picture, read_picture};
 pub use half::f16;
-pub use svg::system_fonts;
+pub use svg::options as svg_options;
 
 /// The colour space a decoded picture came in, and so what its frames
 /// hold.

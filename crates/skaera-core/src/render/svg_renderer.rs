@@ -16,7 +16,6 @@ pub struct RenderSvgParams {
 /// Renderer for bundled SVG assets.
 pub struct SvgRenderer {
     asset_source: Arc<dyn AssetSource>,
-    usvg_options: Arc<usvg::Options<'static>>,
 }
 
 /// Raster dimensions for an SVG asset.
@@ -30,33 +29,7 @@ pub enum SvgSize {
 impl SvgRenderer {
     /// Create a renderer with the supplied asset source.
     pub fn new(asset_source: Arc<dyn AssetSource>) -> Self {
-        let default_font_resolver = usvg::FontResolver::default_font_selector();
-        let font_resolver = Box::new(
-            move |font: &usvg::Font, db: &mut Arc<usvg::fontdb::Database>| {
-                // The same copy of the system's fonts as SVG pictures use.
-                if db.is_empty() {
-                    *db = skaera_decode::system_fonts();
-                }
-                default_font_resolver(font, db)
-            },
-        );
-        let options = usvg::Options {
-            font_resolver: usvg::FontResolver {
-                select_font: font_resolver,
-                select_fallback: usvg::FontResolver::default_fallback_selector(),
-            },
-            // usvg's default reads any file an `<image>` names; only what's
-            // in the icon itself is drawn, as in a picture.
-            image_href_resolver: usvg::ImageHrefResolver {
-                resolve_data: usvg::ImageHrefResolver::default_data_resolver(),
-                resolve_string: Box::new(|_, _| None),
-            },
-            ..Default::default()
-        };
-        Self {
-            asset_source,
-            usvg_options: Arc::new(options),
-        }
+        Self { asset_source }
     }
 
     pub(crate) fn render(
@@ -87,7 +60,7 @@ impl SvgRenderer {
 
     /// Rasterize a trusted application-owned SVG into a pixmap.
     pub fn render_pixmap(&self, bytes: &[u8], size: SvgSize) -> Result<Pixmap, usvg::Error> {
-        let tree = self.parse(bytes)?;
+        let tree = Self::parse(bytes)?;
         let svg_size = tree.size();
         let scale = match size {
             SvgSize::Size(size) => size.width.0 as f32 / svg_size.width(),
@@ -96,9 +69,9 @@ impl SvgRenderer {
         Self::render_tree(&tree, scale)
     }
 
-    /// Parses an SVG with this renderer's fonts.
-    pub(crate) fn parse(&self, bytes: &[u8]) -> Result<usvg::Tree, usvg::Error> {
-        usvg::Tree::from_data(bytes, &self.usvg_options)
+    /// Parses an SVG.
+    pub(crate) fn parse(bytes: &[u8]) -> Result<usvg::Tree, usvg::Error> {
+        usvg::Tree::from_data(bytes, skaera_decode::svg_options())
     }
 
     /// Draws a parsed SVG at `scale` times its own size.

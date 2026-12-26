@@ -26,7 +26,7 @@ parking_lot = "0.12.1"
 # HDR PNGs (a `cICP` chunk saying PQ or HLG), which the `image` crate reads
 # as SDR. The same `png` the `image` crate wraps.
 png = "0.18"
-resvg = { version = "0.45.0", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
+resvg = { version = "0.45.0", default-features = false }
 rustc-hash = "2.1.0"
 rustix = { version = "1", features = ["fs", "mm", "net", "event", "process"] }
 seccompiler = "0.5"
@@ -37,6 +37,8 @@ usvg = { version = "0.45.0", default-features = false }
 [features]
 # JPEG XL. On by default in `skaera`; an app can leave it out.
 jpeg-xl = ["dep:jxl"]
+# Words in SVGs. On by default in `skaera` too.
+svg-text = ["resvg/text", "resvg/system-fonts", "resvg/memmap-fonts"]
 # The sandbox's test hooks (`sandbox::testing`): requests that make a
 # worker try what it mustn't, crash, hang or answer wrongly. Never for an
 # app's build; this crate's own tests turn it on below.
@@ -45,7 +47,7 @@ test-ops = []
 [dev-dependencies]
 # This crate again, with its test hooks, for `tests/sandbox.rs`, and with
 # every format.
-skaera-decode = { path = ".", features = ["test-ops", "jpeg-xl"] }
+skaera-decode = { path = ".", features = ["test-ops", "jpeg-xl", "svg-text"] }
 
 # Runs its own `main`, which calls `sandbox::dispatch()` first as an app
 # does, so the test binary can be its own decode worker.

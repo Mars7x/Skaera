@@ -17,6 +17,7 @@ workspace = true
 
 [features]
 jpeg-xl = ["skaera-decode/jpeg-xl"]
+svg-text = ["skaera-decode/svg-text"]
 leak-detection = ["backtrace"]
 test-support = [
     "leak-detection",
@@ -47,7 +48,7 @@ parking = "2.0.0"
 parking_lot = "0.12.1"
 rand = { version = "0.9", optional = true }
 raw-window-handle = "0.6"
-resvg = { version = "0.45.0", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
+resvg = { version = "0.45.0", default-features = false }
 rustc-hash = "2.1.0"
 serde = { version = "1.0.221", features = ["derive", "rc"] }
 serde_json = { version = "1.0.144", features = ["preserve_order", "raw_value"] }

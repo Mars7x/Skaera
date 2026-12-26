@@ -64,6 +64,7 @@ pub(super) fn run(mut args: impl Iterator<Item = OsString>) -> i32 {
     // with the app's, but counted in its address space). It can go if fonts
     // are handed to workers as memfds when an SVG needs them, or SVG text is
     // laid out in the app.
+    #[cfg(feature = "svg-text")]
     crate::svg::preload_fonts();
 
     let landlock = match policy::confine(memory) {
