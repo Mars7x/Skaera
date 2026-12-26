@@ -1,32 +1,15 @@
-//! Scaling decoded pictures down to the size they're shown, with
-//! `fast_image_resize` (SIMD), in linear light.
+//! Scaling decoded pictures down to the size they're shown, in linear light.
 //!
 //! sRGB values aren't proportional to light, so averaging them darkens fine
-//! detail and fringes edges between colours. The pixels are mapped to 16-bit
-//! linear light first, resized there (premultiplied by alpha, so transparent
+//! detail and fringes edges between colours. The pixels are mapped to linear
+//! light in float, mixed there (premultiplied by alpha, so transparent
 //! pixels don't bleed their colour), and mapped back.
+//!
+//! Catmull-Rom: sharp enough for thumbnails, and two-thirds the work of
+//! Lanczos 3 over a big source.
 
-use fast_image_resize::{
-    FilterType, PixelComponentMapper, PixelType, ResizeAlg, ResizeOptions, Resizer,
-    create_srgb_mapper, images::Image,
-};
 use image::RgbaImage;
-use std::{cell::RefCell, sync::LazyLock};
-
-/// The sRGB curve, both ways, as lookup tables (built once).
-static SRGB: LazyLock<PixelComponentMapper> = LazyLock::new(create_srgb_mapper);
-
-thread_local! {
-    /// Each thread's resizer, kept: it holds buffers (and the CPU's
-    /// features, read once) that a new one would make again for each
-    /// picture and each frame of an animation.
-    static RESIZER: RefCell<Resizer> = RefCell::new(Resizer::new());
-}
-
-/// Runs `resize` with this thread's resizer.
-fn with_resizer<T>(resize: impl FnOnce(&mut Resizer) -> T) -> T {
-    RESIZER.with(|resizer| resize(&mut resizer.borrow_mut()))
-}
+use std::{collections::VecDeque, sync::LazyLock};
 
 /// Scales straight-alpha sRGB RGBA pixels to `width` × `height`. `opaque`
 /// skips the alpha weighting when the caller knows every pixel is opaque.
@@ -47,38 +30,34 @@ pub(crate) fn resize_rgba_raw(
     (width, height): (u32, u32),
     opaque: bool,
 ) -> RgbaImage {
-    let source_view = fast_image_resize::images::ImageRef::new(
-        source_width,
-        source_height,
-        source,
-        PixelType::U8x4,
-    )
-    .expect("width × height × 4 bytes");
     if (source_width, source_height) == (width, height) {
         return RgbaImage::from_raw(width, height, source.to_vec()).expect("sized");
     }
-    let width = width.max(1);
-    let height = height.max(1);
-
-    let mut linear = Image::new(source_width, source_height, PixelType::U16x4);
-    SRGB.forward_map(&source_view, &mut linear)
-        .expect("the u8 to u16 mapping is supported");
-
-    let mut scaled = Image::new(width, height, PixelType::U16x4);
-    // Catmull-Rom: sharp enough for thumbnails, and two-thirds the work of
-    // Lanczos 3 over a big source.
-    let options = ResizeOptions::new()
-        .resize_alg(ResizeAlg::Convolution(FilterType::CatmullRom))
-        .use_alpha(!opaque);
-    with_resizer(|resizer| resizer.resize(&linear, &mut scaled, &options))
-        .expect("source and destination are both U16x4");
-    drop(linear);
-
-    let mut output = RgbaImage::new(width, height);
-    let mut output_view =
-        Image::from_slice_u8(width, height, output.as_mut(), PixelType::U8x4).expect("sized");
-    SRGB.backward_map(&scaled, &mut output_view)
-        .expect("the u16 to u8 mapping is supported");
+    let mut output = RgbaImage::new(width.max(1), height.max(1));
+    let from = (source_width as usize, source_height as usize);
+    let to = (output.width() as usize, output.height() as usize);
+    let (linear, encoded) = (&*LINEAR, &**ENCODED);
+    let encode = |value: f32| encoded[((value * STEPS as f32 + 0.5) as usize).min(STEPS)];
+    let read = |y: usize, row: &mut [[f32; 4]]| {
+        let (source, _) = source[y * from.0 * 4..].as_chunks::<4>();
+        for (out, pixel) in row.iter_mut().zip(source) {
+            let alpha = if opaque { 1. } else { f32::from(pixel[3]) / 255. };
+            *out = [
+                linear[usize::from(pixel[0])] * alpha,
+                linear[usize::from(pixel[1])] * alpha,
+                linear[usize::from(pixel[2])] * alpha,
+                alpha,
+            ];
+        }
+    };
+    let write = |y: usize, row: &[[f32; 4]]| {
+        let (output, _) = output.as_mut()[y * to.0 * 4..].as_chunks_mut::<4>();
+        for (out, pixel) in output.iter_mut().zip(row) {
+            let [red, green, blue, alpha] = straight(*pixel);
+            *out = [encode(red), encode(green), encode(blue), (alpha * 255. + 0.5) as u8];
+        }
+    };
+    scale(from, to, read, write);
     output
 }
 
@@ -94,30 +73,160 @@ pub(crate) fn resize_rgba_f32(
     if (width, height) == (out_width, out_height) {
         return source.to_vec();
     }
-    let (out_width, out_height) = (out_width.max(1), out_height.max(1));
-    let source = fast_image_resize::images::ImageRef::new(
-        width,
-        height,
-        bytemuck::cast_slice(source),
-        PixelType::F32x4,
-    )
-    .expect("width × height RGBA floats");
-    let mut output = vec![0f32; out_width as usize * out_height as usize * 4];
-    let mut output_view = Image::from_slice_u8(
-        out_width,
-        out_height,
-        bytemuck::cast_slice_mut(&mut output),
-        PixelType::F32x4,
-    )
-    .expect("sized");
-    let options = ResizeOptions::new()
-        .resize_alg(ResizeAlg::Convolution(FilterType::CatmullRom))
-        .use_alpha(true);
-    with_resizer(|resizer| resizer.resize(&source, &mut output_view, &options))
-        .expect("source and destination are both F32x4");
+    let from = (width as usize, height as usize);
+    let to = (out_width.max(1) as usize, out_height.max(1) as usize);
+    let mut output = vec![0f32; to.0 * to.1 * 4];
+    let read = |y: usize, row: &mut [[f32; 4]]| {
+        let (source, _) = source[y * from.0 * 4..].as_chunks::<4>();
+        for (out, &[red, green, blue, alpha]) in row.iter_mut().zip(source) {
+            *out = [red * alpha, green * alpha, blue * alpha, alpha];
+        }
+    };
+    let write = |y: usize, row: &[[f32; 4]]| {
+        let (output, _) = output[y * to.0 * 4..].as_chunks_mut::<4>();
+        for (out, pixel) in output.iter_mut().zip(row) {
+            *out = straight(*pixel);
+        }
+    };
+    scale(from, to, read, write);
     output
 }
 
+/// A mixed pixel without its colour premultiplied. The curve overshoots a
+/// little at hard edges, so its alpha is brought back within 0 to 1.
+fn straight([red, green, blue, alpha]: [f32; 4]) -> [f32; 4] {
+    let alpha = alpha.clamp(0., 1.);
+    let by = if alpha > 0. { 1. / alpha } else { 0. };
+    [red * by, green * by, blue * by, alpha]
+}
+
+/// sRGB's 8-bit values as linear light, 0 to 1.
+static LINEAR: LazyLock<[f32; 256]> = LazyLock::new(|| {
+    std::array::from_fn(|value| {
+        let value = value as f32 / 255.;
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    })
+});
+
+/// How finely linear light is told apart on its way back: enough that the
+/// darkest values, where the curve is steepest, come back as they were.
+const STEPS: usize = 65535;
+
+/// Linear light, in [`STEPS`], as sRGB's 8-bit values.
+static ENCODED: LazyLock<Box<[u8]>> = LazyLock::new(|| {
+    (0..=STEPS)
+        .map(|step| {
+            let linear = step as f32 / STEPS as f32;
+            let value = if linear <= 0.003_130_8 {
+                linear * 12.92
+            } else {
+                1.055 * linear.powf(1. / 2.4) - 0.055
+            };
+            (value * 255.).round() as u8
+        })
+        .collect()
+});
+
+/// Which source pixels an output pixel is made of, and how much of each.
+struct Mix {
+    first: usize,
+    weights: Vec<f32>,
+}
+
+/// Catmull-Rom's curve, two pixels to each side.
+fn catmull_rom(x: f32) -> f32 {
+    let x = x.abs();
+    if x < 1. {
+        (1.5 * x - 2.5) * x * x + 1.
+    } else if x < 2. {
+        ((-0.5 * x + 2.5) * x - 4.) * x + 2.
+    } else {
+        0.
+    }
+}
+
+/// How each of `to` pixels is mixed from `from`.
+fn mixes(from: usize, to: usize) -> Vec<Mix> {
+    let scale = from as f64 / to as f64;
+    // Scaled down, the curve is as much wider, so that every pixel counts.
+    let width = scale.max(1.);
+    (0..to)
+        .map(|at| {
+            let middle = (at as f64 + 0.5) * scale;
+            let first = (middle - 2. * width).floor().max(0.) as usize;
+            let end = ((middle + 2. * width).ceil() as usize).min(from);
+            let weight = |pixel| catmull_rom(((pixel as f64 + 0.5 - middle) / width) as f32);
+            let mut weights: Vec<f32> = (first..end).map(weight).collect();
+            let all: f32 = weights.iter().sum();
+            weights.iter_mut().for_each(|weight| *weight /= all);
+            Mix { first, weights }
+        })
+        .collect()
+}
+
+/// Scales `from.0` × `from.1` pixels to `to.0` × `to.1`. `read` puts a row
+/// of the source into linear light, premultiplied; `write` is handed each
+/// row of the result, in order.
+///
+/// Rows are mixed first, each as it's read, so only the few being mixed are
+/// ever held in float, never the whole picture.
+fn scale(
+    from: (usize, usize),
+    to: (usize, usize),
+    mut read: impl FnMut(usize, &mut [[f32; 4]]),
+    mut write: impl FnMut(usize, &[[f32; 4]]),
+) {
+    let down = mixes(from.1, to.1);
+    let across = mixes(from.0, to.0);
+    let mut row = vec![[0f32; 4]; from.0];
+    let mut out = vec![[0f32; 4]; to.0];
+    // The rows being mixed: each output row's, from its first source row to
+    // its last. They start and end in order.
+    let mut mixing: VecDeque<Vec<f32>> = Default::default();
+    let mut spare: Vec<Vec<f32>> = Vec::new();
+    let mut done = 0;
+    for y in 0..from.1 {
+        read(y, &mut row);
+        while down.get(done + mixing.len()).is_some_and(|mix| mix.first <= y) {
+            let mut fresh = spare.pop().unwrap_or_default();
+            fresh.clear();
+            fresh.resize(row.len() * 4, 0.);
+            mixing.push_back(fresh);
+        }
+        for (mixed, mix) in mixing.iter_mut().zip(&down[done..]) {
+            if let Some(weight) = mix.weights.get(y - mix.first) {
+                for (mixed, value) in mixed.iter_mut().zip(row.as_flattened()) {
+                    *mixed += value * weight;
+                }
+            }
+        }
+        while down
+            .get(done)
+            .is_some_and(|mix| mix.first + mix.weights.len() <= y + 1)
+        {
+            let Some(mixed) = mixing.pop_front() else {
+                break;
+            };
+            let (pixels, _) = mixed.as_chunks::<4>();
+            for (out, mix) in out.iter_mut().zip(&across) {
+                let mut sum = [0f32; 4];
+                for (pixel, weight) in pixels[mix.first..].iter().zip(&mix.weights) {
+                    for channel in 0..4 {
+                        sum[channel] += pixel[channel] * weight;
+                    }
+                }
+                *out = sum;
+            }
+            write(done, &out);
+            spare.push(mixed);
+            done += 1;
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -181,5 +290,82 @@ mod tests {
         let pixel = scaled.get_pixel(4, 0);
         assert!(pixel[0] > 240 && pixel[1] < 10, "{pixel:?}");
         assert!((110..=145).contains(&pixel[3]), "{pixel:?}");
+    }
+
+    /// The same mixing, worked out pixel by pixel in double precision.
+    fn exact(source: &RgbaImage, width: u32, height: u32) -> Vec<u8> {
+        let mix = |from: u32, to: u32, at: u32| {
+            let scale = f64::from(from) / f64::from(to);
+            let middle = (f64::from(at) + 0.5) * scale;
+            let curve = move |pixel: u32| {
+                let x = ((f64::from(pixel) + 0.5 - middle) / scale.max(1.)).abs();
+                match x {
+                    x if x < 1. => (1.5 * x - 2.5) * x * x + 1.,
+                    x if x < 2. => ((-0.5 * x + 2.5) * x - 4.) * x + 2.,
+                    _ => 0.,
+                }
+            };
+            let all: f64 = (0..from).map(curve).sum();
+            (0..from).map(move |pixel| (pixel, curve(pixel) / all)).collect::<Vec<_>>()
+        };
+        let mut out = Vec::new();
+        for y in 0..height {
+            let down = mix(source.height(), height, y);
+            for x in 0..width {
+                let across = mix(source.width(), width, x);
+                let mut sum = [0f64; 4];
+                for (from_y, by_y) in &down {
+                    for (from_x, by_x) in &across {
+                        let pixel = source.get_pixel(*from_x, *from_y).0;
+                        let alpha = f64::from(pixel[3]) / 255. * by_x * by_y;
+                        for channel in 0..3 {
+                            let value = f64::from(pixel[channel]) / 255.;
+                            sum[channel] += alpha
+                                * if value <= 0.04045 {
+                                    value / 12.92
+                                } else {
+                                    ((value + 0.055) / 1.055).powf(2.4)
+                                };
+                        }
+                        sum[3] += alpha;
+                    }
+                }
+                let alpha = sum[3].clamp(0., 1.);
+                for value in &sum[..3] {
+                    let light = if alpha > 0. { value / alpha } else { 0. }.clamp(0., 1.);
+                    let value = if light <= 0.0031308 {
+                        light * 12.92
+                    } else {
+                        1.055 * light.powf(1. / 2.4) - 0.055
+                    };
+                    out.push((value * 255.).round() as u8);
+                }
+                out.push((alpha * 255.).round() as u8);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn every_size_is_what_working_it_out_exactly_gives() {
+        // Hard edges, the darkest greys and thin alpha, to odd sizes: down
+        // both ways, one way only, barely, and up.
+        let mut noise = 7u32;
+        let source = RgbaImage::from_fn(61, 47, |x, y| {
+            noise = noise.wrapping_mul(1664525).wrapping_add(1013904223);
+            let grey = if (x / 5 + y / 7) % 2 == 0 { 250 } else { 3 };
+            let value = |shift: u32| grey ^ ((noise >> shift) & 7) as u8;
+            Rgba([value(8), value(14), value(20), (noise >> 24) as u8])
+        });
+        for (width, height) in [(20, 15), (61, 9), (60, 46), (1, 1), (7, 47), (90, 60)] {
+            let scaled = resize_rgba(&source, width, height, false);
+            let exact = exact(&source, width, height);
+            // Hardly there at all, a colour is only roughly known.
+            for (got, want) in scaled.chunks_exact(4).zip(exact.chunks_exact(4)) {
+                assert!(got[3].abs_diff(want[3]) <= 1, "{width}x{height}: {got:?} {want:?}");
+                let near = got.iter().zip(want).all(|(got, want)| got.abs_diff(*want) <= 1);
+                assert!(near || want[3] < 8, "{width}x{height}: {got:?} {want:?}");
+            }
+        }
     }
 }

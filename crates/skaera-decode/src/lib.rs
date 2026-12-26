@@ -17,6 +17,11 @@ mod decode;
 mod decode_hdr;
 mod files;
 pub mod hdr;
+#[cfg(feature = "jpeg-xl")]
+mod jpeg_xl;
+#[cfg(not(feature = "jpeg-xl"))]
+#[path = "jpeg_xl_left_out.rs"]
+mod jpeg_xl;
 mod resize;
 pub mod sandbox;
 mod svg;
