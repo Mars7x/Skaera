@@ -1,11 +1,12 @@
 //! Provides a [calloop] event source from [XDG Desktop Portal] events
 //!
-//! This module uses the [ashpd] crate
+//! Read through `skaera-portal`.
 
-use ashpd::desktop::settings::{ColorScheme, Settings};
 use calloop::channel::Channel;
 use calloop::{EventSource, Poll, PostAction, Readiness, Token, TokenFactory};
+use skaera_portal::settings::{self, Changed, Namespace, plain};
 use smol::stream::StreamExt;
+use std::{collections::HashMap, time::Duration};
 
 use skaera_core::{BackgroundExecutor, CursorBlink, WindowAppearance};
 
@@ -17,6 +18,75 @@ pub enum Event {
     CursorBlink(CursorBlink),
 }
 
+/// Where the portal keeps the colour scheme.
+const APPEARANCE: &str = "org.freedesktop.appearance";
+const COLOUR_SCHEME: &str = "color-scheme";
+/// Where GNOME keeps the pointer's look and how a caret blinks.
+const INTERFACE: &str = "org.gnome.desktop.interface";
+const CURSOR_THEME: &str = "cursor-theme";
+const CURSOR_SIZE: &str = "cursor-size";
+
+type Settings = HashMap<String, Namespace>;
+
+/// One setting, if it's there and of the kind it should be.
+fn setting<'a, T: TryFrom<&'a skaera_portal::Value<'a>>>(
+    settings: &'a Settings,
+    namespace: &str,
+    key: &str,
+) -> Option<T> {
+    T::try_from(plain(settings.get(namespace)?.get(key)?)).ok()
+}
+
+/// What the desktop prefers: light where it doesn't say.
+fn appearance(settings: &Settings) -> Option<WindowAppearance> {
+    let scheme = settings.get(APPEARANCE)?.get(COLOUR_SCHEME)?;
+    Some(if settings::is_dark(scheme)? {
+        WindowAppearance::Dark
+    } else {
+        WindowAppearance::Light
+    })
+}
+
+/// How GNOME blinks a caret, `None` where the desktop doesn't say.
+fn cursor_blink(settings: &Settings) -> Option<CursorBlink> {
+    let mut blink = CursorBlink {
+        enabled: setting(settings, INTERFACE, "cursor-blink")?,
+        ..CursorBlink::default()
+    };
+    if let Some(time) = setting::<i32>(settings, INTERFACE, "cursor-blink-time")
+        && time > 0
+    {
+        blink.period = Duration::from_millis(time as u64);
+    }
+    if let Some(timeout) = setting::<i32>(settings, INTERFACE, "cursor-blink-timeout") {
+        // GTK blinks for good at its largest value.
+        blink.timeout = (timeout > 0 && timeout < i32::MAX)
+            .then(|| Duration::from_secs(timeout as u64));
+    }
+    Some(blink)
+}
+
+/// What `key` in `namespace` having changed means, with every setting as it
+/// is now.
+fn event(settings: &Settings, namespace: &str, key: &str) -> Option<Event> {
+    match (namespace, key) {
+        (APPEARANCE, COLOUR_SCHEME) => appearance(settings).map(Event::WindowAppearance),
+        (INTERFACE, CURSOR_THEME) => {
+            let theme: &str = setting(settings, INTERFACE, CURSOR_THEME)?;
+            Some(Event::CursorTheme(theme.to_owned()))
+        }
+        (INTERFACE, CURSOR_SIZE) => {
+            let size: i32 = setting(settings, INTERFACE, CURSOR_SIZE)?;
+            Some(Event::CursorSize(size as u32))
+        }
+        // Any of the caret's three.
+        (INTERFACE, key) if key.starts_with("cursor-blink") => {
+            cursor_blink(settings).map(Event::CursorBlink)
+        }
+        _ => None,
+    }
+}
+
 pub struct XDPEventSource {
     channel: Channel<Event>,
 }
@@ -24,110 +94,40 @@ pub struct XDPEventSource {
 impl XDPEventSource {
     pub fn new(executor: &BackgroundExecutor) -> Self {
         let (sender, channel) = calloop::channel::channel();
-
-        let background = executor.clone();
-
         executor
             .spawn(async move {
-                let settings = Settings::new().await?;
-
-                if let Ok(initial_appearance) = settings.color_scheme().await {
-                    sender.send(Event::WindowAppearance(appearance_from_native(
-                        initial_appearance,
-                    )))?;
+                // Listening before reading, so a change between the two
+                // isn't lost.
+                let mut changes = settings::changes().await?;
+                let mut now = settings::read(&[APPEARANCE, INTERFACE]).await?;
+                for (namespace, key) in [
+                    (APPEARANCE, COLOUR_SCHEME),
+                    (INTERFACE, CURSOR_THEME),
+                    (INTERFACE, CURSOR_SIZE),
+                ] {
+                    if let Some(event) = event(&now, namespace, key) {
+                        sender.send(event)?;
+                    }
                 }
-                if let Ok(initial_theme) = settings
-                    .read::<String>("org.gnome.desktop.interface", "cursor-theme")
-                    .await
+                while let Some(Changed {
+                    namespace,
+                    key,
+                    value,
+                }) = changes.next().await
                 {
-                    sender.send(Event::CursorTheme(initial_theme))?;
+                    // Only what's asked for is kept, however much changes.
+                    if namespace != APPEARANCE && namespace != INTERFACE {
+                        continue;
+                    }
+                    let keys = now.entry(namespace.clone()).or_default();
+                    keys.insert(key.clone(), value);
+                    if let Some(event) = event(&now, &namespace, &key) {
+                        sender.send(event)?;
+                    }
                 }
-
-                // If u32 is used here, it throws invalid type error
-                if let Ok(initial_size) = settings
-                    .read::<i32>("org.gnome.desktop.interface", "cursor-size")
-                    .await
-                {
-                    sender.send(Event::CursorSize(initial_size as u32))?;
-                }
-
-                if let Ok(mut cursor_theme_changed) = settings
-                    .receive_setting_changed_with_args(
-                        "org.gnome.desktop.interface",
-                        "cursor-theme",
-                    )
-                    .await
-                {
-                    let sender = sender.clone();
-                    background
-                        .spawn(async move {
-                            while let Some(theme) = cursor_theme_changed.next().await {
-                                let theme = theme?;
-                                sender.send(Event::CursorTheme(theme))?;
-                            }
-                            anyhow::Ok(())
-                        })
-                        .detach();
-                }
-
-                if let Ok(mut cursor_size_changed) = settings
-                    .receive_setting_changed_with_args::<i32>(
-                        "org.gnome.desktop.interface",
-                        "cursor-size",
-                    )
-                    .await
-                {
-                    let sender = sender.clone();
-                    background
-                        .spawn(async move {
-                            while let Some(size) = cursor_size_changed.next().await {
-                                let size = size?;
-                                sender.send(Event::CursorSize(size as u32))?;
-                            }
-                            anyhow::Ok(())
-                        })
-                        .detach();
-                }
-
-                // Any of the caret's blink settings changing, each
-                // read as the type the desktop keeps it in.
-                macro_rules! watch_blink {
-                    ($key:literal, $type:ty) => {
-                        if let Ok(mut changed) = settings
-                            .receive_setting_changed_with_args::<$type>(
-                                "org.gnome.desktop.interface",
-                                $key,
-                            )
-                            .await
-                        {
-                            let sender = sender.clone();
-                            background
-                                .spawn(async move {
-                                    let settings = Settings::new().await?;
-                                    while changed.next().await.is_some() {
-                                        if let Some(blink) = read_cursor_blink(&settings).await {
-                                            sender.send(Event::CursorBlink(blink))?;
-                                        }
-                                    }
-                                    anyhow::Ok(())
-                                })
-                                .detach();
-                        }
-                    };
-                }
-                watch_blink!("cursor-blink", bool);
-                watch_blink!("cursor-blink-time", i32);
-                watch_blink!("cursor-blink-timeout", i32);
-
-                let mut appearance_changed = settings.receive_color_scheme_changed().await?;
-                while let Some(scheme) = appearance_changed.next().await {
-                    sender.send(Event::WindowAppearance(appearance_from_native(scheme)))?;
-                }
-
                 anyhow::Ok(())
             })
             .detach();
-
         Self { channel }
     }
 }
@@ -141,57 +141,19 @@ pub struct InitialSettings {
 
 /// The desktop's settings, asked for before any window opens, so the first
 /// frame is drawn with them rather than with defaults until the portal's
-/// answer arrives. Waits at most 250 ms; what the portal hasn't answered by
-/// then the event source sends when it does.
+/// answer arrives: all in one call. Waits at most 250 ms; what the portal
+/// hasn't answered by then the event source sends when it does.
 pub fn initial_settings() -> InitialSettings {
-    let ask = async {
-        let Ok(settings) = Settings::new().await else {
-            return None;
-        };
-        let appearance = settings
-            .color_scheme()
-            .await
-            .ok()
-            .map(appearance_from_native);
-        let cursor_blink = read_cursor_blink(&settings).await;
-        Some(InitialSettings {
-            appearance,
-            cursor_blink,
-        })
-    };
+    let ask = async { settings::read(&[APPEARANCE, INTERFACE]).await.ok() };
     let give_up = async {
-        smol::Timer::after(std::time::Duration::from_millis(250)).await;
+        smol::Timer::after(Duration::from_millis(250)).await;
         None
     };
-    smol::block_on(smol::future::or(ask, give_up)).unwrap_or(InitialSettings {
-        appearance: None,
-        cursor_blink: None,
-    })
-}
-
-/// How GNOME blinks a caret (`org.gnome.desktop.interface`), `None` where
-/// the desktop doesn't say.
-async fn read_cursor_blink(settings: &Settings<'_>) -> Option<CursorBlink> {
-    const INTERFACE: &str = "org.gnome.desktop.interface";
-    let enabled = settings.read::<bool>(INTERFACE, "cursor-blink").await.ok()?;
-    let mut blink = CursorBlink {
-        enabled,
-        ..CursorBlink::default()
-    };
-    if let Ok(time) = settings.read::<i32>(INTERFACE, "cursor-blink-time").await
-        && time > 0
-    {
-        blink.period = std::time::Duration::from_millis(time as u64);
+    let settings = smol::block_on(smol::future::or(ask, give_up)).unwrap_or_default();
+    InitialSettings {
+        appearance: appearance(&settings),
+        cursor_blink: cursor_blink(&settings),
     }
-    if let Ok(timeout) = settings
-        .read::<i32>(INTERFACE, "cursor-blink-timeout")
-        .await
-    {
-        // GTK blinks for good at its largest value.
-        blink.timeout = (timeout > 0 && timeout < i32::MAX)
-            .then(|| std::time::Duration::from_secs(timeout as u64));
-    }
-    Some(blink)
 }
 
 impl EventSource for XDPEventSource {
@@ -245,10 +207,48 @@ impl EventSource for XDPEventSource {
     }
 }
 
-fn appearance_from_native(cs: ColorScheme) -> WindowAppearance {
-    match cs {
-        ColorScheme::PreferDark => WindowAppearance::Dark,
-        ColorScheme::PreferLight => WindowAppearance::Light,
-        ColorScheme::NoPreference => WindowAppearance::Light,
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use skaera_portal::{OwnedValue, Value};
+
+    fn owned<'a>(value: impl Into<Value<'a>>) -> OwnedValue {
+        OwnedValue::try_from(value.into()).unwrap()
+    }
+
+    #[test]
+    fn a_change_says_what_it_means() {
+        let interface = Namespace::from([
+            ("cursor-blink".to_owned(), owned(true)),
+            ("cursor-blink-time".to_owned(), owned(1000i32)),
+            ("cursor-blink-timeout".to_owned(), owned(i32::MAX)),
+            (CURSOR_THEME.to_owned(), owned("Adwaita")),
+            // Not the kind it should be.
+            (CURSOR_SIZE.to_owned(), owned("large")),
+        ]);
+        let look = Namespace::from([(COLOUR_SCHEME.to_owned(), owned(1u32))]);
+        let settings = Settings::from([
+            (INTERFACE.to_owned(), interface),
+            (APPEARANCE.to_owned(), look),
+        ]);
+        let event = |namespace, key| event(&settings, namespace, key);
+        assert!(matches!(
+            event(APPEARANCE, COLOUR_SCHEME),
+            Some(Event::WindowAppearance(WindowAppearance::Dark))
+        ));
+        assert!(matches!(
+            event(INTERFACE, CURSOR_THEME),
+            Some(Event::CursorTheme(theme)) if theme == "Adwaita"
+        ));
+        assert!(event(INTERFACE, CURSOR_SIZE).is_none());
+        assert!(event(INTERFACE, "clock-format").is_none());
+        let Some(Event::CursorBlink(blink)) = event(INTERFACE, "cursor-blink-time") else {
+            panic!("the caret's blink changed");
+        };
+        assert_eq!(blink.period, Duration::from_secs(1));
+        assert_eq!(blink.timeout, None);
+        // A desktop that says nothing leaves the defaults.
+        assert!(appearance(&Settings::new()).is_none());
+        assert!(cursor_blink(&Settings::new()).is_none());
     }
 }

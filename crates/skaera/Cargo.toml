@@ -28,6 +28,8 @@ frozen-clock = ["skaera-widgets/frozen-clock"]
 
 [dependencies]
 skaera-core = { path = "../skaera-core" }
+# The desktop portals, as `skaera::portal`.
+skaera-portal = { path = "../skaera-portal" }
 # The platform apps run on, and the renderer it draws with: wired in by
 # `skaera::Application`.
 skaera-wayland = { path = "../skaera-wayland" }

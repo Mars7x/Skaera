@@ -21,7 +21,6 @@ png = "0.18"
 accesskit = "0.24.0"
 accesskit_unix = "0.21.0"
 anyhow = "1.0.86"
-ashpd = { version = "0.11", default-features = false, features = ["async-std"] }
 async-channel = "2"
 async-task = "4.7"
 calloop = "0.14"
@@ -32,10 +31,10 @@ libc = "0.2"
 log = "0.4.16"
 raw-window-handle = "0.6"
 rustix = { version = "1", features = ["fs"] }
+skaera-portal = { path = "../skaera-portal" }
 skaera-core = { path = "../skaera-core" }
 skaera-render = { path = "../skaera-render" }
 smol = "2.0"
-url = "2.5"
 wayland-backend = "0.3.3"
 wayland-client = "0.31.2"
 wayland-cursor = "0.31.1"

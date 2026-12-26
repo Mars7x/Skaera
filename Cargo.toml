@@ -4,6 +4,7 @@ members = [
     "crates/skaera-core",
     "crates/skaera-decode",
     "crates/skaera-macros",
+    "crates/skaera-portal",
     "crates/skaera-render",
     "crates/skaera-wayland",
     "crates/skaera-widgets",

@@ -1,0 +1,19 @@
+[package]
+name = "skaera-portal"
+version = "2026.12.25"
+edition = "2024"
+rust-version.workspace = true
+description = "The desktop portals Skaera and its apps use: files, links, settings, the camera and notifications"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true
+
+[dependencies]
+futures-lite = "2"
+# Already in the graph, for accessibility.
+zbus = { version = "5", default-features = false, features = ["async-io"] }

@@ -13,6 +13,7 @@
 use std::sync::Arc;
 
 pub use skaera_core::*;
+pub use skaera_portal as portal;
 pub use skaera_wayland::guess_compositor;
 pub use skaera_widgets as widgets;
 

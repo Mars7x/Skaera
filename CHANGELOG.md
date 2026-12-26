@@ -12,6 +12,9 @@ was made: year, month, day.
   shown, and Escape puts it back. A settings sheet's tabs do the same.
 - `Window::paint_inked` paints words and icons lit in part, turned or scaled, without the
   window being drawn again.
+- `skaera::portal` is the desktop's portals: the file picker, links and files to open,
+  settings, the camera and notifications. An app that only needs these can go without
+  `ashpd`.
 - The `jpeg-xl` feature, on by default: an app that never shows a JPEG XL is about 900 KB
   smaller without it (`default-features = false`).
 - `OrderedRows` are rows the user drags into order, or moves with Alt+Up and Alt+Down.
@@ -79,6 +82,8 @@ was made: year, month, day.
 - Dates in the calendar put the month first: "Tuesday, December 22".
 - Files over 256 MiB aren't read as pictures, and an animation that would take more than
   512 MiB shows its first frame.
+- `desktop::rgb` takes a colour's red, green and blue, where it took `ashpd`'s colour.
+- Skaera talks to the portals itself, which is 32 packages fewer than through `ashpd`.
 - `TabBar`'s tabs grow, shrink and move smoothly as they open, close and are dragged,
   where they jumped. The strip opens and closes by itself with the second tab, so build
   it always. `TabBar::below` is the room under it.
@@ -102,6 +107,7 @@ was made: year, month, day.
 
 - The shaders are compiled with Skaera, not each time an app starts. An app is 0.8 MB
   smaller, and shows its first frame about 10 ms sooner.
+- The desktop's settings are read in one call before the first window, where it took six.
 - Pictures are scaled two to four times as fast, by our own scaler in place of
   `fast_image_resize`: a 12-megapixel photo to a thumbnail in 30 ms, not 139. It's also
   exact, where the old one was some way out along hard edges.

@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use ashpd::WindowIdentifier;
+use anyhow::Context as _;
 use calloop::{
     EventLoop, LoopHandle,
     timer::{TimeoutAction, Timer},
@@ -15,7 +15,6 @@ use calloop::{
 use calloop_wayland_source::WaylandSource;
 use skaera_core::collections::HashMap;
 use skaera_core::platform::ResultExt;
-use url::Url;
 use wayland_backend::client::ObjectId;
 use wayland_backend::protocol::WEnum;
 use wayland_client::event_created_child;
@@ -499,10 +498,10 @@ impl WaylandClientStatePtr {
         }
         let mut uris = String::new();
         for path in paths {
-            let Ok(uri) = Url::from_file_path(path) else {
+            let Some(uri) = skaera_portal::uri::from_path(path) else {
                 return false;
             };
-            uris.push_str(uri.as_str());
+            uris.push_str(&uri);
             uris.push_str("\r\n");
             if uris.len() > 1024 * 1024 {
                 return false;
@@ -1319,7 +1318,7 @@ impl LinuxClient for WaylandClient {
 
     /// The focused window's handle for portal dialogs, exported over
     /// xdg_foreign in Rust rather than through libwayland.
-    fn window_identifier(&self) -> impl Future<Output = Option<WindowIdentifier>> + Send + 'static {
+    fn window_identifier(&self) -> impl Future<Output = Option<String>> + Send + 'static {
         let (sender, receiver) = futures::channel::oneshot::channel();
         let mut state = self.0.borrow_mut();
         if let (Some(window), Some(exporter)) = (
@@ -1338,9 +1337,8 @@ impl LinuxClient for WaylandClient {
         drop(state);
         async move {
             let handle = receiver.await.ok()?;
-            // A portal's parent window as "wayland:<handle>"; ashpd carries
-            // it in its X11 variant, whose type parses that form.
-            Some(WindowIdentifier::X11(format!("wayland:{handle}").parse().ok()?))
+            // As a portal takes its parent window.
+            Some(format!("wayland:{handle}"))
         }
     }
 }
@@ -3096,10 +3094,8 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                                     if paths.len() == 1024 {
                                         anyhow::bail!("File offer exceeds item budget");
                                     }
-                                    let uri = Url::parse(line)?;
-                                    let path = uri.to_file_path().map_err(|_| {
-                                        anyhow::anyhow!("Only local file URIs are supported")
-                                    })?;
+                                    let path = skaera_portal::uri::to_path(line)
+                                        .context("Only local file URIs are supported")?;
                                     paths.push(path);
                                 }
                                 if paths.is_empty() {
@@ -3286,8 +3282,7 @@ impl Dispatch<wl_data_source::WlDataSource, ()> for WaylandClientStatePtr {
                             use std::os::unix::fs::OpenOptionsExt;
                             // Read-only grants, eight descriptors per D-Bus message.
                             // Nonblocking opens cannot hang on an accidentally selected FIFO.
-                            let proxy = ashpd::documents::FileTransfer::new().await?;
-                            let key = proxy.start_transfer(false, true).await?;
+                            let transfer = skaera_portal::Transfer::start().await?;
                             let add = async {
                                 for batch in paths.chunks(8) {
                                     let mut files = Vec::new();
@@ -3302,20 +3297,20 @@ impl Dispatch<wl_data_source::WlDataSource, ()> for WaylandClientStatePtr {
                                         }
                                         files.push(file);
                                     }
-                                    proxy.add_files(&key, &files).await?;
+                                    transfer.add(&files).await?;
                                 }
                                 anyhow::Ok(())
                             }
                             .await;
                             if let Err(error) = add {
-                                let _ = proxy.stop_transfer(&key).await;
+                                let _ = transfer.stop().await;
                                 return Err(error);
                             }
                             if cancelled.load(std::sync::atomic::Ordering::Acquire) {
-                                let _ = proxy.stop_transfer(&key).await;
+                                let _ = transfer.stop().await;
                                 anyhow::bail!("Drag cancelled");
                             }
-                            anyhow::Ok((proxy, key, slot))
+                            anyhow::Ok((transfer, slot))
                         });
                         let this = this.clone();
                         state
@@ -3323,18 +3318,18 @@ impl Dispatch<wl_data_source::WlDataSource, ()> for WaylandClientStatePtr {
                             .foreground_executor
                             .spawn(async move {
                                 match work.await {
-                                    Ok((proxy, key, slot)) => {
+                                    Ok((transfer, slot)) => {
                                         this.get_client()
                                             .borrow()
                                             .clipboard
-                                            .send_internal(fd, key.as_bytes().to_vec());
+                                            .send_internal(fd, transfer.key().as_bytes().to_vec());
                                         // Retrieval autostops the grant. Clean up unclaimed keys
                                         // too, without cutting off a target's asynchronous retrieval.
                                         let executor = timer.clone();
                                         executor
                                             .spawn(async move {
                                                 timer.timer(Duration::from_secs(30)).await;
-                                                let _ = proxy.stop_transfer(&key).await;
+                                                let _ = transfer.stop().await;
                                                 drop(slot);
                                             })
                                             .detach();
