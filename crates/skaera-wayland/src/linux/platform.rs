@@ -481,6 +481,17 @@ impl ReadLimits {
         stall: std::time::Duration::from_secs(2),
         total: std::time::Duration::from_secs(10),
     };
+
+    /// These limits, with no more time in all than there is before `until`.
+    pub fn until(self, until: Option<std::time::Instant>) -> Self {
+        let left = until.map_or(self.total, |until| {
+            until.saturating_duration_since(std::time::Instant::now())
+        });
+        Self {
+            total: self.total.min(left),
+            ..self
+        }
+    }
 }
 
 /// Reads `fd` to its end, waiting in `poll` (not spinning) for data, within

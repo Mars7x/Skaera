@@ -1,8 +1,7 @@
 //! A toggle group: a few [`Toggle`]s side by side in a rounded track, one
 //! active.
 //!
-//! The active toggle fills in place, fading in where it is; nothing slides
-//! between toggles. Each lights under the pointer and springs on a press,
+//! The active toggle's fill slides from one to the next. Each lights under the pointer and springs on a press,
 //! as the chips do ([`crate::Button`]).
 //!
 //! Screen readers hear a radio group (named by [`ToggleGroup::label`]) of

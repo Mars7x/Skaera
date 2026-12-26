@@ -775,6 +775,7 @@ impl super::Context {
                     .properties
                     .limits
                     .framebuffer_depth_sample_counts,
+            max_texture_side: capabilities.properties.limits.max_image_dimension2_d,
             instance,
             entry,
             dma_buf: capabilities.dma_buf,
@@ -806,6 +807,7 @@ impl super::Context {
                 None => crate::ShaderVisibility::empty(),
             },
             sample_count_mask: self.sample_count_flags.as_raw(),
+            max_texture_side: self.max_texture_side,
         }
     }
 

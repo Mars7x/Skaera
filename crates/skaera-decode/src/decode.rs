@@ -27,6 +27,14 @@ use jxl::api::{
 use smallvec::SmallVec;
 use std::{io::Cursor, time::Duration};
 
+/// The longest side a picture is decoded to, in pixels: the most a texture
+/// on a desktop GPU has.
+pub const MOST_SIDE: u32 = 16384;
+
+/// The most an animation's frames may take, decoded. One that would need
+/// more is shown still: a small file can hold thousands of frames.
+pub(crate) const MOST_ANIMATION: usize = 512 << 20;
+
 /// The size to decode a picture at.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum DecodeTarget {
@@ -65,6 +73,9 @@ impl DecodeTarget {
                 if cover { x.max(y) } else { x.min(y) }
             }
         };
+        // A GPU can't show more: the picture is scaled to what it can.
+        let most = MOST_SIDE as f32 / info.width.max(info.height).max(1) as f32;
+        let scale = scale.min(most);
         if info.vector { scale } else { scale.min(1.) }
     }
 
@@ -388,6 +399,12 @@ fn still(
 const MIN_FRAME_DELAY: Duration = Duration::from_millis(11);
 const DEFAULT_FRAME_DELAY: Duration = Duration::from_millis(100);
 
+/// Whether an animation of `frames` frames so far, of `pixel` bytes a pixel,
+/// takes more than [`MOST_ANIMATION`]. A still never does.
+pub(crate) fn too_long(frames: usize, (width, height): (u32, u32), pixel: usize) -> bool {
+    frames > 1 && frames * width as usize * height as usize * pixel > MOST_ANIMATION
+}
+
 fn animation(
     frames: image::Frames<'_>,
     info: ImageInfo,
@@ -408,6 +425,10 @@ fn animation(
             0,
             delay,
         ));
+        if too_long(decoded.len(), (width, height), 4) {
+            decoded.truncate(1);
+            break;
+        }
     }
     if decoded.is_empty() {
         return Err(DecodeError::Invalid("an animation without frames".into()));
@@ -554,6 +575,10 @@ fn decode_jxl(
                     0,
                     delay,
                 ));
+                if too_long(frames.len(), (out_width, out_height), 4) {
+                    frames.truncate(1);
+                    break;
+                }
                 if !more || !every_frame {
                     break;
                 }
@@ -656,6 +681,28 @@ mod tests {
             pixels[0] > 200 && pixels[1] < 100 && pixels[2] < 50,
             "{pixels:?}"
         );
+    }
+
+    #[test]
+    fn a_very_long_picture_is_decoded_to_what_a_gpu_can_show() {
+        let info = |width, height, vector| ImageInfo {
+            width,
+            height,
+            vector,
+        };
+        let full = DecodeTarget::ORIGINAL;
+        assert_eq!(full.size_for(&info(4000, 3000, false)), (4000, 3000));
+        assert_eq!(full.size_for(&info(70_000, 16, false)), (MOST_SIDE, 4));
+        assert_eq!(full.size_for(&info(1, 70_000, false)), (1, MOST_SIDE));
+        let scaled = DecodeTarget::Scale(2.).size_for(&info(16_000, 100, true));
+        assert_eq!(scaled, (MOST_SIDE, 102));
+    }
+
+    #[test]
+    fn an_animation_too_long_to_keep_is_known() {
+        assert!(!too_long(1, (16_384, 16_384), 4));
+        assert!(!too_long(300, (480, 270), 4));
+        assert!(too_long(3000, (1000, 1000), 4));
     }
 
     #[test]

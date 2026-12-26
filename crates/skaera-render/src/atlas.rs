@@ -136,12 +136,14 @@ impl BladeAtlas {
         }
     }
 
-    pub fn get_texture_info(&self, id: AtlasTextureId) -> BladeTextureInfo {
+    /// None once the texture is gone: a picture dropped since the frame
+    /// that shows it was built.
+    pub fn get_texture_info(&self, id: AtlasTextureId) -> Option<BladeTextureInfo> {
         let lock = self.state.lock();
-        let texture = &lock.storage[id];
-        BladeTextureInfo {
-            raw_view: texture.raw_view,
-        }
+        let texture = lock.storage[id.kind].textures.get(id.index as usize)?;
+        Some(BladeTextureInfo {
+            raw_view: texture.as_ref()?.raw_view,
+        })
     }
 }
 
@@ -168,6 +170,11 @@ impl PlatformAtlas for BladeAtlas {
             let Some((size, bytes)) = build()? else {
                 return Ok(None);
             };
+            let most = lock.gpu.capabilities().max_texture_side;
+            anyhow::ensure!(
+                fits(size, most),
+                "a picture of {size:?} is more than the {most} pixels a side this GPU takes"
+            );
             let tile = lock.allocate(size, key.texture_kind());
             lock.upload_texture(tile.texture_id, tile.bounds, &bytes);
             lock.tiles_by_key.insert(key.clone(), tile.clone());
@@ -183,7 +190,10 @@ impl PlatformAtlas for BladeAtlas {
         let _making = self.making.lock();
         let gpu = {
             let state = self.state.lock();
-            if bytes.is_empty() || state.tiles_by_key.contains_key(key) {
+            if bytes.is_empty()
+                || state.tiles_by_key.contains_key(key)
+                || !fits(size, state.gpu.capabilities().max_texture_side)
+            {
                 return;
             }
             Arc::clone(&state.gpu)
@@ -472,6 +482,12 @@ impl BladeAtlasTexture {
     fn is_unreferenced(&mut self) -> bool {
         self.live_atlas_keys == 0
     }
+}
+
+/// Whether a texture that's `most` pixels a side at most has room for `size`.
+fn fits(size: Size<DevicePixels>, most: u32) -> bool {
+    let sides = 1..=most as i32;
+    sides.contains(&size.width.into()) && sides.contains(&size.height.into())
 }
 
 fn to_etagere_size(size: Size<DevicePixels>) -> etagere::Size {

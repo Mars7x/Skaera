@@ -68,6 +68,12 @@ was made: year, month, day.
 
 ### Changed
 
+- The arrows move along a `PreferencesDialog`'s pages without showing each. Enter or Space
+  shows one.
+- A `ComboRow` opens its menu as it's let go, as every menu does.
+- Dates in the calendar put the month first: "Tuesday, December 22".
+- Files over 256 MiB aren't read as pictures, and an animation that would take more than
+  512 MiB shows its first frame.
 - `TabBar`'s tabs grow, shrink and move smoothly as they open, close and are dragged,
   where they jumped. The strip opens and closes by itself with the second tab, so build
   it always. `TabBar::below` is the room under it.
@@ -100,6 +106,24 @@ was made: year, month, day.
 
 ### Fixed
 
+- A very wide or tall picture no longer crashes the app. It's scaled to what a GPU can
+  show, and one that still can't be shown is left out.
+- A picture's path that leads to a pipe or a device is refused. It could hold up the
+  loading of pictures for good, or fill the memory.
+- A small file with thousands of frames can no longer fill the memory.
+- A bad video or web frame from another process is left out, where it crashed the app.
+- Pasting from an app that doesn't answer gives up after 2 seconds in all, not for each
+  type it offers, which could take 20.
+- An app's own SVG icon can't draw another file into itself, as pictures already couldn't.
+- The last frame of a movement is always shown. With the screen busy it could wait for the
+  next change.
+- Changing the desktop between light and dark, unplugging the mouse, or a picture dropped
+  as it's drawn could crash an app.
+- A spinner in something that moves or grows turns about its own middle.
+- The desktop's blur behind a see-through window stops at its edge, not its shadow's.
+- A finger can drag a `Scale`. It only set it with a tap.
+- Enter no longer gives an `AlertDialog`'s default answer while that's faded.
+- A `SpinButton`'s buttons, arrows and wheel go on from a number being typed.
 - A faint light on a dark page fades in with no steps. The noise that hides them was up to
   four times too weak, and twice too strong in a soft shadow on a light page.
 - Down from Back goes into a page whose content is in a narrow column. It did nothing.

@@ -24,6 +24,7 @@ enum Showing {
     Destructive,
     /// An alert that suggests its action.
     Suggested,
+    Faded,
     /// An alert with one answer.
     Told,
     /// A form dialog with Cancel and an action in its header.
@@ -91,6 +92,12 @@ impl Render for Asking {
                 .default_response("start")
                 .on_response(move |id, _, _| answer.borrow_mut().responses.push(id.clone()))
                 .on_close(move |_, _| close.borrow_mut().closes += 1)
+                .into_any_element(),
+            Showing::Faded => AlertDialog::new("confirm", "Start Celeste?")
+                .response("start", "Start", ResponseAppearance::Suggested)
+                .response_enabled("start", false)
+                .default_response("start")
+                .on_response(move |id, _, _| answer.borrow_mut().responses.push(id.clone()))
                 .into_any_element(),
             Showing::Told => AlertDialog::new("confirm", "Celeste is up to date")
                 .response("close", "Close", ResponseAppearance::Default)
@@ -269,6 +276,14 @@ fn a_destructive_alert_opens_on_cancel(cx: &mut TestAppContext) {
     let choice = window.debug_bounds("confirm-choice").unwrap();
     click(window, choice.center());
     assert_eq!(heard.borrow().ticked, Some(true));
+}
+
+/// Enter gives no answer that's faded.
+#[skaera::test]
+fn enter_does_not_give_a_faded_answer(cx: &mut TestAppContext) {
+    let (heard, window) = open(cx, Showing::Faded, DESKTOP);
+    window.simulate_keystrokes("enter");
+    assert!(heard.borrow().responses.is_empty());
 }
 
 #[skaera::test]

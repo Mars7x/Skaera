@@ -862,7 +862,7 @@ impl MonthPage {
         let id = day_id(date);
         let selector = id.clone();
         let number = if date.day() == 1 && view.scrolling.is_none() {
-            format!("1 {}", &month_name(date)[..3])
+            format!("{} 1", &month_name(date)[..3])
         } else {
             date.day().to_string()
         };

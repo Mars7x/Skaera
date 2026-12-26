@@ -1454,7 +1454,7 @@ impl Window {
                 let needs_present =
                     request_frame_options.require_presentation || needs_present.get();
 
-                if invalidator.is_dirty() || request_frame_options.force_render {
+                if invalidator.is_dirty() {
                     measure("frame duration", || {
                         handle
                             .update(&mut cx, |_, window, cx| {

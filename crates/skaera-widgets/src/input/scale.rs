@@ -3,7 +3,8 @@
 //!
 //! A press on the track sets the value there, and a drag carries on
 //! setting it, with the value in a small bubble over the fill's end while
-//! the drag lasts. Marks (`marks`) put ticks under the track, with words
+//! the drag lasts. A finger drags it the same way; one that goes up or down
+//! scrolls the page instead. Marks (`marks`) put ticks under the track, with words
 //! under the ones that have them.
 //!
 //! Keys, while it has the keyboard: Left a step less, Right a step more,
@@ -19,8 +20,9 @@ use crate::focus::Ring;
 use crate::style::{Style, text};
 use skaera::prelude::*;
 use skaera::{
-    App, Bounds, Div, FocusHandle, FontWeight, MouseButton, MouseMoveEvent, MouseUpEvent, Pixels,
-    SharedString, Stateful, Window, canvas, div, px,
+    App, Bounds, Div, FocusHandle, FontWeight, Hitbox, HitboxBehavior, MouseButton,
+    MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta,
+    ScrollWheelEvent, SharedString, Stateful, TouchPhase, Window, canvas, div, px,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -37,6 +39,106 @@ struct ScaleState {
     track: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// A drag under way.
     dragging: Rc<Cell<bool>>,
+    finger: Rc<Cell<Option<Finger>>>,
+}
+
+/// How far a finger goes before it's sliding the value, or scrolling.
+const FINGER_START: f32 = 8.;
+
+/// A finger that went down on a scale.
+#[derive(Clone, Copy)]
+struct Finger {
+    from: Point<Pixels>,
+    by: Point<Pixels>,
+    slides: bool,
+}
+
+/// What follows a finger along a scale. Until it's held a moment, a finger
+/// on a touchscreen scrolls, and comes as that.
+struct Held<F> {
+    finger: Rc<Cell<Option<Finger>>>,
+    dragging: Rc<Cell<bool>>,
+    focus: FocusHandle,
+    place: F,
+}
+
+impl<F: Fn(Pixels, &mut Window, &mut App) + 'static> Held<F> {
+    /// Lets go of the finger.
+    fn let_go(&self, window: &mut Window) {
+        if let Some(finger) = self.finger.take() {
+            if crate::slide::has_finger(finger.from) {
+                crate::slide::hold_finger(None);
+            }
+            if finger.slides {
+                self.dragging.set(false);
+                window.refresh();
+            }
+        }
+    }
+
+    fn listen(self, reach: Hitbox, window: &mut Window) {
+        let held = Rc::new(self);
+        // One that's held still, or taken away, isn't heard to lift.
+        let gone = held.clone();
+        window.on_mouse_event(move |_: &MouseDownEvent, phase, window, _| {
+            if phase.capture() {
+                gone.let_go(window);
+            }
+        });
+        let gone = held.clone();
+        window.on_mouse_event(move |_: &MouseExitEvent, phase, window, _| {
+            if phase.capture() {
+                gone.let_go(window);
+            }
+        });
+        window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
+            if !phase.capture() {
+                return;
+            }
+            // Only a touchscreen says a scroll has started.
+            if event.touch_phase == TouchPhase::Started {
+                held.let_go(window);
+                if reach.is_hovered(window) {
+                    crate::slide::hold_finger(Some(event.position));
+                    held.finger.set(Some(Finger {
+                        from: event.position,
+                        by: Point::default(),
+                        slides: false,
+                    }));
+                }
+                return;
+            }
+            let Some(mut finger) = held.finger.get().filter(|it| it.from == event.position) else {
+                return;
+            };
+            if event.touch_phase == TouchPhase::Ended {
+                if finger.slides {
+                    cx.stop_propagation();
+                }
+                return held.let_go(window);
+            }
+            let ScrollDelta::Pixels(by) = event.delta else {
+                return;
+            };
+            finger.by = finger.by + by;
+            let (along, across) = (f32::from(finger.by.x).abs(), f32::from(finger.by.y).abs());
+            if !finger.slides && along.max(across) >= FINGER_START {
+                // Up or down, it scrolls the page.
+                if across >= along {
+                    return held.let_go(window);
+                }
+                finger.slides = true;
+                held.dragging.set(true);
+                window.focus(&held.focus);
+                window.refresh();
+            }
+            held.finger.set(Some(finger));
+            if finger.slides {
+                (held.place)(finger.from.x + finger.by.x, window, cx);
+                cx.stop_propagation();
+            }
+        });
+    }
 }
 
 /// A fat pill filled as far as its value.
@@ -132,14 +234,16 @@ impl Scale {
                     focus: cx.focus_handle().tab_stop(true),
                     track: Rc::default(),
                     dragging: Rc::default(),
+                    finger: Rc::default(),
                 }
             });
-        let (focus, track, dragging) = {
+        let (focus, track, dragging, finger) = {
             let state = state.read(cx);
             (
                 state.focus.clone(),
                 state.track.clone(),
                 state.dragging.clone(),
+                state.finger.clone(),
             )
         };
         let value = adjustment.clamp(adjustment.value);
@@ -299,7 +403,13 @@ impl Scale {
                 }
             }
         };
-        let pressed = (focus, dragging.clone(), place.clone());
+        let pressed = (focus.clone(), dragging.clone(), place.clone());
+        let held = Held {
+            finger,
+            dragging: dragging.clone(),
+            focus,
+            place: place.clone(),
+        };
         let following = (dragging, place);
         let keyed = change;
         scale
@@ -328,8 +438,9 @@ impl Scale {
             // goes, in the window or out of it, until it's let go.
             .child(
                 canvas(
-                    |_, _, _| {},
-                    move |_, _, window, _| {
+                    |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+                    move |_, reach: Hitbox, window, _| {
+                        held.listen(reach, window);
                         let (dragging, place) = &following;
                         if !dragging.get() {
                             return;
@@ -350,7 +461,10 @@ impl Scale {
                     },
                 )
                 .absolute()
-                .size_0(),
+                .top_0()
+                .left_0()
+                .w_full()
+                .h(px(HEIGHT)),
             )
     }
 }

@@ -767,6 +767,18 @@ fn a_spin_button_sets_what_was_typed_on_leaving(cx: &mut TestAppContext) {
     assert_eq!(spin.value(), Some("6"));
 }
 
+/// A step goes on from the number being typed, not the one before it.
+#[skaera::test]
+fn a_spin_button_steps_from_what_was_typed(cx: &mut TestAppContext) {
+    let (view, window) = form(cx, 600., false);
+    focus_on(window, Role::SpinButton, "Downloads at once");
+    window.simulate_keystrokes("6 up");
+    view.read_with(window, |form, _| assert_eq!(form.downloads, 7.));
+    window.simulate_keystrokes("2");
+    click(window, "downloads-spin-up");
+    view.read_with(window, |form, _| assert_eq!(form.downloads, 3.));
+}
+
 #[skaera::test]
 fn the_wheel_leaves_a_spin_button_without_the_keyboard_alone(cx: &mut TestAppContext) {
     let (view, window) = form(cx, 600., false);
@@ -795,6 +807,39 @@ fn an_adjustment_keeps_to_its_range_steps_and_places() {
 }
 
 // Scale.
+
+/// A finger along a scale sets it; one that goes down the page leaves it be.
+#[skaera::test]
+fn a_finger_slides_a_scale(cx: &mut TestAppContext) {
+    use skaera::{ScrollDelta, ScrollWheelEvent, TouchPhase};
+    let (view, window) = form(cx, 600., false);
+    let track = window.debug_bounds("volume").unwrap();
+    let from = point(track.center().x, track.top() + px(scale::HEIGHT / 2.));
+    let finger = |window: &mut VisualTestContext, touch_phase, x, y| {
+        window.simulate_event(ScrollWheelEvent {
+            position: from,
+            delta: ScrollDelta::Pixels(point(x, y)),
+            modifiers: Modifiers::default(),
+            touch_phase,
+        });
+        window.run_until_parked();
+    };
+    window.simulate_mouse_move(from, None, Modifiers::default());
+    finger(window, TouchPhase::Started, px(0.), px(0.));
+    finger(window, TouchPhase::Moved, px(0.), px(20.));
+    finger(window, TouchPhase::Moved, track.size.width / 2., px(0.));
+    view.read_with(window, |form, _| assert_eq!(form.volume, 0.5));
+    assert!(!crate::slide::has_finger(from));
+    finger(window, TouchPhase::Ended, px(0.), px(0.));
+    finger(window, TouchPhase::Started, px(0.), px(0.));
+    finger(window, TouchPhase::Moved, track.size.width / 4., px(2.));
+    view.read_with(window, |form, _| assert_eq!(form.volume, 0.75));
+    assert!(crate::slide::has_finger(from));
+    finger(window, TouchPhase::Moved, track.size.width / 4., px(0.));
+    finger(window, TouchPhase::Ended, px(0.), px(0.));
+    view.read_with(window, |form, _| assert_eq!(form.volume, 1.));
+    assert!(!crate::slide::has_finger(from));
+}
 
 #[skaera::test]
 fn a_scale_is_set_by_a_press_a_drag_and_the_keys(cx: &mut TestAppContext) {

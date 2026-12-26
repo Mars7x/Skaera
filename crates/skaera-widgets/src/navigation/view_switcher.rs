@@ -22,8 +22,7 @@
 //! as its description. Each tab is a Tab stop. With `on_activate`, Left
 //! and Right move to the tab before or after (past either end, on to
 //! what's beside the tabs, as every arrow that's not taken), Home and End
-//! to the first and last, and show it; Enter and Space show the focused
-//! tab. Disabled tabs are passed over.
+//! to the first and last; only Enter and Space show the focused tab. Disabled tabs are passed over.
 
 use crate::feedback::Badge;
 use crate::icons::icon;
@@ -349,8 +348,8 @@ macro_rules! switcher {
                 self
             }
 
-            /// What showing a tab does (a click, Enter or Space, or an
-            /// arrow key moving to it): called with its index.
+            /// What showing a tab does (a click, a slide let go on it, Enter
+            /// or Space): called with its index.
             pub fn on_activate(
                 mut self,
                 handler: impl Fn(&usize, &mut Window, &mut App) + 'static,

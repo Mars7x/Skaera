@@ -239,6 +239,10 @@ pub(crate) fn decode_jxl_hdr(
                 let peak = source.linearize(&mut pixels);
                 let delay = crate::decode::jxl_delay(duration, animated);
                 linear.push((pixels, peak, delay));
+                if crate::decode::too_long(linear.len(), out_size, 12) {
+                    linear.truncate(1);
+                    break;
+                }
                 if !more || !every_frame {
                     break;
                 }

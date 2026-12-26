@@ -556,7 +556,14 @@ macro_rules! shift_bounds {
         })*
     };
 }
-shift_bounds!(Quad, Underline, MonochromeSprite, PolychromeSprite, PaintSurface, Backdrop);
+shift_bounds!(Quad, Underline, PolychromeSprite, PaintSurface, Backdrop);
+
+impl Shift for MonochromeSprite {
+    fn shift(&mut self, by: Point<ScaledPixels>) {
+        self.bounds = self.bounds.moved(by);
+        self.transformation = self.transformation.carried(1., by);
+    }
+}
 
 /// Scaling about a point, in device pixels: a point `p` is drawn at
 /// `p * factor + offset`. What a layer grows or shrinks by while it
@@ -707,6 +714,7 @@ impl Primitive {
             Primitive::MonochromeSprite(sprite) => {
                 sprite.bounds = zoom.bounds(sprite.bounds);
                 sprite.content_mask = zoom.mask(&sprite.content_mask);
+                sprite.transformation = sprite.transformation.carried(zoom.factor, zoom.offset);
             }
             Primitive::PolychromeSprite(sprite) => {
                 sprite.bounds = zoom.bounds(sprite.bounds);
@@ -1147,6 +1155,20 @@ impl TransformationMatrix {
             rotation_scale: [[size.width, 0.0], [0.0, size.height]],
             translation: [0.0, 0.0],
         })
+    }
+
+    /// The same turn and scale for what's drawn at `p * factor + offset`
+    /// rather than at `p`, so it turns about its own centre there too.
+    pub(crate) fn carried(self, factor: f32, offset: Point<ScaledPixels>) -> Self {
+        let [[a, b], [c, d]] = self.rotation_scale;
+        let (x, y) = (offset.x.0, offset.y.0);
+        Self {
+            translation: [
+                self.translation[0] * factor + x - (a * x + b * y),
+                self.translation[1] * factor + y - (c * x + d * y),
+            ],
+            ..self
+        }
     }
 
     /// Perform matrix multiplication with another transformation
@@ -1778,6 +1800,33 @@ mod tests {
             corner_radii: Corners::default(),
             opacity: 1.,
             dither: 1.,
+        }
+    }
+
+    /// An icon that turns about its centre does so wherever it's moved to,
+    /// at any size.
+    #[test]
+    fn a_turned_icon_keeps_its_centre_as_its_carried() {
+        let at = |x: f32, y: f32| point(ScaledPixels(x), ScaledPixels(y));
+        let centre = at(40., 60.);
+        let turned = TransformationMatrix::unit()
+            .translate(centre)
+            .rotate(radians(1.2))
+            .translate(at(-40., -60.));
+        let put = |matrix: TransformationMatrix, p: Point<ScaledPixels>| {
+            let [[a, b], [c, d]] = matrix.rotation_scale;
+            let [x, y] = matrix.translation;
+            (a * p.x.0 + b * p.y.0 + x, c * p.x.0 + d * p.y.0 + y)
+        };
+        for (factor, offset) in [(1., at(100., -30.)), (1.5, at(-20., 10.))] {
+            let there = turned.carried(factor, offset);
+            for from in [centre, at(50., 60.), at(33., 71.)] {
+                let (x, y) = put(turned, from);
+                let wanted = (x * factor + offset.x.0, y * factor + offset.y.0);
+                let moved = at(from.x.0 * factor + offset.x.0, from.y.0 * factor + offset.y.0);
+                let got = put(there, moved);
+                assert!((got.0 - wanted.0).abs() < 0.001 && (got.1 - wanted.1).abs() < 0.001);
+            }
         }
     }
 

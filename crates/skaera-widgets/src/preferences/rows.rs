@@ -23,7 +23,7 @@ use crate::switch::{Switch, SwitchHover, hover_probe};
 use crate::text_input::TextInput;
 use skaera::prelude::*;
 use skaera::{
-    AnyElement, App, Bounds, ClickEvent, Div, Entity, FontWeight, Hsla, MouseButton, Pixels,
+    AnyElement, App, Bounds, ClickEvent, Div, Entity, FontWeight, Hsla, Pixels,
     SharedString, Stateful, Window, canvas, div, px,
 };
 use std::cell::Cell;
@@ -635,22 +635,15 @@ impl ComboRow {
         match on_open {
             None => row,
             Some(open_menu) => {
-                let pressed = (open_menu.clone(), drawn.clone());
-                row.tab_index(0)
-                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                        cx.stop_propagation();
-                        if let Some(bounds) = pressed.1.get() {
-                            (pressed.0)(&bounds, window, cx);
-                        }
-                    })
-                    .on_click(move |event, window, cx| {
-                        if keyboard
-                            && event.is_keyboard()
-                            && let Some(bounds) = drawn.get()
-                        {
-                            open_menu(&bounds, window, cx);
-                        }
-                    })
+                // Opened as it's let go, as every menu.
+                row.tab_index(0).on_click(move |event, window, cx| {
+                    cx.stop_propagation();
+                    if (keyboard || !event.is_keyboard())
+                        && let Some(bounds) = drawn.get()
+                    {
+                        open_menu(&bounds, window, cx);
+                    }
+                })
             }
         }
     }

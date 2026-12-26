@@ -1012,8 +1012,8 @@ impl WeekPage {
             _ => day_name(date.weekday())[..3].to_owned(),
         };
         let number = match self.view.days {
-            1 => format!("{} {}", date.day(), month_name(date)),
-            _ if few => format!("{} {}", date.day(), &month_name(date)[..3]),
+            1 => format!("{} {}", month_name(date), date.day()),
+            _ if few => format!("{} {}", &month_name(date)[..3], date.day()),
             _ => date.day().to_string(),
         };
         let size = if few { text::BODY } else { text::TITLE_4 };

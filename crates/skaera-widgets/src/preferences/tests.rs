@@ -129,9 +129,13 @@ fn a_switch_row_toggles_from_a_press_anywhere_on_it(cx: &mut TestAppContext) {
 fn a_combo_row_opens_at_its_chooser(cx: &mut TestAppContext) {
     let (heard, _, window) = open(cx);
     let chooser = window.debug_bounds("speed-button").unwrap();
-    // A press on the title opens the menu, at the chooser.
+    // A press on the title opens the menu, at the chooser, as it's let go.
     let title = on_title(window, "speed");
-    press(window, title);
+    window.simulate_mouse_down(title, skaera::MouseButton::Left, Modifiers::default());
+    window.run_until_parked();
+    assert!(heard.borrow().opened.is_empty());
+    window.simulate_mouse_up(title, skaera::MouseButton::Left, Modifiers::default());
+    window.run_until_parked();
     press(window, chooser.center());
     assert_eq!(heard.borrow().opened, [chooser, chooser]);
 }
@@ -381,17 +385,20 @@ fn a_preferences_dialogs_pages_are_tabs_the_arrows_move_between(cx: &mut TestApp
     );
     find(&nodes, Role::Button, "Close");
 
-    // Tab reaches the pages; the arrows move down the list and show each.
+    // Tab reaches the pages; the arrows move down the list, and Enter shows
+    // one.
     window.simulate_keystrokes("tab");
     assert_eq!(focused(window), Some((Role::Tab, "General".into())));
     window.simulate_keystrokes("down");
-    assert_eq!(view.read_with(window, |d, _| d.shown), 1);
+    assert_eq!(view.read_with(window, |d, _| d.shown), 0);
     assert_eq!(focused(window), Some((Role::Tab, "Display".into())));
-    window.simulate_keystrokes("end");
-    assert_eq!(view.read_with(window, |d, _| d.shown), 2);
-    window.simulate_keystrokes("up");
+    window.simulate_keystrokes("enter");
     assert_eq!(view.read_with(window, |d, _| d.shown), 1);
-    window.simulate_keystrokes("home");
+    window.simulate_keystrokes("end enter");
+    assert_eq!(view.read_with(window, |d, _| d.shown), 2);
+    window.simulate_keystrokes("up enter");
+    assert_eq!(view.read_with(window, |d, _| d.shown), 1);
+    window.simulate_keystrokes("home enter");
     assert_eq!(view.read_with(window, |d, _| d.shown), 0);
     let nodes = window.a11y_tree();
     assert_eq!(find(&nodes, Role::Tab, "General").is_selected(), Some(true));
