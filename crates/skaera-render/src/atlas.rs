@@ -1,12 +1,15 @@
 use anyhow::Result;
 use blade_graphics as gpu;
 use blade_util::{BufferBelt, BufferBeltDescriptor};
-use etagere::BucketedAtlasAllocator;
 use parking_lot::Mutex;
 use skaera_core::collections::FxHashMap;
-use skaera_core::platform::{AtlasKey, AtlasTextureId, AtlasTextureKind, AtlasTile, PlatformAtlas};
-use skaera_core::{Bounds, DevicePixels, Point, Size};
+use skaera_core::platform::{
+    AtlasKey, AtlasTextureId, AtlasTextureKind, AtlasTile, PlatformAtlas, TileId,
+};
+use skaera_core::{Bounds, DevicePixels, Size};
 use std::{borrow::Cow, ops, sync::Arc};
+
+use crate::shelves::Shelves;
 
 pub struct BladeAtlas {
     state: Mutex<BladeAtlasState>,
@@ -259,7 +262,7 @@ impl BladeAtlasState {
         let Some(texture) = texture_slot.as_mut() else {
             return;
         };
-        texture.allocator.deallocate(tile.tile_id.into());
+        texture.room.give_back(tile.bounds.origin, tile.bounds.size);
         texture.decrement_ref_count();
         if !texture.is_unreferenced() {
             return;
@@ -394,7 +397,7 @@ impl BladeAtlasStorage {
 
 struct BladeAtlasTexture {
     id: AtlasTextureId,
-    allocator: BucketedAtlasAllocator,
+    room: Shelves,
     raw: gpu::Texture,
     raw_view: gpu::TextureView,
     format: gpu::TextureFormat,
@@ -442,7 +445,7 @@ impl BladeAtlasTexture {
         );
         Self {
             id: AtlasTextureId { index: 0, kind },
-            allocator: BucketedAtlasAllocator::new(to_etagere_size(size)),
+            room: Shelves::new(size),
             format,
             raw,
             raw_view,
@@ -451,15 +454,13 @@ impl BladeAtlasTexture {
     }
 
     fn allocate(&mut self, size: Size<DevicePixels>) -> Option<AtlasTile> {
-        let allocation = self.allocator.allocate(to_etagere_size(size))?;
+        let origin = self.room.take(size)?;
         let tile = AtlasTile {
             texture_id: self.id,
-            tile_id: allocation.id.into(),
+            // Its place, which no other tile in the texture has.
+            tile_id: TileId((origin.y.0 as u32) << 16 | origin.x.0 as u32),
             padding: 0,
-            bounds: Bounds {
-                origin: from_etagere_point(allocation.rectangle.min),
-                size,
-            },
+            bounds: Bounds { origin, size },
         };
         self.live_atlas_keys += 1;
         Some(tile)
@@ -487,17 +488,6 @@ impl BladeAtlasTexture {
 fn fits(size: Size<DevicePixels>, most: u32) -> bool {
     let sides = 1..=most as i32;
     sides.contains(&size.width.into()) && sides.contains(&size.height.into())
-}
-
-fn to_etagere_size(size: Size<DevicePixels>) -> etagere::Size {
-    etagere::Size::new(size.width.into(), size.height.into())
-}
-
-fn from_etagere_point(value: etagere::Point) -> Point<DevicePixels> {
-    Point {
-        x: DevicePixels::from(value.x),
-        y: DevicePixels::from(value.y),
-    }
 }
 
 struct AtlasTextureList<T> {
