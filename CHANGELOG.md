@@ -7,6 +7,10 @@ was made: year, month, day.
 
 ### Added
 
+- `OrderedRows` are rows the user drags into order, or moves with Alt+Up and Alt+Down.
+  `row_grip` is the grip before a row's title.
+- `Glide::bouncy` goes a little past its place and back.
+- `CheckRow::subtitle_colour` and `RadioRow::subtitle_colour` are for a subtitle that warns.
 - `SaveTurn` has an app that's opened again wait for the last copy to finish saving.
   `Application::with_save_turn` takes the turn as an app quits.
 - `MenuButton::picture` and `Button::picture` put a small picture before the label, such

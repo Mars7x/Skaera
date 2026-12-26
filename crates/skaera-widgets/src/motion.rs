@@ -216,7 +216,11 @@ pub const BOUNCE_FREQUENCY: f32 = 22.;
 /// Steps the shared bounce: where a spring `offset` from its target with
 /// `velocity` is after `t` seconds, and its velocity then.
 pub fn bounce(offset: f32, velocity: f32, t: f32) -> (f32, f32) {
-    let (decay, frequency) = (BOUNCE_DECAY, BOUNCE_FREQUENCY);
+    swing(offset, velocity, (BOUNCE_DECAY, BOUNCE_FREQUENCY), t)
+}
+
+/// The same for a spring of any `decay` and `frequency`.
+fn swing(offset: f32, velocity: f32, (decay, frequency): (f32, f32), t: f32) -> (f32, f32) {
     let b = (velocity + decay * offset) / frequency;
     let (sin, cos) = (frequency * t).sin_cos();
     let envelope = (-decay * t).exp();
@@ -322,6 +326,8 @@ pub struct Glide {
     velocity: f32,
     target: f32,
     rate: f32,
+    /// How often it swings about its place, if it goes past it.
+    frequency: Option<f32>,
     updated: Instant,
 }
 
@@ -337,9 +343,22 @@ impl Glide {
         Self::at_rate(at, PAGE_GLIDE)
     }
 
+    /// At rest at `at`, on a spring that does go past its place and back:
+    /// about `seconds` a swing, and the less `damping` has (under 1) the more
+    /// it bounces.
+    pub fn bouncy(at: f32, seconds: f32, damping: f32) -> Self {
+        let pace = std::f32::consts::TAU / seconds;
+        let frequency = pace * (1. - damping * damping).sqrt();
+        Self {
+            frequency: Some(frequency),
+            ..Self::at_rate(at, pace * damping)
+        }
+    }
+
     fn at_rate(at: f32, rate: f32) -> Self {
         Self {
             rate,
+            frequency: None,
             position: at,
             velocity: 0.,
             target: at,
@@ -359,15 +378,35 @@ impl Glide {
         }
     }
 
+    /// Puts it at `at`, moving at `speed`: held till now, and let go.
+    pub fn carry(&mut self, at: f32, speed: f32) {
+        (self.position, self.velocity, self.updated) = (at, speed, now());
+    }
+
+    /// Where it's heading.
+    pub fn target(&self) -> f32 {
+        self.target
+    }
+
+    /// How fast it was moving when last asked where it is, a second.
+    pub fn speed(&self) -> f32 {
+        self.velocity
+    }
+
     /// Where it is at `now`, and whether it's still moving.
     pub fn sample(&mut self, now: Instant) -> (f32, bool) {
         let t = now.saturating_duration_since(self.updated).as_secs_f32();
         self.updated = now;
         let offset = self.position - self.target;
-        let pull = self.velocity + self.rate * offset;
-        let left = (-self.rate * t).exp();
-        self.position = self.target + (offset + pull * t) * left;
-        self.velocity = (self.velocity - self.rate * pull * t) * left;
+        if let Some(frequency) = self.frequency {
+            let (left, speed) = swing(offset, self.velocity, (self.rate, frequency), t);
+            (self.position, self.velocity) = (self.target + left, speed);
+        } else {
+            let pull = self.velocity + self.rate * offset;
+            let left = (-self.rate * t).exp();
+            self.position = self.target + (offset + pull * t) * left;
+            self.velocity = (self.velocity - self.rate * pull * t) * left;
+        }
         let moving = (self.position - self.target).abs() > 0.001 || self.velocity.abs() > 0.02;
         if !moving {
             (self.position, self.velocity) = (self.target, 0.);
@@ -790,6 +829,7 @@ pub struct Layer {
     /// What it's scaled about, as a share of its width and height.
     about: Point<f32>,
     inert: bool,
+    unlit: bool,
     /// What moves it by itself ([`Layer::carried`]).
     now: Option<Rc<dyn Fn() -> Float>>,
 }
@@ -806,6 +846,7 @@ pub fn layer(child: impl IntoElement) -> Layer {
         scale: 1.,
         about: point(0.5, 0.5),
         inert: false,
+        unlit: false,
         now: None,
     }
 }
@@ -858,6 +899,12 @@ impl Layer {
     /// Drawn at `scale` of its size.
     pub(crate) fn scale_to(&mut self, scale: f32) {
         self.scale = scale;
+    }
+
+    /// Nothing in it lights by itself ([`crate::press::unlit`]).
+    pub(crate) fn unlit(mut self, unlit: bool) -> Self {
+        self.unlit = unlit;
+        self
     }
 
     pub fn inert(mut self, inert: bool) -> Self {
@@ -967,7 +1014,7 @@ impl Element for Layer {
         window.with_inert(self.inert, |window| {
             window.with_element_opacity(faded, |window| {
                 window.with_element_zoom(about, scale, |window| {
-                    self.child.paint(window, cx)
+                    crate::press::unlit(self.unlit, || self.child.paint(window, cx))
                 })
             })
         });

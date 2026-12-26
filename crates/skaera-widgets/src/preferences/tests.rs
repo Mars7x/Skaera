@@ -500,3 +500,140 @@ fn a_stacked_rows_choice_is_as_wide_as_it_under_its_title(cx: &mut TestAppContex
     assert!(choice.top() < row.top() + line * 2., "{choice:?} in {row:?}");
     assert!(choice.bottom() < row.bottom());
 }
+
+/// Rows in an order of their own.
+struct Order {
+    names: Vec<&'static str>,
+    moves: Vec<(usize, usize)>,
+    clicks: usize,
+}
+
+impl Render for Order {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        let rows = self.names.iter().fold(OrderedRows::new("order"), |rows, name| {
+            let click = cx.listener(|page, _, _, _| page.clicks += 1);
+            let row = ActionRow::new(*name).prefix(row_grip(&style)).on_click(click);
+            rows.row(*name, *name, row.build(&style))
+        });
+        let rows = rows
+            .on_move(cx.listener(|page, &(from, to): &(usize, usize), _, cx| {
+                page.moves.push((from, to));
+                let name = page.names.remove(from);
+                page.names.insert(to, name);
+                cx.notify();
+            }))
+            .build(&style, window, cx);
+        div().w(px(400.)).p(px(20.)).child(PreferencesGroup::new().row(rows).build(&style))
+    }
+}
+
+fn order(cx: &mut TestAppContext) -> (Entity<Order>, &mut VisualTestContext) {
+    cx.update(|cx| {
+        let accent = crate::style::DEFAULT_ACCENT;
+        cx.set_global(Style::for_scheme("Inter".into(), false, accent));
+    });
+    let names = vec!["one", "two", "three"];
+    let (page, cx) = cx.add_window_view(|_, _| Order { names, moves: Vec::new(), clicks: 0 });
+    cx.run_until_parked();
+    (page, cx)
+}
+
+#[skaera::test]
+fn a_row_is_dragged_to_its_place(cx: &mut TestAppContext) {
+    let (page, cx) = order(cx);
+    let middle = |cx: &mut VisualTestContext, name| cx.debug_bounds(name).unwrap().center();
+    let (one, two, three) = (middle(cx, "one"), middle(cx, "two"), middle(cx, "three"));
+    let left = Some(MouseButton::Left);
+    let step = two.y - one.y;
+    cx.simulate_mouse_down(one, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_move(one + point(px(0.), px(8.)), left, Modifiers::default());
+    cx.run_until_parked();
+    // It's under the pointer, and the next is still in its place.
+    cx.simulate_mouse_move(one + point(px(0.), px(20.)), left, Modifiers::default());
+    cx.run_until_parked();
+    let at = middle(cx, "one").y - one.y;
+    assert!((at - px(12.)).abs() < px(1.), "{at:?}");
+    // Most of the way over the last, that and the one between make room.
+    cx.simulate_mouse_move(three + point(px(0.), px(4.)), left, Modifiers::default());
+    cx.run_until_parked();
+    page.read_with(cx, |page, _| assert!(page.moves.is_empty(), "not till it's let go"));
+    cx.simulate_mouse_up(three, MouseButton::Left, Modifiers::default());
+    cx.run_until_parked();
+    page.read_with(cx, |page, _| {
+        assert_eq!(page.moves, [(0, 2)]);
+        assert_eq!(page.names, ["two", "three", "one"]);
+        assert_eq!(page.clicks, 0, "a drag isn't a click");
+    });
+    crate::motion::freeze_clock(Some(crate::motion::now()));
+    for _ in 0..90 {
+        crate::motion::advance(std::time::Duration::from_millis(16));
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+    crate::motion::freeze_clock(None);
+    assert!((middle(cx, "one").y - three.y).abs() < px(0.5));
+    assert!((middle(cx, "two").y - one.y).abs() < px(0.5));
+    assert!((middle(cx, "three").y - middle(cx, "two").y - step).abs() < px(0.5));
+}
+
+/// The others hop past their places and back, and it all comes to rest.
+#[skaera::test]
+fn rows_bounce_into_place_and_come_to_rest(cx: &mut TestAppContext) {
+    let (page, cx) = order(cx);
+    crate::motion::freeze_clock(Some(crate::motion::now()));
+    let top = |cx: &mut VisualTestContext, name| f32::from(cx.debug_bounds(name).unwrap().top());
+    let (first, second) = (top(cx, "one"), top(cx, "two"));
+    cx.update(|window, _| window.focus_next());
+    cx.simulate_keystrokes("alt-down");
+    let mut seen = Vec::new();
+    for _ in 0..150 {
+        crate::motion::advance(std::time::Duration::from_millis(11));
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        seen.push((top(cx, "one"), top(cx, "two")));
+    }
+    assert!(seen[1].0 > first && seen[1].0 < second, "on its way, not there at once");
+    assert!(seen.iter().any(|(one, _)| *one > second + 1.), "past it and back");
+    assert!(seen.iter().any(|(_, two)| *two < first - 1.));
+    let (one, two) = seen[149];
+    assert!((one - second).abs() < 0.1 && (two - first).abs() < 0.1, "{one} {two}");
+    let asked = crate::motion::frames_requested();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert_eq!(crate::motion::frames_requested(), asked, "at rest it asks for nothing");
+    // One that comes fades in as they make room, and one that goes is closed up.
+    for names in [vec!["new", "two", "one", "three"], vec!["two", "three"]] {
+        page.update(cx, |page, cx| {
+            page.names = names.clone();
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let start = top(cx, "three");
+        for _ in 0..150 {
+            crate::motion::advance(std::time::Duration::from_millis(11));
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+        }
+        let end = top(cx, "three");
+        let step = second - first;
+        let to = first + step * (names.len() - 1) as f32;
+        assert!((end - to).abs() < 0.1 && (start - end).abs() > step / 2., "{start} {end} {to}");
+    }
+    crate::motion::freeze_clock(None);
+}
+
+#[skaera::test]
+fn a_row_is_moved_with_the_keyboard(cx: &mut TestAppContext) {
+    let (page, cx) = order(cx);
+    cx.update(|window, _| window.focus_next());
+    cx.simulate_keystrokes("alt-up alt-down alt-down alt-down");
+    cx.run_until_parked();
+    // It has the focus still, and stops at either end.
+    page.read_with(cx, |page, _| {
+        assert_eq!(page.moves, [(0, 1), (1, 2)]);
+        assert_eq!(page.names, ["two", "three", "one"]);
+    });
+    cx.simulate_keystrokes("enter");
+    page.read_with(cx, |page, _| assert_eq!(page.clicks, 1));
+}

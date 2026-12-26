@@ -29,7 +29,7 @@ use crate::preferences::{INSET_ROW_HEIGHT, INSET_ROW_PADDING, INSET_ROW_RADIUS};
 use crate::press::{Drawn, Fill, ROUND, Within, drawn_press_fill, press_fill, within};
 use crate::style::{Style, text};
 use skaera::prelude::*;
-use skaera::{AnyElement, App, Div, FontWeight, SharedString, Stateful, Window, div, px};
+use skaera::{AnyElement, App, Div, FontWeight, Hsla, SharedString, Stateful, Window, div, px};
 use std::rc::Rc;
 
 /// How large a check or radio is drawn.
@@ -602,6 +602,7 @@ pub struct CheckRow {
     id: SharedString,
     title: SharedString,
     subtitle: Option<SharedString>,
+    subtitle_colour: Option<Hsla>,
     state: CheckState,
     radio: Option<(usize, usize)>,
     prefix: Vec<AnyElement>,
@@ -626,6 +627,7 @@ impl CheckRow {
             id: id.into(),
             title: title.into(),
             subtitle: None,
+            subtitle_colour: None,
             state: state.into(),
             radio: None,
             prefix: Vec::new(),
@@ -670,6 +672,12 @@ impl CheckRow {
         self
     }
 
+    /// The subtitle in `colour`, not muted: a warning.
+    pub fn subtitle_colour(mut self, colour: Hsla) -> Self {
+        self.subtitle_colour = Some(colour);
+        self
+    }
+
     /// Drawn faded, taking no clicks or focus. Its subtitle says why.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
@@ -694,6 +702,7 @@ impl CheckRow {
             id,
             title,
             subtitle,
+            subtitle_colour,
             state,
             radio,
             prefix,
@@ -726,8 +735,9 @@ impl CheckRow {
                 .when(!inset, |lit| lit.child(crate::preferences::ring_fills()))
         });
         let place_of = Within::default();
+        let words = subtitle_colour.unwrap_or(style.muted);
         let text = if detail.is_empty() {
-            title_block(title.clone(), subtitle, style.muted)
+            title_block(title.clone(), subtitle, words)
         } else {
             div()
                 .flex_1()
@@ -735,7 +745,7 @@ impl CheckRow {
                 .flex()
                 .flex_col()
                 .gap(px(7.))
-                .child(title_block(title.clone(), subtitle, style.muted).flex_none())
+                .child(title_block(title.clone(), subtitle, words).flex_none())
                 .children(detail)
         };
         let mut row = frame()
@@ -837,6 +847,10 @@ impl RadioRow {
 
     pub fn subtitle(self, subtitle: impl Into<SharedString>) -> Self {
         RadioRow(self.0.subtitle(subtitle))
+    }
+
+    pub fn subtitle_colour(self, colour: Hsla) -> Self {
+        RadioRow(self.0.subtitle_colour(colour))
     }
 
     pub fn disabled(self, disabled: bool) -> Self {

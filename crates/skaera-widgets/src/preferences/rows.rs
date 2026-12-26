@@ -96,7 +96,7 @@ pub(crate) fn lit_place() -> Div {
 /// How far what lights stays from the card's sides, and from the row's top
 /// and foot.
 pub(crate) const LIT_INSET: f32 = 6.;
-const LIT_GAP: f32 = 4.;
+pub(crate) const LIT_GAP: f32 = 4.;
 /// Its corners.
 pub(crate) const LIT_RADIUS: f32 = INSET_ROW_RADIUS;
 
