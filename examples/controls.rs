@@ -172,7 +172,7 @@ impl Render for Controls {
                 cx.notify();
             }))
             .build_with(&style, |index, toggle| {
-                ring.control(toggle, names[index].into(), 14., cx)
+                ring.toggle(toggle, names[index].into(), cx)
             })
             .w(px(360.));
         let progress = div()

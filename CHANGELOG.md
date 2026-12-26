@@ -27,7 +27,12 @@ was made: year, month, day.
 - The icons `view-fullscreen` and `view-restore`, for filling the screen and going back.
 - `staying` is for what a page draws that is the window's, and `with_staying` keeps it
   still as pages change.
-- `GrowEnd::shared` is what both pictures have in the middle, drawn once over them.
+- `loose` and `without` draw a page without something that's away from it, such as
+  a picture on its way to another page.
+- `Ring::toggle` puts the focus ring on a toggle of a `ToggleGroup`, within its track.
+  `Ring::control` drew it across the track and the toggle beside it.
+- `GrowEnd::shared` is what both pictures have in the middle, drawn once over them, as
+  large a share of their height all the way.
 - `GrowEnd::shade` is the shade over a picture, which fades all the way as a page grows
   out of it.
 - `Window::image_preparer` puts large pictures an app makes on the GPU from a background
@@ -40,6 +45,8 @@ was made: year, month, day.
 - `TabBar`'s tabs grow, shrink and move smoothly as they open, close and are dragged,
   where they jumped. The strip opens and closes by itself with the second tab, so build
   it always. `TabBar::below` is the room under it.
+- The arrows move along a `ToggleGroup` without choosing any, as along tabs. Enter or
+  Space chooses one.
 - The focus ring takes 250 ms to fade as it hides, where 70 ms looked like a cut.
 - `InlineViewSwitcher` has no strip behind its tabs, as `ViewSwitcher` has none. The
   count beside a tab's label is a plain number.
@@ -70,6 +77,15 @@ was made: year, month, day.
   lost it in the outer 10 points.
 - The focus ring ends where its item does as a page scrolls it under the header. It
   went on 6 points over the header.
+- The focus ring moves from item to item in a grid or a list as it does between
+  controls. It jumped, with nothing to see of it.
+- A page scrolls with the pointer on a `PictureCard`'s button.
+- A picture cut off by a header as a page grows out of it stays cut off there as it sets
+  off, and comes in on the way. It jumped over the header, and lost its top for a frame.
+- A picture that fills a box keeps to its height. In a plain box, not a flex one, it was
+  as tall as its own shape made it, such as one shown while a sharper one loads.
+- A card's picture leaves nothing behind as a page grows out of it. A square in the card's
+  colour stood in its place, and showed where the card was lit.
 - The light on a picture goes with it as a page grows out of it, and fades over 260 ms
   from as lit as it was. It was gone in a frame or two. Give `whole_light` its spot.
 - Another process's frame (`Shapes::paint_dma_buf`) fades with what it's in. It was always
@@ -87,6 +103,7 @@ was made: year, month, day.
 
 ### Removed
 
+- `PictureSpot::mark` and `GrowEnd::on`. `PictureSpot::holds` takes the picture itself.
 - `ContextMenuArea::long_press`. A finger held on a touchscreen opens its menu without
   it, and `Lift` has an item rise as it's held.
 

@@ -1056,7 +1056,8 @@ fn item_element(
     };
     match (config.ring.as_ref(), config.focus.as_ref()) {
         (Some(ring), Some(focus)) if config.cursor == Some(index) => item.child(ring.marker(
-            ElementId::Name(format!("{}-cursor", config.id).into()),
+            // Each item's own, or the ring would think it never left the first.
+            ElementId::NamedInteger(format!("{}-cursor", config.id).into(), index as u64),
             config.fill_radius.unwrap_or(12.),
             Some(focus.clone()),
         )),
