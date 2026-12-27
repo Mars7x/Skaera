@@ -263,7 +263,13 @@ impl Switcher {
                                 .line_height(px(16.))
                                 .debug_selector(move || format!("{name}-under"))
                         })
-                        .truncate()
+                        // Only along the foot is there less room than it needs.
+                        // Elsewhere a fraction of a pixel would cut it short as
+                        // what's beside it shrinks.
+                        .map(|label| match look {
+                            Look::Bar => label.truncate(),
+                            _ => label.flex_none().whitespace_nowrap(),
+                        })
                         .child(label),
                 ))
                 .children(counted);

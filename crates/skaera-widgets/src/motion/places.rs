@@ -174,12 +174,16 @@ fn on_its_way(from: Option<Bounds<Pixels>>, to: Bounds<Pixels>, since: Instant) 
         };
     };
     let seen = between(from, to, at);
-    // One that changes its shape too is as large as fits there, in its middle,
-    // so it's never over its neighbours.
+    // As wide as that is, so one that only grows taller isn't drawn smaller. One
+    // that narrows is no larger than it needs to be to fit there, so it isn't
+    // over its neighbours.
     let share = |seen: Pixels, to: Pixels| if to > px(0.) { seen / to } else { 1. };
-    let scale = share(seen.size.width, to.size.width).min(share(seen.size.height, to.size.height));
+    let wide = share(seen.size.width, to.size.width);
+    let tall = share(seen.size.height, to.size.height);
+    let scale = if wide > 1. { wide.min(tall.max(1. / wide)) } else { wide };
+    let aside = (seen.size.width - to.size.width * scale) / 2.;
     Float {
-        offset: seen.center() - to.origin - to.size.center() * scale,
+        offset: seen.origin - to.origin + point(aside, px(0.)),
         scale,
         moving,
         ..Float::REST
@@ -265,7 +269,14 @@ mod tests {
             let seen = Bounds::new(to.origin + offset, to.size.map(|side| side * scale));
             assert!(from.contains(&seen.origin), "{seen:?}");
             assert!(seen.size.width <= from.size.width && seen.size.height <= from.size.height);
-            assert_eq!(seen.center(), from.center());
+            assert_eq!((seen.center().x, seen.top()), (from.center().x, from.top()));
+        }
+        // One that's only taller, as its window's dragged a little narrower,
+        // is as large as it was.
+        for wide in [300., 298.] {
+            let to = place(0., 0., wide, 200.);
+            let now = on_its_way(Some(place(0., 0., 300., 120.)), to, motion::now());
+            assert!((now.scale - 1.).abs() < 0.01, "{now:?}");
         }
         motion::freeze_clock(None);
     }
