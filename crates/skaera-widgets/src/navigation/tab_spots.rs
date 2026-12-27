@@ -130,6 +130,10 @@ pub(super) struct Lifted {
     pub width: Sprung,
     /// How much longer and thinner it is for its speed.
     pub stretch: Sprung,
+    /// How far it has the fill of the tab that's shown, 0 to 1, and how far
+    /// the look of a surface of its own, off the strip.
+    pub lit: Sprung,
+    pub off: Sprung,
 }
 
 /// `by`, but giving less the further it goes, and never as far as `most`.
@@ -290,7 +294,11 @@ impl Spots {
             top: Sprung::rest(top),
             width: Sprung::rest(spot.width.at),
             stretch: Sprung::rest(0.),
+            lit: Sprung::rest(0.),
+            off: Sprung::rest(0.),
         });
+        let to = |yes: bool| if yes { 1. } else { 0. };
+        let (lit, off) = (to(held.is_some()), to(held.is_some_and(|held| held.out)));
         let (left, down, wide) = match held {
             Some(held) if held.out => {
                 let corner = (held.pointer.0 - held.grabbed.0, held.pointer.1 - held.grabbed.1);
@@ -316,6 +324,7 @@ impl Spots {
             });
             lifted.width = Sprung::rest(wide);
             lifted.stretch = Sprung::rest(0.);
+            (lifted.lit, lifted.off) = (Sprung::rest(lit), Sprung::rest(off));
         } else {
             let (along, up) = if held.is_some() { FOLLOWS } else { (ASIDE, ASIDE) };
             let mut moving = lifted.left.run(left, along, seconds, NEAR);
@@ -324,6 +333,8 @@ impl Spots {
             let speed = lifted.left.speed.abs() / STRETCHED_AT * STRETCH;
             let stretch = speed.min(STRETCH);
             moving |= lifted.stretch.run(stretch, STRETCHES, seconds, NEARLY);
+            moving |= lifted.lit.run(lit, SPRING, seconds, NEARLY);
+            moving |= lifted.off.run(off, SPRING, seconds, NEARLY);
             self.moving |= moving;
             if moving {
                 self.carry(row);
@@ -573,6 +584,43 @@ mod tests {
         assert_eq!(strip.0.let_go(10.), None);
         strip.settle(&names);
         assert_eq!(strip.at("a"), (INSET, wide));
+    }
+
+    #[test]
+    fn a_dragged_tabs_look_comes_and_goes_with_no_jump() {
+        let mut strip = Strip::new(&["a", "b", "c"]);
+        hold(&mut strip);
+        let names = ["a", "b", "c"];
+        let look = |strip: &Strip| {
+            let lifted = strip.0.lifted.as_ref().expect("it's lifted");
+            (lifted.lit.at, lifted.off.at)
+        };
+        let part = |at: f32| at > 0. && at < 0.5;
+        strip.frame(&names);
+        assert!(part(look(&strip).0) && look(&strip).1 == 0., "{:?}", look(&strip));
+        strip.settle(&names);
+        assert_eq!(look(&strip), (1., 0.), "held, it has the fill");
+        pull(&mut strip, (60., 120.));
+        strip.frame(&names);
+        assert!(look(&strip).0 == 1. && part(look(&strip).1), "{:?}", look(&strip));
+        strip.settle(&names);
+        assert_eq!(look(&strip), (1., 1.), "and off it, the surface");
+        strip.0.let_go(10.);
+        strip.frame(&names);
+        let (lit, off) = look(&strip);
+        assert!(part(1. - lit) && part(1. - off), "{lit} {off}");
+        // Its own box takes over only once none of it is left.
+        while let Some(lifted) = strip.0.lifted.clone() {
+            strip.frame(&names);
+            if strip.0.lifted.is_none() {
+                assert!(lifted.lit.at < 0.05 && lifted.off.at < 0.05, "{lifted:?}");
+            }
+        }
+        // With animations off, it's all there at once.
+        strip.0.animate = false;
+        hold(&mut strip);
+        strip.frame(&names);
+        assert_eq!(look(&strip), (1., 0.));
     }
 
     #[test]

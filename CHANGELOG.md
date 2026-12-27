@@ -13,6 +13,8 @@ was made: year, month, day.
 
 - A tab strip holds on to a tab pulled up or down as firmly as past its ends: 60 points,
   where it was 26. The tab follows the pointer further while it's held.
+- A dragged tab has the fill of the tab that's shown from the start, so it stands out from
+  its strip. That fill, and the shadow it has off the strip, fade in and out.
 
 ### Fixed
 

@@ -7,6 +7,7 @@
 use super::tab_bar::{DraggedTab, INSET, Tab, TabBarState};
 use super::tab_spots::Held;
 use crate::icons::icon;
+use crate::motion::mix;
 use crate::style::{Style, radius, size, text};
 use skaera::prelude::*;
 use skaera::{
@@ -36,22 +37,25 @@ pub(super) struct Look {
     pub height: f32,
 }
 
-/// A dragged tab, `width` wide, longer and thinner by `stretch`; `off`
-/// the strip it's a surface of its own.
+/// A dragged tab, `width` wide, longer and thinner by `stretch`. It's `lit` as
+/// the tab that's shown is, and `off` the strip it's a surface of its own, each
+/// from 0 to 1.
 pub(super) fn tab(
     look: &Look,
     (width, stretch): (f32, f32),
-    off: bool,
+    (lit, off): (f32, f32),
     style: &Style,
 ) -> Div {
     let (longer, thinner) = (width * stretch / 2., look.height * stretch * 0.65);
-    let filled = off || look.chosen;
-    let fill = match (off, filled) {
-        (true, _) => style.surface.blend(style.selected),
-        (false, true) => style.selected,
-        (false, false) => style.inset,
-    };
-    let words = if filled { style.text } else { style.muted };
+    let lit = if look.chosen { 1. } else { lit.clamp(0., 1.) };
+    let off = off.clamp(0., 1.);
+    let fill = mix(style.inset, style.selected, lit);
+    let fill = mix(fill, style.surface.blend(style.selected), off);
+    let words = mix(style.muted, style.text, lit);
+    let mut shadows = crate::menu::shadows(style);
+    for shadow in &mut shadows {
+        shadow.color = shadow.color.opacity(off);
+    }
     let back = div()
         .absolute()
         .left(px(-longer))
@@ -60,7 +64,7 @@ pub(super) fn tab(
         .bottom(px(thinner))
         .rounded(px(radius::BUTTON - INSET))
         .bg(fill)
-        .when(off, |back| back.shadow(crate::menu::shadows(style)));
+        .when(off > 0., |back| back.shadow(shadows));
     div()
         .w(px(width.max(0.)))
         .h(px(look.height))
@@ -122,7 +126,7 @@ impl Render for Carrier {
 }
 
 fn placed(look: &Look, place: Bounds<Pixels>, style: &Style) -> Div {
-    tab(look, (place.size.width.into(), 0.), true, style)
+    tab(look, (place.size.width.into(), 0.), (1., 1.), style)
         .absolute()
         .left(place.left())
         .top(place.top())

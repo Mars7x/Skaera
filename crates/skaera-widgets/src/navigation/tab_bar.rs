@@ -573,7 +573,8 @@ impl TabBar {
             let shape = (lifted.width.at, lifted.stretch.at);
             let left = lifted.left.at - f32::from(sight.left());
             let top = lifted.top.at - f32::from(sight.top());
-            let tab = tab_out::tab(&look, shape, out > 0, style);
+            let lit = (lifted.lit.at, lifted.off.at);
+            let tab = tab_out::tab(&look, shape, lit, style);
             let tab = tab.absolute().left(px(left)).top(px(top));
             let tab = tab.when(out > 0, |tab| tab.debug_selector(|| "dragged-tab".into()));
             // Over everything, and not cut off at the strip's edge.
