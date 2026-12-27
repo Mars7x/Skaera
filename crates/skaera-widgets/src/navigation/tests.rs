@@ -508,6 +508,12 @@ fn a_split_view_grows_and_shrinks_as_it_collapses(cx: &mut TestAppContext) {
         } else {
             assert!(left > 224. && left < 900., "{left}");
         }
+        // The one on its way out takes no press.
+        if show_content {
+            let chosen = view.read_with(window, |browser, _| browser.chosen);
+            click(window, "row-starred");
+            view.read_with(window, |browser, _| assert_eq!(browser.chosen, chosen));
+        }
         later(window, 2_000);
         assert!(window.debug_bounds("split-content").is_none());
         let page = window.debug_bounds("split-page").unwrap();
@@ -877,6 +883,58 @@ impl Render for Tabs {
             .bottom_bar(bar.build_with(&style, debug("bar")))
             .build(&style)
     }
+}
+
+/// Tabs that have icons and a count while there's room.
+struct Roomy(bool);
+
+impl Render for Roomy {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        let item = ViewSwitcherItem::new("mods", "Mods");
+        let item = match self.0 {
+            true => item.icon("library").badge(12),
+            false => item,
+        };
+        let tabs = InlineViewSwitcher::new("roomy").item(item);
+        let debug = |_, tab: skaera::Stateful<skaera::Div>| tab.debug_selector(|| "roomy-tab".into());
+        div().flex().child(tabs.build_with(&style, debug))
+    }
+}
+
+/// They used to vanish at once, and what's after them jump.
+#[skaera::test]
+fn a_tabs_icon_and_count_shrink_away_and_grow_back(cx: &mut TestAppContext) {
+    let (view, window) = open(cx, 700., |_, _| Roomy(false));
+    window.update(|_, cx| cx.set_animations_enabled(true));
+    motion::freeze_clock(Some(motion::now()));
+    let wide = |window: &mut VisualTestContext| {
+        f32::from(window.debug_bounds("roomy-tab").unwrap().size.width)
+    };
+    let set = |roomy, window: &mut VisualTestContext| {
+        view.update(window, |view, cx| {
+            view.0 = roomy;
+            cx.notify();
+        });
+        window.run_until_parked();
+    };
+    let bare = wide(window);
+    set(true, window);
+    assert!((wide(window) - bare).abs() < 1., "it starts from nothing");
+    later(window, 100);
+    let part = wide(window);
+    later(window, 2_000);
+    let whole = wide(window);
+    // An icon and its gap, a count and its own. Neither leaves one behind.
+    assert_eq!((bare, whole), (28. + 32., bare + 2. * (16. + 8.)));
+    assert!(bare < part && part < whole, "{bare} {part} {whole}");
+    set(false, window);
+    assert!((wide(window) - whole).abs() < 1.);
+    later(window, 100);
+    assert!(wide(window) > bare && wide(window) < whole);
+    later(window, 2_000);
+    assert_eq!(wide(window), bare);
+    motion::freeze_clock(None);
 }
 
 /// A count used to take all the height a label under its icon had.

@@ -39,8 +39,17 @@ was made: year, month, day.
   as the others bounce aside.
 - A split view grows and shrinks its pages as it collapses, and a grid's items move to
   their new places as another column fits. Apps have nothing to change.
+- A sidebar or page sliding out of a split view takes no presses or keys.
+- A view switcher's icons and counts shrink away as an app lets go of them for want of
+  room, and grow back.
+- What moves to its new place is drawn whole on its way, where it could be cut off at its
+  page's edge, and starts no larger than it was.
+- `portal::notify` takes a line to go under the title.
+- `motion::Joins` has the rows of a list an app draws itself make room for one that joins,
+  and close up after one that leaves.
 - `motion::Places` moves what an app lays out itself to its new places.
-- `Fitting` is a row of controls that drops the least important as it narrows.
+- `Fitting` is a row of controls that drops the least important as it narrows. Something
+  `filling` it, like a title, has the room they leave.
 - A path too long for its `PathBar` fades within the bar's rounded start.
 - `App::drop_image` lets go of a picture on every window, when it's called as one is drawn
   too.

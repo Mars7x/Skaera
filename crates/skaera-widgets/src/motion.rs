@@ -25,7 +25,9 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Instant;
 
+mod joins;
 mod places;
+pub use joins::{Joined, Joining, Joins, gap};
 pub use places::{Placed, Places};
 
 /// How long a colour or opacity takes to change in place.

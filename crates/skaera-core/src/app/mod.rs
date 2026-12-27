@@ -297,8 +297,6 @@ pub struct App {
     pub(crate) window_invalidators_by_entity:
         FxHashMap<EntityId, FxHashMap<WindowId, WindowInvalidator>>,
     pub(crate) tracked_entities: FxHashMap<WindowId, FxHashSet<EntityId>>,
-    #[cfg(any(test, feature = "test-support", debug_assertions))]
-    pub(crate) name: Option<&'static str>,
     quitting: bool,
     save_turn: Option<SaveTurn>,
     /// With what hears of other copies.
@@ -375,8 +373,6 @@ impl App {
                 only_copy: None,
                 on_reopen: None,
 
-                #[cfg(any(test, feature = "test-support", debug_assertions))]
-                name: None,
             }),
         });
 

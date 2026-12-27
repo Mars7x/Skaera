@@ -212,9 +212,13 @@ pub async fn camera() -> Result<OwnedFd> {
     Ok(way.into())
 }
 
-/// Shows a notification. Another with the same `id` takes its place.
-pub async fn notify(id: &str, title: &str) -> Result<()> {
-    let said = Options::from([("title", title.into())]);
+/// Shows a notification, with `body` under its title unless that's empty.
+/// Another with the same `id` takes its place.
+pub async fn notify(id: &str, title: &str, body: &str) -> Result<()> {
+    let mut said = Options::from([("title", title.into())]);
+    if !body.is_empty() {
+        said.insert("body", body.into());
+    }
     let to = "org.freedesktop.portal.Notification";
     call(to, "AddNotification", &(id, said)).await?;
     Ok(())

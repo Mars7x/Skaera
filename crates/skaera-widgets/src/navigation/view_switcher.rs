@@ -25,6 +25,7 @@
 //! to the first and last; only Enter and Space show the focused tab. Disabled tabs are passed over.
 
 use crate::feedback::Badge;
+use crate::fitting::Tuck;
 use crate::icons::icon;
 use crate::motion;
 use crate::slide::Slide;
@@ -169,6 +170,34 @@ impl Switcher {
             let stacked = look == Look::Bar && symbol.is_some();
             let inked =
                 |child: Div| slide.ink(index, name.to_string(), style.muted, style.text, child);
+            // Beside the label, the icon and the count shrink away as they're
+            // let go of for want of room, and grow back.
+            let (rest, lit) = (style.muted, style.text);
+            let beside = (look != Look::Bar).then(|| {
+                let (inks, named) = (slide.clone(), name.to_string());
+                Tuck::before(
+                    SharedString::from(format!("{name}-icon")),
+                    symbol.clone(),
+                    8.,
+                    move |symbol| {
+                        let symbol = icon(symbol, 16.).relative();
+                        inks.icon_ink(index, named, rest, lit, symbol)
+                            .into_any_element()
+                    },
+                )
+            });
+            let counted = (!stacked).then(|| {
+                let (inks, named) = (slide.clone(), name.to_string());
+                Tuck::after(
+                    SharedString::from(format!("{name}-count")),
+                    badge,
+                    8.,
+                    move |n| {
+                        let count = div().relative().flex_none().child(Badge::text(n));
+                        inks.ink(index, named, rest, lit, count).into_any_element()
+                    },
+                )
+            });
             let mut tab = div()
                 .id(name.clone())
                 .role(skaera::Role::Tab)
@@ -188,7 +217,7 @@ impl Switcher {
                 .when(stacked, |tab| tab.flex_col())
                 .items_center()
                 .justify_center()
-                .gap(px(if stacked { 3. } else { 8. }))
+                .when(stacked, |tab| tab.gap(px(3.)))
                 .rounded(px(corners))
                 // Under its icon, a label small enough that five tabs' words
                 // fit a phone's width.
@@ -209,14 +238,9 @@ impl Switcher {
                 })
                 .child(slide.place(index))
                 // Tabs spring on a press, as a toggle group's do.
-                .child(slide.item(
-                    index,
-                    name.to_string(),
-                    style.hover,
-                    style.pressed,
-                    corners,
-                ))
-                .children(symbol.map(|symbol| {
+                .child(slide.item(index, name.to_string(), style.hover, style.pressed, corners))
+                .children(beside)
+                .children(symbol.filter(|_| look == Look::Bar).map(|symbol| {
                     let symbol = icon(symbol, 16.).relative();
                     let symbol =
                         slide.icon_ink(index, name.to_string(), style.muted, style.text, symbol);
@@ -242,11 +266,7 @@ impl Switcher {
                         .truncate()
                         .child(label),
                 ))
-                .children(
-                    badge
-                        .filter(|_| !stacked)
-                        .map(|n| inked(div().relative().flex_none().child(Badge::text(n)))),
-                );
+                .children(counted);
             if disabled {
                 tab = tab.opacity(0.5).aria_disabled(true);
             } else {

@@ -137,7 +137,16 @@ impl Split {
     /// colour, with a clear edge on its content side, and the content beside
     /// it, `beside` saying how much of each there is. The window buttons go to
     /// the header at each edge.
-    fn wide(&mut self, look: &Look, beside: Beside, end: bool, cx: &App) -> Stateful<Div> {
+    ///
+    /// What's `leaving` takes neither the pointer nor the keyboard: the page
+    /// that stays may have the same things in it.
+    fn wide(
+        &mut self,
+        look: &Look,
+        (beside, leaving): (Beside, bool),
+        end: bool,
+        cx: &App,
+    ) -> Stateful<Div> {
         let (sidebar_shown, grown) = match beside {
             Beside::Sidebar(shown) => (shown, 0.),
             Beside::Grown(grown) => (1., grown),
@@ -178,7 +187,10 @@ impl Split {
                         pane.border_r_1().border_color(divider)
                     }
                 })
-                .child(island(page.build(&id, None, buttons, look, cx)).size_full());
+                .child(
+                    motion::layer(island(page.build(&id, None, buttons, look, cx)).size_full())
+                        .inert(leaving && sidebar_shown < 1.),
+                );
             if sidebar_shown >= 1. {
                 return pane.into_any_element();
             }
@@ -221,9 +233,12 @@ impl Split {
                 .flex()
                 .flex_col()
                 .child(
-                    island(page.build(&id, None, buttons, look, cx))
-                        .size_full()
-                        .when(grown > 0., |page| page.min_w(px(least))),
+                    motion::layer(
+                        island(page.build(&id, None, buttons, look, cx))
+                            .size_full()
+                            .when(grown > 0., |page| page.min_w(px(least))),
+                    )
+                    .inert(leaving && grown > 0.),
                 )
         });
         let selector = id.clone();
@@ -445,7 +460,8 @@ impl RenderOnce for NavigationSplitView {
                 true => Beside::Sidebar(1. - away),
                 false => Beside::Grown(away),
             };
-            self.split.wide(&look, beside, false, cx)
+            let leaving = self.split.collapsed;
+            self.split.wide(&look, (beside, leaving), false, cx)
         }
     }
 }
@@ -529,8 +545,8 @@ impl RenderOnce for OverlaySplitView {
             motion::next_frame(window);
         }
         let beside = match self.show_sidebar && shown >= 1. {
-            true => Beside::Grown(away),
-            false => Beside::Sidebar(shown),
+            true => (Beside::Grown(away), self.split.collapsed),
+            false => (Beside::Sidebar(shown), !self.show_sidebar),
         };
         self.split
             .wide(&look, beside, self.position == SidebarPosition::End, cx)

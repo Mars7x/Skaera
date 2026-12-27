@@ -113,6 +113,8 @@ Fitting::new("tools", 8.)
 
 - It takes the room its row has to spare, so give it one that grows.
 - The number is how important it is: the lowest goes first.
+- `.filling(100., title)` puts something between the controls that has the room they
+  leave. They go for it to keep at least that much, and it widens as they do.
 
 ### HeaderBar
 
@@ -1009,6 +1011,10 @@ laid out another way, `motion::Places` does the same:
 let places = Places::new("cards", columns, window, cx);
 row.children(cards.map(|card| places.holds(card.id, card)))
 ```
+
+For a list the app draws itself, `motion::Joins` keeps the rows that are on their
+way in or out, and `motion::gap` draws one with its room opening or closing. Give
+it the rows as they are now each frame, with `sync`.
 
 A table has `Column`s, each a set `width` or filling what is left. Its rows are
 made with `Item::row`. `on_sort` runs when a title is pressed, and the app does
