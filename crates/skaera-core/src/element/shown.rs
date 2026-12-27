@@ -23,7 +23,8 @@ pub fn shown(name: impl Into<SharedString>, child: impl IntoElement) -> Shown {
 /// What [`shown`] noted under `name` in the last frame before `since`, filling
 /// the element, as it was: a picture, with nothing to press. It goes on being
 /// that as long as it's drawn with the same `since`. If there was nothing, or
-/// it was another size, or a screen reader listens, it's `child`.
+/// it was another size ([`LastShown::at_any_size`]), or a screen reader listens,
+/// it's `child`.
 pub fn last_shown(
     name: impl Into<SharedString>,
     since: Instant,
@@ -32,6 +33,7 @@ pub fn last_shown(
     LastShown {
         name: name.into(),
         since,
+        any_size: false,
         child: child.into_any_element(),
     }
 }
@@ -46,7 +48,33 @@ pub struct Shown {
 pub struct LastShown {
     name: SharedString,
     since: Instant,
+    any_size: bool,
     child: AnyElement,
+}
+
+type Kept = (Instant, Option<Painted>);
+
+impl LastShown {
+    /// It stays the picture as what it fills changes size, as large as it was
+    /// and from the same corner: for one that's going, in a window being
+    /// resized.
+    pub fn at_any_size(mut self) -> Self {
+        self.any_size = true;
+        self
+    }
+
+    /// Its state, the same wherever it's drawn: there's one of a name in a
+    /// window.
+    fn with_kept<R>(
+        &self,
+        window: &mut Window,
+        f: impl FnOnce(Option<Kept>, &mut Window) -> (R, Kept),
+    ) -> R {
+        let id = ElementId::Name(self.name.clone());
+        window.out_of_place(|window| {
+            window.with_global_id(id, |id, window| window.with_element_state(id, f))
+        })
+    }
 }
 
 impl IntoElement for Shown {
@@ -107,8 +135,6 @@ impl IntoElement for LastShown {
     }
 }
 
-type Kept = (Instant, Option<Painted>);
-
 /// What a [`LastShown`] is painted as.
 pub struct AsShown(Option<Painted>);
 
@@ -124,11 +150,11 @@ impl Element for LastShown {
 
     fn request_layout(
         &mut self,
-        id: Option<&GlobalElementId>,
+        _: Option<&GlobalElementId>,
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, bool) {
-        let picture = window.with_element_state(id.unwrap(), |state: Option<Kept>, window| {
+        let picture = self.with_kept(window, |state, window| {
             let state = state
                 .filter(|(since, _)| *since == self.since)
                 .unwrap_or_else(|| (self.since, window.take_shown(&self.name)));
@@ -145,7 +171,7 @@ impl Element for LastShown {
 
     fn prepaint(
         &mut self,
-        id: Option<&GlobalElementId>,
+        _: Option<&GlobalElementId>,
         bounds: Bounds<Pixels>,
         picture: &mut bool,
         window: &mut Window,
@@ -155,9 +181,11 @@ impl Element for LastShown {
             self.child.prepaint(window, cx);
             return AsShown(None);
         }
-        let found = window.with_element_state(id.unwrap(), |state: Option<Kept>, window| {
+        let found = self.with_kept(window, |state, window| {
             let (since, picture) = state.unwrap_or((self.since, None));
-            let picture = picture.filter(|picture| picture.fits(bounds.size, window));
+            let picture = picture.filter(|picture| {
+                picture.is_as_sharp_as(window) && (self.any_size || picture.fills(bounds.size))
+            });
             (picture.clone(), (since, picture))
         });
         if found.is_none() {

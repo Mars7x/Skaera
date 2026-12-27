@@ -1251,7 +1251,8 @@ impl Element for Appear {
 /// `child`, fading in over what was in its place whenever `key` changes: the
 /// page a tab shows, in a window whose header stays. It fills what it's in,
 /// in `backing`, the colour behind it. What was there isn't made again, and
-/// neither is `child` for each frame. One of an `id` in a window.
+/// neither is `child` for each frame. One of an `id` in a window: it goes on as
+/// the window's size changes, and as its place among the window's pages does.
 pub fn crossfade(
     id: impl Into<SharedString>,
     key: impl std::hash::Hash,
@@ -1281,7 +1282,7 @@ impl RenderOnce for Crossfade {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let animate = animate(cx);
         let key = self.key;
-        let state = window.use_keyed_state(self.id.clone(), cx, |_, _| (key, None::<Instant>));
+        let state = window.use_window_state(self.id.clone(), cx, |_, _| (key, None::<Instant>));
         let since = state.update(cx, |(shown, since), _| {
             if std::mem::replace(shown, key) != key {
                 *since = Some(now());
@@ -1303,7 +1304,7 @@ impl RenderOnce for Crossfade {
             }
         });
         stack
-            .child(place().child(skaera::last_shown(self.id, since, div())))
+            .child(place().child(skaera::last_shown(self.id, since, div()).at_any_size()))
             .child(layer(place().bg(self.backing).child(self.child)).carried(coming))
     }
 }
@@ -1579,6 +1580,60 @@ mod tests {
         assert!(shown(1, window) && !shown(0, window));
         let drawn = tabs.update(window, |tabs, _| tabs.1);
         assert!(drawn <= 4, "not made for each frame: {drawn}");
+        freeze_clock(None);
+    }
+
+    /// A page laid out one way or the other, in a place of its own each way,
+    /// this wide.
+    struct Room(usize, f32);
+
+    impl skaera::Render for Room {
+        fn render(
+            &mut self,
+            _: &mut Window,
+            _: &mut skaera::Context<Self>,
+        ) -> impl IntoElement {
+            let page = div().size_full().bg(skaera::rgb(PAGES[self.0]));
+            let fade = crossfade("room", self.0, skaera::black(), page);
+            div()
+                .id(("place", self.0))
+                .w(px(self.1))
+                .h(px(100.))
+                .child(fade)
+        }
+    }
+
+    /// It used to be drawn over nothing in a window being resized, and not to
+    /// fade at all where a split view goes from two pages to one.
+    #[skaera::test]
+    fn a_page_fades_as_its_window_is_resized(cx: &mut skaera::TestAppContext) {
+        cx.disable_accessibility();
+        cx.update(|cx| cx.set_animations_enabled(true));
+        freeze_clock(Some(now()));
+        let (room, window) = cx.add_window_view(|_, _| Room(0, 300.));
+        window.run_until_parked();
+        let shown = |page: usize, window: &mut skaera::VisualTestContext| {
+            let colour = Hsla::from(skaera::rgb(PAGES[page]));
+            window.update(|window, _| {
+                window.rendered_scene().fills().any(|(_, fill)| fill == colour)
+            })
+        };
+        for (page, wide) in [(1, 290.), (1, 280.), (1, 270.)] {
+            room.update(window, |room, cx| {
+                *room = Room(page, wide);
+                cx.notify();
+            });
+            window.run_until_parked();
+            assert!(shown(0, window), "the one before is under it at {wide}");
+            assert!(!shown(1, window), "it's still on its way in at {wide}");
+            advance(Duration::from_millis(16));
+        }
+        for _ in 0..60 {
+            advance(Duration::from_millis(16));
+            window.update(|window, cx| window.run_next_frame(cx));
+        }
+        window.run_until_parked();
+        assert!(shown(1, window) && !shown(0, window));
         freeze_clock(None);
     }
 

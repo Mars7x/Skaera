@@ -44,6 +44,9 @@ was made: year, month, day.
   room, and grow back.
 - What moves to its new place is drawn whole on its way, where it could be cut off at its
   page's edge, and starts no larger than it was.
+- `motion::crossfade` goes on fading as the window is resized, and as a split view goes
+  from two pages to one.
+- `Window::use_window_state` keeps a state wherever in the window it's asked for.
 - `portal::notify` takes a line to go under the title.
 - `motion::Joins` has the rows of a list an app draws itself make room for one that joins,
   and close up after one that leaves.

@@ -34,9 +34,14 @@ pub(crate) struct Shown {
 }
 
 impl Shown {
-    /// Whether it's as large as `size`, and as sharp as `window`.
-    pub fn fits(&self, size: Size<Pixels>, window: &Window) -> bool {
-        self.bounds.size == size && self.scale == window.scale_factor
+    /// Whether it's as large as `size`.
+    pub fn fills(&self, size: Size<Pixels>) -> bool {
+        self.bounds.size == size
+    }
+
+    /// Whether it was painted as sharp as `window` is.
+    pub fn is_as_sharp_as(&self, window: &Window) -> bool {
+        self.scale == window.scale_factor
     }
 }
 

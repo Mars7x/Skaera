@@ -3996,6 +3996,26 @@ impl Window {
         })
     }
 
+    /// As [`Window::use_keyed_state`], for what there's one of in the window: it's the
+    /// same one wherever it's drawn, so something that goes from one place to another in
+    /// the page keeps it.
+    pub fn use_window_state<S: 'static>(
+        &mut self,
+        key: impl Into<ElementId>,
+        cx: &mut App,
+        init: impl FnOnce(&mut Self, &mut Context<S>) -> S,
+    ) -> Entity<S> {
+        self.out_of_place(|window| window.use_keyed_state(key, cx, init))
+    }
+
+    /// `f`, the ids in it their own, not those of what it's in.
+    pub(crate) fn out_of_place<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        let stack = mem::take(&mut self.element_id_stack);
+        let result = f(self);
+        self.element_id_stack = stack;
+        result
+    }
+
     /// Immediately push an element ID onto the stack. Useful for simplifying IDs in lists
     pub fn with_id<R>(&mut self, id: impl Into<ElementId>, f: impl FnOnce(&mut Self) -> R) -> R {
         self.with_global_id(id.into(), |_, window| f(window))
