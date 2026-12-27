@@ -3,6 +3,13 @@
 What changed in each release, newest first. A release's number is the day it
 was made: year, month, day.
 
+## 2026.12.27
+
+### Changed
+
+- The packages in Skaera's own lock file that had known faults are updated. An app has a
+  lock file of its own, so run `cargo update` there for the same.
+
 ## 2026.12.26
 
 ### Added
