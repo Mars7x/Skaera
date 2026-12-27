@@ -121,7 +121,7 @@ its choices are one setting.
   under them changes at once.
 - Dragging a tab moves it along the strip, or to another strip. It has some weight: it
   follows the pointer on a spring and stretches a little, the others bounce aside, and it
-  can be thrown. The strip holds on for a moment before a tab comes off.
+  can be thrown. The strip holds on to it until it's 60 points off, whichever way.
 - A tab let go outside the window becomes a window there. Until then it's still a tab, and
   can be brought back.
 - Closing a tab shows the one beside it.

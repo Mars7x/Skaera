@@ -16,10 +16,10 @@
 //!
 //! Dragged, a tab follows the pointer on a spring, stretching a little with its
 //! speed, and the others bounce aside. It can be thrown along the strip, which
-//! holds on to it for a moment before it comes off. Off it, it's a
-//! [`DraggedTab`] that anything can take ([`TabBar::on_adopt`] for another
-//! strip's), and let go outside the window it becomes one of its own
-//! ([`TabBar::on_detach`]).
+//! holds on to it for a moment before it comes off. Off it
+//! ([`TabBarState::is_out`]), it's a [`DraggedTab`] that anything can take
+//! ([`TabBar::on_adopt`] for another strip's), and let go outside the window
+//! it becomes one of its own ([`TabBar::on_detach`]).
 //!
 //! Screen readers hear a tab list of tabs, each saying whether it's shown
 //! and its place. Each is a Tab stop: Left and Right move along them, Home
@@ -100,6 +100,17 @@ impl Render for Drawn {
 /// scrolled to, and where its tabs are.
 #[derive(Clone, Default)]
 pub struct TabBarState(pub(super) Rc<RefCell<Kept>>);
+
+impl TabBarState {
+    /// Whether one of the strip's tabs is dragged off it, over its own window:
+    /// not while the strip still holds on to it, and not once it has a window
+    /// of its own. For what shows only then, such as a place to drop it.
+    pub fn is_out(&self, cx: &App) -> bool {
+        let kept = self.0.borrow();
+        let off = kept.spots.held.as_ref().is_some_and(|held| held.out && !held.carried);
+        off && cx.is_dragging::<DraggedTab>()
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Kept {
@@ -464,6 +475,9 @@ impl TabBar {
                                 }
                                 return;
                             }
+                            // Still held on to, it's not for what's under
+                            // the pointer.
+                            cx.stop_active_drag(window);
                             let row = scroll.bounds().left() + scroll.offset().x;
                             let Some(left) = spots.let_go(row.into()) else {
                                 return;

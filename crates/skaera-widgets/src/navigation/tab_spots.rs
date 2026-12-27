@@ -23,11 +23,11 @@ const STRETCHES: (f32, f32) = (34., 0.55);
 const STRETCH: f32 = 0.1;
 const STRETCHED_AT: f32 = 900.;
 /// How far it gives as it's pulled up or down, or past the strip's end.
-const GIVES: f32 = 13.;
+const GIVES: f32 = 26.;
 const SQUASHES: f32 = 26.;
-/// How far from the strip it's still held on to, above or below and past its
-/// ends, and how near it's taken back.
-const HOLDS: (f32, f32) = (26., 60.);
+/// How far from the strip it's still held on to, the same every way, and how
+/// near it's taken back.
+const HOLDS: f32 = 60.;
 const TAKES: f32 = 6.;
 /// Thrown, how far on it goes of a second's movement, the fastest that
 /// counts, and how long a pointer rests before it's no throw.
@@ -107,11 +107,8 @@ impl Held {
         self.speed = self.speed * 0.6 + 0.4 * (to.0 - self.pointer.0) / took;
         (self.pointer, self.heard) = (to, now);
         let past = |at: f32, from: f32, to: f32| (from - at).max(at - to).max(0.);
-        let away = (past(to.1, track.1, track.3), past(to.0, track.0, track.2));
-        self.out = match self.out {
-            true => away.0 > TAKES || away.1 > TAKES,
-            false => away.0 > HOLDS.0 || away.1 > HOLDS.1,
-        };
+        let away = past(to.1, track.1, track.3).max(past(to.0, track.0, track.2));
+        self.out = away > if self.out { TAKES } else { HOLDS };
     }
 
     /// How fast it's let go, if that throws it.
@@ -563,7 +560,7 @@ mod tests {
         let mut strip = Strip::new(&["a", "b", "c"]);
         let wide = hold(&mut strip);
         let out = |strip: &Strip| strip.0.held.as_ref().unwrap().out;
-        for (down, off) in [(58., false), (64., true), (50., true), (40., false), (90., true)] {
+        for (down, off) in [(94., false), (98., true), (50., true), (40., false), (120., true)] {
             pull(&mut strip, (60., down));
             assert_eq!(out(&strip), off, "{down}");
         }
@@ -571,7 +568,7 @@ mod tests {
         strip.settle(&names);
         assert_eq!(strip.at("a").1, 0., "the others have closed up");
         let lifted = strip.0.lifted.clone().unwrap();
-        assert_eq!((lifted.left.at, lifted.top.at, lifted.width.at), (40., 75., wide));
+        assert_eq!((lifted.left.at, lifted.top.at, lifted.width.at), (40., 105., wide));
         // Nobody took it: it goes back.
         assert_eq!(strip.0.let_go(10.), None);
         strip.settle(&names);

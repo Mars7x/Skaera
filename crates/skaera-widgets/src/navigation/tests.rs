@@ -1915,6 +1915,11 @@ fn pull_out(window: &mut VisualTestContext) {
     }
 }
 
+/// Whether a tab of the first strip is off it, as an app is told.
+fn is_out(view: &skaera::Entity<Strips>, window: &mut VisualTestContext) -> bool {
+    window.update(|_, cx| view.read(cx).states[0].is_out(cx))
+}
+
 /// With nothing to carry it, a tab let go outside opens a window then.
 #[skaera::test]
 fn a_tab_let_go_outside_gets_a_window(cx: &mut TestAppContext) {
@@ -1943,8 +1948,10 @@ fn a_window_goes_with_a_tab_outside(cx: &mut TestAppContext) {
     };
     pull_out(window);
     assert_eq!(window.windows().len(), 2);
+    assert!(!is_out(&view, window), "it has a window of its own");
     for (event, windows) in [(WindowDrag::In, 1), (WindowDrag::Out, 2)] {
         assert!(window.simulate_window_drag(source, event));
+        assert_eq!(is_out(&view, window), windows == 1, "{event:?}");
         assert_eq!(window.windows().len(), windows, "{event:?}");
         assert!(dragging(window));
     }
@@ -1989,14 +1996,46 @@ fn a_tab_is_dragged_along_its_strip_and_to_another(cx: &mut TestAppContext) {
     view.read_with(window, |s, _| assert_eq!(s.tabs[0], ["two", "three", "one"]));
     let end = window.debug_bounds("other").unwrap().right() - px(8.);
     let other = point(end, centre(window, "other").y);
-    window.simulate_mouse_move(other, left, Modifiers::default());
-    window.run_until_parked();
+    // Further off first: the other strip is near enough for its own to hold it.
+    for to in [other + point(px(0.), px(60.)), other] {
+        window.simulate_mouse_move(to, left, Modifiers::default());
+        window.run_until_parked();
+    }
     assert!(window.debug_bounds("dragged-tab").is_some(), "it's out of its strip");
+    assert!(is_out(&view, window));
     window.simulate_mouse_up(other, MouseButton::Left, Modifiers::default());
+    assert!(!is_out(&view, window), "at once");
     window.run_until_parked();
     view.read_with(window, |s, _| {
         assert_eq!(s.heard, ["one to second at 1"]);
         assert_eq!(s.active[0], 0, "a drag isn't a click");
+    });
+}
+
+/// Let go while its strip still holds it, a tab goes back: it isn't dropped on
+/// what's under the pointer, nor chosen.
+#[skaera::test]
+fn a_tab_its_strip_still_holds_isnt_dropped(cx: &mut TestAppContext) {
+    let (view, window) = strips(cx, &["one", "two", "three"]);
+    assert!(!is_out(&view, window));
+    let from = window.debug_bounds("two").expect("a tab").center();
+    let other = point(from.x, window.debug_bounds("other").unwrap().center().y);
+    let left = Some(MouseButton::Left);
+    window.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+    for to in [from + point(px(0.), px(9.)), other] {
+        window.simulate_mouse_move(to, left, Modifiers::default());
+        window.run_until_parked();
+    }
+    assert!(window.update(|_, cx| cx.is_dragging::<DraggedTab>()));
+    assert!(window.debug_bounds("dragged-tab").is_none(), "it's held");
+    assert!(!is_out(&view, window));
+    window.simulate_mouse_up(other, MouseButton::Left, Modifiers::default());
+    window.run_until_parked();
+    assert!(!window.update(|_, cx| cx.is_dragging::<DraggedTab>()));
+    view.read_with(window, |s, _| {
+        assert!(s.heard.is_empty(), "{:?}", s.heard);
+        assert_eq!(s.tabs[0], ["one", "two", "three"]);
+        assert_eq!(s.active, [0, 0], "a drag isn't a click");
     });
 }
 

@@ -3,6 +3,22 @@
 What changed in each release, newest first. A release's number is the day it
 was made: year, month, day.
 
+## Unreleased
+
+### Added
+
+- `TabBarState::is_out` says whether a tab is dragged off its strip, over its own window.
+
+### Changed
+
+- A tab strip holds on to a tab pulled up or down as firmly as past its ends: 60 points,
+  where it was 26. The tab follows the pointer further while it's held.
+
+### Fixed
+
+- A tab let go while its strip still holds it goes back. It was also dropped on what was
+  under the pointer.
+
 ## 2026.12.27
 
 ### Changed
