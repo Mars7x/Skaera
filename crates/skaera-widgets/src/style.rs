@@ -396,19 +396,34 @@ impl Style {
     /// Makes this the app's palette: sets the [`Style`] global, and from
     /// then on keeps [`Style::current`] in step with it, however the global
     /// is set or changed later (`cx.set_global`, [`Style::follow_window`],
-    /// the desktop's accent and contrast). [`crate::init`] calls it; an app
+    /// the desktop's accent and contrast), and draws every window again as it
+    /// changes. [`crate::init`] calls it; an app
     /// that sets up its palette itself calls it instead of `set_global`.
     pub fn install(self, cx: &mut App) {
         if !cx.has_global::<Followed>() {
             cx.set_global(Followed);
             cx.observe_global::<Style>(|cx| {
                 let style = cx.global::<Style>().clone();
-                CURRENT.with(|current| *current.borrow_mut() = Some(style));
+                style.make_current(cx);
             })
             .detach();
         }
-        CURRENT.with(|current| *current.borrow_mut() = Some(self.clone()));
+        self.clone().make_current(cx);
         cx.set_global(self);
+    }
+
+    /// Makes this [`Style::current`]. Pages that keep still would go on
+    /// showing the one before, so if it's another, they're drawn again.
+    fn make_current(self, cx: &mut App) {
+        let changed = CURRENT.with(|current| {
+            let mut current = current.borrow_mut();
+            let changed = current.as_ref() != Some(&self);
+            *current = Some(self);
+            changed
+        });
+        if changed {
+            cx.refresh_windows();
+        }
     }
 
     /// The app's palette, the [`Style`] global, for code with no `cx` to
@@ -1135,6 +1150,40 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(Style::with_current(Style::accent_rgb), 0xe62d42);
         assert!(Style::current().light);
+    }
+
+    /// A page that keeps still, and how often it's been drawn.
+    struct Still(usize);
+
+    impl skaera::Render for Still {
+        fn render(
+            &mut self,
+            _: &mut skaera::Window,
+            _: &mut skaera::Context<Self>,
+        ) -> impl skaera::IntoElement {
+            self.0 += 1;
+            skaera::Empty
+        }
+    }
+
+    /// It kept its old colours until something else had it drawn again.
+    #[skaera::test]
+    fn a_still_window_is_drawn_again_in_another_palette(cx: &mut skaera::TestAppContext) {
+        let palette = |light| Style::for_scheme("Inter".into(), light, DEFAULT_ACCENT);
+        cx.update(|cx| palette(false).install(cx));
+        let (page, cx) = cx.add_window_view(|_, _| Still(0));
+        cx.run_until_parked();
+        let drawn = |cx: &mut skaera::VisualTestContext| page.read_with(cx, |page, _| page.0);
+        let before = drawn(cx);
+        cx.update(|_, cx| cx.set_global(palette(true)));
+        cx.run_until_parked();
+        assert_eq!(drawn(cx), before + 1);
+        cx.update(|_, cx| cx.set_global(palette(true)));
+        cx.run_until_parked();
+        assert_eq!(drawn(cx), before + 1, "it's the same palette");
+        cx.update(|_, cx| palette(false).install(cx));
+        cx.run_until_parked();
+        assert_eq!(drawn(cx), before + 2);
     }
 
     #[test]

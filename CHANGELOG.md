@@ -190,6 +190,8 @@ was made: year, month, day.
 
 ### Fixed
 
+- An app goes from dark to light with the desktop at once. One that kept still stayed as it
+  was until something else drew it again.
 - The sliders for a colour of your own show the focus ring.
 - Rows in the Keyboard shortcuts dialog no longer light up, as they do nothing. Its
   "No results found" is in sentence case.
