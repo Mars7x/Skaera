@@ -652,6 +652,13 @@ impl Zoom {
         }
     }
 
+    /// The mask that's `mask` once it's drawn so.
+    pub(crate) fn undone(&self, mask: &ContentMask<ScaledPixels>) -> ContentMask<ScaledPixels> {
+        let factor = 1. / self.factor;
+        let offset = self.offset.map(|by| ScaledPixels(-by.0 * factor));
+        Zoom { factor, offset }.mask(mask)
+    }
+
     fn corners(&self, corners: Corners<ScaledPixels>) -> Corners<ScaledPixels> {
         Corners {
             top_left: self.length(corners.top_left),

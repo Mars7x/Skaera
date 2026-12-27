@@ -174,12 +174,13 @@ fn on_its_way(from: Option<Bounds<Pixels>>, to: Bounds<Pixels>, since: Instant) 
         };
     };
     let seen = between(from, to, at);
+    // One that changes its shape too is as large as fits there, in its middle,
+    // so it's never over its neighbours.
+    let share = |seen: Pixels, to: Pixels| if to > px(0.) { seen / to } else { 1. };
+    let scale = share(seen.size.width, to.size.width).min(share(seen.size.height, to.size.height));
     Float {
-        offset: seen.origin - to.origin,
-        scale: match to.size.width > px(0.) {
-            true => seen.size.width / to.size.width,
-            false => 1.,
-        },
+        offset: seen.center() - to.origin - to.size.center() * scale,
+        scale,
         moving,
         ..Float::REST
     }
@@ -246,6 +247,26 @@ mod tests {
         assert_eq!(places(window), point(px(0.), px(100.)));
         on(window, 2_000);
         assert_eq!(places(window), point(px(0.), px(100.)));
+        motion::freeze_clock(None);
+    }
+
+    #[test]
+    fn what_changes_its_shape_starts_inside_where_it_was() {
+        motion::freeze_clock(Some(motion::now()));
+        let place = |x, y, wide, tall| Bounds::new(point(px(x), px(y)), skaera::size(px(wide), px(tall)));
+        // A tile of two in a row, then of four, then a card beside another
+        // that goes under it.
+        for (from, to) in [
+            (place(0., 0., 200., 80.), place(100., 0., 100., 80.)),
+            (place(100., 0., 100., 80.), place(0., 90., 200., 80.)),
+            (place(300., 0., 100., 300.), place(0., 200., 400., 150.)),
+        ] {
+            let Float { scale, offset, .. } = on_its_way(Some(from), to, motion::now());
+            let seen = Bounds::new(to.origin + offset, to.size.map(|side| side * scale));
+            assert!(from.contains(&seen.origin), "{seen:?}");
+            assert!(seen.size.width <= from.size.width && seen.size.height <= from.size.height);
+            assert_eq!(seen.center(), from.center());
+        }
         motion::freeze_clock(None);
     }
 

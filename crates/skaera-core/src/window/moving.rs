@@ -594,9 +594,19 @@ impl Window {
             }
             let scale_factor = self.scale_factor();
             let zoom = float.zoom(centre.scale(scale_factor), scale_factor);
-            return self.with_content_mask(float.mask(), |window| {
+            let still = (float.scale, float.offset) == (1., Point::default());
+            let seen = match float.mask() {
+                Some(mask) => mask.intersect(&self.content_mask()),
+                None => self.content_mask(),
+            };
+            // What clips it stays where it is as this is moved.
+            let seen = match still || float.scale <= 0. {
+                true => seen,
+                false => zoom.undone(&seen.scale(scale_factor)).scale_back(scale_factor),
+            };
+            return self.masked_by(seen, |window| {
                 window.with_element_opacity(Some(float.opacity), |window| {
-                    match (float.scale, float.offset) == (1., Point::default()) {
+                    match still {
                         true => f(window, cx),
                         false => window.zoomed(zoom, |window| f(window, cx)),
                     }
@@ -604,7 +614,10 @@ impl Window {
             });
         }
         let opacity = mem::replace(&mut self.element_opacity, 1.);
-        let picture = self.painted_aside(|window| f(window, cx));
+        // All of it: what's out of sight in its place may be seen on its way.
+        let picture = self.painted_aside(|window| {
+            window.masked_by(ContentMask::everywhere(), |window| f(window, cx))
+        });
         self.element_opacity = opacity;
         let what = What::Floats {
             picture,
@@ -1163,6 +1176,56 @@ mod tests {
         assert_eq!(widths(cx), of(&[(100., 1.), (50., 1.), (10., 1.)]));
         assert_eq!(page.update(cx, |page, _| page.drawn), drawn + 1);
         cx.update(|window, _| assert!(window.rendered_frame.moving.is_empty()));
+    }
+
+    /// A square laid out past the window's edge, on its way there from inside,
+    /// in something scaled by this.
+    struct Arriving(f32);
+
+    impl Render for Arriving {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let factor = self.0;
+            let paint = move |all: crate::Bounds<Pixels>, _: (), window: &mut Window, cx: &mut App| {
+                let square = crate::Bounds {
+                    origin: point(all.right() + px(10.), px(0.)),
+                    size: size(px(60.), px(60.)),
+                };
+                let now = Rc::new(move || Float {
+                    offset: point(px(-90.), px(0.)),
+                    scale: 0.5,
+                    moving: true,
+                    ..REST
+                });
+                window.with_element_zoom(Point::default(), factor, |window| {
+                    window.paint_floating(square.origin, now, cx, |window, _| {
+                        window.paint_quad(fill(square, rgb(0x00ff00)));
+                    });
+                });
+            };
+            canvas(|_, _, _| {}, paint).size_full()
+        }
+    }
+
+    #[skaera::test]
+    fn what_is_out_of_sight_in_its_place_is_seen_on_its_way(cx: &mut TestAppContext) {
+        for factor in [1., 0.5] {
+            let (_, cx) = cx.add_window_view(|_, _| Arriving(factor));
+            cx.run_until_parked();
+            cx.update(|window, _| {
+                let (scale, all) = (window.scale_factor(), window.viewport_size());
+                let quads = &window.rendered_scene().quads;
+                let [square] = quads.as_slice() else {
+                    panic!("one square: {quads:?}");
+                };
+                let left = (all.width - px(80.)).scale(scale).0 * factor;
+                assert_eq!(square.bounds.origin.x.0, left);
+                assert_eq!(square.bounds.size.width.0, 30. * scale * factor);
+                // What clips it hasn't moved with it.
+                let clip = square.content_mask.bounds;
+                assert!(clip.left().0 <= left, "{clip:?}");
+                assert_eq!(clip.right().0, all.width.scale(scale).0 * factor);
+            });
+        }
     }
 
     /// A page with a square in it that changes colour by itself, in a

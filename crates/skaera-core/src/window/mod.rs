@@ -1756,6 +1756,15 @@ impl Opening {
 }
 
 impl ContentMask<ScaledPixels> {
+    /// Undoes [`ContentMask::scale`].
+    pub(crate) fn scale_back(&self, factor: f32) -> ContentMask<Pixels> {
+        ContentMask {
+            bounds: self.bounds.map(|at| Pixels(at.0 / factor)),
+            corner_radii: self.corner_radii.map(|radius| Pixels(radius.0 / factor)),
+            corner_bounds: self.corner_bounds.map(|at| Pixels(at.0 / factor)),
+        }
+    }
+
     /// As [`ContentMask::intersect`] is for points.
     pub(crate) fn intersect(&self, other: &Self) -> Self {
         let points = |mask: &Self| ContentMask {
@@ -1775,6 +1784,18 @@ impl ContentMask<Pixels> {
             corner_radii: Corners::default(),
             corner_bounds: bounds,
         }
+    }
+
+    /// One that cuts nothing off, however far away it's drawn.
+    pub(crate) fn everywhere() -> Self {
+        let far = Pixels(100_000.);
+        ContentMask::new(Bounds {
+            origin: Point { x: -far, y: -far },
+            size: Size {
+                width: far * 2.,
+                height: far * 2.,
+            },
+        })
     }
 
     /// A mask rounded at `corner_radii`, its corners its own.
@@ -3646,6 +3667,18 @@ impl Window {
         } else {
             f(self)
         }
+    }
+
+    /// `f`, clipped to `mask` alone.
+    pub(crate) fn masked_by<R>(
+        &mut self,
+        mask: ContentMask<Pixels>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        self.content_mask_stack.push(mask);
+        let result = f(self);
+        self.content_mask_stack.pop();
+        result
     }
 
     /// Updates the global element offset relative to the current offset. This is used to implement
