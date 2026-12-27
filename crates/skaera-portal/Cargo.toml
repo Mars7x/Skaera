@@ -1,6 +1,6 @@
 [package]
 name = "skaera-portal"
-version = "2026.12.25"
+version = "2026.12.26"
 edition = "2024"
 rust-version.workspace = true
 description = "The desktop portals Skaera and its apps use: files, links, settings, the camera and notifications"
