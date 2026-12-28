@@ -82,17 +82,43 @@ These help when looking into a problem:
 
 ### Making a release
 
-A release is numbered by its day, such as `2026.12.24`. Apps name its tag, so
-never move or delete one from an earlier day. A second release on the same day replaces
-the first: its tag moves to the new commit, and each app's `Cargo.lock` keeps the commit it
-named until the app is moved.
+Skaera is numbered by what a release means for the apps on it
+([Semantic Versioning](https://semver.org)):
+
+| Number | While it starts with 0 | From 1.0.0 |
+| --- | --- | --- |
+| First, `1.0.0` | Names and defaults have settled | An app may have to change |
+| Middle, `0.2.0` | An app may have to change | Something new |
+| Last, `0.1.1` | Fixes, and anything else no app has to change for | Fixes |
+
+The apps are numbered by the day instead, such as `2026.12.24`. Apps name Skaera's tag, so
+never move or delete one.
 
 1. Give that version to every crate in `crates/` and to `examples/Cargo.toml`, then
    run `cargo check` for `Cargo.lock`.
-2. Put it at the top of `CHANGELOG.md`, and in the install steps of `README.md`.
+2. Put it at the top of `CHANGELOG.md`, and in the install steps of `README.md`. Lay its
+   entry out as [below](#the-releases-page).
 3. Push, and wait for CI to pass.
-4. Tag that commit `v2026.12.24` and publish a GitHub release with it.
+4. Tag that commit, such as `v0.1.0`, and publish a GitHub release named `Skaera 0.1.0`
+   with what `scripts/release-notes.py v0.1.0` writes.
 5. Move each app to the new tag, and test it.
+
+### The release's page
+
+`scripts/release-notes.py` writes the page of a release, for Skaera and for every app. An
+app's workflow fetches it from the Skaera the app is built with. It takes what's new from
+these parts of the release's entry in `CHANGELOG.md`:
+
+| Part | What it's for |
+| --- | --- |
+| A first paragraph | Sums the release up |
+| A list after it | What's in a first release, which needs no headings |
+| `### Added`, `### Changed`, `### Removed`, `### Fixed` | What's new. Needed after the first release |
+| `### Moving to this release` | What someone has to do or change |
+| `### Known problems` | What's still wrong |
+
+Anything under another heading stays in the changelog, and the page links to it. The rest
+comes from `README.md`, `Cargo.toml` and Git's tags, as the top of the script says.
 
 ## How the code is organised
 

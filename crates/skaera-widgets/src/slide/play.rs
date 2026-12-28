@@ -5,15 +5,18 @@
 //!   trails. Let go, it goes to the nearest tab, or as far as it was thrown.
 //! - Pushed past the last tab, it squashes against the end. Thrown into it,
 //!   it bounces.
-//! - It thins with its speed, and pops a little as it lands.
-//! - An icon it goes over is knocked, and rocks back: less if it's only passed on the
-//!   way to another. Names stay still.
+//! - It thins with its speed, and pops a little as it lands, by how fast it came.
+//! - An icon it runs into is knocked, and rocks back: as hard as the edge that hit it was
+//!   going, so hardly at all if that was slow. One it's already on, or leaves, stays still,
+//!   as names do. It's less if it's only passed on the way to another, and less again while
+//!   it's held.
 //!
 //! With animations off it's under the pointer while it's held, and nothing
 //! springs.
 
 use super::{STEP, Sprung, Travel};
 use skaera::{Pixels, Point, Spring, Subscription};
+use std::mem;
 use std::time::{Duration, Instant};
 
 /// How far the pointer goes before it's sliding, not a tap, in points.
@@ -42,12 +45,16 @@ const CARRIES: f32 = 0.17;
 const STILL: Duration = Duration::from_millis(70);
 /// The press's spring, held and let go.
 const GRIPS: [Spring; 2] = [Spring::settle(50.), Spring::settle(24.)];
+/// How fast an edge goes that knocks an icon the hardest, in points a second.
+const HARDEST: f32 = 900.;
 /// An icon's springs once it's knocked: turned, aside and its size.
 const TURNS: Spring = Spring::bouncy(21.);
 const SHIFTS: Spring = Spring::bouncy(24.);
 const SWELLS: Spring = Spring::bouncy(23.);
 /// How much of a knock an icon takes that's only passed, on the way to another.
 const PASSED: f32 = 0.45;
+/// And one that's hit while the highlight is held.
+const HANDLED: f32 = 0.3;
 
 /// Where an item is along the track: its left and right.
 pub(super) type Place = Option<(f32, f32)>;
@@ -131,8 +138,10 @@ pub(super) struct Play {
     pub knocks: Vec<Knock>,
     /// On its way to a tab, for it to pop once it's there.
     landing: bool,
-    /// Where its middle was, to tell what it has gone over since.
-    middle: Option<f32>,
+    /// The fastest it has gone on its way there, 0 to 1.
+    came: f32,
+    /// Where each tab's icon is along the track, once that's known.
+    pub icons: Vec<Place>,
 }
 
 impl Default for Play {
@@ -144,7 +153,8 @@ impl Default for Play {
             grip: Sprung::rest(0.),
             knocks: Vec::new(),
             landing: false,
-            middle: None,
+            came: 0.,
+            icons: Vec::new(),
         }
     }
 }
@@ -297,13 +307,6 @@ impl Play {
         nearest(places, enabled, middle + thrown * CARRIES)
     }
 
-    /// The tab shown was chosen again: its icon swells for a moment.
-    pub fn nudge(&mut self, index: usize) {
-        if let Some(knock) = self.knocks.get_mut(index) {
-            knock.swell.speed += 4.;
-        }
-    }
-
     /// `seconds` on. `travel` is where the highlight is, `chosen` the tab
     /// it's for, and `turned` whether that has just changed. Whether anything
     /// still moves.
@@ -330,7 +333,7 @@ impl Play {
             *travel = Travel::rest(left, right);
             self.knocks.fill(Knock::NONE);
             self.grip = Sprung::rest(if gripped { 1. } else { 0. });
-            (self.landing, self.middle) = (false, None);
+            (self.landing, self.came) = (false, 0.);
             return false;
         }
         let mut left_over = seconds;
@@ -380,6 +383,7 @@ impl Play {
             true => (behind, front),
             false => (front, behind),
         };
+        let was = (travel.left.at, travel.right.at);
         travel.left.step(left, on_left, dt);
         travel.right.step(right, on_right, dt);
         if hand.is_none() {
@@ -394,34 +398,47 @@ impl Play {
         };
         travel.height.step(height, spring, dt);
         let near = (left + right - travel.left.at - travel.right.at).abs() < 14.;
+        self.came = if self.landing { self.came.max(fast) } else { 0. };
         if hand.is_none() && self.landing && near && travel.height.at > 0.92 {
             self.landing = false;
-            travel.height.speed += 3.4;
+            let came = mem::take(&mut self.came);
+            travel.height.speed += 3.4 * came;
             if let Some(knock) = self.knocks.get_mut(chosen) {
-                knock.swell.speed += 1.8;
+                knock.swell.speed += 1.8 * came;
             }
         }
-        let middle = (travel.left.at + travel.right.at) / 2.;
-        let was = self.middle.replace(middle).unwrap_or(middle);
-        let hit = (speed / 900.).clamp(-1., 1.);
         for (index, (knock, place)) in self.knocks.iter_mut().zip(places).enumerate() {
-            if let Some((left, right)) = place {
-                let icon = (left + right) / 2.;
-                if (was < icon && middle >= icon) || (was > icon && middle <= icon) {
-                    let lands = hand.is_none() && index == chosen;
-                    let hard = if lands { 1. } else { PASSED };
-                    knock.turn.speed += 5.6 * hit * hard;
-                    knock.aside.speed += 63. * hit * hard;
-                    knock.swell.speed += (2.8 * hit.abs() + 0.4) * hard;
-                }
+            // Without an icon's own place, the middle of its tab.
+            let icon = self.icons.get(index).copied().flatten();
+            let middle = || place.map(|(left, right)| (left + right) / 2.);
+            let icon = icon.or_else(|| middle().map(|at| (at, at)));
+            if let Some((near, far)) = icon {
+                // Only an edge on its way over it hits it, not one that leaves.
+                let hit = if was.1 < near && travel.right.at >= near {
+                    travel.right.speed.max(0.)
+                } else if was.0 > far && travel.left.at <= far {
+                    travel.left.speed.min(0.)
+                } else {
+                    0.
+                };
+                let hard = match hand {
+                    Some(_) => HANDLED,
+                    None if index == chosen => 1.,
+                    None => PASSED,
+                };
+                let hit = (hit / HARDEST).clamp(-1., 1.) * hard;
+                // One that still rocks from the last isn't rocked harder for it.
+                let knocked = |spring: &mut Sprung, speed: f32| {
+                    if speed.abs() > spring.speed.abs() {
+                        spring.speed = speed;
+                    }
+                };
+                knocked(&mut knock.turn, 5.6 * hit);
+                knocked(&mut knock.aside, 63. * hit);
+                knocked(&mut knock.swell, 3.2 * hit.abs());
             }
             knock.step(dt);
         }
-    }
-
-    /// It was laid out anew at rest, and has gone over nothing.
-    pub fn laid_out(&mut self) {
-        self.middle = None;
     }
 }
 
@@ -500,7 +517,11 @@ mod tests {
     impl Try {
         fn new() -> Try {
             Try {
-                play: Play::default(),
+                play: Play {
+                    // Before each tab's name, as they're drawn.
+                    icons: PLACES.map(|tab| tab.map(|(at, _)| (at + 14., at + 30.))).to_vec(),
+                    ..Play::default()
+                },
                 travel: Some(Travel::rest(6., 74.)),
                 now: Instant::now(),
                 chosen: 0,
@@ -669,6 +690,56 @@ mod tests {
         for knock in &fill.play.knocks {
             assert_eq!((knock.turn.at, knock.aside.at, knock.swell.at), (0., 0., 0.));
         }
+    }
+
+    /// The most each icon turned, moved aside (in points) and swelled over some frames
+    /// with the highlight pulled `by` from where it was pressed, at each.
+    fn rocked(fill: &mut Try, by: impl Iterator<Item = f32>) -> [f32; 4] {
+        let mut most = [0f32; 4];
+        for by in by {
+            fill.drag(by);
+            fill.frame();
+            for (most, knock) in most.iter_mut().zip(&fill.play.knocks) {
+                let swell = knock.swell.at.abs();
+                *most = most.max(knock.turn.at.abs()).max(knock.aside.at.abs() / 11.).max(swell);
+            }
+        }
+        most
+    }
+
+    /// Slid back and forth, no icon rocks harder than one at an end that's run into.
+    #[test]
+    fn slid_back_and_forth_it_knocks_icons_alike() {
+        let mut fill = Try::new();
+        fill.press(40.);
+        // Over and back in 0.6 seconds, a little past either end.
+        let turns = |frame: i32| frame as f32 * 0.016 / 0.6 * std::f32::consts::TAU;
+        let along = |frame: i32| 0.5 - 0.5 * turns(frame).cos();
+        let most = rocked(&mut fill, (0..180).map(|frame| along(frame) * 220. - 5.));
+        let end = most[3];
+        assert!(end > 0.02 && most[1].max(most[2]) < end * 1.4, "{most:?}");
+        assert!(most.iter().all(|most| *most < 0.08), "{most:?}");
+    }
+
+    /// Only being run into rocks an icon: not a slow pass, nor being left.
+    #[test]
+    fn an_icon_only_rocks_as_hard_as_its_hit() {
+        // At 60 points a second, over them all.
+        let mut fill = Try::new();
+        fill.press(40.);
+        let most = rocked(&mut fill, (0..220).map(|frame| frame as f32 * 0.96));
+        assert!(most.iter().all(|most| *most < 0.006), "{most:?}");
+        // Let go beside its place, it's there with no pop.
+        assert_eq!(fill.let_go(), Some(3));
+        while fill.frame() {
+            let swell = fill.play.knocks[3].swell.at;
+            assert!(swell.abs() < 0.02, "{swell}");
+        }
+        // Pulled off the icon it was on, however fast, that one stays still.
+        let mut fill = Try::new();
+        fill.press(40.);
+        let most = rocked(&mut fill, (0..12).map(|frame| (frame as f32 * 24.).min(140.)));
+        assert!(most[0] == 0. && most[1] > 0.02, "{most:?}");
     }
 
     #[test]

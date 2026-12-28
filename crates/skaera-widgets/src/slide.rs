@@ -177,6 +177,8 @@ struct Kept {
     play: Play,
     /// Where it was last painted, and its corners.
     shown: Option<(Bounds<Pixels>, Pixels)>,
+    /// Where its track begins across the window.
+    begins: Pixels,
 }
 
 impl Kept {
@@ -192,6 +194,7 @@ impl Kept {
             pressed: false,
             play: Play::default(),
             shown: None,
+            begins: px(0.),
         }
     }
 
@@ -236,7 +239,6 @@ impl Kept {
             // The tabs were laid out anew.
             if (travel.left.at, travel.right.at) != (left, right) {
                 (travel.left, travel.right) = (Sprung::rest(left), Sprung::rest(right));
-                self.play.laid_out();
             }
         }
         // A first step from rest takes one frame's time.
@@ -257,6 +259,16 @@ impl Kept {
         now: Instant,
     ) -> Option<usize> {
         self.play.release(&mut self.travel, places, enabled, now)
+    }
+
+    /// Item `index`'s icon is at `bounds`, for the highlight to run into.
+    fn icon_at(&mut self, index: usize, bounds: Bounds<Pixels>) {
+        let icons = &mut self.play.icons;
+        if icons.len() <= index {
+            icons.resize(index + 1, None);
+        }
+        let [left, right] = [bounds.left(), bounds.right()].map(|x| f32::from(x - self.begins));
+        icons[index] = Some((left, right));
     }
 
     /// How item `index`'s words, or its `icon`, are where they're within
@@ -374,20 +386,14 @@ impl Slide {
         }))
     }
 
-    /// Whether the click on item `index` is one: the press may have slid the
+    /// Whether a click on an item is one: the press may have slid the
     /// highlight instead.
-    pub fn clicked(&self, index: usize, event: &ClickEvent) -> bool {
+    pub fn clicked(&self, event: &ClickEvent) -> bool {
         let kept = self.0.kept.borrow();
         let Some(mut kept) = kept.as_ref().map(|kept| kept.borrow_mut()) else {
             return true;
         };
-        if !event.is_keyboard() && mem::take(&mut kept.play.spent) {
-            return false;
-        }
-        if index == self.0.chosen {
-            kept.play.nudge(index);
-        }
-        true
+        event.is_keyboard() || !mem::take(&mut kept.play.spent)
     }
 
     /// The fill, kept under `id`: first in the track.
@@ -493,8 +499,8 @@ impl Slide {
 }
 
 impl Slide {
-    /// As [`Slide::ink`], for item `index`'s icon, which a highlight going
-    /// over it knocks.
+    /// As [`Slide::ink`], for item `index`'s icon, which a highlight knocks as
+    /// it runs into it.
     pub fn icon_ink(
         &self,
         index: usize,
@@ -509,7 +515,13 @@ impl Slide {
     fn lit(&self, index: usize, icon: bool, ink: Ink) -> Ink {
         let frame = self.0.clone();
         ink.over(move |bounds| match frame.kept.borrow().as_ref() {
-            Some(kept) => kept.borrow().over(index, icon, bounds),
+            Some(kept) => {
+                let mut kept = kept.borrow_mut();
+                if icon {
+                    kept.icon_at(index, bounds);
+                }
+                kept.over(index, icon, bounds)
+            }
             None => Over {
                 covers: Covers::None,
                 turn: 0.,
@@ -633,7 +645,7 @@ impl Element for SlidingFill {
             motion::paint_moving(window, move |shapes| {
                 let mut kept = kept.borrow_mut();
                 kept.run_tabs((&places, &enabled), (chosen, &key), motion::now(), animate);
-                kept.shown = None;
+                (kept.shown, kept.begins) = (None, track.left());
                 if let (Some((middle, full)), Some(travel)) = (height, kept.travel) {
                     let grip = kept.play.grip.at.clamp(0., 1.);
                     let tall = travel.height.at.clamp(0.35, 1.3);

@@ -102,6 +102,38 @@ fn keep_a_changelogs_kinds_of_change_are_their_releases() {
     );
 }
 
+#[test]
+fn what_a_release_needs_or_gets_wrong_isnt_whats_new() {
+    let changelog = "# Changelog\n\
+        \n\
+        ## 2026.12.27\n\
+        \n\
+        Everything is calmer.\n\
+        \n\
+        ### Added\n\
+        - A thing.\n\
+        ### Moving to this release\n\
+        - Do this.\n\
+        ### Known problems\n\
+        - This is wrong.\n\
+        ## 2026.12.26\n\
+        ### Fixed\n\
+        - A bug.\n";
+    assert_eq!(
+        parse_changelog(changelog),
+        vec![
+            Release {
+                version: "2026.12.27".into(),
+                items: vec!["A thing.".into()],
+            },
+            Release {
+                version: "2026.12.26".into(),
+                items: vec!["A bug.".into()],
+            },
+        ]
+    );
+}
+
 /// What the dialog told the app.
 #[derive(Default)]
 struct Heard {

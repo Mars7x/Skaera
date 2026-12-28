@@ -48,11 +48,12 @@ app's `Cargo.toml`:
 
 ```toml
 [dependencies]
-skaera = { git = "https://github.com/Mars7x/Skaera", tag = "v2026.12.27" }
+skaera = { git = "https://github.com/Mars7x/Skaera", tag = "v0.1.0" }
 ```
 
-A release's number is the day it was made. Your app stays on the one you name until
-you change it. What changed in each is in [CHANGELOG.md](CHANGELOG.md).
+While a release's number starts with 0, the middle number goes up when your app may have
+to change, and the last one when it doesn't. Your app stays on the one you name until you
+change it. What changed in each is in [CHANGELOG.md](CHANGELOG.md).
 
 To try your own changes to Skaera in an app, add this to the end of the app's
 `Cargo.toml`, with Skaera checked out beside it:
