@@ -61,10 +61,13 @@ jobs:
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl bootstatus "$phone" -b
           # English, Japanese typed by its sounds, and emoji, one after another,
-          # without the introduction to swiping. Read as the phone starts.
-          xcrun simctl spawn "$phone" defaults write -g AppleKeyboards -array "en_US@sw=QWERTY;hw=Automatic" "ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic" "emoji@sw=Emoji"
-          xcrun simctl spawn "$phone" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
+          # without the introduction to swiping. Written with the phone off, which
+          # would write over them as it stops.
           xcrun simctl shutdown "$phone"
+          kept=~/Library/Developer/CoreSimulator/Devices/$phone/data/Library/Preferences
+          defaults write "$kept/.GlobalPreferences.plist" AppleKeyboards -array "en_US@sw=QWERTY;hw=Automatic" "ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic" "emoji@sw=Emoji"
+          defaults write "$kept/.GlobalPreferences.plist" AppleKeyboardsExpanded -int 1
+          defaults write "$kept/com.apple.keyboard.preferences.plist" DidShowContinuousPathIntroduction -bool true
           xcrun simctl bootstatus "$phone" -b
           xcrun simctl status_bar "$phone" override --time 9:41
           xcrun simctl install "$phone" out/hello.app
@@ -74,6 +77,7 @@ jobs:
           sleep 10
           xcrun simctl io "$phone" screenshot out/pictures/0-launched.png
           cat out/said.txt out/errors.txt
+          SIMCTL_CHILD_RUST_LOG=skaera_ios=trace xcrun simctl launch --stdout="$PWD/out/typing.txt" --stderr="$PWD/out/typed.txt" "$phone" io.github.Mars7x.Skaera.text-input
           TEST_RUNNER_PICTURES="$PWD/out/pictures" xcodebuild test -project examples/ios/Taps.xcodeproj -scheme Taps -destination "id=$phone" -derivedDataPath out/xcode
       - name: Crashes
         if: failure()

@@ -37,14 +37,19 @@ final class Taps: XCTestCase {
     func testTypingWithCorrectionsAndOtherLanguages() throws {
         continueAfterFailure = true
         let app = XCUIApplication(bundleIdentifier: "io.github.Mars7x.Skaera.text-input")
-        app.launch()
+        // Running already, for what it says to be kept.
+        app.activate()
+        XCUIDevice.shared.orientation = .portrait
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 30), "no keyboard for the field")
         _ = try picture("6-keyboard")
         try note(app.debugDescription, "keyboard-english")
 
         // Corrected to "The" as the space is typed.
-        type("teh", on: keyboard)
+        for letter in ["t", "e", "h"] {
+            type(letter, on: keyboard)
+            _ = try picture("6-\(letter)", after: 1)
+        }
         keyboard.keys["space"].tap()
         let corrected = try picture("7-corrected")
         type("cat", on: keyboard)
@@ -52,8 +57,7 @@ final class Taps: XCTestCase {
         XCTAssertNotEqual(corrected, try picture("8-deleted"), "typing changed nothing")
 
         // Japanese by its sounds, then the word in kanji.
-        app.buttons["Next keyboard"].tap()
-        sleep(2)
+        nextKeyboard(app)
         try note(app.debugDescription, "keyboard-japanese")
         type("nihongo", on: keyboard)
         _ = try picture("9-composing")
@@ -62,8 +66,7 @@ final class Taps: XCTestCase {
         if word.waitForExistence(timeout: 5) { word.tap() }
         _ = try picture("10-japanese")
 
-        app.buttons["Next keyboard"].tap()
-        sleep(2)
+        nextKeyboard(app)
         try note(app.debugDescription, "keyboard-emoji")
         let emoji = app.keyboards.keys["😀"].firstMatch
         XCTAssertTrue(emoji.waitForExistence(timeout: 5), "no emoji to tap")
@@ -77,11 +80,20 @@ final class Taps: XCTestCase {
         XCTAssertEqual(app.state, .runningForeground)
     }
 
+    func nextKeyboard(_ app: XCUIApplication) {
+        let next = app.buttons["Next keyboard"].firstMatch
+        XCTAssertTrue(next.exists, "no key for the next keyboard")
+        if next.exists { next.tap() }
+        sleep(2)
+    }
+
     func type(_ word: String, on keyboard: XCUIElement) {
         for letter in word {
             // Its keys are capitals at a sentence's start.
             let small = keyboard.keys[String(letter)]
-            (small.exists ? small : keyboard.keys[letter.uppercased()]).tap()
+            let key = small.exists ? small : keyboard.keys[letter.uppercased()]
+            XCTAssertTrue(key.exists, "no key for \(letter)")
+            if key.exists { key.tap() }
         }
     }
 
@@ -92,8 +104,8 @@ final class Taps: XCTestCase {
     }
 
     /// What's on the screen once it has settled.
-    func picture(_ name: String) throws -> Data {
-        sleep(4)
+    func picture(_ name: String, after seconds: UInt32 = 4) throws -> Data {
+        sleep(seconds)
         let picture = XCUIScreen.main.screenshot().pngRepresentation
         let folder = try XCTUnwrap(ProcessInfo.processInfo.environment["PICTURES"])
         try picture.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))

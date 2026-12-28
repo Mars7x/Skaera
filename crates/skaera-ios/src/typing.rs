@@ -230,6 +230,7 @@ define_class!(
         #[unsafe(method(insertText:))]
         fn insert_text(&self, text: &NSString) {
             let text = text.to_string();
+            self.trace(|| format!("types {text:?}"));
             match text.as_str() {
                 "\n" => self.press("enter"),
                 "\t" => self.press("tab"),
@@ -243,6 +244,7 @@ define_class!(
 
         #[unsafe(method(deleteBackward))]
         fn delete_backward(&self) {
+            self.trace(|| "deletes".into());
             let mut range = self.selected();
             if range.is_empty() {
                 range.start = step(&self.text(), range.start, false);
@@ -267,6 +269,7 @@ define_class!(
                 return;
             };
             let text = text.to_string();
+            self.trace(|| format!("puts {text:?} over {range:?}"));
             self.expect(range.clone(), &text);
             self.ask(|handler| handler.replace_text_in_range(Some(range), &text));
         }
@@ -282,6 +285,7 @@ define_class!(
             let Some(range) = of(range) else {
                 return;
             };
+            self.trace(|| format!("selects {range:?}"));
             if let Some(known) = self.ivars().known.borrow_mut().as_mut() {
                 known.selected = range.clone();
             }
@@ -307,6 +311,7 @@ define_class!(
         fn mark(&self, text: Option<&NSString>, selected: NSRange) {
             let text = text.map(|text| text.to_string()).unwrap_or_default();
             let range = self.typed_over();
+            self.trace(|| format!("composes {text:?} over {range:?}"));
             let start = range.start;
             self.expect(range, &text);
             let selected = (selected.location != NOT_FOUND)
@@ -321,6 +326,7 @@ define_class!(
 
         #[unsafe(method(unmarkText))]
         fn unmark(&self) {
+            self.trace(|| "is done composing".into());
             self.ask(|handler| handler.unmark_text());
         }
 
@@ -534,6 +540,13 @@ impl TypingView {
         marked.unwrap_or_else(|| self.selected())
     }
 
+    /// Notes what iOS does, but nothing of a password.
+    fn trace(&self, what: impl FnOnce() -> String) {
+        if log::log_enabled!(log::Level::Trace) && self.kind() != TextKind::Secret {
+            log::trace!("iOS {}", what());
+        }
+    }
+
     /// iOS types `new` over `range`, and takes that to be what happens. Where
     /// the app makes something else of it, the next frame says so.
     fn expect(&self, range: Range<usize>, new: &str) {
@@ -643,6 +656,9 @@ impl TypingView {
             (None, Some(_)) => return self.show_keyboard(true),
             (Some(before), Some(now)) => (before, now),
         };
+        if before != now {
+            self.trace(|| format!("is told {before:?} is now {now:?}"));
+        }
         if before.kind != now.kind {
             // SAFETY: the method's own types.
             let _: () = unsafe { msg_send![self, reloadInputViews] };
