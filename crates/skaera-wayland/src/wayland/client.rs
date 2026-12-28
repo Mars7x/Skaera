@@ -2414,12 +2414,13 @@ fn touch_act(
             phase: TouchPhase::Started,
             ..
         } if !taken => client.borrow_mut().touch.unpinch(),
+        Gesture::ContextMenu { .. } if !taken => client.borrow_mut().touch.nothing_opened(),
         _ => {}
     }
 }
 
 /// A touch gesture, given to `window` as the pointer input it means. Whether
-/// something was there to pick up, or came with the finger.
+/// something was there to pick up, came with the finger, or opened.
 pub(super) fn touch_gesture(
     window: &WaylandWindowStatePtr,
     gesture: Gesture,
@@ -2499,6 +2500,7 @@ pub(super) fn touch_gesture(
         }
         Gesture::Rest { position } => {
             window.handle_input(at(position));
+            window.handle_input(hold(position, TouchHold::Rested));
         }
         Gesture::Leave => leave(),
         Gesture::Pinch {
@@ -2555,9 +2557,14 @@ pub(super) fn touch_gesture(
         }
         Gesture::ContextMenu { position } => {
             window.handle_input(at(position));
-            for input in press(position, MouseButton::Right, 1) {
-                window.handle_input(input);
+            // A menu takes the press that opens it.
+            let [down, up] = press(position, MouseButton::Right, 1);
+            let opened = !window.give_input(down).propagate;
+            window.handle_input(up);
+            if opened {
+                window.handle_input(hold(position, TouchHold::Opened));
             }
+            return opened;
         }
     }
     false

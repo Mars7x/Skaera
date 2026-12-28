@@ -33,7 +33,7 @@ use wayland_protocols_plasma::blur::client::org_kde_kwin_blur;
 use super::pacing::{Completion, Fire, Next, Pacer};
 use super::{display::WaylandDisplay, serial::SerialKind};
 use crate::{Globals, Output, WaylandClientStatePtr};
-use skaera_core::Capslock;
+use skaera_core::{Capslock, DispatchEventResult};
 use skaera_core::WindowKind;
 use skaera_core::platform::Scene;
 use skaera_core::platform::{PlatformAtlas, PlatformInputHandler, PlatformWindow};
@@ -1456,13 +1456,21 @@ impl WaylandWindowStatePtr {
 
     /// Gives `input` to the window: whether something in it prevented what
     /// would come of it by default.
+    /// Gives the app `input`. Whether its default was prevented.
     pub fn handle_input(&self, input: PlatformInput) -> bool {
-        let mut prevented = false;
+        self.give_input(input).default_prevented
+    }
+
+    /// Gives the app `input`, and says what came of it.
+    pub fn give_input(&self, input: PlatformInput) -> DispatchEventResult {
+        let mut result = DispatchEventResult {
+            propagate: true,
+            default_prevented: false,
+        };
         if let Some(ref mut fun) = self.callbacks.borrow_mut().input {
-            let result = fun(input.clone());
-            prevented = result.default_prevented;
+            result = fun(input.clone());
             if !result.propagate {
-                return prevented;
+                return result;
             }
         }
         if let PlatformInput::KeyDown(event) = input
@@ -1476,7 +1484,7 @@ impl WaylandWindowStatePtr {
                 self.state.borrow_mut().input_handler = Some(input_handler);
             }
         }
-        prevented
+        result
     }
 
     pub fn set_focused(&self, focus: bool) {

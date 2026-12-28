@@ -7,11 +7,13 @@
 //!   one-to-one, as a trackpad's precise scrolling does, and flinging it on
 //!   when it lifts. It scrolls what it went down on, wherever it goes;
 //! - down on content still moving: stops it, and clicks nothing;
-//! - held a moment: what's under it lights, as under a pointer;
+//! - held a moment: what's under it lights and presses in, as under a pointer's
+//!   press, and lifting then clicks it;
 //! - held still for `HOLD`: picks up what's under it, if that can be dragged,
 //!   and moving then drags it;
 //! - held still for `LONG_PRESS`: a right click, for the context menu. Moving
-//!   still drags what was picked up, and the menu closes.
+//!   still drags what was picked up, and the menu closes. Where there's no menu,
+//!   lifting still clicks.
 //!
 //! A second finger pinches with the first where what's under them zooms. The
 //! one left when the other lifts goes on scrolling. Anywhere else, and past
@@ -22,7 +24,7 @@ use std::time::{Duration, Instant};
 
 /// How far a finger may move and still tap, in logical pixels.
 pub(crate) const SLOP: f32 = 8.;
-/// How long a finger rests before what's under it lights: one that's about to
+/// How long a finger rests before what's under it presses in: one that's about to
 /// pan has moved by then.
 pub(crate) const REST: Duration = Duration::from_millis(100);
 /// How long a finger held still picks up what's under it.
@@ -212,6 +214,14 @@ impl Touch {
             finger.grabbed = false;
             finger.dragging = false;
             finger.done = true;
+        }
+    }
+
+    /// Nothing opened under the finger held still: it goes on, and clicks what
+    /// it's on as it lifts.
+    pub(crate) fn nothing_opened(&mut self) {
+        if let Some(finger) = self.finger.as_mut() {
+            finger.done = false;
         }
     }
 
@@ -480,6 +490,14 @@ mod tests {
         assert_eq!(t.long_press(now + LONG_PRESS * 2), None);
         // Lifting afterwards clicks nothing.
         assert_eq!(t.up(1, now + LONG_PRESS * 2), Some(Gesture::Leave));
+        // Unless there was no menu to open.
+        t.down(1, p, now);
+        t.long_press(now + LONG_PRESS);
+        t.nothing_opened();
+        assert_eq!(
+            t.up(1, now + LONG_PRESS * 2),
+            Some(Gesture::Click { position: p, count: 1 })
+        );
         // A finger that moved isn't a long press.
         t.down(2, p, now);
         t.motion(2, point(px(40.), px(90.)));

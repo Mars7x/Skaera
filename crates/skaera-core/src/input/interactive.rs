@@ -568,10 +568,18 @@ impl MouseEvent for FileDropEvent {}
 /// How far a hold on a touchscreen has got.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TouchHold {
+    /// The finger rests on it, and hasn't moved: what a press would press in
+    /// is pressed in, until the finger clicks it, leaves or moves off. What
+    /// takes it stops it from going on ([`crate::App::stop_propagation`]), so
+    /// a row isn't pressed with the button on it.
+    Rested,
     /// The finger has been still long enough to pick up what's under it.
     /// What can be dragged says so with [`crate::Window::prevent_default`]:
     /// the finger then drags it, where it would have scrolled.
     Held,
+    /// Held longer, it opened a menu (or whatever else a right press opens):
+    /// what it had pressed in is let go, and nothing is clicked.
+    Opened,
     /// It moved, and is about to drag: a left press where it went down comes
     /// next. A menu the hold opened closes.
     Pulled,

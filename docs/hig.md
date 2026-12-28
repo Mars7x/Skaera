@@ -605,6 +605,8 @@ What a control does under a press depends on what it is.
 - Text and icons that brighten do so with the fill behind them.
 - A press shows for at least 70 ms, however quick the tap. Enter and Space show
   the same press.
+- A finger that rests on a control for 100 ms presses it in, as holding the mouse does.
+  Lifting it clicks, and moving off lets go without a click.
 - The keyboard's focus lights a control as the pointer does.
 - If a click anywhere on a row works, the whole row lights.
 - A card or a large picture that opens something lights whole, and stays lit while the
