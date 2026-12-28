@@ -111,10 +111,8 @@ final class Taps: XCTestCase {
         _ = try picture("12-put-away")
         XCTAssertFalse(keyboard.exists, "the keyboard stayed")
 
-        // The button is under the fields, a little below the middle of what's
-        // clear, and says what was typed.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .withOffset(CGVector(dx: 0, dy: 116)).tap()
+        // The button under the fields says what was typed.
+        place(322, 518, app).tap()
         _ = try picture("13-submitted")
         XCTAssertEqual(app.state, .runningForeground)
     }
@@ -124,13 +122,13 @@ final class Taps: XCTestCase {
     func testZSpaceBarCarriesTheCaret() throws {
         let app = XCUIApplication(bundleIdentifier: "io.github.Mars7x.Skaera.text-input")
         app.activate()
-        // The field of several lines, just below the middle.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .withOffset(CGVector(dx: 0, dy: 41)).tap()
+        // The field of several lines.
+        place(200, 430, app).tap()
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 10), "no keyboard for the notes")
         // English again, whose keys are the only ones named in it.
-        for _ in 0..<3 where !(keyboard.keys["delete"].exists || keyboard.buttons["delete"].exists) {
+        let english = keyboard.buttons.matching(NSPredicate(format: "label == 'return'")).firstMatch
+        for _ in 0..<3 where !english.exists {
             nextKeyboard(app)
         }
         type("bread", on: keyboard)
@@ -143,13 +141,27 @@ final class Taps: XCTestCase {
         _ = try picture("17-typed-there", after: 1)
 
         // Two taps select a word in the first field, with one menu over it.
-        let name = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 70, dy: 170))
+        let name = place(70, 200, app)
         name.doubleTap()
         _ = try picture("18-double-tap", after: 2)
         // In one line too, a finger that wanders off it carries the caret.
-        name.withOffset(CGVector(dx: 200, dy: 0)).tap()
+        place(270, 200, app).tap()
         try carry(keyboard, by: CGVector(dx: -45, dy: -25), "19-one-line")
         _ = try picture("20-put-down", after: 2)
+
+        // More than fits fades at the edge. Then to the password and back.
+        type("the quick brown fox jumps over it", on: keyboard)
+        _ = try picture("21-long", after: 1)
+        place(150, 303, app).tap()
+        _ = try picture("22-password", after: 2)
+        place(150, 200, app).tap()
+        _ = try picture("23-back-in-name", after: 2)
+    }
+
+    /// A place on the page, in points from the screen's corner. What Skaera draws
+    /// has no elements for a test to find until it speaks to VoiceOver.
+    func place(_ x: Double, _ y: Double, _ app: XCUIApplication) -> XCUICoordinate {
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
     }
 
     /// Holds the space bar and drags, with a picture while the finger's down.
@@ -176,6 +188,10 @@ final class Taps: XCTestCase {
 
     func type(_ word: String, on keyboard: XCUIElement) {
         for letter in word {
+            if letter == " " {
+                keyboard.keys["space"].tap()
+                continue
+            }
             // Its keys are capitals at a sentence's start.
             let small = keyboard.keys[String(letter)]
             let key = small.exists ? small : keyboard.keys[letter.uppercased()]

@@ -162,7 +162,7 @@ cargo run -p skaera-examples --example hello
 | `collections` | 800 files as a grid, a list and a table, a page of covers, and drag and drop |
 | `calendar` | A whole calendar of sample events: month, week and agenda, adding and changing events, narrowing to a phone's width |
 | `feedback` | A banner, tooltips, avatars, badges and tags, progress rows and a status page |
-| `text_input` | Two bare text fields, plain and password |
+| `text_input` | A page of text fields: a line, a password, and several lines |
 | `game` | What a game's window needs: the pointer held, the screen kept on, files of one type and faces in a menu |
 | `backdrop_blur` | Frosted glass over busy art |
 | `window_shadow` | A window that draws its own frame and shadow |
