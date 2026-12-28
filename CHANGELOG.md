@@ -23,6 +23,7 @@ middle number goes up when an app may have to change, and the last one when it d
 
 ### Fixed
 
+- A tap on a text field no longer lights all of it for a moment.
 - Three quick taps in a text field select the whole line. The third tap was taken as a new
   first one.
 - Buttons, tabs, ticks and calendar days press in as a finger lands on them. On a quick tap

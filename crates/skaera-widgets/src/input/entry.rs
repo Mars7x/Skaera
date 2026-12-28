@@ -19,7 +19,7 @@
 use crate::button::{Button, ButtonSize};
 use crate::focus::Ring;
 use crate::icons::icon;
-use crate::press::hover_fill;
+use crate::press::field_fill;
 use crate::style::{Style, size, text};
 use crate::text_input::TextInput;
 use skaera::prelude::*;
@@ -125,7 +125,7 @@ impl Field {
             .when(!inert, |field| {
                 // First, so it lights under the text.
                 field
-                    .child(hover_fill(
+                    .child(field_fill(
                         format!("{field_id}-hover"),
                         style.window_button_hover,
                         corner,
