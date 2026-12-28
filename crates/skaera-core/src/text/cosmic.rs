@@ -445,6 +445,10 @@ impl CosmicTextSystemState {
                 .any(|face| face.families.iter().any(|(name, _)| name == family))
         };
         [
+            // The widgets' own, once they've added it: iOS has nothing like
+            // Adwaita Sans, and doesn't name San Francisco to apps.
+            #[cfg(target_os = "ios")]
+            "Inter Variable",
             "Adwaita Sans",
             "Cantarell",
             self.system_sans.as_str(),
@@ -518,6 +522,10 @@ impl CosmicTextSystemState {
                 }
             }
         }
+        // One of them may be the system's interface font from now on
+        // (`system_ui_family`).
+        #[cfg(target_os = "ios")]
+        self.font_ids_by_family_cache.retain(|key, _| key.family != SYSTEM_UI_FONT);
         Ok(())
     }
 

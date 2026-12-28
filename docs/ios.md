@@ -1,7 +1,8 @@
 # iOS: a plan
 
-Stage 1 is done: a blank app in Rust ran on a phone with
-iOS 27.2. Nothing of Skaera runs on iOS yet. Points marked *not verified* are expected from reading, not tried.
+Stage 1 is done: a blank app in Rust ran on a phone with iOS 27.2. Stage 2 works in
+Apple's simulator, and is still to be tried on a phone. Points marked *not verified* are
+expected from reading, not tried.
 
 - [Goal](#goal)
 - [Scope](#scope)
@@ -113,9 +114,11 @@ way. A build takes about three minutes.
 - With a free Apple account an app
   [expires after 7 days](https://developer.apple.com/support/compare-memberships/) and is
   installed again.
-- `cargo check` for iOS may work on Linux without the SDK, which would catch most mistakes
-  before a push. *Not verified.*
-- The runner's simulator can take screenshots, but can't show how touch feels.
+- `cargo check --target aarch64-apple-ios -p skaera-examples --example hello` works on
+  Linux without the SDK, and catches most mistakes before a push.
+- On the runner, `examples/ios/Taps.swift` uses the app in the simulator: it taps, leaves,
+  comes back and turns the phone, and keeps a picture of each step. It can't show how
+  touch feels.
 
 ## Stages
 
@@ -124,7 +127,7 @@ Each stage ends with something to see on a real phone. Stop at any that fails.
 | Stage | What's made | What proves it |
 | --- | --- | --- |
 | 1. The route (done) | A blank iOS app in Rust, without Skaera, and the workflow that builds it | It opens on the phone |
-| 2. A window | `hello`, drawn with Metal | The button counts taps, words are sharp, and it survives leaving and coming back |
+| 2. A window (works in the simulator) | `hello`, drawn with Metal | The button counts taps, words are sharp, and it survives leaving and coming back |
 | 3. Typing | `text_input`, with the keyboard, safe areas and other languages | A sentence typed with corrections, a Japanese word, and an emoji. The field stays above the keyboard |
 | 4. Decide | A look at the feel, the size of the change and the upkeep | Go on, or stop here |
 | 5. Tidy up | The shared changes done properly, starting with touch and settings | All tests pass, and Linux's `scroll_bench` and start time are no slower |
