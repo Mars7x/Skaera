@@ -11,12 +11,20 @@ middle number goes up when an app may have to change, and the last one when it d
   anywhere near it: there are no handles, and the letters at the edge grow while you pull.
   The text cursor is pulled the same way. Cut, Copy and Paste come up when the finger
   lifts.
-- Escape closes the toast that's showing. An open menu or dialog closes first.
+- Escape closes the toast that's showing. An open menu or dialog closes first. A swipe
+  down closes it too.
 - `Window::take_finger`, for something small that a finger drags as soon as it lands
 - `paint_spread` on a line of text, which draws its letters at different sizes
 
+### Changed
+
+- Toasts have 16 point corners (`radius::STRIP`), so a short one no longer looks like a pill
+  beside a taller one
+
 ### Fixed
 
+- Three quick taps in a text field select the whole line. The third tap was taken as a new
+  first one.
 - Buttons, tabs, ticks and calendar days press in as a finger lands on them. On a quick tap
   nothing moved until it lifted. In something that scrolls, or a page or sheet that
   a swipe takes away, they wait until the finger has stayed still for 60 ms. So do rows
