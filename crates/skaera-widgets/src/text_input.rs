@@ -19,6 +19,11 @@
 //! - **The pointer**: a click places the caret, Shift+click extends, a
 //!   double click selects a word and a drag after it goes by words, a
 //!   triple click selects everything, and a drag past either edge scrolls.
+//! - **A finger** holds a word to select it, or taps it twice, and pulls either
+//!   end of what's selected from anywhere near it: there are no handles. The
+//!   few letters there grow while it does. A tap places the caret, which
+//!   pulls the same way. Lifting it brings up Cut, Copy and Paste, where the
+//!   app has a [`crate::Style`].
 //! - **The caret** blinks as the desktop says ([`skaera::CursorBlink`]),
 //!   fading out and in, solid while typing and once blinking times out, and not at all
 //!   while the window is in the background.
@@ -48,8 +53,10 @@
 //! app gives it one, as its focus handle is its own.
 
 mod rows;
+mod touch;
 
 use rows::Rows;
+use touch::{End as Held, Swell, Touch};
 use std::ops::{Range, RangeInclusive};
 use std::time::{Duration, Instant};
 
@@ -58,7 +65,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use skaera::{
     App, AvailableSpace, Bounds, ClipboardItem, Context, CursorStyle, DispatchPhase, ElementId,
     ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable, Global,
-    GlobalElementId, Hsla, KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
+    GlobalElementId, Hitbox, HitboxBehavior, Hsla, KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, PaintQuad, ScrollWheelEvent, Pixels, Point, ShapedLine, SharedString, Size, Style, Task, TextAlign, TextRun, TextStyle,
     UTF16Selection, UnderlineStyle, Window, actions, div, fill, hsla, point, prelude::*, px,
     relative,
@@ -254,6 +261,8 @@ enum DragUnit {
     Character,
     /// Words, from the word a double click selected.
     Word(Range<usize>),
+    /// One end of what's selected, or the caret, by a finger.
+    End(Held),
 }
 
 /// A text field: its text, selection, history and how it was last
@@ -310,6 +319,8 @@ pub struct TextInput {
     blink_timer: Option<Task<()>>,
     /// Whether it had the keyboard when last drawn.
     was_focused: bool,
+    /// What a finger is doing in it.
+    touch: Touch,
 }
 
 impl EventEmitter<TextInputEvent> for TextInput {}
@@ -444,6 +455,7 @@ impl TextInput {
             blink_wake: None,
             blink_timer: None,
             was_focused: false,
+            touch: Touch::default(),
         }
     }
 
@@ -1034,6 +1046,11 @@ impl TextInput {
     // The pointer.
 
     fn on_mouse_down(&mut self, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<'_, Self>) {
+        self.press(event, cx);
+        self.touch.by_touch = self.touch.on();
+    }
+
+    fn press(&mut self, event: &MouseDownEvent, cx: &mut Context<'_, Self>) {
         let at = self.index_for_mouse_position(event.position);
         match event.click_count {
             2 => {
@@ -1099,9 +1116,10 @@ impl TextInput {
     }
 
     fn drag_to(&mut self, position: Point<Pixels>, cx: &mut Context<'_, Self>) {
-        if self.dragging.is_none() {
+        if self.dragging.is_none() || self.taken_away(position) {
             return;
         }
+        let position = position + self.touch.offset();
         self.drag_pointer = Some(position);
         let index = self.index_for_drag(position);
         self.extend_drag(index, cx);
@@ -1125,6 +1143,7 @@ impl TextInput {
                 cx.notify();
             }
             Some(DragUnit::Character) => self.select_to(index, cx),
+            Some(DragUnit::End(end)) => self.pull_end(end, index, cx),
             None => {}
         }
     }
@@ -1338,6 +1357,10 @@ impl TextInput {
     fn restart_blink(&mut self) {
         self.reveal = true;
         self.column = None;
+        // Whatever changed it, unless a finger is at it.
+        if !self.touch.on() {
+            (self.touch.by_touch, self.touch.menu) = (false, false);
+        }
         self.blink_from = crate::motion::now();
         self.blink_wake = None;
         self.blink_timer = None;
@@ -1611,7 +1634,8 @@ impl EntityInputHandler for TextInput {
 }
 
 impl Render for TextInput {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let menu = self.touch_menu(window, cx);
         let name = self
             .label
             .clone()
@@ -1688,8 +1712,10 @@ impl Render for TextInput {
             )
             .flex_1()
             .min_w_0()
+            .min_h_0()
             .flex()
-            .overflow_hidden()
+            // Its text is clipped as it's drawn: a finger reaches the ends of
+            // what's selected from outside it.
             .map(|input| match self.lines {
                 // As tall as its rows.
                 Some(_) => input
@@ -1745,6 +1771,7 @@ impl Render for TextInput {
                 input: cx.entity(),
                 interactive: true,
             })
+            .children(menu)
     }
 }
 
@@ -1869,6 +1896,13 @@ struct PrepaintState {
     cursor: Option<PaintQuad>,
     fading: Option<CaretFade>,
     selection: Vec<PaintQuad>,
+    /// The lines at the ends of what's selected, by touch.
+    ends: Vec<PaintQuad>,
+    /// The letters grown under a finger, and whether that's still changing.
+    swell: Option<Swell>,
+    swelling: bool,
+    /// Where a finger reaches it.
+    reach: Option<Hitbox>,
     scroll_x: Pixels,
     scroll_y: Pixels,
 }
@@ -1942,6 +1976,9 @@ impl Element for TextElement {
                 input.restart_blink();
             }
             input.was_focused = focused;
+            if !focused {
+                (input.touch.by_touch, input.touch.menu) = (false, false);
+            }
             if !focused || !active {
                 input.blink_timer = None;
                 input.blink_wake = None;
@@ -1963,7 +2000,14 @@ impl Element for TextElement {
             Some(_) => None,
             None => cx.try_global::<crate::Style>().map(|style| style.selected_text),
         };
+        let reach = interactive.then(|| {
+            let reach = bounds.dilate(px(touch::REACH));
+            window.insert_hitbox(reach, HitboxBehavior::Normal)
+        });
+        let animate = crate::motion::animate(cx);
+        let ends_colour = caret_colour.unwrap_or(style.color);
         let input = self.input.read(cx);
+        let by_touch = input.touch.by_touch && focused && interactive;
         let content = input.content.clone();
         let selected_range = input.selected_range.clone();
         let cursor = input.cursor_offset();
@@ -1995,6 +2039,11 @@ impl Element for TextElement {
             }
             let origin = bounds.origin - point(px(0.), scroll_y);
             let scale = window.scale_factor();
+            let room = bounds.size.width - px(CARET_WIDTH);
+            let (swell, swelling) = self
+                .input
+                .update(cx, |input, _| input.swell(None, Some(&rows), room, animate));
+            let across = |row, x| swell.map_or(x, |swell| swell.across(row, x));
             // Square, as tall as the letters, and unbroken from row to row.
             let covered = rows.covered(&selected_range);
             let first = covered.first().map(|(row, ..)| *row);
@@ -2007,6 +2056,7 @@ impl Element for TextElement {
                     .map(|(row, from, to)| {
                         let clear = |end| if end == Some(row) { spare } else { px(0.) };
                         let top = height * row as f32;
+                        let (from, to) = (across(row, from), across(row, to));
                         let from = origin + point(from, top + clear(first));
                         let to = origin + point(to, top + height - clear(last));
                         fill(pixel_rect(from, to, scale), selection_colour)
@@ -2015,17 +2065,37 @@ impl Element for TextElement {
             };
             let shows = selected_range.is_empty() && caret_alpha > 0.;
             let cursor = shows.then(|| {
+                let (row, x) = rows.edge(cursor, false);
+                let x = match content.is_empty() {
+                    true => px(0.),
+                    false => across(row, held_at(swell, Held::Caret, x)),
+                };
+                let from = origin + point(x, place.y);
                 let colour = caret_colour.unwrap_or(style.color).opacity(caret_alpha);
-                let from = origin + place;
-                let to = from + point(px(CARET_WIDTH), height);
-                fill(pixel_rect(from, to, scale), colour).corner_radii(px(CARET_WIDTH / 2.))
+                caret(from, from.y + height, swell, colour, scale)
             });
+            let ends = match by_touch && !selected_range.is_empty() {
+                false => Vec::new(),
+                true => [(Held::Start, selected_range.start), (Held::End, selected_range.end)]
+                    .into_iter()
+                    .map(|(end, at)| {
+                        let (row, x) = rows.edge(at, end == Held::End);
+                        let x = across(row, held_at(swell, end, x));
+                        let top = origin + point(x, height * row as f32 + spare);
+                        end_line(end, top, height - spare * 2., swell, ends_colour, scale)
+                    })
+                    .collect(),
+            };
             return PrepaintState {
                 line: None,
                 rows: Some(rows),
                 cursor,
                 fading,
                 selection,
+                ends,
+                swell,
+                swelling,
+                reach,
                 scroll_x: px(0.),
                 scroll_y,
             };
@@ -2044,31 +2114,36 @@ impl Element for TextElement {
         let scroll_x = reveal_caret(input.scroll_x, cursor_pos, line.width, bounds.size.width);
         let origin_x = bounds.left() - scroll_x;
         let scale = window.scale_factor();
+        let from_x = line.x_for_index(input.shown(selected_range.start));
+        let to_x = line.x_for_index(input.shown(selected_range.end));
+        let room = bounds.size.width - px(CARET_WIDTH);
+        let (swell, swelling) =
+            self.input.update(cx, |input, _| input.swell(Some(&line), None, room, animate));
+        let across = |end, x| {
+            let x = held_at(swell, end, x);
+            origin_x + swell.map_or(x, |swell| swell.across(0, x))
+        };
+        let mut ends = Vec::new();
         let (selection, cursor) = if selected_range.is_empty() {
-            let x = origin_x + cursor_pos;
+            let x = across(Held::Caret, cursor_pos);
             (
                 Vec::new(),
                 (caret_alpha > 0.).then(|| {
-                    // Two points wide with rounded ends, in the accent.
-                    fill(
-                        pixel_rect(
-                            point(x, bounds.top()),
-                            point(x + px(CARET_WIDTH), bounds.bottom()),
-                            scale,
-                        ),
-                        caret_colour
-                            .unwrap_or(style.color)
-                            .opacity(caret_alpha),
-                    )
-                    .corner_radii(px(CARET_WIDTH / 2.))
+                    let colour = caret_colour.unwrap_or(style.color).opacity(caret_alpha);
+                    caret(point(x, bounds.top()), bounds.bottom(), swell, colour, scale)
                 }),
             )
         } else {
-            let x = |i| origin_x + line.x_for_index(input.shown(i));
             // Square, and no wider or taller than the letters.
             let spare = spare_height(bounds.size.height, line.ascent, line.descent);
-            let from = point(x(selected_range.start), bounds.top() + spare);
-            let to = point(x(selected_range.end), bounds.bottom() - spare);
+            let from = point(across(Held::Start, from_x), bounds.top() + spare);
+            let to = point(across(Held::End, to_x), bounds.bottom() - spare);
+            if by_touch {
+                let tall = to.y - from.y;
+                ends = [(Held::Start, from.x), (Held::End, to.x)]
+                    .map(|(end, x)| end_line(end, point(x, from.y), tall, swell, ends_colour, scale))
+                    .into();
+            }
             (vec![fill(pixel_rect(from, to, scale), selection_colour)], None)
         };
         PrepaintState {
@@ -2077,6 +2152,10 @@ impl Element for TextElement {
             cursor,
             fading,
             selection,
+            ends,
+            swell,
+            swelling,
+            reach,
             scroll_x,
             scroll_y: px(0.),
         }
@@ -2100,7 +2179,20 @@ impl Element for TextElement {
             );
         }
         let (line, rows) = (prepaint.line.take(), prepaint.rows.take());
-        window.with_content_mask(Some(skaera::ContentMask::new(bounds)), |window| {
+        let seen = window.content_mask().bounds;
+        let swell = prepaint.swell;
+        // The lines at its ends go a little past it, and larger letters over
+        // a single line.
+        let past = match (swell.is_some() || !prepaint.ends.is_empty(), &rows) {
+            (false, _) => skaera::size(px(0.), px(0.)),
+            (true, Some(_)) => skaera::size(px(END_PAST), px(0.)),
+            (true, None) => skaera::size(px(END_PAST), px(END_PAST)),
+        };
+        let clip = Bounds::from_corners(
+            bounds.origin - point(past.width, past.height),
+            bounds.bottom_right() + point(past.width, past.height),
+        );
+        window.with_content_mask(Some(skaera::ContentMask::new(clip)), |window| {
             for selection in prepaint.selection.drain(..) {
                 window.paint_quad(selection)
             }
@@ -2108,10 +2200,23 @@ impl Element for TextElement {
             // A line that fails to paint leaves the field blank rather than
             // taking the window down.
             if let Some(line) = &line {
-                let _ = line.paint(origin, window.line_height(), window, cx);
+                let height = window.line_height();
+                let _ = match swell {
+                    Some(swell) => {
+                        let spread = |row, x| (swell.across(row, x), swell.size(row, x));
+                        line.paint_spread(origin, height, &spread, window)
+                    }
+                    None => line.paint(origin, height, window, cx),
+                };
             }
-            for (top, line) in rows.iter().flat_map(Rows::drawn) {
-                let at = origin + point(px(0.), top);
+            for (first, line) in rows.iter().flat_map(Rows::drawn) {
+                let at = origin + point(px(0.), window.line_height() * first as f32);
+                let through = first + line.wrap_boundaries().len();
+                if let Some(swell) = swell.filter(|swell| (first..=through).contains(&swell.row)) {
+                    let spread = |row, x| (swell.across(first + row, x), swell.size(first + row, x));
+                    let _ = line.paint_spread(at, window.line_height(), &spread, window);
+                    continue;
+                }
                 let _ = line.paint(
                     at,
                     window.line_height(),
@@ -2120,6 +2225,9 @@ impl Element for TextElement {
                     window,
                     cx,
                 );
+            }
+            for end in prepaint.ends.drain(..) {
+                window.paint_quad(end);
             }
             if let Some(cursor) = prepaint.cursor.take() {
                 match prepaint.fading {
@@ -2145,9 +2253,13 @@ impl Element for TextElement {
             input.reveal = false;
             input.last_bounds = Some(bounds);
             input.scroll_x = prepaint.scroll_x;
+            input.touch.seen = seen;
             interactive && input.dragging.is_some() && input.step_drag_scroll(cx)
         });
-        if animating {
+        if let Some(reach) = &prepaint.reach {
+            touch::listen(&self.input, reach, window);
+        }
+        if animating || prepaint.swelling {
             crate::motion::next_frame(window);
         }
         if interactive && self.input.read(cx).dragging.is_some() {
@@ -2172,6 +2284,50 @@ impl Element for TextElement {
             });
         }
     }
+}
+
+/// How far past the field the lines at the ends of what's selected may be drawn.
+const END_PAST: f32 = 4.;
+
+/// Where `end`, `x` along its row, is drawn: on its way there, if it's the one
+/// a finger pulls.
+fn held_at(swell: Option<Swell>, end: Held, x: Pixels) -> Pixels {
+    match swell.filter(|swell| swell.end == end) {
+        Some(swell) => px(swell.at),
+        None => x,
+    }
+}
+
+/// The caret from `from` down to `bottom`, with rounded ends: thicker and
+/// taller as a finger holds it.
+fn caret(
+    from: Point<Pixels>,
+    bottom: Pixels,
+    swell: Option<Swell>,
+    colour: Hsla,
+    scale: f32,
+) -> PaintQuad {
+    let (wider, taller) = Swell::bar(swell, Held::Caret);
+    let width = px(CARET_WIDTH) + wider;
+    let from = from - point(wider / 2., taller);
+    let to = point(from.x + width, bottom + taller);
+    fill(pixel_rect(from, to, scale), colour).corner_radii(width / 2.)
+}
+
+/// The line at one `end` of what's selected, about where the letters part.
+fn end_line(
+    end: Held,
+    top: Point<Pixels>,
+    tall: Pixels,
+    swell: Option<Swell>,
+    colour: Hsla,
+    scale: f32,
+) -> PaintQuad {
+    let (wider, taller) = Swell::bar(swell, end);
+    let width = px(CARET_WIDTH) + wider;
+    let from = top - point(width / 2., taller);
+    let to = point(from.x + width, top.y + tall + taller);
+    fill(pixel_rect(from, to, scale), colour).corner_radii(width / 2.)
 }
 
 /// The byte offset in `text` of the UTF-16 offset `utf16`, its end past
@@ -3055,5 +3211,207 @@ mod tests {
         cx.write_to_clipboard(ClipboardItem::new_string("a\r\nb".into()));
         cx.simulate_keystrokes("ctrl-v");
         assert_eq!(state(&input, cx).0, "one\na\nb\nthree");
+    }
+
+    /// A finger on a touchscreen, as the events it comes as.
+    struct Finger<'a, 'b>(&'a mut VisualTestContext, &'b Entity<TextInput>);
+
+    impl Finger<'_, '_> {
+        /// Where the caret is, or would be, at `offset`: the middle of it.
+        fn place(&mut self, offset: usize) -> Point<Pixels> {
+            self.1.read_with(self.0, |input, _| {
+                let bounds = input.last_bounds.expect("drawn");
+                let (at, height) = match (&input.last_rows, &input.last_layout) {
+                    (Some(rows), _) => (rows.place(offset), rows.height),
+                    (_, Some(line)) => (point(line.x_for_index(offset), px(0.)), bounds.size.height),
+                    _ => panic!("nothing drawn"),
+                };
+                bounds.origin + at + point(px(0.), height / 2.)
+            })
+        }
+
+        /// It lands at `at`: whether the field takes it at once.
+        fn lands(&mut self, at: Point<Pixels>) -> bool {
+            self.0.simulate_event(ScrollWheelEvent {
+                position: at,
+                touch_phase: skaera::TouchPhase::Started,
+                ..Default::default()
+            });
+            self.hold(at, skaera::TouchHold::Touched)
+        }
+
+        fn hold(&mut self, position: Point<Pixels>, phase: skaera::TouchHold) -> bool {
+            self.0.simulate_event(skaera::TouchHoldEvent { position, phase });
+            self.0.update(|window, _| window.default_prevented())
+        }
+
+        fn moves(&mut self, to: Point<Pixels>) -> bool {
+            self.0.simulate_event(MouseMoveEvent {
+                position: to,
+                pressed_button: Some(MouseButton::Left),
+                ..Default::default()
+            });
+            self.0.update(|window, _| window.default_prevented())
+        }
+
+        fn presses(&mut self, position: Point<Pixels>, click_count: usize) {
+            self.0.simulate_event(MouseDownEvent {
+                position,
+                button: MouseButton::Left,
+                click_count,
+                ..Default::default()
+            });
+        }
+
+        fn lifts(&mut self, position: Point<Pixels>) {
+            self.0.simulate_event(MouseUpEvent {
+                position,
+                button: MouseButton::Left,
+                click_count: 1,
+                ..Default::default()
+            });
+            self.0.simulate_event(skaera::MouseExitEvent {
+                position: point(px(-10000.), px(-10000.)),
+                ..Default::default()
+            });
+            self.0.run_until_parked();
+        }
+
+        fn taps(&mut self, at: Point<Pixels>, count: usize) {
+            for count in 1..=count {
+                self.lands(at);
+                self.presses(at, count);
+                self.lifts(at);
+            }
+        }
+
+        /// It lands at `from`, and pulls what's there `by` as much.
+        fn pulls(&mut self, from: Point<Pixels>, by: Point<Pixels>) {
+            assert!(self.lands(from), "the field takes it as it lands");
+            self.hold(from, skaera::TouchHold::Pulled);
+            self.presses(from, 1);
+            assert!(self.moves(from + by), "it comes with the finger");
+        }
+    }
+
+    #[skaera::test]
+    fn a_finger_pulls_either_end_from_beside_it(cx: &mut TestAppContext) {
+        let (input, cx) = field("one two three", cx);
+        cx.update(|_, cx| {
+            let accent = crate::style::DEFAULT_ACCENT;
+            cx.set_global(crate::Style::for_scheme("Inter".into(), false, accent))
+        });
+        let mut finger = Finger(cx, &input);
+        let word = finger.place(5);
+        finger.taps(word, 2);
+        assert_eq!(state(&input, finger.0).1, 4..7);
+        assert!(finger.0.debug_bounds("text-menu").is_some(), "its menu is up");
+        // From below and beside the end: it keeps to where it took hold.
+        let (end, further, start) = (finger.place(7), finger.place(10), finger.place(4));
+        let beside = point(px(6.), px(8.));
+        finger.pulls(end + beside, further - end);
+        assert_eq!(state(&input, finger.0).1, 4..10);
+        finger.0.run_until_parked();
+        assert!(!input.read_with(finger.0, |input, _| input.touch.menu));
+        // It stops a letter from the other end, and doesn't go past it.
+        finger.moves(point(px(0.), end.y));
+        assert_eq!(state(&input, finger.0).1, 4..5);
+        finger.lifts(start);
+        assert_eq!(state(&input, finger.0).1, 4..5);
+        assert!(input.read_with(finger.0, |input, _| input.touch.menu && input.touch.by_touch));
+        // The other end, taken away as it's pulled, stays where it was.
+        let (start, back) = (finger.place(4), finger.place(1));
+        finger.pulls(start - point(px(10.), px(0.)), back - start);
+        assert_eq!(state(&input, finger.0).1, 1..5);
+        let away = point(px(-10000.), px(-10000.));
+        finger.moves(away);
+        finger.lifts(away);
+        assert_eq!(state(&input, finger.0).1, 1..5);
+        // Held just outside the field, away from both ends, it's another's.
+        let outside = finger.place(13) + point(px(0.), px(20.));
+        finger.lands(outside);
+        assert!(!finger.hold(outside, skaera::TouchHold::Held));
+        finger.lifts(outside);
+        assert_eq!(state(&input, finger.0).1, 1..5);
+        // Far from either, it's not the field's.
+        let far = finger.place(13);
+        assert!(!finger.lands(far));
+        // A key puts the lines and the menu away.
+        finger.lifts(far);
+        cx.simulate_keystrokes("shift-right");
+        assert!(!input.read_with(cx, |input, _| input.touch.menu || input.touch.by_touch));
+    }
+
+    #[skaera::test]
+    fn a_finger_held_selects_its_word_and_the_caret_is_pulled_too(cx: &mut TestAppContext) {
+        let (input, cx) = field("one two three", cx);
+        let mut finger = Finger(cx, &input);
+        let (word, caret) = (finger.place(5), finger.place(9));
+        assert!(!finger.lands(word));
+        assert!(finger.hold(word, skaera::TouchHold::Held), "to pull on from there");
+        assert_eq!(state(&input, finger.0).1, 4..7);
+        // Held longer still, it has it yet, and no menu comes up under it.
+        let right = MouseButton::Right;
+        finger.0.simulate_event(MouseDownEvent { position: word, button: right, ..Default::default() });
+        finger.0.simulate_event(MouseUpEvent { position: word, button: right, ..Default::default() });
+        assert!(input.read_with(finger.0, |input, _| input.touch.on() && !input.touch.menu));
+        finger.0.simulate_event(skaera::MouseExitEvent::default());
+        assert!(input.read_with(finger.0, |input, _| !input.touch.on() && input.touch.menu));
+        // Lifted sooner, it isn't a tap.
+        finger.lands(word);
+        finger.hold(word, skaera::TouchHold::Held);
+        finger.presses(word, 1);
+        finger.lifts(word);
+        assert_eq!(state(&input, finger.0).1, 4..7);
+        finger.taps(caret, 1);
+        assert_eq!(state(&input, finger.0).1, 9..9);
+        let to = finger.place(2);
+        finger.pulls(caret, to - caret);
+        finger.lifts(to);
+        assert_eq!(state(&input, finger.0).1, 2..2);
+        // The mouse shows none of it.
+        let double = finger.place(5);
+        press(cx, double, 2);
+        assert_eq!(state(&input, cx).1, 4..7);
+        assert!(!input.read_with(cx, |input, _| input.touch.menu || input.touch.by_touch));
+    }
+
+    #[skaera::test]
+    fn the_letters_at_the_edge_grow_while_its_held(cx: &mut TestAppContext) {
+        let (input, cx) = lines("one two three four five six seven eight nine ten", cx);
+        cx.update(|_, cx| cx.set_animations_enabled(false));
+        let mut finger = Finger(cx, &input);
+        let word = finger.place(5);
+        finger.taps(word, 2);
+        let swell = |cx: &mut VisualTestContext| {
+            input.update(cx, |input, _| {
+                let rows = input.last_rows.take().expect("drawn");
+                // As if the row were full.
+                let width = rows.width(0);
+                let (swell, _) = input.swell(None, Some(&rows), width, false);
+                input.last_rows = Some(rows);
+                swell.map(|swell| (swell, width))
+            })
+        };
+        assert_eq!(swell(finger.0), None);
+        let end = finger.place(7);
+        finger.lands(end);
+        assert_eq!(swell(finger.0), None, "a tap in passing moves nothing");
+        finger.hold(end, skaera::TouchHold::Rested);
+        let (at_end, width) = swell(finger.0).expect("grown");
+        assert_eq!(at_end.row, 0);
+        let edge = finger.place(7).x - input.read_with(finger.0, |input, _| input.last_bounds.unwrap().left());
+        assert!(at_end.size(0, edge) > 1.25, "{}", at_end.size(0, edge));
+        assert!((0.85..1.).contains(&at_end.size(0, width)), "{}", at_end.size(0, width));
+        // The row's ends stay where they are, its letters in order, and no
+        // other row moves.
+        assert_eq!(at_end.across(0, px(0.)), px(0.));
+        let full = at_end.across(0, width);
+        assert!((full - width).abs() < px(0.1), "no wider than there's room: {full:?}");
+        let places: Vec<_> = (0..=20).map(|n| at_end.across(0, width * (n as f32 / 20.))).collect();
+        assert!(places.is_sorted());
+        assert_eq!((at_end.across(1, edge), at_end.size(1, edge)), (edge, 1.));
+        finger.lifts(end);
+        assert_eq!(swell(finger.0), None);
     }
 }

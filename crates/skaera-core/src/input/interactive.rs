@@ -106,7 +106,8 @@ impl Deref for ModifiersChangedEvent {
 pub enum TouchPhase {
     /// A finger went down on a touchscreen, and hasn't moved: what's still
     /// moving under it stops. A listener that stops something calls
-    /// [`Window::prevent_default`], so that the touch isn't a tap too.
+    /// [`Window::prevent_default`], so that the touch isn't a tap too. One that
+    /// the finger is to drag at once calls [`Window::take_finger`].
     Started,
     /// The touch event is moving.
     #[default]

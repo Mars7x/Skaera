@@ -2408,7 +2408,7 @@ fn touch_act(
 ) {
     let taken = touch_gesture(window, gesture, modifiers);
     match gesture {
-        Gesture::Hold { .. } if taken => client.borrow_mut().touch.grab(),
+        Gesture::Hold { .. } | Gesture::Touch { .. } if taken => client.borrow_mut().touch.grab(),
         Gesture::Pull { .. } if !taken => client.borrow_mut().touch.let_go(),
         Gesture::Pinch {
             phase: TouchPhase::Started,
@@ -2499,7 +2499,7 @@ pub(super) fn touch_gesture(
             leave();
         }
         Gesture::Touch { position } => {
-            window.handle_input(hold(position, TouchHold::Touched));
+            return window.handle_input(hold(position, TouchHold::Touched));
         }
         Gesture::Rest { position } => {
             window.handle_input(at(position));
@@ -2640,7 +2640,7 @@ impl Dispatch<wl_touch::WlTouch, ()> for WaylandClientStatePtr {
                     if window.handle_input(began) {
                         client.borrow_mut().touch.caught();
                     } else {
-                        touch_gesture(&window, Gesture::Touch { position }, modifiers);
+                        touch_act(&client, &window, Gesture::Touch { position }, modifiers);
                     }
                 }
                 return;

@@ -58,7 +58,8 @@ pub(crate) enum Gesture {
     ContextMenu { position: Point<Pixels> },
     /// A finger resting on something, not yet read as anything.
     Rest { position: Point<Pixels> },
-    /// A finger landed, and stopped nothing that was moving.
+    /// A finger landed, and stopped nothing that was moving. If something there
+    /// takes it at once, [`Touch::grab`] it.
     Touch { position: Point<Pixels> },
     /// A finger held still long enough to pick up what's under it. If there's
     /// something to, [`Touch::grab`] it.
@@ -205,7 +206,7 @@ impl Touch {
         }
     }
 
-    /// The finger held still picked up what's under it.
+    /// The finger picked up what's under it, held still or as it landed.
     pub(crate) fn grab(&mut self) {
         if let Some(finger) = self.finger.as_mut() {
             finger.grabbed = true;
