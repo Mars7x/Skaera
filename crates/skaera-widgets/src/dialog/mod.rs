@@ -29,7 +29,7 @@
 //! Enter gives its default answer.
 
 mod alert;
-mod sheet;
+pub(crate) mod sheet;
 mod shortcuts;
 #[cfg(test)]
 mod tests;
@@ -965,7 +965,7 @@ impl RenderOnce for Dialog {
                 .rounded_t(px(radius::SHEET))
                 .rounded_b(px(window_radius))
                 .when_some(self.on_close.clone().filter(|_| !phase.leaving), |card, close| {
-                    card.child(swipe.listen(close))
+                    card.child(swipe.listen(0., close))
                 })
                 .child(sheet_backing(
                     window_radius,

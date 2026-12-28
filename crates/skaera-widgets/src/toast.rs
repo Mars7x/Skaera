@@ -23,7 +23,9 @@
 //! frame, with no timing of its own.
 //!
 //! Escape takes away the one showing, before it does anything to the page. A
-//! menu or a dialog the focus is in closes first.
+//! menu or a dialog the focus is in closes first. A swipe down closes it too,
+//! with a finger or a touchpad: it goes down with the fingers, and comes back up
+//! if they let go before halfway.
 //!
 //! Times are read from Skaera's executor, so tests move them with its clock.
 //!
@@ -34,6 +36,7 @@
 //! ([`ToastOverlay::focus_ring`]).
 
 use crate::button::{Button, ButtonRole, ButtonSize};
+use crate::dialog::sheet::SheetSwipe;
 use crate::focus::Ring;
 use crate::icons::icon;
 use crate::motion::{self, Phase, Presence, Track};
@@ -566,6 +569,7 @@ impl RenderOnce for ToastOverlay {
                             id,
                             toast,
                             queued: None,
+                            leaving: false,
                             drain: None,
                             on_action: self.on_action.clone(),
                             ring: self.ring.clone(),
@@ -591,6 +595,7 @@ impl RenderOnce for ToastOverlay {
                     id: shown.id,
                     toast: shown.toast,
                     queued: Some(self.toasts.clone()),
+                    leaving: phase.leaving,
                     drain,
                     on_action: self.on_action.clone(),
                     ring: self.ring.clone(),
@@ -656,6 +661,8 @@ struct Strip {
     toast: Toast,
     /// The entity it's from, for a timed toast.
     queued: Option<Entity<Toasts>>,
+    /// It's on its way out.
+    leaving: bool,
     /// How much of the ring round its close button is left.
     drain: Option<f32>,
     on_action: Option<ActionHandler>,
@@ -669,6 +676,7 @@ impl Strip {
             id,
             toast,
             queued,
+            leaving,
             drain,
             on_action,
             ring,
@@ -742,6 +750,19 @@ impl Strip {
             }
         });
         let failed = toast.outcome == Some(Outcome::Failure);
+        let swiped = queued.clone().filter(|_| toast.closes).map(|toasts| {
+            let swipe = window.use_keyed_state(("toast-swipe", id.0), cx, |_, _| SheetSwipe::default());
+            let swipe = swipe.read(cx).clone();
+            if leaving {
+                swipe.leave();
+            }
+            let close = Rc::new(move |_: &mut Window, cx: &mut App| {
+                toasts.update(cx, |toasts, cx| toasts.dismiss(id, cx));
+            });
+            let down = crate::pixels::whole(px(swipe.down()), window);
+            (down, (!leaving).then(|| swipe.listen(BOTTOM, close)))
+        });
+        let (down, swipe) = swiped.unwrap_or_default();
         let hold = queued;
         div()
             .id(("toast", id.0))
@@ -762,6 +783,8 @@ impl Strip {
             })
             .occlude()
             .relative()
+            .top(down)
+            .children(swipe)
             .max_w_full()
             .when(toast.progress.is_some(), |strip| strip.w(px(PROGRESS_WIDTH)))
             .pl(px(if leading.is_some() { 10. } else { 18. }))
@@ -770,7 +793,7 @@ impl Strip {
             .flex()
             .items_center()
             .gap(px(space::M))
-            .rounded(px(radius::SURFACE))
+            .rounded(px(radius::STRIP))
             .bg(style.surface)
             .border_1()
             .border_color(style.edge)
@@ -1130,6 +1153,55 @@ mod tests {
         assert_eq!(escape(true), (1, true));
         assert_eq!(escape(false), (1, false));
         assert_eq!(escape(false), (2, false));
+    }
+
+    #[skaera::test]
+    fn a_swipe_down_closes_a_toast_and_a_short_one_lets_it_back(cx: &mut TestAppContext) {
+        let (toasts, _, window) = open(cx);
+        push(window, &toasts, Toast::new("Moved to Trash").action("undo", "Undo"));
+        let shown = window.debug_bounds("toast").unwrap();
+        let swipe = |window: &mut VisualTestContext, by: &[f32]| {
+            for by in by {
+                window.simulate_event(skaera::ScrollWheelEvent {
+                    position: shown.center(),
+                    delta: skaera::ScrollDelta::Pixels(point(px(0.), px(*by))),
+                    ..Default::default()
+                });
+                window.run_until_parked();
+            }
+        };
+        let lift = |window: &mut VisualTestContext| {
+            // Long enough after they moved to be no flick.
+            std::thread::sleep(Duration::from_millis(120));
+            window.simulate_event(skaera::ScrollWheelEvent {
+                position: shown.center(),
+                touch_phase: skaera::TouchPhase::Ended,
+                ..Default::default()
+            });
+            window.run_until_parked();
+        };
+        // It goes with the fingers, and comes back from less than halfway.
+        swipe(window, &[10., 10.]);
+        let pulled = window.debug_bounds("toast").unwrap();
+        assert!((pulled.top() - shown.top() - px(20.)).abs() <= px(1.), "{pulled:?}");
+        lift(window);
+        assert!(showing(window, &toasts));
+        assert_eq!(window.debug_bounds("toast").unwrap(), shown);
+        // Up is nothing.
+        swipe(window, &[-20., -20.]);
+        lift(window);
+        assert!(showing(window, &toasts));
+        swipe(window, &[20., 20., 10.]);
+        assert!(showing(window, &toasts), "not before they lift");
+        lift(window);
+        assert!(!showing(window, &toasts));
+        // One that can't be closed stays where it is.
+        push(window, &toasts, Toast::new("Copying").closes(false));
+        let still = window.debug_bounds("toast").unwrap();
+        swipe(window, &[20., 20., 10.]);
+        assert_eq!(window.debug_bounds("toast").unwrap(), still);
+        lift(window);
+        assert!(showing(window, &toasts));
     }
 
     #[skaera::test]

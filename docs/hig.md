@@ -188,6 +188,7 @@ edges, and a floating window has 18 points round it for its shadow.
 | `radius::CONTROL` | 8 | List rows, a picture's box |
 | `radius::BUTTON` | 12 | Buttons, fields, switchers and bars |
 | `radius::ROW` | 14 | A row lit inside a surface, such as a menu's |
+| `radius::STRIP` | 16 | Small strips that float: toasts, `ActionBar`, the menu over selected text |
 | `radius::SURFACE` | 20 | The window, dialogs, menus and groups |
 | `radius::SHEET` | 20 | A sheet's top corners |
 | `radius::PILL` | round | Avatars, dots and radio buttons |
@@ -195,6 +196,10 @@ edges, and a floating window has 18 points round it for its shadow.
 Buttons are rounded rectangles. The one exception is a view's main action, which
 may be a capsule (`Button::pill`), such as Cubby's Play. Use at most one in a
 view.
+
+A toast is a rounded rectangle at every size: it grows wider or taller, and its corners
+stay the same. At phone width, what sits in the bottom bar's place is a pill, such as
+floating tabs. That goes by the window's width, never by the system.
 
 ## Buttons and choices
 
@@ -295,7 +300,8 @@ A form for adding something quickly starts small and grows:
 - Escape, a press outside, Cancel and Close all close a dialog.
 - A question is an `AlertDialog`: a heading, what it means, and the answers
   along the foot. If an answer can't be undone, the keyboard starts on Cancel.
-- A sheet has a handle at the top and closes with a swipe down.
+- A sheet has a handle at the top and closes with a swipe down. A toast closes with one
+  too.
 - Settings is a `PreferencesDialog`, with its pages down the side, or as tabs
   along the foot of a sheet.
 - Keyboard shortcuts is a `ShortcutsDialog`, opened from the main menu and with
@@ -698,7 +704,7 @@ Everything can be reached from the keyboard.
   it, and a finger pulls either end from anywhere within 28 points of it, or the caret.
   A thin accent line marks each end. While it's held, the few letters there grow by up to
   two fifths, on their own line and without moving any other. Cut, Copy and Paste come up
-  over the text when the finger lifts. This is built in.
+  over the text when the finger lifts, or Select all and Paste after holding the caret. This is built in.
 - A finger that holds the scrollbar for 300 ms while it shows takes hold of it, and
   drags through the page quickly. This is built in.
 - What zooms does so with a pinch, on a touchpad or a touchscreen, about the point

@@ -9,6 +9,8 @@
 //! - A finger on a touchscreen does as a touchpad's do. A mouse wheel does
 //!   nothing here.
 //! - An app that stays open all the same gets its sheet back in its place.
+//!
+//! A [`Toast`](crate::toast::Toast) is swiped away the same.
 
 use super::Handler;
 use crate::motion;
@@ -24,22 +26,22 @@ use std::rc::Rc;
 /// Where a swipe down has a sheet, kept from frame to frame. It's a page's
 /// swipe back turned on its side: down is that one's right.
 #[derive(Clone, Default)]
-pub(super) struct SheetSwipe(Rc<RefCell<Motion>>);
+pub(crate) struct SheetSwipe(Rc<RefCell<Motion>>);
 
 impl SheetSwipe {
     /// How far down the sheet is, of its height.
-    pub(super) fn gone(&self) -> f32 {
+    pub(crate) fn gone(&self) -> f32 {
         self.0.borrow().offset()
     }
 
     /// How far down the sheet is, in points.
-    pub(super) fn down(&self) -> f32 {
+    pub(crate) fn down(&self) -> f32 {
         let motion = self.0.borrow();
         motion.offset() * motion.extent
     }
 
     /// It's closing: it goes from where it is, rather than back up.
-    pub(super) fn leave(&self) {
+    pub(crate) fn leave(&self) {
         let mut motion = self.0.borrow_mut();
         (motion.goal, motion.swipe) = (None, Swipe::None);
     }
@@ -95,14 +97,15 @@ impl SheetSwipe {
     }
 
     /// Takes the swipes over its parent, the sheet: put it first there, so
-    /// it hears of one last, once what's inside has had its turn.
-    pub(super) fn listen(&self, close: Handler) -> Canvas<Hitbox> {
+    /// it hears of one last, once what's inside has had its turn. It's out of
+    /// sight once it has gone its height and `foot`, what's under it.
+    pub(crate) fn listen(&self, foot: f32, close: Handler) -> Canvas<Hitbox> {
         self.0.borrow_mut().back = true;
         let (state, measured) = (self.clone(), self.clone());
         canvas(
             move |bounds, window, cx| {
                 let mut motion = measured.0.borrow_mut();
-                motion.extent = f32::from(bounds.size.height);
+                motion.extent = f32::from(bounds.size.height) + foot;
                 motion.animate = motion::animate(cx);
                 window.insert_hitbox(bounds, HitboxBehavior::Normal)
             },

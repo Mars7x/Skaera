@@ -59,6 +59,8 @@ const SETTLE: f32 = 14.;
 const FASTEST: f32 = 6.;
 /// How long it's taken to have had to move in, where nothing says.
 const FRAME: f32 = 1. / 60.;
+/// The same in points a second, for what's smaller than a page.
+const FASTEST_POINTS: f32 = 1500.;
 /// Nearer its place than this, of its width, it's there.
 const THERE: f32 = 0.003;
 /// Held this close to its place, in points, or to being out of sight, it's
@@ -127,13 +129,18 @@ impl Motion {
         }
     }
 
+    /// The fastest it goes, in its own widths a second.
+    fn fastest(&self) -> f32 {
+        FASTEST.max(FASTEST_POINTS / self.extent.max(1.))
+    }
+
     /// Moves the page to where the fingers have it, or as far that way as it
     /// goes by `now`.
     fn pace(&mut self, now: Instant) {
         let since = self.paced.replace(now).map_or(FRAME, |last| {
             now.saturating_duration_since(last).as_secs_f32().min(0.05)
         });
-        let most = if self.animate { FASTEST * since } else { f32::INFINITY };
+        let most = if self.animate { self.fastest() * since } else { f32::INFINITY };
         self.shown += (self.fingers() - self.shown).clamp(-most, most);
     }
 
@@ -285,7 +292,7 @@ impl Motion {
         });
         self.last = Some(now);
         let left = goal - self.gone;
-        let most = FASTEST * since;
+        let most = self.fastest() * since;
         let left = left - (left * (1. - (-SETTLE * since).exp())).clamp(-most, most);
         if left.abs() > THERE {
             self.place(goal - left);

@@ -144,7 +144,7 @@ impl Pinch {
     }
 }
 
-/// The finger being followed, and the last tap, for double taps.
+/// The finger being followed, and the last tap, for double and triple taps.
 #[derive(Debug, Default)]
 pub struct Touch {
     finger: Option<Finger>,

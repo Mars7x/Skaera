@@ -58,6 +58,18 @@ struct Finger {
     pulls: bool,
 }
 
+/// What the menu has, and where it is.
+#[derive(Clone, std::marker::Copy, Debug, Default, PartialEq)]
+pub(super) struct Offer {
+    /// Something's selected, to cut or copy.
+    pub selected: bool,
+    /// Nothing's selected, of some text.
+    pub all: bool,
+    place: Point<Pixels>,
+    /// It's over the text, rather than under it.
+    above: bool,
+}
+
 pub(super) struct Touch {
     finger: Option<Finger>,
     /// What's selected was selected by touch, and shows its ends.
@@ -66,6 +78,8 @@ pub(super) struct Touch {
     pub menu: bool,
     track: Track,
     menu_bounds: Rc<Cell<Bounds<Pixels>>>,
+    /// What it offers and where, as last open: it goes out as it was.
+    pub offer: Offer,
     /// The end that's held, or was last, and how far it's grown.
     end: End,
     grown: Glide,
@@ -84,6 +98,7 @@ impl Default for Touch {
             menu: false,
             track: Track::new(motion::SNAP, motion::EXIT, 0.),
             menu_bounds: Rc::default(),
+            offer: Offer::default(),
             end: End::Caret,
             grown: Glide::new(0.),
             edge: Glide::on(0., FOLLOW),
@@ -462,7 +477,8 @@ impl TextInput {
         (Some(swell), growing || moving)
     }
 
-    /// Cut, Copy and Paste over what's selected by touch, once the finger lifts.
+    /// Cut, Copy and Paste over what's selected by touch, once the finger lifts,
+    /// or Select all and Paste over the caret.
     pub(super) fn touch_menu(&mut self, window: &Window, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
         let style = cx.try_global::<Style>()?.raised();
         let selected = !self.selected_range.is_empty();
@@ -493,14 +509,24 @@ impl TextInput {
         let size = self.touch.menu_bounds.get().size;
         let area = placement::area(window);
         let above = top - px(MENU_GAP) - size.height;
-        let y = match above >= area.top() + px(placement::MARGIN) {
+        let fits = above >= area.top() + px(placement::MARGIN);
+        let y = match fits {
             true => above,
             false => bottom + px(MENU_GAP),
         };
         let least = area.left() + px(placement::MARGIN);
         let most = (area.right() - px(placement::MARGIN) - size.width).max(least);
         let x = ((first.left() + right.max(first.left()) - size.width) / 2.).clamp(least, most);
-        let place = point(x, y);
+        if open {
+            self.touch.offer = Offer {
+                // A password is never copied.
+                selected: selected && !self.secret,
+                all: !selected && !self.content.is_empty(),
+                place: point(x, y),
+                above: fits,
+            };
+        }
+        let offer = self.touch.offer;
 
         let button = |id: &'static str, label: &'static str| {
             Button::new(id).flat().size(ButtonSize::Small).touch(true).tab_stop(false).label(label)
@@ -510,8 +536,8 @@ impl TextInput {
             move |_: &skaera::ClickEvent, window: &mut Window, cx: &mut App| {
                 field
                     .update(cx, |field, cx| {
-                        act(field, window, cx);
                         field.touch.menu = false;
+                        act(field, window, cx);
                         cx.notify();
                     })
                     .ok();
@@ -521,6 +547,10 @@ impl TextInput {
         let copy = button("text-copy", "Copy").on_click(on(|field, window, cx| field.copy(&Copy, window, cx)));
         let paste =
             button("text-paste", "Paste").on_click(on(|field, window, cx| field.paste(&Paste, window, cx)));
+        let all = button("text-select-all", "Select all").on_click(on(|field, _, cx| {
+            field.select_all(cx);
+            (field.touch.by_touch, field.touch.menu) = (true, true);
+        }));
         let measured = self.touch.menu_bounds.clone();
         let panel = on_surface(div(), &style, false)
             .id("text-menu")
@@ -531,7 +561,7 @@ impl TextInput {
             .relative()
             .flex()
             .p(px(MENU_PADDING))
-            .rounded(px(crate::style::radius::BUTTON + MENU_PADDING))
+            .rounded(px(crate::style::radius::STRIP))
             .text_color(style.text)
             .font_family(style.font.clone())
             .line_height(crate::style::text::BODY.line_px())
@@ -548,15 +578,18 @@ impl TextInput {
                 .absolute()
                 .size_full(),
             )
-            // A password is never copied.
-            .when(selected && !self.secret, |menu| {
-                menu.child(cut.build(&style)).child(copy.build(&style))
+            .when(offer.selected, |menu| {
+                menu.child(cut.build(&style).debug_selector(|| "text-cut".into()))
+                    .child(copy.build(&style))
+            })
+            .when(offer.all, |menu| {
+                menu.child(all.build(&style).debug_selector(|| "text-select-all".into()))
             })
             .child(paste.build(&style));
-        let from = if above >= area.top() + px(placement::MARGIN) { 1. } else { 0. };
+        let from = if offer.above { 1. } else { 0. };
         Some(
             skaera::deferred(
-                skaera::anchored().position(place).child(
+                skaera::anchored().position(offer.place).child(
                     Phase::new(t, !open)
                         .along(self.touch.track)
                         .sprouting(point(0.5, from), panel),

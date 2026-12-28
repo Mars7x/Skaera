@@ -10,8 +10,9 @@ middle number goes up when an app may have to change, and the last one when it d
 - Text can be selected by touch. Hold a word or tap it twice, then pull either end from
   anywhere near it: there are no handles, and the letters at the edge grow while you pull.
   The text cursor is pulled the same way. Cut, Copy and Paste come up when the finger
-  lifts.
-- Escape closes the toast that's showing. An open menu or dialog closes first.
+  lifts. Holding the text cursor offers Select all.
+- Escape closes the toast that's showing. An open menu or dialog closes first. A swipe
+  down closes it too.
 - `Window::take_finger`, for something small that a finger drags as soon as it lands
 - `paint_spread` on a line of text, which draws its letters at different sizes
 - `Window::with_faded_edges`, inside which text fades out towards the edges it's given
@@ -20,11 +21,14 @@ middle number goes up when an app may have to change, and the last one when it d
 
 - Text that runs past a field's edge fades out there. It was cut off, through the middle of
   a letter or a row. The text cursor keeps clear of the fade as you type.
+- Toasts have 16 point corners (`radius::STRIP`), so a short one no longer looks like a pill
+  beside a taller one
 
 ### Fixed
 
 - A tap on a text field no longer lights all of it for a moment.
-- Three quick taps select the whole line. The third cleared what the second had selected.
+- Three quick taps in a text field select the whole line. The third tap was taken as a new
+  first one.
 - Buttons, tabs, ticks and calendar days press in as a finger lands on them. On a quick tap
   nothing moved until it lifted. In something that scrolls, or a page or sheet that
   a swipe takes away, they wait until the finger has stayed still for 60 ms. So do rows
