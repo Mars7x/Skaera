@@ -20,9 +20,9 @@ use crate::navigation::PictureSpot;
 use skaera::{
     AnyElement, App, BorderStyle, Bounds, ContentMask, Element, ElementId, GlobalElementId,
     Hitbox, Hsla, Inked, IntoElement, KeyDownEvent, LayoutId, MouseButton, MouseDownEvent,
-    MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Spring, Styled, TextStyleRefinement,
-    TouchHold, TouchHoldEvent, UnderlineStyle, Window, canvas, dithered_fill, point, px, quad,
-    size, transparent_black,
+    MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, ScrollWheelEvent, Spring, Styled,
+    TextStyleRefinement, TouchHold, TouchHoldEvent, TouchPhase, UnderlineStyle, Window, canvas,
+    dithered_fill, point, px, quad, size, transparent_black,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -440,10 +440,12 @@ pub(crate) fn drawn_press_fill(
             }
             let finger = button.finger;
             if pointer_only {
-                // A finger is there as the pointer until it leaves the window.
+                // A finger is there as the pointer until it leaves the window. This is the
+                // first that's said of it, and only of a finger; what scrolls keeps
+                // `TouchHold::Touched` from what's in it.
                 let on = finger.clone();
-                window.on_mouse_event(move |event: &TouchHoldEvent, _, _, _| {
-                    if event.phase == TouchHold::Touched {
+                window.on_mouse_event(move |event: &ScrollWheelEvent, phase, _, _| {
+                    if phase.capture() && event.touch_phase == TouchPhase::Started {
                         on.set(true);
                     }
                 });
@@ -890,13 +892,14 @@ mod tests {
 
     #[skaera::test]
     fn a_fields_fill_lights_for_the_pointer_and_not_a_finger(cx: &mut skaera::TestAppContext) {
-        use skaera::{TouchHoldEvent, div, prelude::*};
+        use skaera::{div, prelude::*};
         struct Field;
         impl Render for Field {
             fn render(&mut self, _: &mut Window, _: &mut skaera::Context<Self>) -> impl IntoElement {
                 let red = skaera::hsla(0., 1., 0.5, 1.);
-                let field = div().relative().size_full().child(field_fill("field", red, 0.));
-                div().size_full().p(px(50.)).child(field)
+                let field = div().relative().h(px(2000.)).child(field_fill("field", red, 0.));
+                // As in most forms, which scroll: those keep `Touched` for themselves.
+                div().id("form").size_full().p(px(50.)).overflow_y_scroll().child(field)
             }
         }
         cx.update(|cx| cx.set_animations_enabled(false));
@@ -911,6 +914,11 @@ mod tests {
             })
         };
         assert!(!lit(cx));
+        cx.simulate_event(ScrollWheelEvent {
+            position: at,
+            touch_phase: TouchPhase::Started,
+            ..Default::default()
+        });
         cx.simulate_event(TouchHoldEvent { position: at, phase: TouchHold::Touched });
         cx.simulate_mouse_move(at, None, Default::default());
         assert!(!lit(cx), "a finger resting on it");
