@@ -71,6 +71,7 @@ middle number goes up when an app may have to change, and the last one when it d
 
 ### Fixed
 
+- A `Dialog` with no title still shows its Cancel and its action
 - Pressing an event in a month no longer lights the day behind it.
 - A finger that catches a list as it springs back holds it where it is, and one that has
   rested for a second goes on scrolling. The first of a scroll no longer jumps.

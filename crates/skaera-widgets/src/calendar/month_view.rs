@@ -706,8 +706,9 @@ fn row_height(height: f32, rows: usize) -> f32 {
 }
 
 /// The least height of a row of months that scroll, on a phone: room for a day's number and
-/// two lines under it, an event and how many more. Lying on its side it has too little for a whole month, and shows fewer
-/// weeks. A keyboard goes by the weeks there are in sight, so elsewhere there's always a month.
+/// two lines under it, an event and how many more. Lying on its side it has too little for a
+/// whole month, and shows fewer weeks. A keyboard goes by the weeks there are in sight, so
+/// elsewhere there's always a month.
 fn least_height(window: &Window) -> f32 {
     match window.types_on_screen() {
         true => NUMBER_ROOM + 2. * (line_height() + GAP),

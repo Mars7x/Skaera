@@ -29,6 +29,8 @@ enum Showing {
     Told,
     /// A form dialog with Cancel and an action in its header.
     Form { enabled: bool },
+    /// A form whose own field is its title.
+    Untitled,
     /// A form taller than the window.
     Tall,
     /// The keyboard shortcuts.
@@ -117,6 +119,14 @@ impl Render for Asking {
                         .h(px(40.))
                         .child("harbour-dawn.jpg"),
                 )
+                .into_any_element(),
+            Showing::Untitled => Dialog::new("untitled")
+                .label("New event")
+                .cancel("Cancel")
+                .action("untitled-action", "Add", ResponseAppearance::Suggested)
+                .on_action(move |_, _| act.borrow_mut().actions += 1)
+                .on_close(move |_, _| close.borrow_mut().closes += 1)
+                .child(div().h(px(40.)))
                 .into_any_element(),
             Showing::Tall => Dialog::new("tall")
                 .title("Tall")
@@ -499,6 +509,17 @@ fn a_form_has_cancel_and_its_action_in_its_header(cx: &mut TestAppContext) {
     assert!(dialog.is_modal());
     find(&nodes, Role::Button, "Cancel");
     find(&nodes, Role::Button, "Rename");
+}
+
+#[skaera::test]
+fn a_form_with_no_title_keeps_its_buttons(cx: &mut TestAppContext) {
+    let (heard, window) = open(cx, Showing::Untitled, 360.);
+    let action = window.debug_bounds("untitled-action").unwrap();
+    click(window, action.center());
+    assert_eq!(heard.borrow().actions, 1);
+    let cancel = window.debug_bounds("untitled-cancel").unwrap();
+    click(window, cancel.center());
+    assert_eq!(heard.borrow().closes, 1);
 }
 
 #[skaera::test]
