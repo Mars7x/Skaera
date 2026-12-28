@@ -4916,6 +4916,22 @@ impl Window {
         hitbox
     }
 
+    /// Has buttons in `hitbox` wait for a finger to rest before they press in
+    /// ([`crate::TouchHold::Rested`]), rather than press as it lands: for what
+    /// a finger scrolls or swipes, as it may be about to.
+    ///
+    /// This method should only be called as part of the paint phase of element drawing.
+    pub fn press_after_rest(&mut self, hitbox: HitboxId) {
+        self.on_mouse_event(move |event: &crate::TouchHoldEvent, phase, window, cx| {
+            if phase == DispatchPhase::Capture
+                && event.phase == crate::TouchHold::Touched
+                && hitbox.is_hovered(window)
+            {
+                cx.stop_propagation();
+            }
+        });
+    }
+
     /// Set a hitbox which will act as a control area of the platform window.
     ///
     /// This method should only be called as part of the paint phase of element drawing.

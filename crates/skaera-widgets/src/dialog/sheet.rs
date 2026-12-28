@@ -109,6 +109,7 @@ impl SheetSwipe {
             move |_, hitbox: Hitbox, window, _| {
                 let view = window.current_view();
                 state.tick(view, close.clone(), window);
+                window.press_after_rest(hitbox.id);
                 window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
                     // Once it's the sheet's it stays so, though a touchpad's
                     // pointer is left behind as the sheet goes down.
