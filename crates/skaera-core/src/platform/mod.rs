@@ -594,6 +594,11 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     /// Sets how far its shadow reaches outside what's drawn, with
     /// client-side decorations.
     fn set_client_inset(&self, _inset: Pixels) {}
+    /// The room between the window's foot and the screen's that the system keeps, such as
+    /// for a phone's home indicator or its keyboard.
+    fn kept_below(&self) -> Pixels {
+        Pixels::ZERO
+    }
     /// What GPU draws it, for logs and bug reports.
     fn gpu_specs(&self) -> Option<GpuSpecs>;
 

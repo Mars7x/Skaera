@@ -1,15 +1,17 @@
 //! A bar of actions on what's chosen: Jellyfiche's Copy, Cut and Trash for the files
-//! picked in selection mode. In Skaera's look it floats: a pill with a soft shadow
-//! near the window's foot, solid as a menu is. Its buttons are built in
+//! picked in selection mode. In Skaera's look it floats: a rounded bar with a soft shadow
+//! near the window's foot, solid as a menu is. In a narrow window it takes the tabs' place
+//! as a pill ([`ActionBar::pill`]). Its buttons are built in
 //! [`Style::raised`]. The app places it and times its coming and going (it rises
 //! with the mode it belongs to).
 //!
 //! Screen readers hear a toolbar named by its `label`, holding its
 //! buttons. It takes no keys of its own: each button is a Tab stop.
 
+use super::floating::{HEIGHT, pill, shadow};
 use crate::style::Style;
 use skaera::prelude::*;
-use skaera::{AnyElement, BoxShadow, Div, SharedString, Stateful, div, point, px};
+use skaera::{AnyElement, Div, SharedString, Stateful, div, px};
 
 /// The room round its buttons, inside its edge.
 pub const PADDING: f32 = 4.;
@@ -21,6 +23,7 @@ pub const GAP: f32 = 8.;
 pub struct ActionBar {
     id: SharedString,
     label: SharedString,
+    pill: bool,
     children: Vec<AnyElement>,
 }
 
@@ -29,6 +32,7 @@ impl ActionBar {
         ActionBar {
             id: id.into(),
             label: "Actions".into(),
+            pill: false,
             children: Vec::new(),
         }
     }
@@ -36,6 +40,15 @@ impl ActionBar {
     /// What screen readers call it ("Actions" unless told).
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = label.into();
+        self
+    }
+
+    /// A pill as wide as it's given, for a page's
+    /// [`floating_bar`](super::NavigationPage::floating_bar) in a narrow window. What's in
+    /// it is built in [`floating_palette`](super::floating_palette) and has round ends too
+    /// ([`Button::pill`](crate::Button::pill), [`ViewSwitcher::pill`](super::ViewSwitcher::pill)).
+    pub fn pill(mut self, pill: bool) -> Self {
+        self.pill = pill;
         self
     }
 
@@ -55,14 +68,18 @@ impl ActionBar {
     /// stretches it.
     pub fn build(self, style: &Style) -> Stateful<Div> {
         let selector = self.id.clone();
-        div()
+        let bar = div()
             .id(self.id)
             .debug_selector(move || selector.to_string())
             .role(skaera::Role::Toolbar)
             .aria_label(self.label)
             .flex()
             .items_center()
-            .gap(px(GAP))
+            .gap(px(GAP));
+        if self.pill {
+            return pill(bar, HEIGHT, style).w_full().children(self.children);
+        }
+        bar
             .p(px(PADDING))
             // Concentric with the buttons in it.
             .rounded(px(crate::style::radius::BUTTON + PADDING))
@@ -71,16 +88,6 @@ impl ActionBar {
             .border_color(style.edge)
             .shadow(vec![shadow(style)])
             .children(self.children)
-    }
-}
-
-/// The soft shadow a floating bar casts, a little above the page.
-fn shadow(style: &Style) -> BoxShadow {
-    BoxShadow {
-        color: skaera::black().opacity(if style.light { 0.12 } else { 0.18 }),
-        offset: point(px(0.), px(2.)),
-        blur_radius: px(8.),
-        spread_radius: px(0.),
     }
 }
 

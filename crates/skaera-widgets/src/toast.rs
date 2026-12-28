@@ -607,7 +607,8 @@ impl RenderOnce for ToastOverlay {
             .absolute()
             .left_0()
             .right_0()
-            .bottom(px(BOTTOM))
+            // Over the tabs, where they float at the page's foot.
+            .bottom(px(crate::navigation::reach(window, cx).map_or(BOTTOM, |bar| bar + space::S)))
             .px(px(space::L))
             .flex()
             .flex_col()

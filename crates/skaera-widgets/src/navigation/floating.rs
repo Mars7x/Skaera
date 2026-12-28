@@ -1,0 +1,136 @@
+//! The bar that floats over a page's foot in a narrow window: its tabs, or what can be
+//! done with what's picked. The page runs on under it and fades away there.
+//!
+//! It is a pill, as nothing else sits beside it. In a wide window what floats keeps the
+//! corners of the controls in it.
+
+use crate::style::{Style, radius, space};
+use skaera::prelude::*;
+use skaera::{
+    AnyElement, App, BoxShadow, Div, Global, SharedString, Stateful, WeakEntity, Window,
+    WindowId, div, point, px,
+};
+
+/// How high a floating bar is, its edge included.
+pub(crate) const HEIGHT: f32 = 50.;
+/// The same, with icons over the tabs' labels.
+pub(crate) const HEIGHT_WITH_ICONS: f32 = 56.;
+/// The room round the controls in it, inside its edge.
+pub(crate) const PADDING: f32 = 6.;
+/// The room from it to the screen's foot.
+const BELOW: f32 = 28.;
+/// The room from it to a keyboard on the screen.
+const OVER_KEYBOARD: f32 = space::S;
+/// How far over it the page begins to fade.
+const FADE: f32 = 42.;
+
+/// The room from a floating bar to the window's foot. Some of it may be the
+/// system's already.
+fn below(window: &Window) -> f32 {
+    let kept = f32::from(window.kept_below());
+    // More than a bar's own room is a keyboard.
+    if kept > BELOW + HEIGHT { OVER_KEYBOARD } else { (BELOW - kept).max(0.) }
+}
+
+/// The room a page keeps at the end of what scrolls under a floating bar, so the last of
+/// it can be scrolled clear of the bar.
+pub fn floating_room(window: &Window) -> f32 {
+    below(window) + HEIGHT_WITH_ICONS + space::L
+}
+
+/// The palette of what's in a floating bar.
+pub fn floating_palette(style: &Style) -> Style {
+    style.on(style.menu_over_dialog)
+}
+
+/// The pill itself, `height` high, round what `bar` holds.
+pub(crate) fn pill(bar: Stateful<Div>, height: f32, style: &Style) -> Stateful<Div> {
+    bar.h(px(height))
+        .px(px(PADDING))
+        .rounded(px(radius::PILL))
+        .bg(style.menu_over_dialog)
+        .border_1()
+        .border_color(floating_palette(style).border)
+        .shadow(vec![shadow(style)])
+}
+
+/// The soft shadow a floating bar casts, a little above the page.
+pub(crate) fn shadow(style: &Style) -> BoxShadow {
+    BoxShadow {
+        color: skaera::black().opacity(if style.light { 0.12 } else { 0.18 }),
+        offset: point(px(0.), px(2.)),
+        blur_radius: px(8.),
+        spread_radius: px(0.),
+    }
+}
+
+/// How far up the window each page's floating bar reaches, for a toast to come up over it.
+/// Each is the page's own, and gone with it.
+#[derive(Default)]
+struct Reaches(Vec<(WindowId, WeakEntity<f32>)>);
+
+impl Global for Reaches {}
+
+/// How far up from the window's foot a floating bar reaches, where there's one.
+pub(crate) fn reach(window: &Window, cx: &App) -> Option<f32> {
+    let here = window.window_handle().window_id();
+    cx.try_global::<Reaches>()?
+        .0
+        .iter()
+        .filter(|(window, _)| *window == here)
+        .filter_map(|(_, reach)| Some(*reach.upgrade()?.read(cx)))
+        .reduce(f32::max)
+}
+
+/// A page's floating bar where it goes, over the page's foot.
+#[derive(IntoElement)]
+pub(super) struct Floating {
+    pub(super) id: SharedString,
+    pub(super) bar: AnyElement,
+    /// The page's colour, which it fades to.
+    pub(super) page: skaera::Hsla,
+}
+
+impl RenderOnce for Floating {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let below = below(window);
+        let reach = below + HEIGHT_WITH_ICONS;
+        let here = window.window_handle().window_id();
+        let kept = window.use_keyed_state(self.id.clone(), cx, |_, cx| {
+            let reaches = cx.weak_entity();
+            let all = &mut cx.default_global::<Reaches>().0;
+            all.retain(|(_, reach)| reach.upgrade().is_some());
+            all.push((here, reaches));
+            reach
+        });
+        if *kept.read(cx) != reach {
+            kept.update(cx, |kept, _| *kept = reach);
+        }
+        let selector = self.id.clone();
+        let whole = reach + FADE;
+        div()
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .h(px(whole))
+            .bg(skaera::linear_gradient(
+                180.,
+                skaera::linear_color_stop(self.page.opacity(0.), 0.),
+                skaera::linear_color_stop(self.page, 0.72),
+            ))
+            .child(
+                div()
+                    .id(self.id)
+                    .debug_selector(move || selector.to_string())
+                    .absolute()
+                    .left(px(space::L))
+                    .right(px(space::L))
+                    .bottom(px(below))
+                    // What's under it isn't pressed through it.
+                    .occlude()
+                    .focus_section()
+                    .child(self.bar),
+            )
+    }
+}

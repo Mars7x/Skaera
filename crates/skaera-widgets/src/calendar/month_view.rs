@@ -40,6 +40,7 @@ pub struct MonthView {
     on_activate: Option<OnOpened>,
     open_days: bool,
     scrolling: Option<Scrolling>,
+    room_below: f32,
     /// Where what the keyboard is on is drawn.
     drawn: Drawn,
 }
@@ -187,6 +188,7 @@ impl MonthView {
             on_activate: None,
             open_days: false,
             scrolling: None,
+            room_below: 0.,
             drawn: Drawn::default(),
         }
     }
@@ -196,6 +198,14 @@ impl MonthView {
     pub fn range(date: Date, week_starts: Weekday) -> (Date, Date) {
         let (start, weeks) = month_weeks(date, week_starts);
         (start, add_days(start, weeks as i32 * 7 - 1))
+    }
+
+    /// Room kept clear at its foot, for a bar floating there
+    /// ([`floating_room`](crate::navigation::floating_room)). The month stands over it, and
+    /// the next goes by under it.
+    pub fn room_below(mut self, room: f32) -> Self {
+        self.room_below = room;
+        self
     }
 
     /// Today, its number red.
@@ -336,10 +346,11 @@ impl MonthView {
         };
         let swipes = self.scrolling.as_ref().map(|scrolling| {
             let (on_turn, state) = (scrolling.on_turn.clone(), scrolling.state.clone());
+            let below = self.room_below;
             let first = Row::of(start, week_starts);
             scrolling.state.land(move |row| best_stop(first, row, week_starts));
             let row = move |bounds: Bounds<Pixels>| {
-                let height = row_height(bounds.size.height.into(), WEEKS);
+                let height = row_height(f32::from(bounds.size.height) - below, WEEKS);
                 let at = first.on(state.offset().floor() as i32, week_starts);
                 height + room_after(at, week_starts)
             };
@@ -372,7 +383,8 @@ impl MonthView {
             let heading = headings_height();
             let width = f32::from(size.width) / 7.;
             let scrolls = self.scrolling.is_some();
-            let height = row_height(size.height.into(), if scrolls { WEEKS } else { weeks });
+            let clear = f32::from(size.height) - self.room_below;
+            let height = row_height(clear, if scrolls { WEEKS } else { weeks });
             let rows = ((height - NUMBER_ROOM - line_height()) / (line_height() + GAP)).floor();
             let rows = rows.max(0.) as usize + 1;
             let page = MonthPage {

@@ -2873,6 +2873,12 @@ impl Window {
         self.platform_window.set_client_inset(inset);
     }
 
+    /// The room between the window's foot and the screen's that the system keeps, such as
+    /// for a phone's home indicator or its keyboard. The window ends above it.
+    pub fn kept_below(&self) -> Pixels {
+        self.platform_window.kept_below()
+    }
+
     /// Returns the client_inset value by [`Self::set_client_inset`].
     pub fn client_inset(&self) -> Option<Pixels> {
         self.client_inset

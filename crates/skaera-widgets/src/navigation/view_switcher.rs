@@ -10,7 +10,7 @@
 //! along the window's foot, it's a [`Badge`].
 //!
 //! - [`ViewSwitcher`]: in a header bar, the tabs side by side.
-//! - [`ViewSwitcherBar`]: along the window's foot, the tabs sharing its
+//! - [`ViewSwitcherBar`]: a pill over the window's foot, the tabs sharing its
 //!   width, shown on narrow windows in place of the header's switcher
 //!   ([`ViewSwitcherBar::reveal`], from [`super::breakpoints`]).
 //! - [`InlineViewSwitcher`]: inside a page, a size smaller. No track is
@@ -24,6 +24,7 @@
 //! what's beside the tabs, as every arrow that's not taken), Home and End
 //! to the first and last; only Enter and Space show the focused tab. Disabled tabs are passed over.
 
+use super::floating::{self, HEIGHT, HEIGHT_WITH_ICONS, PADDING, floating_palette};
 use crate::feedback::Badge;
 use crate::fitting::Tuck;
 use crate::icons::icon;
@@ -77,7 +78,7 @@ impl ViewSwitcherItem {
     }
 }
 
-/// The room round the tabs along a window's foot, and a settings sheet's.
+/// The room round the tabs along a settings sheet's foot.
 pub(crate) const BAR_INSET: f32 = 6.;
 
 /// The fill of the tab shown while it's held: a little nearer to the text's
@@ -102,6 +103,7 @@ struct Switcher {
     active: usize,
     on_activate: Option<ActivateHandler>,
     touch: bool,
+    pill: bool,
 }
 
 impl Switcher {
@@ -113,6 +115,7 @@ impl Switcher {
             active: 0,
             on_activate: None,
             touch: false,
+            pill: false,
         }
     }
 
@@ -129,10 +132,20 @@ impl Switcher {
             active,
             on_activate,
             touch,
+            pill,
         } = self;
+        let floating = floating_palette(style);
+        let page = style;
+        let style = if look == Look::Bar { &floating } else { style };
         let count = items.len();
         // Where each tab is among those that take the focus, for the arrows.
         let enabled: Vec<usize> = (0..count).filter(|&i| !items[i].disabled).collect();
+        let bar = match items.iter().any(|item| item.icon.is_some()) {
+            true => HEIGHT_WITH_ICONS,
+            false => HEIGHT,
+        };
+        // The room round tabs in a floating bar, and its edge.
+        let inset = 2. * (PADDING + 1.);
         let height = match look {
             Look::Inline => {
                 if touch {
@@ -141,15 +154,15 @@ impl Switcher {
                     30.
                 }
             }
-            // Along the foot, all of the bar but the room round it: an icon
-            // over a label needs the room above and below them.
-            Look::Bar => size::header_height(touch) - 2. * BAR_INSET,
+            // All of the bar but the room round them and its edge.
+            Look::Bar => bar - inset,
+            Look::Header if pill => HEIGHT - inset,
             Look::Header => size::control_height(touch),
         };
-        let corners = match look {
-            // Along the foot, concentric with the window's corners.
-            Look::Bar => radius::SURFACE - BAR_INSET,
-            Look::Header | Look::Inline => radius::BUTTON,
+        let corners = match pill || look == Look::Bar {
+            // Concentric with the pill they're in.
+            true => height / 2.,
+            false => radius::BUTTON,
         };
         // The shown tab's fill slides from one to the next.
         let slide = Slide::tabs(items.iter().map(|item| !item.disabled).collect(), active);
@@ -217,7 +230,7 @@ impl Switcher {
                 .when(stacked, |tab| tab.flex_col())
                 .items_center()
                 .justify_center()
-                .when(stacked, |tab| tab.gap(px(3.)))
+                .when(stacked, |tab| tab.gap(px(2.)))
                 .rounded(px(corners))
                 // Under its icon, a label small enough that five tabs' words
                 // fit a phone's width.
@@ -327,11 +340,9 @@ impl Switcher {
                 .flex_none()
                 .gap(px(4.))
                 .children(tabs.collect::<Vec<_>>()),
-            Look::Bar => list
+            Look::Bar => floating::pill(list, bar, page)
                 .flex_none()
                 .w_full()
-                .h(px(size::header_height(touch)))
-                .px(px(BAR_INSET))
                 .gap(px(2.))
                 .children(tabs.collect::<Vec<_>>()),
         }
@@ -427,8 +438,9 @@ switcher!(
 );
 
 switcher!(
-    /// The tabs along a window's foot, sharing its width: for narrow windows,
-    /// in place of the header's [`ViewSwitcher`].
+    /// The tabs in a pill over the window's foot, sharing its width: for narrow windows, in
+    /// place of the header's [`ViewSwitcher`]. It goes in the page's
+    /// [`floating_bar`](super::NavigationPage::floating_bar).
     ViewSwitcherBar,
     Look::Bar
 );
@@ -438,6 +450,14 @@ switcher!(
     InlineViewSwitcher,
     Look::Inline
 );
+
+impl ViewSwitcher {
+    /// With round ends, for a floating [`ActionBar`](super::ActionBar) that is a pill.
+    pub fn pill(mut self, pill: bool) -> Self {
+        self.switcher.pill = pill;
+        self
+    }
+}
 
 impl ViewSwitcherBar {
     /// Whether the bar shows: on narrow windows

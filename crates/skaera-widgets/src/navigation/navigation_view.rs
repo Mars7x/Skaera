@@ -178,6 +178,7 @@ pub struct NavigationPage {
     end: Vec<AnyElement>,
     content: Option<AnyElement>,
     bottom: Vec<AnyElement>,
+    floating: Option<AnyElement>,
     header: Header,
     scroll: Option<ScrollHandle>,
     frosted: bool,
@@ -195,6 +196,7 @@ impl NavigationPage {
             end: Vec::new(),
             content: None,
             bottom: Vec::new(),
+            floating: None,
             header: Header::Bar,
             scroll: None,
             frosted: false,
@@ -223,6 +225,12 @@ impl NavigationPage {
     /// Adds a bar along the page's foot.
     pub fn bottom_bar(mut self, bar: impl IntoElement) -> Self {
         self.bottom.push(bar.into_any_element());
+        self
+    }
+
+    /// The bar that floats over the page's foot ([`ToolbarView::floating_bar`]).
+    pub fn floating_bar(mut self, bar: impl IntoElement) -> Self {
+        self.floating = Some(bar.into_any_element());
         self
     }
 
@@ -277,6 +285,7 @@ impl NavigationPage {
             end,
             content,
             bottom,
+            floating,
             header,
             scroll,
             frosted,
@@ -322,6 +331,7 @@ impl NavigationPage {
             .when_some(header, |page, header| page.top_bar(header))
             .when_some(content, |page, content| page.content(content))
             .children_bottom(bottom)
+            .when_some(floating, |page, bar| page.floating_bar(bar))
             .build(style)
             .into_any_element()
     }

@@ -21,6 +21,7 @@
 //! bars, content and bottom bars are each a focus section, a stop for Tab
 //! ([`skaera::InteractiveElement::focus_section`]).
 
+use super::floating::Floating;
 use super::grow::Cast;
 use crate::style::Style;
 use skaera::prelude::*;
@@ -53,6 +54,7 @@ pub struct ToolbarView {
     id: SharedString,
     top: Vec<AnyElement>,
     bottom: Vec<AnyElement>,
+    floating: Option<AnyElement>,
     content: Option<AnyElement>,
     scroll: Option<ScrollHandle>,
     top_shadow: Option<EdgeShadow>,
@@ -73,6 +75,7 @@ impl ToolbarView {
             id: id.into(),
             top: Vec::new(),
             bottom: Vec::new(),
+            floating: None,
             content: None,
             scroll: None,
             top_shadow: None,
@@ -95,6 +98,15 @@ impl ToolbarView {
     /// Adds a bar along the foot, under any earlier one.
     pub fn bottom_bar(mut self, bar: impl IntoElement) -> Self {
         self.bottom.push(bar.into_any_element());
+        self
+    }
+
+    /// The bar that floats over the content's foot, as a phone's tabs do
+    /// ([`ViewSwitcherBar`](super::ViewSwitcherBar), or an [`ActionBar`](super::ActionBar)
+    /// that is a [`pill`](super::ActionBar::pill)). The content runs on under it and
+    /// fades away, so what scrolls keeps [`floating_room`](super::floating_room) at its end.
+    pub fn floating_bar(mut self, bar: impl IntoElement) -> Self {
+        self.floating = Some(bar.into_any_element());
         self
     }
 
@@ -182,6 +194,7 @@ impl ToolbarView {
             id,
             top,
             bottom,
+            floating,
             content,
             scroll,
             top_shadow,
@@ -294,7 +307,11 @@ impl ToolbarView {
         body = body
             .children(top_shadow.and_then(|source| edge(source, skaera::ShadowEdge::Top)))
             .children(bottom_shadow.and_then(|source| edge(source, skaera::ShadowEdge::Bottom)));
-        let body = body.children(over);
+        let body = body.children(over).children(floating.map(|bar| Floating {
+            id: part("floating"),
+            bar,
+            page: background.unwrap_or(style.main),
+        }));
         let selector = id.clone();
         div()
             .id(ElementId::Name(id.clone()))

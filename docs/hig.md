@@ -147,7 +147,7 @@ Design for a window 360 points wide. The layout changes at these widths:
 | Window width | What changes |
 | --- | --- |
 | Below 600 | The sidebar and the page become two full-screen pages |
-| Below 550 | View tabs move from the header to the foot of the window |
+| Below 550 | View tabs move from the header to a pill floating over the page's foot |
 | 412 or less | Dialogs become sheets that rise from the foot |
 
 - A `NavigationSplitView` starts on the sidebar. Choosing a place opens its page

@@ -7,7 +7,7 @@ use crate::motion;
 use crate::style::Style;
 use skaera::prelude::*;
 use skaera::{
-    Context, Modifiers, MouseButton, Render, Role, ScrollHandle, SharedString, TestAppContext,
+    Context, Entity, Modifiers, MouseButton, Render, Role, ScrollHandle, SharedString, TestAppContext,
     VisualTestContext, Window, div, point, px, size,
 };
 use std::time::Duration;
@@ -864,7 +864,6 @@ impl Render for Tabs {
                 |s, item| s.item(item),
             )
             .active(self.active)
-            .reveal(at_foot)
             .on_activate(activate.clone());
         let inline = items
             .iter()
@@ -880,7 +879,9 @@ impl Render for Tabs {
                 view.top_bar(header.build_with(&style, debug("header")))
             })
             .content(div().child(inline.build_with(&style, debug("inline"))))
-            .bottom_bar(bar.build_with(&style, debug("bar")))
+            .when(at_foot, |view| {
+                view.floating_bar(bar.build_with(&style, debug("bar")))
+            })
             .build(&style)
     }
 }
@@ -1565,7 +1566,7 @@ impl Render for ManyTabs {
         );
         ToolbarView::new("many-view")
             .content(div())
-            .bottom_bar(bar.build_with(&style, |index, tab| {
+            .floating_bar(bar.build_with(&style, |index, tab| {
                 tab.debug_selector(move || format!("many-{index}"))
             }))
             .build(&style)
@@ -1606,7 +1607,7 @@ impl Render for FiveTabs {
         );
         ToolbarView::new("five-view")
             .content(div())
-            .bottom_bar(bar.build_with(&style, |index, tab| {
+            .floating_bar(bar.build_with(&style, |index, tab| {
                 tab.debug_selector(move || format!("five-{index}"))
             }))
             .build(&style)
@@ -2049,4 +2050,59 @@ fn screen_readers_hear_a_strips_tabs(cx: &mut TestAppContext) {
     find(&tree, Role::Button, "New tab");
     find(&tree, Role::Button, "Close one");
     assert_eq!(all(&tree, Role::TabList).len(), 2);
+}
+
+/// A page with its tabs floating over its foot, and a toast.
+struct Floats {
+    toasts: Entity<crate::toast::Toasts>,
+    tabs: bool,
+}
+
+impl Render for Floats {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        let bar = ViewSwitcherBar::new("bar").item(ViewSwitcherItem::new("one", "One"));
+        let page = div()
+            .debug_selector(|| "page".into())
+            .size_full()
+            .pb(px(floating_room(window)));
+        let toasts = self.toasts.clone();
+        div()
+            .size_full()
+            .child(
+                ToolbarView::new("floats")
+                    .content(page)
+                    .when(self.tabs, |view| view.floating_bar(bar.build(&style)))
+                    .build(&style),
+            )
+            .child(
+                crate::toast::ToastOverlay::new(&toasts)
+                    .live(crate::toast::Toast::new("Saved")),
+            )
+    }
+}
+
+#[skaera::test]
+fn a_floating_bar_lies_over_the_page_and_a_toast_comes_up_over_it(cx: &mut TestAppContext) {
+    let (view, window) = open(cx, 360., |_, cx| Floats {
+        toasts: cx.new(|_| crate::toast::Toasts::new(Duration::from_secs(5))),
+        tabs: true,
+    });
+    let page = window.debug_bounds("page").unwrap();
+    let bar = window.debug_bounds("bar").unwrap();
+    assert_eq!(bar.left() - page.left(), px(16.));
+    assert_eq!(page.right() - bar.right(), px(16.));
+    assert_eq!((page.bottom() - bar.bottom(), bar.size.height), (px(28.), px(50.)));
+    let toast = window.debug_bounds("toast-live").unwrap();
+    assert!(toast.bottom() < bar.top(), "{toast:?} {bar:?}");
+    // Gone, the toast is back at the foot.
+    view.update(window, |view, cx| {
+        view.tabs = false;
+        cx.notify();
+    });
+    window.run_until_parked();
+    view.update(window, |_, cx| cx.notify());
+    window.run_until_parked();
+    let toast = window.debug_bounds("toast-live").unwrap();
+    assert_eq!(page.bottom() - toast.bottom(), px(24.));
 }

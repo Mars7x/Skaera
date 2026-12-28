@@ -15,12 +15,18 @@ middle number goes up when an app may have to change, and the last one when it d
   down closes it too.
 - `Window::take_finger`, for something small that a finger drags as soon as it lands
 - `paint_spread` on a line of text, which draws its letters at different sizes
+- `NavigationPage::floating_bar` and `ToolbarView::floating_bar`, for a bar that floats over
+  the page's foot in a narrow window. Toasts come up over it.
+- `ActionBar::pill`, `ViewSwitcher::pill`, and `room_below` on `WeekView` and `MonthView`
+- `Window::kept_below`, the room a phone keeps for itself under the window
 - `Window::with_faded_edges`, inside which text fades out towards the edges it's given
 
 ### Changed
 
 - Text that runs past a field's edge fades out there. It was cut off, through the middle of
   a letter or a row. The text cursor keeps clear of the fade as you type.
+- `ViewSwitcherBar` is a floating pill. Put it in `floating_bar` rather than `bottom_bar`,
+  and leave `floating_room` at the end of the page.
 - Toasts have 16 point corners (`radius::STRIP`), so a short one no longer looks like a pill
   beside a taller one
 

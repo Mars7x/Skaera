@@ -9,7 +9,7 @@
 //!
 //! `cargo run -p skaera-examples --example navigation`
 
-use skaera::widgets::navigation::{breakpoints, path_bar};
+use skaera::widgets::navigation::{breakpoints, floating_room, path_bar};
 use skaera::widgets::{
     Clamp, InlineViewSwitcher, NavigationPage, NavigationSplitView, NavigationView, PathBar,
     PathSegment, Sidebar, SidebarItem, SidebarSection, Style, TextInput, ViewSwitcher,
@@ -281,7 +281,6 @@ impl Render for Gallery {
                 |s, item| s.item(item),
             )
             .active(self.view)
-            .reveal(at_foot)
             .on_activate(cx.listener(|this, index: &usize, _, cx| {
                 this.view = *index;
                 cx.notify();
@@ -298,10 +297,11 @@ impl Render for Gallery {
                 .children((1..=60).map(|n| muted_line(n, &style)))
                 .into_any_element(),
         };
-        let mut content = NavigationPage::new(PLACES[self.place].0, PLACES[self.place].1);
-        if !at_foot {
-            content = content.end(switcher);
-        }
+        let content = NavigationPage::new(PLACES[self.place].0, PLACES[self.place].1);
+        let content = match at_foot {
+            true => content.floating_bar(bar),
+            false => content.end(switcher),
+        };
         let content = content
             .scroll(&self.scroll)
             .content(
@@ -310,9 +310,9 @@ impl Render for Gallery {
                     .size_full()
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
+                    .when(at_foot, |page| page.pb(px(floating_room(window))))
                     .child(body),
-            )
-            .bottom_bar(bar);
+            );
         div()
             .id("gallery")
             .key_context("Gallery")

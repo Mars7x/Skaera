@@ -210,7 +210,7 @@ let layout = Layout::of(width);
 | --- | --- |
 | `Layout::of(width)` | `Phone` up to 412 points, `Narrow` below 600, then `Wide` |
 | `layout.collapsed()` | A split view's `collapsed` |
-| `switcher_at_foot(width)` | A `ViewSwitcherBar`'s `reveal`, below 550 points |
+| `switcher_at_foot(width)` | Whether to have a `ViewSwitcherBar`, below 550 points |
 
 ### NavigationView
 
@@ -241,6 +241,9 @@ NavigationView::new("pages")
   that page with `over` while `SwipeState::covered` is above 0.
 - A page with its own header (`header`) puts `navigation::back_button` in it.
   `no_header` leaves the header out, and `bottom_bar` adds a bar along the foot.
+- `floating_bar` lays a narrow window's tabs over the page's foot, as a pill. The page runs
+  on under it and fades away. Leave `floating_room(window)` at the end of what scrolls.
+  `WeekView` and `MonthView` take it as `room_below`. Toasts come up over the bar.
 
 Keys: Alt+Left, Escape and the mouse's back button go back. Alt+Right and the
 forward button go forward. `pop_on_escape(false)` leaves Escape alone.
@@ -255,7 +258,7 @@ label and an optional count (`badge`), a plain number beside the label.
 | Widget | Where it goes |
 | --- | --- |
 | `ViewSwitcher` | In a header bar |
-| `ViewSwitcherBar` | Along the foot of a narrow window, shown with `reveal` |
+| `ViewSwitcherBar` | In a narrow window's `floating_bar` |
 | `InlineViewSwitcher` | Inside a page |
 
 The fill of the tab shown can be slid along the others and thrown, with a pointer or a
@@ -374,8 +377,9 @@ Screen readers: a button for each folder. The one shown says it is current.
 ### ActionBar
 
 A floating bar of buttons for the selected items, such as Copy, Cut and Trash.
-The app places it near the window's foot, and shows and hides it. It's solid,
-as menus are, so build its buttons in `style.raised()`.
+The app places it near the window's foot, and shows and hides it. In a narrow window it
+takes the tabs' place: use `pill`, in the page's `floating_bar`, with its buttons built in
+`floating_palette`. Elsewhere build them in `style.raised()`, as it's solid, like a menu.
 
 Screen readers: a toolbar with its buttons.
 

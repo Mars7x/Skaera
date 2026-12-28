@@ -12,6 +12,7 @@
 pub mod action_bar;
 pub mod breakpoints;
 pub mod clamp;
+pub mod floating;
 pub mod grow;
 pub mod navigation_view;
 pub mod pager;
@@ -31,6 +32,8 @@ mod tests;
 pub use action_bar::ActionBar;
 pub use breakpoints::Layout;
 pub use clamp::Clamp;
+pub(crate) use floating::reach;
+pub use floating::{floating_palette, floating_room};
 pub use grow::{GrowEnd, PictureSpot};
 pub use navigation_view::{
     NavigationPage, NavigationView, PageTransition, back_button, is_back_key, is_forward_key,

@@ -43,6 +43,7 @@ pub struct WeekView {
     on_create: Option<OnSlot>,
     adding: Option<CalendarEvent>,
     scrolling: Option<Scrolling>,
+    room_below: f32,
     /// Where what the keyboard is on is drawn.
     drawn: Drawn,
 }
@@ -274,6 +275,7 @@ impl WeekView {
             on_create: None,
             adding: None,
             scrolling: None,
+            room_below: 0.,
             drawn: Drawn::default(),
         }
     }
@@ -295,6 +297,13 @@ impl WeekView {
         // Past its line: there's one over the hours already.
         let top = down(minutes(time)) + 1.;
         scroll.set_offset(point(px(0.), px(-top)));
+    }
+
+    /// Room kept clear at its foot, for a bar floating there
+    /// ([`floating_room`](crate::navigation::floating_room)). The hours scroll clear of it.
+    pub fn room_below(mut self, room: f32) -> Self {
+        self.room_below = room;
+        self
     }
 
     /// The time now: a line across today, whose date is red.
@@ -857,6 +866,7 @@ impl Week {
         let hours =
             ScrolledWindow::new(scroll_id(&self.view.id), &self.view.scroll, &self.view.bar)
                 .child(content)
+                .child(div().flex_none().h(px(self.view.room_below)))
                 .build(&self.style)
                 .size_full();
         div().flex_1().min_h_0().child(island(hours).size_full())
