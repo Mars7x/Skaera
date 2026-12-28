@@ -13,6 +13,7 @@ use calloop::{
     timer::{TimeoutAction, Timer},
 };
 use calloop_wayland_source::WaylandSource;
+use skaera_core::platform::touch::{self, Gesture, Touch};
 use skaera_core::collections::HashMap;
 use skaera_core::platform::ResultExt;
 use wayland_backend::client::ObjectId;
@@ -102,7 +103,7 @@ use skaera_core::{
     ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
     MouseUpEvent, NavigationDirection,
     PinchEvent, Pixels, PlatformDisplay, PlatformInput, PlatformKeyboardLayout, Point, ScrollDelta,
-    ScrollWheelEvent, Size, TouchHold, TouchHoldEvent, TouchPhase, point, px, size,
+    ScrollWheelEvent, Size, TouchPhase, point, px, size,
 };
 use skaera_render::BladeContext;
 
