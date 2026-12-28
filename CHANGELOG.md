@@ -3,6 +3,15 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## Unreleased
+
+### Fixed
+
+- Buttons, tabs, ticks and calendar days press in as a finger lands on them. On a quick tap
+  nothing moved until it lifted. Rows and pictures still wait, as the finger may scroll them.
+- A finger held on a control keeps it pressed in, as holding the mouse does. Lifting after a
+  long hold clicks, where there's no menu for the hold to open.
+
 ## 0.1.0
 
 The first release: what an app needs to draw its window and everything in it, on Linux with
