@@ -8,13 +8,14 @@ Run from the project's root. FOLDER has an app's downloads; Skaera has none.
 Everything comes from what the project already has:
 
 - README.md: its name, the line under that, and the list after "You need:"
-- CHANGELOG.md: the release's entry. Its first paragraph sums it up; "Added",
-  "Changed", "Removed" and "Fixed" are what's new; "Moving to this release" and
+- CHANGELOG.md: the release's entry. Its first paragraph sums it up, and a list after
+  that is what's in a first release; "Added", "Changed", "Removed" and "Fixed" are
+  what's new; "Moving to this release" and
   "Known problems" have parts of their own. Under any other heading are details,
   which the page leaves to the changelog.
 - Cargo.toml and rust-toolchain.toml: the Skaera it's built with, and the Rust it's
   written for. An app's Flatpak is built with the Rust that Flathub has that day.
-- Git's tags: the release before
+- CHANGELOG.md and Git's tags: the release before
 
 A part with nothing to say is left out. It fails if the changelog has nothing new
 for the release, or an app's download is missing.
@@ -53,6 +54,17 @@ def split(text: str, marks: str) -> tuple[str, dict[str, str]]:
     return first.strip(), {name: under.strip() for name, under in zip(rest[::2], rest[1::2])}
 
 
+def earlier(tag: str, changelog: dict[str, str]) -> str | None:
+    """The release before: the newest older one in the changelog that has a tag."""
+
+    def number(name: str) -> tuple[int, ...]:
+        return tuple(int(part) for part in name.removeprefix("v").split("."))
+
+    tags = [old for old in git("tag", "--list", "v*").split() if re.fullmatch(r"v[\d.]+\d", old)]
+    older = [old for old in tags if old[1:] in changelog and number(old) < number(tag)]
+    return max(older, key=number, default=None)
+
+
 def on_the_web(text: str, repository: str, tag: str) -> str:
     """As GitHub shows it on a release's page, which keeps line breaks and has no
     folder for a link to start from."""
@@ -81,15 +93,17 @@ def main() -> None:
     first, headings = split(changelog[tag.removeprefix("v")], "###")
     parts = [about]
 
-    # A first paragraph sums the release up; a list there is what's new.
-    summary, items = ("", first) if first.startswith("- ") else (first, "")
+    # A first paragraph sums the release up; a list after it, or alone, is what's new.
+    start = re.search(r"^- ", first, re.M)
+    summary, items = (first[: start.start()].strip(), first[start.start() :]) if start else (first, "")
+    before = earlier(tag, changelog)
     if summary:
         parts.append(summary)
     new = [items] if items else []
     new += [f"### {group}\n\n{headings[group]}" for group in NEW if headings.get(group)]
     if not new:
         sys.exit(f"CHANGELOG.md has nothing under {', '.join(NEW)} for {tag}")
-    parts.append("## What's new\n\n" + "\n\n".join(new))
+    parts.append(("## What's new\n\n" if before else "## What's in it\n\n") + "\n\n".join(new))
     changes = f"{repository}/blob/{tag}/CHANGELOG.md"
     if set(headings) - set(NEW) - set(OWN):
         parts.append(f"The [changelog]({changes}) has the rest.")
@@ -125,12 +139,10 @@ def main() -> None:
         details.append(f"- Built with [Skaera {skaera[1]}]({page}), from code written for Rust {rust}")
     else:
         details.append(f"- Made and tested with Rust {rust}")
-    # Years, months and days, so they sort as they are.
-    before = [old for old in git("tag", "--list", "v2*").split() if old < tag]
     everything = f"- [Changelog]({changes})"
     if before:
-        last = max(before)
-        everything += f", and [every change since {last[1:]}]({repository}/compare/{last}...{tag})"
+        since = f"{repository}/compare/{before}...{tag}"
+        everything += f", and [every change since {before[1:]}]({since})"
     details.append(everything)
     if files:
         sums = [f"{hashlib.sha256(file.read_bytes()).hexdigest()}  {file.name}" for file in files]
