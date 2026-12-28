@@ -2,15 +2,15 @@
 //! password. The field draws only its line; the box around it, and the
 //! border that shows which one has the keyboard, are the caller's.
 //!
-//! Tab moves between them. Enter in either shows what was entered; Escape
-//! clears the field.
+//! Tab moves between them. Enter in either, or the button, shows what was
+//! entered; Escape clears the field.
 //!
 //! `cargo run -p skaera-examples --example text_input`
 
-use skaera::widgets::{TextInput, TextInputEvent};
+use skaera::widgets::{Button, Style, TextInput, TextInputEvent};
 use skaera::{
     App, Application, Bounds, Context, Entity, FocusHandle, Focusable, KeyBinding, SharedString,
-    Subscription, Window, WindowBounds, WindowOptions, actions, div, prelude::*, px, rgb, size,
+    Subscription, Window, WindowBounds, WindowOptions, actions, div, prelude::*, px, size,
 };
 
 actions!(text_input_example, [FocusNext, FocusPrevious]);
@@ -31,14 +31,7 @@ impl Form {
             .into_iter()
             .map(|field| {
                 cx.subscribe(field, |this, field, event, cx| match event {
-                    TextInputEvent::Submitted => {
-                        let name = this.name.read(cx).text().to_string();
-                        let length = this.password.read(cx).text().chars().count();
-                        this.submitted = Some(
-                            format!("Name {name:?}, a password of {length} characters").into(),
-                        );
-                        cx.notify();
-                    }
+                    TextInputEvent::Submitted => this.submit(cx),
                     TextInputEvent::Cancelled => {
                         field.update(cx, |field, cx| field.set_text("", cx));
                     }
@@ -56,6 +49,13 @@ impl Form {
         }
     }
 
+    fn submit(&mut self, cx: &mut Context<Self>) {
+        let name = self.name.read(cx).text().to_string();
+        let length = self.password.read(cx).text().chars().count();
+        self.submitted = Some(format!("Name {name:?}, a password of {length} characters").into());
+        cx.notify();
+    }
+
     fn focus_other(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let next = if self.name.focus_handle(cx).is_focused(window) {
             &self.password
@@ -66,9 +66,10 @@ impl Form {
     }
 }
 
-/// A field in a box, its border blue while it has the keyboard.
+/// A field in a box, its border in the accent colour while it has the keyboard.
 fn framed(field: &Entity<TextInput>, window: &Window, cx: &App) -> impl IntoElement {
     let focused = field.focus_handle(cx).is_focused(window);
+    let style = cx.global::<Style>();
     div()
         .w(px(320.))
         .h(px(36.))
@@ -76,14 +77,15 @@ fn framed(field: &Entity<TextInput>, window: &Window, cx: &App) -> impl IntoElem
         .flex()
         .items_center()
         .rounded_md()
-        .bg(rgb(0xffffff))
+        .bg(style.fill)
         .border_1()
-        .border_color(if focused { rgb(0x3584e4) } else { rgb(0xc0bfbc) })
+        .border_color(if focused { style.accent } else { style.border })
         .child(field.clone())
 }
 
 impl Render for Form {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
         div()
             .track_focus(&self.focus_handle)
             .key_context("Form")
@@ -97,15 +99,22 @@ impl Render for Form {
             .items_center()
             .justify_center()
             .gap_3()
-            .bg(rgb(0xf6f5f4))
-            .text_color(rgb(0x241f31))
+            .bg(style.main)
+            .text_color(style.text)
             .text_size(px(15.))
             .child(framed(&self.name, window, cx))
             .child(framed(&self.password, window, cx))
             .child(
+                Button::new("submit")
+                    .label("Submit")
+                    .primary()
+                    .on_click(cx.listener(|this, _, _, cx| this.submit(cx)))
+                    .build(&style),
+            )
+            .child(
                 div()
                     .h(px(20.))
-                    .text_color(rgb(0x5e5c64))
+                    .text_color(style.muted)
                     .children(self.submitted.clone()),
             )
     }
