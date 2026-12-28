@@ -1,7 +1,7 @@
 # iOS: a plan
 
-A plan only. Nothing here is built, and Skaera runs only on Linux with Wayland.
-Points marked *not verified* are expected from reading, not tried.
+Stage 1 is done: a blank app in Rust, `experiments/ios-blank`, runs on a phone with
+iOS 27.2. Nothing of Skaera runs on iOS yet. Points marked *not verified* are expected from reading, not tried.
 
 - [Goal](#goal)
 - [Scope](#scope)
@@ -92,6 +92,7 @@ This is the largest change to code that Linux uses.
   Skaera.
 - iOS stops an app that isn't on screen, so alerts have to be handed to the system ahead
   of time.
+- The system's time zones can be read, in `/usr/share/zoneinfo`, as on Linux.
 - Syncing in the background is left out at first. It syncs when it's opened.
 
 ## Building without a Mac
@@ -101,6 +102,9 @@ This is the largest change to code that Linux uses.
 2. The file is downloaded, then signed and installed from Linux.
    [iloader](https://github.com/nab138/iloader) has builds for ARM Linux and takes any
    `.ipa`.
+
+Both steps work: the blank app was built, signed with an Apple account, and opened this
+way. A build takes about three minutes.
 
 - Rust's [iOS targets](https://doc.rust-lang.org/rustc/platform-support/apple-ios.html)
   need the SDK that comes with Xcode.
@@ -119,7 +123,7 @@ Each stage ends with something to see on a real phone. Stop at any that fails.
 
 | Stage | What's made | What proves it |
 | --- | --- | --- |
-| 1. The route | A blank iOS app in Rust, without Skaera, and the workflow that builds it | It opens on the phone |
+| 1. The route (done) | A blank iOS app in Rust, without Skaera, and the workflow that builds it | It opens on the phone |
 | 2. A window | `hello`, drawn with Metal | The button counts taps, words are sharp, and it survives leaving and coming back |
 | 3. Typing | `text_input`, with the keyboard, safe areas and other languages | A sentence typed with corrections, a Japanese word, and an emoji. The field stays above the keyboard |
 | 4. Decide | A look at the feel, the size of the change and the upkeep | Go on, or stop here |
@@ -149,15 +153,15 @@ even if stage 4 says stop.
 
 ## Open questions
 
-- Which iPhone, and which version of iOS? That sets the oldest version to support.
-- Which signing tools work with that version? *Not verified.*
+- What's the oldest iOS to support? The blank app is built for 15, and tried on 27.2.
 - Does AccessKit's iOS adapter work with the version of AccessKit used here?
   *Not verified.*
-- Can iOS's fonts be read as files for cosmic-text, or only drawn by iOS itself?
-  *Not verified.* If only drawn, other scripts and emoji need a second text path.
-- Can Henday read the system's time zones on iOS, or must it carry its own?
-  *Not verified.*
+- Can cosmic-text draw all of iOS's fonts? An app can open every one of their files, emoji
+  included, but Apple may keep emoji and some scripts in forms of its own. *Not verified.*
+  If it can't, those need a second text path.
 - Does a free account allow everything Henday needs, such as the Keychain and alerts?
+  *Not verified.*
+- Does drawing at 120 Hz need anything beyond asking for it in `Info.plist`?
   *Not verified.*
 - Does Flatpak's build download the Apple crates that `Cargo.lock` would list?
   *Not verified.*
