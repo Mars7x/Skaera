@@ -852,12 +852,13 @@ impl MonthPage {
                     div()
                         .id(("day-fill", day))
                         .absolute()
-                        .left(px(self.width * day as f32 + 2.))
-                        .w(px(self.width - 4.))
-                        .top(px(2.))
-                        .bottom(px(2.))
-                        .rounded(px(radius::CONTROL))
-                        .child(press_fill(
+                        .debug_selector(move || format!("ground-{date}"))
+                        // To the lines between days, for a press beside one to count too.
+                        .left(px(self.width * day as f32))
+                        .w(px(self.width))
+                        .top_0()
+                        .bottom_0()
+                        .child(div().absolute().inset(px(2.)).child(press_fill(
                             format!("day-fill-{day}-press"),
                             Fill {
                                 rest: self.style.hover.opacity(0.),
@@ -866,7 +867,7 @@ impl MonthPage {
                                 radius: radius::CONTROL,
                                 spring: false,
                             },
-                        )),
+                        ))),
                     CalendarCursor::day(date),
                     self.view.open_days,
                     chosen_day.then_some(&self.view.drawn),

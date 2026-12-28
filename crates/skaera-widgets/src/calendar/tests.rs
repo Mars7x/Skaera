@@ -469,6 +469,18 @@ fn a_months_weeks_are_numbered_and_its_year_steps(cx: &mut TestAppContext) {
     find(&window.a11y_tree(), Role::Grid, "December 2027");
 }
 
+/// No strip between two days is nobody's.
+#[skaera::test]
+fn a_day_is_pressed_by_its_very_edge(cx: &mut TestAppContext) {
+    let (diary, window) = open(cx, Shown::Month);
+    let eighth = window.debug_bounds("ground-2026-12-08").unwrap();
+    for (at, day) in [(eighth.left() + px(1.), 8), (eighth.left() - px(1.), 7)] {
+        window.simulate_click(point(at, eighth.bottom() - px(1.)), Modifiers::default());
+        window.run_until_parked();
+        diary.read_with(window, |diary, _| assert_eq!(diary.cursor.date, date(12, day)));
+    }
+}
+
 /// Today and the day chosen are told apart, and a number is read on both.
 #[test]
 fn todays_red_and_the_chosen_fill_are_told_apart() {
