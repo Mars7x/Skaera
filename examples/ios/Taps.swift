@@ -200,8 +200,13 @@ final class Taps: XCTestCase {
         var last = try picture("50-before-files", after: 2)
         // The picker is another program's, whose parts are found by name but not listed.
         func parts(_ name: String) throws {
-            let found = app.buttons.allElementsBoundByIndex + app.cells.allElementsBoundByIndex
-            let said = found.map { "\($0.elementType.rawValue) \($0.label) \($0.isEnabled) \($0.frame)" }
+            // One that's gone by the time it's read is passed over, and fails nothing.
+            let said = [app.buttons, app.cells].flatMap { query in
+                (0..<query.count).compactMap { at -> String? in
+                    guard let part = try? query.element(boundBy: at).snapshot() else { return nil }
+                    return "\(part.elementType.rawValue) \(part.label) \(part.isEnabled) \(part.frame)"
+                }
+            }
             try note(said.joined(separator: "\n"), name)
         }
         // On the phone itself, wherever it opens.
@@ -215,7 +220,8 @@ final class Taps: XCTestCase {
             sleep(2)
         }
         place(322, 578, app).tap()
-        sleep(4)
+        // The first time, its list takes a while.
+        sleep(10)
         _ = try picture("51-save", after: 1)
         try parts("picker-save")
         onThePhone()
