@@ -639,6 +639,14 @@ impl Phase {
         }
     }
 
+    /// How long until it's here, going on by itself.
+    pub(crate) fn left(self) -> std::time::Duration {
+        let left = self.track.filter(|_| !self.leaving).map_or(0., |track| {
+            (1. - track.sample().0) * track.enter
+        });
+        std::time::Duration::from_secs_f32(left.max(0.))
+    }
+
     /// Whether it goes on by itself, and is still on its way.
     pub(crate) fn moving(self) -> bool {
         self.track.is_some_and(|track| track.sample().1)

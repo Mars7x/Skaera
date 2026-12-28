@@ -907,11 +907,32 @@ impl RenderOnce for Dialog {
             kept.update(cx, |kept, _| kept.focused = true);
             let focus = focus.clone();
             let initial = self.initial_focus.clone();
-            window.defer(cx, move |window, cx| {
-                if !focus.contains_focused(window, cx) {
-                    window.focus(initial.as_ref().unwrap_or(&focus));
+            // A field brings up a phone's keyboard, which would hold up the sheet and move
+            // its foot on the way: it waits until the sheet's there.
+            let wait = phase.left();
+            let waits = initial.clone().filter(|_| window.types_on_screen() && !wait.is_zero());
+            let first = initial.filter(|_| waits.is_none());
+            window.defer(cx, {
+                let focus = focus.clone();
+                move |window, cx| {
+                    if !focus.contains_focused(window, cx) {
+                        window.focus(first.as_ref().unwrap_or(&focus));
+                    }
                 }
             });
+            if let Some(field) = waits {
+                window
+                    .spawn(cx, async move |cx| {
+                        cx.background_executor().timer(wait).await;
+                        let _ = cx.update(|window, _| {
+                            // Closed or used meanwhile, it's left as it is.
+                            if focus.is_focused(window) {
+                                window.focus(&field);
+                            }
+                        });
+                    })
+                    .detach();
+            }
         }
 
         let viewport = window.viewport_size();

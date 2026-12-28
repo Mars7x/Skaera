@@ -183,6 +183,62 @@ fn escape_closes_it(cx: &mut TestAppContext) {
     assert!(heard.borrow().responses.is_empty());
 }
 
+/// A sheet coming up, with a field to begin in.
+struct Coming {
+    track: crate::motion::Track,
+    field: skaera::Entity<crate::TextInput>,
+}
+
+impl Render for Coming {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        use skaera::Focusable as _;
+        Dialog::new("coming")
+            .label("Rename")
+            .phase(Phase::new(self.track.sample().0, false).along(self.track))
+            .initial_focus(&self.field.focus_handle(cx))
+            .child(div().w(px(300.)).h(px(36.)).child(self.field.clone()))
+    }
+}
+
+/// A phone's keyboard comes up after the sheet, and never holds it up. One on a desk types
+/// in the field at once.
+#[skaera::test]
+fn a_field_waits_for_its_sheet_on_a_phone(cx: &mut TestAppContext) {
+    use skaera::Focusable as _;
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT));
+    });
+    let coming = |phone: bool, cx: &mut TestAppContext| {
+        let (_, window) = cx.add_window_view(|_, _| skaera::Empty);
+        if phone {
+            window.simulate_typing_on_screen();
+        }
+        let view = window.update(|window, cx| {
+            window.replace_root(cx, |_, cx| {
+                let mut track = crate::motion::Track::new(0.3, 0.2, 0.);
+                track.set(true, true);
+                Coming {
+                    track,
+                    field: cx.new(|cx| crate::TextInput::new("dawn.jpg", "Name", cx)),
+                }
+            })
+        });
+        window.run_until_parked();
+        let typing = |window: &mut VisualTestContext| {
+            window.update(|window, cx| {
+                let field = view.read(cx).field.clone();
+                field.read(cx).focus_handle(cx).is_focused(window)
+            })
+        };
+        let at_first = typing(window);
+        window.executor().advance_clock(std::time::Duration::from_millis(400));
+        window.run_until_parked();
+        (at_first, typing(window))
+    };
+    assert_eq!(coming(false, cx), (true, true));
+    assert_eq!(coming(true, cx), (false, true));
+}
+
 /// A dialog holding a name field.
 struct Renaming {
     heard: Shared,
