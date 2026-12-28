@@ -208,7 +208,7 @@ impl ToggleGroup {
                     let slide = slide.clone();
                     toggle
                         .on_click(move |event, window, cx| {
-                            if slide.clicked(index, event) {
+                            if slide.clicked(event) {
                                 activate(&index, window, cx);
                             }
                         })

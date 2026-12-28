@@ -403,7 +403,7 @@ impl PreferencesDialog {
                     let slide = slide.clone();
                     entry = entry.on_click(move |event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
-                        let clicked = !tab || slide.clicked(index, event);
+                        let clicked = !tab || slide.clicked(event);
                         if clicked && (keyboard || !event.is_keyboard()) {
                             on_page(&index, window, cx)
                         }

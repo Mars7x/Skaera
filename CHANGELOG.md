@@ -7,9 +7,9 @@ was made: year, month, day.
 
 ### Fixed
 
-- A view switcher's highlight that's held and slid back and forth rocks every icon alike,
-  and gently. The ones between the ends rocked, more each time, and those at the ends
-  didn't.
+- An icon in a view switcher rocks only as the highlight runs into it, and as hard as that
+  was going. One it's already on, leaves or goes over slowly stays still. Slid back and
+  forth, the ones between the ends no longer rock more than the others, or more each time.
 
 ## 2026.12.27
 

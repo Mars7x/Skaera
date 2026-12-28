@@ -283,7 +283,7 @@ impl Switcher {
                     let last = enabled.len().saturating_sub(1);
                     tab = tab
                         .on_click(move |event, window, cx| {
-                            if slide.clicked(index, event) {
+                            if slide.clicked(event) {
                                 activate(&index, window, cx);
                             }
                         })
