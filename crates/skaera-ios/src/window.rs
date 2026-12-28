@@ -29,6 +29,7 @@ use raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawWindowHandle, UiKitWindowHandle,
     WindowHandle,
 };
+use skaera_core::platform::keyboard_top::KeyboardTop;
 use skaera_core::platform::touch::{self, Gesture, Touch};
 use skaera_core::platform::{
     DispatchEventResult, Platform as _, PlatformAtlas, PlatformDisplay, PlatformInputHandler,
@@ -316,6 +317,8 @@ struct Keyboard {
     marker: Retained<AnyObject>,
     /// Whether it's on its way in or out.
     moving: Cell<bool>,
+    /// Where the app has it.
+    shown: Cell<KeyboardTop>,
 }
 
 impl Keyboard {
@@ -345,6 +348,7 @@ impl Keyboard {
         Keyboard {
             marker,
             moving: Cell::new(false),
+            shown: Cell::default(),
         }
     }
 
@@ -401,7 +405,11 @@ fn measure(view: &SkaeraView, keyboard: &Keyboard) -> (Place, f32, bool) {
         };
         let insets: Insets = msg_send![view, safeAreaInsets];
         let (width, height) = (bounds.size.width, bounds.size.height);
-        let (keyboard, moving) = keyboard.top();
+        let (said, sliding) = keyboard.top();
+        let mut shown = keyboard.shown.get();
+        let (top, moving) = shown.follow(said as f32, sliding, height as f32, Instant::now());
+        keyboard.shown.set(shown);
+        let keyboard = f64::from(top);
         let mut bottom = height - insets.bottom;
         // Before it's first laid out it's at the top.
         if keyboard > insets.top {
