@@ -8,7 +8,8 @@ middle number goes up when an app may have to change, and the last one when it d
 ### Fixed
 
 - Buttons, tabs, ticks and calendar days press in as a finger lands on them. On a quick tap
-  nothing moved until it lifted. Rows and pictures still wait, as the finger may scroll them.
+  nothing moved until it lifted. In something that scrolls they wait until the finger has
+  stayed still for 60 ms, and so do rows and pictures, which waited 100 ms.
 - A finger held on a control keeps it pressed in, as holding the mouse does. Lifting after a
   long hold clicks, where there's no menu for the hold to open.
 
