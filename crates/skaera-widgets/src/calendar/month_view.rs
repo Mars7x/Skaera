@@ -14,6 +14,7 @@ use skaera::{Axis, ElementId, FocusHandle, Role, StatefulInteractiveElement, kep
 /// Events across whole days are bars, unbroken from day to day; a timed one
 /// is its mark, title and (where a day is wide enough) time. A day with more
 /// than fits says how many more, which opens like an event: show the day.
+/// In a window too low for any, a day with events has a dot.
 /// At a phone's width events are their titles alone, and `open_days` opens
 /// a day at a click.
 ///
@@ -137,7 +138,11 @@ impl Week {
             day.sort_by_key(|&at| events[at].start());
         }
         let counts: Vec<usize> = timed.iter().map(Vec::len).collect();
-        let (shown, slots) = fit(&bars, &counts, rows);
+        let (shown, slots) = match rows {
+            // Its days have a dot each in place of them.
+            0 => (vec![false; bars.len()], vec![DaySlots::default(); days]),
+            _ => fit(&bars, &counts, rows),
+        };
         Week {
             bars,
             shown,
@@ -417,8 +422,8 @@ impl MonthView {
                 true => row_height(clear, WEEKS).max(least_height(window)),
                 false => row_height(clear, weeks),
             };
-            let rows = ((height - NUMBER_ROOM - line_height()) / (line_height() + GAP)).floor();
-            let rows = rows.max(0.) as usize + 1;
+            let rows = ((height - NUMBER_ROOM + GAP) / (line_height() + GAP)).floor();
+            let rows = rows.max(0.) as usize;
             // Letters the app has over it are in the middle of their days.
             let narrow = width < NAME_WIDTH * text::scale() || !self.weekdays;
             let page = MonthPage {
@@ -694,7 +699,7 @@ struct MonthPage {
     lit: bool,
     /// A day's width.
     width: f32,
-    /// How many events fit a day.
+    /// How many events fit a day: none in a low window, where a day with any has a dot.
     rows: usize,
     /// Whether a day has room for a title and no more.
     narrow: bool,
@@ -992,7 +997,21 @@ impl MonthPage {
                             view.cursor.date == date,
                             plain_day(date, inside, style),
                             style,
-                        ),
+                        )
+                        .when(self.rows == 0 && count > 0, |number| {
+                            number.child(
+                                div()
+                                    .debug_selector(move || format!("dot-{date}"))
+                                    .absolute()
+                                    .top_full()
+                                    .left_0()
+                                    .right_0()
+                                    .pt(px(2.))
+                                    .flex()
+                                    .justify_center()
+                                    .child(div().size(px(4.)).rounded_full().bg(style.muted)),
+                            )
+                        }),
                     ),
             )
             .children(bars)

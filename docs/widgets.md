@@ -1186,7 +1186,8 @@ it is today or has events.
 
 ### MonthView
 
-A month of events, a week to a row. A full day says how many more it has.
+A month of events, a week to a row. A full day says how many more it has, and in a
+window too low for any, a day with events has a dot.
 
 - `open_days` makes a click open the day, for a narrow window.
 - `weekdays(false)` leaves out the weekdays, where `Calendar::weekday_letters` are over

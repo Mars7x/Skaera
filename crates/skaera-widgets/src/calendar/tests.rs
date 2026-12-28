@@ -481,6 +481,26 @@ fn a_day_is_pressed_by_its_very_edge(cx: &mut TestAppContext) {
     }
 }
 
+/// Rows with no room for an event say with a dot which days have any, and draw no part of one.
+#[skaera::test]
+fn a_low_months_busy_days_have_a_dot(cx: &mut TestAppContext) {
+    let (diary, window) = open(cx, Shown::Month);
+    let (id, busy) = diary.read_with(window, |diary, _| {
+        let event = &diary.events[0];
+        (event.id.clone(), event.days().0)
+    });
+    let named = |name: String| -> &'static str { name.leak() };
+    let (event, dot) = (named(format!("{id}-{busy}")), named(format!("dot-{busy}")));
+    assert!(window.debug_bounds(event).is_some());
+    assert!(window.debug_bounds(dot).is_none());
+    window.simulate_resize(size(px(1200.), px(320.)));
+    window.run_until_parked();
+    assert!(window.debug_bounds(event).is_none());
+    let dot = window.debug_bounds(dot).unwrap();
+    let ground = window.debug_bounds(named(format!("ground-{busy}"))).unwrap();
+    assert!(dot.top() > ground.top() && dot.bottom() <= ground.bottom(), "{dot:?} {ground:?}");
+}
+
 /// Today and the day chosen are told apart, and a number is read on both.
 #[test]
 fn todays_red_and_the_chosen_fill_are_told_apart() {
