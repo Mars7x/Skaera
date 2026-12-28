@@ -170,6 +170,9 @@ struct Motion {
     extent: f32,
     /// Whether several pages are in sight at once, as last drawn.
     small: bool,
+    /// How much of them nothing floats over, as last drawn, and how tall each is without
+    /// what's between them: for a month ([`crate::MonthView`]).
+    clear: Option<(f32, f32)>,
     rows: bool,
     /// Rows that come to rest on one of them, as a wheel's do.
     snaps: bool,
@@ -530,6 +533,14 @@ impl PagerState {
         let mut motion = self.0.borrow_mut();
         (motion.offset, motion.goal, motion.swipe) = (0., None, Swipe::None);
         motion.velocity = 0.;
+    }
+
+    pub(crate) fn set_clear(&self, clear: f32, each: f32) {
+        self.0.borrow_mut().clear = Some((clear, each));
+    }
+
+    pub(crate) fn clear(&self) -> Option<(f32, f32)> {
+        self.0.borrow().clear
     }
 
     /// A page's length as last drawn, in points: nought before it has been.

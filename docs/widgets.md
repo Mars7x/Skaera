@@ -1219,6 +1219,8 @@ window too low for any, a day with events has a dot.
 - `weekdays(false)` leaves out the weekdays, where `Calendar::weekday_letters` are over
   this view and another, and stay still between them.
 - `scrolling` makes the months go on without end.
+  On a phone a week is tall enough for three events and a count. Go to a day with
+  `MonthView::first_with`, for its week to be in sight.
 - `MonthView::range` gives the first and last days to load events for.
 
 Keys: as `Calendar`. Enter goes into a day's events, where Up and Down move,

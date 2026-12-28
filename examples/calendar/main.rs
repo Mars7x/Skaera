@@ -408,14 +408,19 @@ impl Diary {
     /// already, or its month's.
     fn top_for(&self, date: Date) -> Date {
         match MonthView::in_sight(self.top, &self.rows, date, Weekday::Monday) {
-            true => self.top,
-            false => date.first_of_month(),
+            true => self.top_with(self.top, date),
+            false => self.top_with(date.first_of_month(), date),
         }
+    }
+
+    /// `top`, or as far on from it as has all of `date`'s week clear of the tabs.
+    fn top_with(&self, top: Date, date: Date) -> Date {
+        MonthView::first_with(top, &self.rows, date, Weekday::Monday)
     }
 
     /// To a day, and its month: chosen from outside what's shown.
     fn go_to(&mut self, date: Date) {
-        let top = date.first_of_month();
+        let top = self.top_with(date.first_of_month(), date);
         let there = self.top == top;
         self.place(&CalendarCursor::day(date), date, top, None);
         if there {

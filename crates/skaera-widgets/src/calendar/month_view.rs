@@ -350,6 +350,31 @@ impl MonthView {
         })
     }
 
+    /// The first row to show for all of `date` to be in sight, clear of what floats over the
+    /// page: `first`, or as few on from it as it takes. As the months were last drawn with
+    /// `state`: before they have been, `first`.
+    pub fn first_with(first: Date, state: &PagerState, date: Date, week_starts: Weekday) -> Date {
+        let Some((clear, each)) = state.clear() else {
+            return first;
+        };
+        let (mut row, to) = (Row::of(first, week_starts), Row::of(date, week_starts));
+        let mut down = 0.;
+        let mut at = row;
+        for _ in 0..WEEKS {
+            if at == to {
+                break;
+            }
+            down += each + room_after(at, week_starts);
+            at = at.on(1, week_starts);
+        }
+        // Half a point short is none.
+        while at == to && row != to && down + each > clear + 0.5 {
+            down -= each + room_after(row, week_starts);
+            row = row.on(1, week_starts);
+        }
+        row.first
+    }
+
     /// The first day of the row `date` is in.
     fn row_of(&self, date: Date) -> Date {
         match self.scrolling {
@@ -422,6 +447,9 @@ impl MonthView {
                 true => row_height(clear, WEEKS).max(least_height(window)),
                 false => row_height(clear, weeks),
             };
+            if let Some(scrolling) = &self.scrolling {
+                scrolling.state.set_clear(clear, height);
+            }
             let rows = ((height - NUMBER_ROOM + GAP) / (line_height() + GAP)).floor();
             let rows = rows.max(0.) as usize;
             // Letters the app has over it are in the middle of their days.
@@ -654,6 +682,9 @@ impl MonthView {
 const NUMBER_ROOM: f32 = 38.;
 /// Between one event and the next under it.
 const GAP: f32 = 2.;
+/// How many lines a day has at least in months that scroll on a phone, the last for how many
+/// more there are.
+const EVENTS: usize = 4;
 /// How wide a day is before its timed events say when they are: enough that
 /// titles don't pay for it.
 const TIME_WIDTH: f32 = 180.;
@@ -713,12 +744,12 @@ fn row_height(height: f32, rows: usize) -> f32 {
 }
 
 /// The least height of a row of months that scroll, on a phone: room for a day's number and
-/// two lines under it, an event and how many more. Lying on its side it has too little for a
-/// whole month, and shows fewer weeks. A keyboard goes by the weeks there are in sight, so
+/// four lines under it, three events and how many more. That's fewer weeks than a month has,
+/// and fewer still lying on its side. A keyboard goes by the weeks there are in sight, so
 /// elsewhere there's always a month.
 fn least_height(window: &Window) -> f32 {
     match window.types_on_screen() {
-        true => NUMBER_ROOM + 2. * (line_height() + GAP),
+        true => NUMBER_ROOM + EVENTS as f32 * (line_height() + GAP),
         false => 0.,
     }
 }

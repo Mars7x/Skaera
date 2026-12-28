@@ -501,6 +501,47 @@ fn a_low_months_busy_days_have_a_dot(cx: &mut TestAppContext) {
     assert!(dot.top() > ground.top() && dot.bottom() <= ground.bottom(), "{dot:?} {ground:?}");
 }
 
+/// On a phone, months that scroll have room for three of a day's events and how many more
+/// there are, whatever its height.
+#[skaera::test]
+fn a_phones_day_shows_three_events(cx: &mut TestAppContext) {
+    let (diary, window) = open(cx, Shown::Endless);
+    diary.update(window, |diary, cx| {
+        let day = |id| timed(id, 22, (9, 0), (10, 0));
+        diary.top = date(12, 21);
+        diary.events = Rc::new(["a", "b", "c", "d", "e"].map(day));
+        cx.notify();
+    });
+    window.simulate_typing_on_screen();
+    for tall in [360., 600.] {
+        window.simulate_resize(size(px(360.), px(tall)));
+        window.run_until_parked();
+        let shown = ["a", "b", "c", "d"].map(|id| {
+            let id: &'static str = format!("{id}-2026-12-22").leak();
+            window.debug_bounds(id).is_some()
+        });
+        assert_eq!(shown, [true, true, true, false], "{tall}");
+        // The month's last week is gone on to where all of the month doesn't fit, and is in
+        // sight then.
+        let (from, rows) = diary.read_with(window, |diary, _| (date(12, 1), diary.rows.clone()));
+        let first = MonthView::first_with(from, &rows, date(12, 31), Weekday::Monday);
+        assert!(first > from && first <= date(12, 28), "{tall}: {first}");
+        assert_eq!(MonthView::first_with(from, &rows, date(12, 1), Weekday::Monday), from);
+        diary.update(window, |diary, cx| {
+            diary.top = first;
+            cx.notify();
+        });
+        window.run_until_parked();
+        let page = window.debug_bounds("calendar").unwrap();
+        let last = window.debug_bounds("ground-2026-12-31").unwrap();
+        assert!(last.bottom() <= page.bottom() + px(1.), "{tall}: {last:?} {page:?}");
+        diary.update(window, |diary, cx| {
+            diary.top = date(12, 21);
+            cx.notify();
+        });
+    }
+}
+
 /// Today and the day chosen are told apart, and a number is read on both.
 #[test]
 fn todays_red_and_the_chosen_fill_are_told_apart() {

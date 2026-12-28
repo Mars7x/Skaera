@@ -42,12 +42,17 @@ middle number goes up when an app may have to change, and the last one when it d
 - `Window::kept_below`, the room a phone keeps for itself under the window
 - `Window::hold_page`: behind a dialog the page keeps its height as a phone's keyboard comes
   up, where it was squashed into what was left. Dialogs do so by themselves.
+- `MonthView::first_with`, the row to show from for a day's week to be clear of what floats
+  over the page
 - `Window::types_on_screen`, for a phone, whose keyboard is on the screen. Menus show no
   shortcuts there, and the shortcuts dialog doesn't bring the keyboard up.
 - `Window::with_faded_edges`, inside which text fades out towards the edges it's given
 
 ### Changed
 
+- On a phone a month that scrolls has room for three events a day and how many more there are
+- On a phone a dialog's first field takes the focus once the sheet is up, for the keyboard
+  not to hold it up on the way
 - Text that runs past a field's edge fades out there. It was cut off, through the middle of
   a letter or a row. The text cursor keeps clear of the fade as you type.
 - `ViewSwitcherBar` is a floating pill. Put it in `floating_bar` rather than `bottom_bar`,
