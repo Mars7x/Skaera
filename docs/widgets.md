@@ -537,7 +537,8 @@ lines, Enter starts a line and Ctrl+Enter submits.
 Touch: hold a word or tap it twice to select it, or tap three times for the whole line,
 then pull either end from anywhere near it. The caret is pulled the same way. The letters
 at the edge grow while they're held, and Cut, Copy and Paste come up when the finger
-lifts. Holding an empty field offers Paste. A password can only be pasted over.
+lifts. Holding the caret offers Select all and Paste, and holding an empty field only
+Paste. A password can only be pasted over.
 
 Screen readers: a text field with its text, caret and selection.
 

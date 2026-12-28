@@ -10,7 +10,7 @@ middle number goes up when an app may have to change, and the last one when it d
 - Text can be selected by touch. Hold a word or tap it twice, then pull either end from
   anywhere near it: there are no handles, and the letters at the edge grow while you pull.
   The text cursor is pulled the same way. Cut, Copy and Paste come up when the finger
-  lifts.
+  lifts. Holding the text cursor offers Select all.
 - Escape closes the toast that's showing. An open menu or dialog closes first. A swipe
   down closes it too.
 - `Window::take_finger`, for something small that a finger drags as soon as it lands

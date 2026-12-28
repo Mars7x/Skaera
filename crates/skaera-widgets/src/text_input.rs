@@ -3377,6 +3377,48 @@ mod tests {
     }
 
     #[skaera::test]
+    fn the_menu_over_the_caret_selects_all_and_stays(cx: &mut TestAppContext) {
+        let (input, cx) = field("one two three", cx);
+        cx.update(|_, cx| {
+            cx.set_animations_enabled(false);
+            cx.set_global(crate::Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT));
+        });
+        let offers = |cx: &mut VisualTestContext| {
+            cx.run_until_parked();
+            input.read_with(cx, |input, _| {
+                (input.touch.menu, input.touch.offer.selected, input.touch.offer.all)
+            })
+        };
+        let mut finger = Finger(cx, &input);
+        let caret = finger.place(5);
+        finger.taps(caret, 1);
+        assert!(!offers(finger.0).0, "a tap only places the caret");
+        finger.lands(caret);
+        finger.hold(caret, skaera::TouchHold::Held);
+        finger.presses(caret, 1);
+        finger.lifts(caret);
+        assert_eq!(state(&input, finger.0).1, 5..5);
+        assert_eq!(offers(finger.0), (true, false, true));
+        let mut press = |id: &'static str| {
+            let button = cx.debug_bounds(id).expect("in the menu").center();
+            cx.simulate_click(button, skaera::Modifiers::default());
+            (offers(cx), state(&input, cx))
+        };
+        let (menu, (text, range)) = press("text-select-all");
+        assert_eq!((menu, range), ((true, true, false), 0..text.len()));
+        let (menu, (text, _)) = press("text-cut");
+        assert_eq!((menu.0, text.is_empty()), (false, true));
+        // Nothing to select: only Paste.
+        let mut finger = Finger(cx, &input);
+        let start = finger.1.read_with(finger.0, |input, _| input.last_bounds.unwrap().center());
+        finger.lands(start);
+        finger.hold(start, skaera::TouchHold::Held);
+        finger.presses(start, 1);
+        finger.lifts(start);
+        assert_eq!(offers(finger.0), (true, false, false));
+    }
+
+    #[skaera::test]
     fn the_letters_at_the_edge_grow_while_its_held(cx: &mut TestAppContext) {
         let (input, cx) = lines("one two three four five six seven eight nine ten", cx);
         cx.update(|_, cx| cx.set_animations_enabled(false));

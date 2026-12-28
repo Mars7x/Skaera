@@ -703,7 +703,7 @@ Everything can be reached from the keyboard.
   it, and a finger pulls either end from anywhere within 28 points of it, or the caret.
   A thin accent line marks each end. While it's held, the few letters there grow by up to
   two fifths, on their own line and without moving any other. Cut, Copy and Paste come up
-  over the text when the finger lifts. This is built in.
+  over the text when the finger lifts, or Select all and Paste after holding the caret. This is built in.
 - A finger that holds the scrollbar for 300 ms while it shows takes hold of it, and
   drags through the page quickly. This is built in.
 - What zooms does so with a pinch, on a touchpad or a touchscreen, about the point
