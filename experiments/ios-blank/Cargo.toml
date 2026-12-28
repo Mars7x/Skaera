@@ -1,0 +1,14 @@
+[package]
+name = "skaera-blank"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "A blank iOS app, to prove one can be built and installed without a Mac (docs/ios.md, stage 1)"
+
+[dependencies]
+
+[profile.release]
+strip = "symbols"
+
+# A workspace of its own, so nothing here reaches Skaera's build or its lock file.
+[workspace]

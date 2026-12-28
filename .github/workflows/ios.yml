@@ -1,0 +1,67 @@
+name: iOS
+
+# Builds the blank iOS app on a Mac, as Apple's SDK is only for those
+# (docs/ios.md). The .ipa isn't signed: whoever installs it signs it.
+on:
+  push:
+    branches: [ios-support]
+    paths: [experiments/ios-blank/**, .github/workflows/ios.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  blank:
+    name: Blank app
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: experiments/ios-blank
+    env:
+      IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tools
+        run: |
+          xcodebuild -version
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+          rustc --version
+      - name: Build for a phone
+        run: |
+          cargo build --release --target aarch64-apple-ios
+          ./package.sh aarch64-apple-ios iPhoneOS out/Payload
+          (cd out && zip -qr SkaeraBlank.ipa Payload && unzip -l SkaeraBlank.ipa)
+          xcrun vtool -show-build out/Payload/SkaeraBlank.app/skaera-blank
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SkaeraBlank
+          path: experiments/ios-blank/out/SkaeraBlank.ipa
+          if-no-files-found: error
+      # The simulator shows that it opens, before anyone installs it.
+      - name: Open it in the simulator
+        run: |
+          cargo build --release --target aarch64-apple-ios-sim
+          ./package.sh aarch64-apple-ios-sim iPhoneSimulator out/sim
+          codesign --force --sign - out/sim/SkaeraBlank.app
+          phone=$(xcrun simctl list devices available | grep -m1 'iPhone' | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl bootstatus "$phone" -b
+          xcrun simctl install "$phone" out/sim/SkaeraBlank.app
+          xcrun simctl launch --stdout="$PWD/out/said.txt" --stderr="$PWD/out/errors.txt" "$phone" io.github.Mars7x.SkaeraBlank
+          sleep 15
+          xcrun simctl io "$phone" screenshot out/screenshot.png
+          cat out/said.txt out/errors.txt
+          # Still open, and it got as far as making its window.
+          xcrun simctl spawn "$phone" launchctl list | grep SkaeraBlank
+          grep -q 'built without a Mac' out/said.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulator
+          path: |
+            experiments/ios-blank/out/screenshot.png
+            experiments/ios-blank/out/*.txt
