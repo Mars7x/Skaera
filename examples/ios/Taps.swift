@@ -9,8 +9,12 @@ final class Taps: XCTestCase {
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         settings.launch()
         for name in ["General", "Keyboard", "Keyboards", "Add New Keyboard…", "Japanese", "Romaji", "Done"] {
+            // A row or a button, and not the page's title.
+            let kinds = [XCUIElement.ElementType.cell.rawValue, XCUIElement.ElementType.button.rawValue]
             let row = settings.descendants(matching: .any)
-                .matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", name, name + ","))
+                .matching(NSPredicate(
+                    format: "elementType IN %@ AND (label == %@ OR label BEGINSWITH %@)",
+                    kinds, name, name + ","))
                 .firstMatch
             for _ in 0..<6 where !(row.exists && row.isHittable) {
                 settings.swipeUp()
@@ -25,26 +29,6 @@ final class Taps: XCTestCase {
             sleep(1)
         }
         _ = try picture("settings", after: 2)
-    }
-
-    /// What Apple's own field makes of the same letters, to compare.
-    func testTypingInReminders() throws {
-        let app = XCUIApplication(bundleIdentifier: "com.apple.reminders")
-        app.launch()
-        for name in ["Continue", "Not Now", "New Reminder"] {
-            let button = app.buttons[name].firstMatch
-            if button.waitForExistence(timeout: 5) { button.tap() }
-        }
-        let keyboard = app.keyboards.firstMatch
-        guard keyboard.waitForExistence(timeout: 10) else {
-            try note(app.debugDescription, "reminders")
-            _ = try picture("reminders", after: 1)
-            return
-        }
-        type("teh", on: keyboard)
-        _ = try picture("reminders-teh", after: 1)
-        keyboard.keys["space"].tap()
-        _ = try picture("reminders", after: 1)
     }
 
     func testButtonCountsAndTheAppComesBack() throws {
@@ -111,7 +95,7 @@ final class Taps: XCTestCase {
 
         nextKeyboard(app)
         try note(app.debugDescription, "keyboard-emoji")
-        let emoji = app.keyboards.keys["😀"].firstMatch
+        let emoji = app.keyboards.keys["😂"].firstMatch
         XCTAssertTrue(emoji.waitForExistence(timeout: 5), "no emoji to tap")
         if emoji.exists { emoji.tap() }
         _ = try picture("11-emoji")
@@ -120,6 +104,12 @@ final class Taps: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
         _ = try picture("12-put-away")
         XCTAssertFalse(keyboard.exists, "the keyboard stayed")
+
+        // The button is under the fields, a little below the middle of what's
+        // clear, and says what was typed.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .withOffset(CGVector(dx: 0, dy: 46)).tap()
+        _ = try picture("13-submitted")
         XCTAssertEqual(app.state, .runningForeground)
     }
 

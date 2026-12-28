@@ -205,7 +205,6 @@ define_class!(
         /// None, or each sentence's first letter.
         #[unsafe(method(autocapitalizationType))]
         fn capitals(&self) -> isize {
-            self.trace(|| "asks about capitals".into());
             if self.kind() == TextKind::Plain { 2 } else { 0 }
         }
 
@@ -258,7 +257,6 @@ define_class!(
 
         #[unsafe(method_id(textInRange:))]
         fn text_in(&self, range: Option<&AnyObject>) -> Option<Retained<NSString>> {
-            self.trace(|| format!("reads {:?}", of(range)));
             of(range)
                 .and_then(|range| self.ask(|handler| handler.text_for_range(range, &mut None)))
                 .flatten()
@@ -383,7 +381,6 @@ define_class!(
 
         #[unsafe(method(comparePosition:toPosition:))]
         fn compare(&self, one: Option<&AnyObject>, other: Option<&AnyObject>) -> NSComparisonResult {
-            self.trace(|| format!("compares {} and {}", at(one), at(other)));
             at(one).cmp(&at(other)).into()
         }
 
