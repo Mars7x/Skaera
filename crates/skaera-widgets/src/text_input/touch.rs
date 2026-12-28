@@ -523,7 +523,7 @@ impl TextInput {
             .relative()
             .flex()
             .p(px(MENU_PADDING))
-            .rounded(px(crate::style::radius::BUTTON + MENU_PADDING))
+            .rounded(px(crate::style::radius::STRIP))
             .text_color(style.text)
             .font_family(style.font.clone())
             .line_height(crate::style::text::BODY.line_px())

@@ -1088,6 +1088,11 @@ pub mod radius {
     /// rectangles rather than capsules; an icon button is a rounded square. A
     /// circular button, an avatar and a dot stay circles, [`PILL`].
     pub const BUTTON: f32 = 12.;
+    /// Small strips that float: a toast, the menu over selected text, the
+    /// actions for what's selected. Less than [`SURFACE`], which on one as low
+    /// as a toast of a few words made a pill of it, and not of a taller one
+    /// (chosen 2026-12-28).
+    pub const STRIP: f32 = BUTTON + 4.;
     /// Round at its ends, a pill (or a circle when it's as wide as it's
     /// tall): drawn clamped to half the shorter side.
     pub const PILL: f32 = 9999.;
