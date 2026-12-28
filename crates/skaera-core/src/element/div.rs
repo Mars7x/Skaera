@@ -2916,6 +2916,22 @@ impl Interactivity {
                 });
             }
             let overflow = style.overflow;
+            // A finger landing on what can scroll may be about to: a button in
+            // it doesn't press in yet.
+            let max = self.scroll_max.get();
+            if overflow.x == Overflow::Scroll && !max.width.is_zero()
+                || overflow.y == Overflow::Scroll && !max.height.is_zero()
+            {
+                let landed = hitbox.clone();
+                window.on_mouse_event(move |event: &TouchHoldEvent, phase, window, cx| {
+                    if phase == DispatchPhase::Capture
+                        && event.phase == TouchHold::Touched
+                        && landed.is_hovered(window)
+                    {
+                        cx.stop_propagation();
+                    }
+                });
+            }
             let allow_concurrent_scroll = style.allow_concurrent_scroll;
             let restrict_scroll_to_axis = style.restrict_scroll_to_axis;
             let line_height = window.line_height();

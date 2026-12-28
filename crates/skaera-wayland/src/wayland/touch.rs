@@ -7,8 +7,8 @@
 //!   one-to-one, as a trackpad's precise scrolling does, and flinging it on
 //!   when it lifts. It scrolls what it went down on, wherever it goes;
 //! - down on content still moving: stops it, and clicks nothing;
-//! - landing: a button under it presses in at once, before it's known what the
-//!   finger is about;
+//! - landing: a button under it presses in at once, unless it's in something that
+//!   scrolls;
 //! - held a moment: what else is under it lights and presses in, as under a pointer's
 //!   press, and lifting then clicks it;
 //! - held still for `HOLD`: picks up what's under it, if that can be dragged,
@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 pub(crate) const SLOP: f32 = 8.;
 /// How long a finger rests before what's under it presses in: one that's about to
 /// pan has moved by then.
-pub(crate) const REST: Duration = Duration::from_millis(100);
+pub(crate) const REST: Duration = Duration::from_millis(60);
 /// How long a finger held still picks up what's under it.
 pub(crate) const HOLD: Duration = Duration::from_millis(300);
 /// How long a finger held still opens the context menu.

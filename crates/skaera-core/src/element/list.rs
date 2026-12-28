@@ -13,7 +13,8 @@ use crate::util::refineable::Refineable as _;
 use crate::{
     AnyElement, App, AvailableSpace, Bounds, ContentMask, DispatchPhase, Edges, Element, EntityId,
     FocusHandle, GlobalElementId, Hitbox, HitboxBehavior, IntoElement, Overflow, Pixels, Point,
-    ScrollDelta, ScrollWheelEvent, Size, Style, StyleRefinement, Styled, Window, px, size,
+    ScrollDelta, ScrollWheelEvent, Size, Style, StyleRefinement, Styled, TouchHold, TouchHoldEvent,
+    Window, px, size,
 };
 use std::{cell::RefCell, ops::Range, rc::Rc};
 
@@ -903,6 +904,15 @@ impl Element for List {
         let height = bounds.size.height;
         let scroll_top = prepaint.layout.scroll_top;
         let hitbox_id = prepaint.hitbox.id;
+        // As in any area that scrolls, a button waits for the finger to rest.
+        window.on_mouse_event(move |event: &TouchHoldEvent, phase, window, cx| {
+            if phase == DispatchPhase::Capture
+                && event.phase == TouchHold::Touched
+                && hitbox_id.is_hovered(window)
+            {
+                cx.stop_propagation();
+            }
+        });
         let mut accumulated_scroll_delta = ScrollDelta::default();
         window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
             if phase == DispatchPhase::Bubble && hitbox_id.should_handle_scroll(window) {
