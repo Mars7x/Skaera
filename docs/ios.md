@@ -1,7 +1,7 @@
 # iOS: a plan
 
-Stage 1 is done: a blank app in Rust ran on a phone with iOS 27.2. Stage 2 works in
-Apple's simulator, and is still to be tried on a phone. Points marked *not verified* are
+Stages 1 and 2 are done: Skaera's `hello` runs on a phone with iOS 27.2, drawn with
+Metal. Typing is next. Points marked *not verified* are
 expected from reading, not tried.
 
 - [Goal](#goal)
@@ -127,7 +127,7 @@ Each stage ends with something to see on a real phone. Stop at any that fails.
 | Stage | What's made | What proves it |
 | --- | --- | --- |
 | 1. The route (done) | A blank iOS app in Rust, without Skaera, and the workflow that builds it | It opens on the phone |
-| 2. A window (works in the simulator) | `hello`, drawn with Metal | The button counts taps, words are sharp, and it survives leaving and coming back |
+| 2. A window (done) | `hello`, drawn with Metal | The button counts taps, words are sharp, and it survives leaving and coming back |
 | 3. Typing | `text_input`, with the keyboard, safe areas and other languages | A sentence typed with corrections, a Japanese word, and an emoji. The field stays above the keyboard |
 | 4. Decide | A look at the feel, the size of the change and the upkeep | Go on, or stop here |
 | 5. Tidy up | The shared changes done properly, starting with touch and settings | All tests pass, and Linux's `scroll_bench` and start time are no slower |
