@@ -1,0 +1,163 @@
+# iOS: a plan
+
+A plan only. Nothing here is built, and Skaera runs only on Linux with Wayland.
+Points marked *not verified* are expected from reading, not tried.
+
+- [Goal](#goal)
+- [Scope](#scope)
+- [Rules](#rules)
+- [What would change](#what-would-change)
+- [Building without a Mac](#building-without-a-mac)
+- [Stages](#stages)
+- [Risks](#risks)
+- [Open questions](#open-questions)
+
+## Goal
+
+Run [Henday](https://github.com/Mars7x/Henday), the calendar, on an iPhone from the
+same code as on Linux, with Skaera's own look. It's for personal devices, not the
+App Store.
+
+Henday is the first app because it already works at a phone's width, has no other
+programs to run, and keeps little that is Linux's: its passwords, in the desktop's
+keyring, and its alerts, through the portal.
+
+Skaera's examples come before it: `hello`, then `text_input`, then `calendar`, which is
+a whole calendar of sample events with no account or network.
+
+## Scope
+
+In:
+
+- One full-screen window, upright and sideways, light and dark
+- Touch, scrolling, pinching and the on-screen keyboard
+- Text in every language, and pictures
+- The clipboard, links, passwords and alerts, as Henday needs them
+- VoiceOver
+
+Out:
+
+- The App Store and TestFlight
+- Several windows, and tabs dragged out into windows
+- Jellyfiche, Cubby and Frogspawn. An iOS app can't manage other apps' files or run
+  other programs
+- HDR, video frames from other programs, blur behind windows, and pointer lock
+- An Apple look. Skaera's [design guidelines](hig.md) hold on iOS too
+
+The focus ring and hover stay as they are. They show only with a keyboard or pointer.
+
+## Rules
+
+- Linux comes first. Nothing merges to `main` that makes it slower or its code harder to
+  follow.
+- The platform is picked when an app is built, never as it runs.
+- Checks for iOS sit where crates join, not in widgets or apps.
+- The first stages are rough and stay on this branch. What proves itself is then done
+  again properly, in small commits that are each tested on Linux.
+
+## What would change
+
+| Part | Now | With iOS | On Linux |
+| --- | --- | --- | --- |
+| Platform | `skaera-wayland` implements the traits in `skaera::platform` | A `skaera-ios` crate implements them with UIKit | Not compiled |
+| Touch | Gestures are read in `skaera-wayland`'s `touch.rs` | Moved to `skaera-core`, for both | Same behaviour |
+| Desktop settings | `skaera-widgets` asks the portal | It asks the platform. iOS gives text size, contrast and reduced motion | Must still be read early in the start |
+| Fonts | Found through fontconfig. Inter comes with the widgets | iOS's own fonts for other scripts and emoji | None |
+| Pictures | Decoded in sandboxed worker processes | Decoded in the app, as iOS apps can't start processes | The sandbox stays as strict |
+| Window edges | None | Safe areas for the camera and home bar, and room for the keyboard | Always zero |
+| Keyboard | Wayland's text input | Shown and hidden with the focused field, and told what kind of field it is | None |
+| Drawing | Blade with Vulkan, into images for the compositor | Blade with Metal, into the screen's layer | See below |
+| Accessibility | `accesskit_unix` | AccessKit's iOS adapter | None |
+| Saving | As an app quits | As it leaves the screen too, as iOS may end it without warning | None |
+
+### Drawing
+
+This is the largest change to code that Linux uses.
+
+- `BladeRenderer` owns the images it hands to the compositor (`frames.rs`). Drawing a
+  scene has to be separated from where the frame goes.
+- Buffers shared by other programs (dma-buf, `SharedImage`) are imported in the same
+  `draw`. They would be left out on iOS.
+- Blade's Metal backend was removed from `vendor/`. It's in the tag
+  `upstream/gpui-0.2.2`, about 2,700 lines. It lacks what Skaera's copy has gained,
+  such as shaders compiled ahead of time and bindings used again.
+- The shaders are WGSL. The build script would write Metal's language as well, with
+  `naga`.
+
+`scroll_bench` is run before and after. If Linux is slower, the change doesn't merge.
+
+### Henday
+
+- Passwords go in iOS's Keychain. If other apps would need the same, it belongs in
+  Skaera.
+- iOS stops an app that isn't on screen, so alerts have to be handed to the system ahead
+  of time.
+- Syncing in the background is left out at first. It syncs when it's opened.
+
+## Building without a Mac
+
+1. A GitHub workflow on a Mac runner builds the app and packs it as an unsigned `.ipa`.
+   [Standard runners are free for public repositories](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
+2. The file is downloaded, then signed and installed from Linux.
+   [iloader](https://github.com/nab138/iloader) has builds for ARM Linux and takes any
+   `.ipa`.
+
+- Rust's [iOS targets](https://doc.rust-lang.org/rustc/platform-support/apple-ios.html)
+  need the SDK that comes with Xcode.
+- [Xcode's licence](https://www.apple.com/legal/sla/docs/xcode.pdf) doesn't allow its SDK
+  on computers that aren't Apple's, so the app isn't built on Linux.
+- With a free Apple account an app
+  [expires after 7 days](https://developer.apple.com/support/compare-memberships/) and is
+  installed again.
+- `cargo check` for iOS may work on Linux without the SDK, which would catch most mistakes
+  before a push. *Not verified.*
+- The runner's simulator can take screenshots, but can't show how touch feels.
+
+## Stages
+
+Each stage ends with something to see on a real phone. Stop at any that fails.
+
+| Stage | What's made | What proves it |
+| --- | --- | --- |
+| 1. The route | A blank iOS app in Rust, without Skaera, and the workflow that builds it | It opens on the phone |
+| 2. A window | `hello`, drawn with Metal | The button counts taps, words are sharp, and it survives leaving and coming back |
+| 3. Typing | `text_input`, with the keyboard, safe areas and other languages | A sentence typed with corrections, a Japanese word, and an emoji. The field stays above the keyboard |
+| 4. Decide | A look at the feel, the size of the change and the upkeep | Go on, or stop here |
+| 5. Tidy up | The shared changes done properly, starting with touch and settings | All tests pass, and Linux's `scroll_bench` and start time are no slower |
+| 6. A whole app | The `calendar` example | It scrolls smoothly and every page, menu and sheet works by touch |
+| 7. Henday | Passwords, alerts and saving | A week of daily use, with nothing lost |
+| 8. VoiceOver | AccessKit's iOS adapter | Henday can be used without looking |
+
+The touch and settings changes in stage 5 make Linux's code tidier, so they're worth doing
+even if stage 4 says stop.
+
+## Risks
+
+- **Typing.** iOS expects a lot from a text field: corrections, selection handles, the
+  magnifier and dictation. Skaera has none of these, and can't yet select text with a
+  finger. This is the likeliest place to stop.
+- **Slow testing.** Every try is a push, a build, a download and an install.
+- **Two GPU backends.** Each later change to drawing has to work on both, and Metal can't
+  be tested here.
+- **Pictures without a sandbox.** A harmful picture would be decoded inside the app. The
+  decoders are Rust, which helps. Henday shows few pictures from outside.
+- **Upkeep.** Each new iOS and Xcode can break the build or the way it's installed.
+- **Unofficial signing.** Installing from Linux relies on tools Apple doesn't support.
+- **Precedent.** Zed closed
+  [a port of GPUI to iOS](https://github.com/zed-industries/zed/pull/43655) unmerged, having
+  no use of its own for it. It ran in the simulator, with the on-screen keyboard unfinished.
+
+## Open questions
+
+- Which iPhone, and which version of iOS? That sets the oldest version to support.
+- Which signing tools work with that version? *Not verified.*
+- Does AccessKit's iOS adapter work with the version of AccessKit used here?
+  *Not verified.*
+- Can iOS's fonts be read as files for cosmic-text, or only drawn by iOS itself?
+  *Not verified.* If only drawn, other scripts and emoji need a second text path.
+- Can Henday read the system's time zones on iOS, or must it carry its own?
+  *Not verified.*
+- Does a free account allow everything Henday needs, such as the Keychain and alerts?
+  *Not verified.*
+- Does Flatpak's build download the Apple crates that `Cargo.lock` would list?
+  *Not verified.*
