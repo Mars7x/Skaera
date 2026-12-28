@@ -7,7 +7,9 @@
 //!   one-to-one, as a trackpad's precise scrolling does, and flinging it on
 //!   when it lifts. It scrolls what it went down on, wherever it goes;
 //! - down on content still moving: stops it, and clicks nothing;
-//! - held a moment: what's under it lights and presses in, as under a pointer's
+//! - landing: a button under it presses in at once, before it's known what the
+//!   finger is about;
+//! - held a moment: what else is under it lights and presses in, as under a pointer's
 //!   press, and lifting then clicks it;
 //! - held still for `HOLD`: picks up what's under it, if that can be dragged,
 //!   and moving then drags it;
@@ -56,6 +58,8 @@ pub(crate) enum Gesture {
     ContextMenu { position: Point<Pixels> },
     /// A finger resting on something, not yet read as anything.
     Rest { position: Point<Pixels> },
+    /// A finger landed, and stopped nothing that was moving.
+    Touch { position: Point<Pixels> },
     /// A finger held still long enough to pick up what's under it. If there's
     /// something to, [`Touch::grab`] it.
     Hold { position: Point<Pixels> },
