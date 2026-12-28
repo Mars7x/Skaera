@@ -607,8 +607,7 @@ impl RenderOnce for ToastOverlay {
             .absolute()
             .left_0()
             .right_0()
-            // Over the tabs, where they float at the page's foot.
-            .bottom(px(crate::navigation::reach(window, cx).map_or(BOTTOM, |bar| bar + space::S)))
+            .bottom(px(above_foot(window, cx)))
             .px(px(space::L))
             .flex()
             .flex_col()
@@ -627,6 +626,11 @@ impl RenderOnce for ToastOverlay {
                     .children(timed),
             )
     }
+}
+
+/// How far toasts are from the window's foot: over the tabs, where they float there.
+fn above_foot(window: &Window, cx: &App) -> f32 {
+    crate::navigation::reach(window, cx).map_or(BOTTOM, |bar| bar + space::S)
 }
 
 /// Escape in `window` takes away the toast showing, and does nothing else.
@@ -761,7 +765,7 @@ impl Strip {
                 toasts.update(cx, |toasts, cx| toasts.dismiss(id, cx));
             });
             let down = crate::pixels::whole(px(swipe.down()), window);
-            (down, (!leaving).then(|| swipe.listen(BOTTOM, close)))
+            (down, (!leaving).then(|| swipe.listen(above_foot(window, cx), close)))
         });
         let (down, swipe) = swiped.unwrap_or_default();
         let hold = queued;
