@@ -273,6 +273,40 @@ mod tests {
         }
     }
 
+    /// A mouse takes hold of a wheel and turns it, and clicks nothing as it lets go.
+    #[skaera::test]
+    fn a_mouse_pulls_a_wheel_round(cx: &mut TestAppContext) {
+        use skaera::MouseButton::Left;
+        let (alarm, window) = open(cx, Time::constant(9, 0, 0, 0), CalendarClock::TwentyFour);
+        let from = window.debug_bounds("alarm-hour").unwrap().center();
+        let none = Modifiers::default();
+        crate::motion::freeze_clock(Some(std::time::Instant::now()));
+        window.simulate_mouse_move(from, None, none);
+        window.simulate_mouse_down(from, Left, none);
+        for step in 1..=18 {
+            crate::motion::advance(std::time::Duration::from_millis(40));
+            let to = from - skaera::point(px(0.), px(4. * step as f32));
+            window.simulate_mouse_move(to, Left, none);
+        }
+        // Held still a moment, it isn't flung.
+        crate::motion::advance(std::time::Duration::from_millis(300));
+        window.simulate_mouse_up(from - skaera::point(px(0.), px(72.)), Left, none);
+        for _ in 0..90 {
+            crate::motion::advance(std::time::Duration::from_millis(16));
+            window.update(|window, cx| window.run_next_frame(cx));
+            window.run_until_parked();
+        }
+        assert_eq!(alarm.read_with(window, |alarm, _| alarm.time), Time::constant(11, 0, 0, 0));
+        // Let go, it goes with the mouse no more.
+        window.simulate_mouse_move(from, None, none);
+        window.run_until_parked();
+        assert_eq!(alarm.read_with(window, |alarm, _| alarm.time), Time::constant(11, 0, 0, 0));
+        window.simulate_click(from + skaera::point(px(0.), px(ROW)), none);
+        window.run_until_parked();
+        crate::motion::freeze_clock(None);
+        assert_eq!(alarm.read_with(window, |alarm, _| alarm.time), Time::constant(12, 0, 0, 0));
+    }
+
     /// Past noon the hours take am and pm with them, and those turn only between the two.
     #[skaera::test]
     fn am_and_pm_follow_the_hours(cx: &mut TestAppContext) {

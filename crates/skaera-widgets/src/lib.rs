@@ -145,7 +145,7 @@ pub use menu::{
     SplitButton,
 };
 pub use navigation::{
-    ActionBar, Clamp, EdgeShadow, InlineViewSwitcher, NavigationPage, NavigationSplitView,
+    ActionBar, ButtonPill, Clamp, EdgeShadow, InlineViewSwitcher, NavigationPage, NavigationSplitView,
     NavigationView, OverlaySplitView, Pager, PagerState, PathBar, PathSegment, Sidebar, SidebarItem, SidebarSection,
     ToolbarView, ViewSwitcher, ViewSwitcherBar, ViewSwitcherItem,
 };

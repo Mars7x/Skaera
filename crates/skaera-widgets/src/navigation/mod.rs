@@ -11,6 +11,7 @@
 
 pub mod action_bar;
 pub mod breakpoints;
+pub mod button_pill;
 pub mod clamp;
 pub mod floating;
 pub mod grow;
@@ -31,6 +32,7 @@ mod tests;
 
 pub use action_bar::ActionBar;
 pub use breakpoints::Layout;
+pub use button_pill::ButtonPill;
 pub use clamp::Clamp;
 pub(crate) use floating::reach;
 pub use floating::{floating_palette, floating_room};

@@ -1186,6 +1186,8 @@ pub struct Window {
     finger_taken: bool,
     /// What moves the pointer is a finger ([`Window::pointer_is_finger`]).
     finger: bool,
+    /// What was used last is a finger ([`Window::touched`]).
+    touched: bool,
     scrolled: bool,
     /// Something scrolled, or was pulled past its end, by the precise scroll
     /// event being dispatched: nothing round it is pulled.
@@ -1704,6 +1706,7 @@ impl Window {
             default_prevented: true,
             finger_taken: false,
             finger: false,
+            touched: false,
             scrolled: false,
             stretched: false,
             start_still: false,
@@ -3135,6 +3138,19 @@ impl Window {
     /// clicked or left: for what a mouse should light and a tap shouldn't.
     pub fn pointer_is_finger(&self) -> bool {
         self.finger
+    }
+
+    /// Whether a finger was used last rather than a mouse: for having there all the time
+    /// what a mouse brings out by being over it. It's drawn again as that changes.
+    pub fn touched(&self) -> bool {
+        self.touched || self.types_on_screen()
+    }
+
+    /// The pointer moved or was pressed, by a mouse unless a finger has it.
+    fn mouse_used(&mut self) {
+        if !self.finger && std::mem::take(&mut self.touched) {
+            self.refresh();
+        }
     }
 
     /// Obtain whether default has been prevented for the event currently being dispatched.
@@ -5349,12 +5365,16 @@ impl Window {
             // API for the mouse position can only occur on the main thread.
             PlatformInput::MouseMove(mouse_move) => {
                 self.mouse_position = mouse_move.position;
+                if mouse_move.position != crate::platform::touch::AWAY {
+                    self.mouse_used();
+                }
                 self.modifiers = mouse_move.modifiers;
                 PlatformInput::MouseMove(mouse_move)
             }
             PlatformInput::MouseDown(mouse_down) => {
                 self.mouse_position = mouse_down.position;
                 self.modifiers = mouse_down.modifiers;
+                self.mouse_used();
                 self.press_moved_window.set(false);
                 self.focus_visible = false;
                 self.focus_idle = None;
@@ -5386,6 +5406,9 @@ impl Window {
             PlatformInput::TouchHold(hold) => {
                 self.mouse_position = hold.position;
                 self.finger = true;
+                if !std::mem::replace(&mut self.touched, true) {
+                    self.refresh();
+                }
                 if hold.phase == crate::TouchHold::Touched {
                     self.default_prevented = std::mem::take(&mut self.finger_taken);
                 }
@@ -6936,6 +6959,40 @@ mod pointer_tests {
         assert_eq!(*heard.borrow(), [(1, true)]);
         cx.simulate_mouse_move(point(px(50.), px(200.)), None, Modifiers::default());
         assert_eq!(*heard.borrow(), [(1, true), (1, false)], "past the last");
+    }
+
+    /// From when a finger lands, through its scrolling and lifting, until a mouse moves.
+    #[skaera::test]
+    fn a_finger_is_what_was_used_last_until_a_mouse_moves(cx: &mut TestAppContext) {
+        use crate::platform::touch::{Gesture, give};
+        let (_, cx) = cx.add_window_view(|_, _| Rows(Rc::default()));
+        let position = point(px(50.), px(50.));
+        let touched = |cx: &mut skaera::VisualTestContext| cx.update(|window, _| window.touched());
+        let finger = |cx: &mut skaera::VisualTestContext, gesture| {
+            cx.update(|window, cx| {
+                let cell = RefCell::new((window, cx));
+                give(gesture, Modifiers::default(), |input| {
+                    let (window, cx) = &mut *cell.borrow_mut();
+                    window.dispatch_event(input, cx)
+                });
+            });
+        };
+        cx.simulate_mouse_move(position, None, Modifiers::default());
+        assert!(!touched(cx));
+        let delta = point(px(0.), px(-9.));
+        for gesture in [
+            Gesture::Touch { position },
+            Gesture::Click { position, count: 1 },
+            Gesture::Touch { position },
+            Gesture::Rest { position },
+            Gesture::Scroll { position, delta },
+            Gesture::Lift { position },
+        ] {
+            finger(cx, gesture);
+            assert!(touched(cx), "{gesture:?}");
+        }
+        cx.simulate_mouse_move(position, None, Modifiers::default());
+        assert!(!touched(cx));
     }
 }
 

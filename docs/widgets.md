@@ -385,6 +385,14 @@ takes the tabs' place: use `pill`, in the page's `floating_bar`, with its button
 
 Screen readers: a toolbar with its buttons.
 
+### ButtonPill
+
+Icon buttons in one pill, such as Search, Add and the menu in a phone's header. It is drawn
+as the floating bar along the foot is. Build its buttons with `in_pill`, in
+`floating_palette`. They spring under a press as the tabs do.
+
+Screen readers: its buttons.
+
 ### Clamp
 
 A centred column with a widest size, 600 points unless `maximum_size` says

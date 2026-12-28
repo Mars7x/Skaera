@@ -8,7 +8,8 @@ middle number goes up when an app may have to change, and the last one when it d
 ### Added
 
 - On iOS files are opened and saved with the Files app's picker
-- `TimeWheel`, for turning to a time where typing is done on the screen
+- `TimeWheel`, for turning to a time where typing is done on the screen. A mouse can pull
+  its wheels round too.
 - `Calendar::wheels`, which makes the month's name a button that turns the days into wheels
   for the month and year, for a day far off such as a birthday
 - Text can be selected by touch. Hold a word or tap it twice, then pull either end from
@@ -18,6 +19,8 @@ middle number goes up when an app may have to change, and the last one when it d
 - Escape closes the toast that's showing. An open menu or dialog closes first. A swipe
   down closes it too.
 - `Window::pointer_is_finger`, for what a mouse lights and a tap shouldn't
+- `Window::touched`, whether a finger was used last rather than a mouse, for having there all
+  the time what a mouse brings out by being over it
 - `Window::take_finger`, for something small that a finger drags as soon as it lands
 - `paint_spread` on a line of text, which draws its letters at different sizes
 - `NavigationPage::floating_bar` and `ToolbarView::floating_bar`, for a bar that floats over
@@ -49,6 +52,8 @@ middle number goes up when an app may have to change, and the last one when it d
 - `Window::with_faded_edges`, inside which text fades out towards the edges it's given
 
 - A swipe turns the month in a `Calendar` a day is picked from
+- `ButtonPill`, icon buttons in one pill at the top of a phone's page, to match the bar along
+  its foot. Build them with `Button::in_pill` or `MenuButton::in_pill`.
 - `MenuButton::pill`, for one beside other round buttons
 - `Window::slide_over_keyboard`, for what's at the window's foot to go with a phone's
   keyboard without the window being drawn. A sheet does.

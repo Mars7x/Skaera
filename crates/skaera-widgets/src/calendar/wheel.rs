@@ -66,6 +66,7 @@ impl Wheel<'_> {
             let size = f32::from(text::TITLE_4.px()) * (1. - SMALLER * (1. - facing));
             let size = (size * 4.).round() / 4.;
             let go = go.clone();
+            let pulled = state.clone();
             let chosen = (at as f32 - offset).abs() < 0.5;
             div()
                 .id(("row", at.rem_euclid(1 << 16) as usize))
@@ -84,7 +85,11 @@ impl Wheel<'_> {
                 .opacity(facing.powi(2))
                 .child((self.words)(at))
                 .when(at != 0, |element| {
-                    element.on_click(move |_, window, cx| go(at, window, cx))
+                    element.on_click(move |_, window, cx| {
+                        if !pulled.was_pulled() {
+                            go(at, window, cx)
+                        }
+                    })
                 })
         });
         let element = div()
@@ -127,6 +132,7 @@ impl Wheel<'_> {
                 }
             })
             .child(swipes)
+            .child(state.pulled_by_mouse(Axis::Vertical))
             .children(rows);
         match self.ring {
             Some(ring) => ring.control(element, self.id.into(), radius::CONTROL, cx),

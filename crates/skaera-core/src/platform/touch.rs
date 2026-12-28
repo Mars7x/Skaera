@@ -42,6 +42,10 @@ const DOUBLE_TAP: Duration = Duration::from_millis(400);
 /// How near a second tap must land for a double click.
 const DOUBLE_TAP_DISTANCE: f32 = 40.;
 
+/// Where the pointer Skaera follows is taken as a finger lifts, off the window: it leaves
+/// nothing hovered.
+pub(crate) const AWAY: Point<Pixels> = point(px(-10000.), px(-10000.));
+
 /// The nearest two fingers pinching are taken to be: closer, the smallest
 /// movement would zoom a long way.
 const CLOSEST: f32 = 24.;
@@ -476,9 +480,7 @@ pub fn give(
             touch_phase,
         })
     };
-    // A finger leaves nothing hovered: the pointer Skaera follows is taken off
-    // the window.
-    let away = point(px(-10000.), px(-10000.));
+    let away = AWAY;
     let leave = || {
         window(at(away));
         window(PlatformInput::MouseExited(MouseExitEvent {

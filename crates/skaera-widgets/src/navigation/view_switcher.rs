@@ -365,8 +365,8 @@ impl Switcher {
 }
 
 /// The action in a pill of its own beside a bar's tabs, laid out as they are: its icon
-/// over its label. It is all of its pill, so all of that lights under a press: a smaller
-/// highlight shrinking and springing in the middle of it belonged to neither.
+/// over its label. It is all of its pill, so all of that lights under a press, and springs as
+/// the tabs do: a smaller highlight in the middle of it belonged to neither.
 fn beside_tabs(
     item: ViewSwitcherItem,
     act: ActionHandler,
@@ -402,7 +402,7 @@ fn beside_tabs(
                 hover: style.hover,
                 pressed: style.pressed,
                 radius: corners,
-                spring: false,
+                spring: true,
             },
         ))
         .children(symbol.map(|symbol| icon(symbol, 16.).relative().text_color(style.muted)))

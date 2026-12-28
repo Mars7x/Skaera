@@ -36,8 +36,8 @@ use crate::motion;
 use skaera::prelude::*;
 use skaera::{
     Along, AnyElement, App, Axis, Bounds, Canvas, DispatchPhase, Div, EntityId, Hitbox, HitboxBehavior,
-    Pixels, Point, ScrollDelta, ScrollWheelEvent, SharedString, Spring, Stateful, TouchPhase, Window,
-    canvas, div, px, relative,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta, ScrollWheelEvent, SharedString, Spring, Stateful, TouchPhase, Window,
+    canvas, div, point, px, relative,
 };
 use std::cell::RefCell;
 use std::ops::RangeInclusive;
@@ -46,6 +46,8 @@ use std::time::{Duration, Instant};
 
 /// How far fingers go before it's plain which way, in points.
 const DECIDED: f32 = 6.;
+/// How far a mouse goes before it pulls rather than clicks, in points.
+const SETS_OFF: f32 = 4.;
 /// A pause this long ends a swipe whose end isn't told. Fingers may well rest
 /// on the way, so it isn't short.
 const PAUSE: Duration = Duration::from_millis(1000);
@@ -162,6 +164,10 @@ struct Motion {
     /// A finger is on a touchscreen, whose lifting is always told: however
     /// long it's still, the swipe isn't over.
     held: bool,
+    /// Where a mouse that pulls them is ([`PagerState::pulled_by_mouse`]).
+    mouse: Option<Point<Pixels>>,
+    /// The mouse's press set them off or caught them, so it clicks nothing.
+    pulled: bool,
     /// How far the fingers went, and the pages with them.
     samples: Vec<(Instant, f32, f32)>,
     /// Wheel movement short of a notch.
@@ -685,6 +691,81 @@ impl PagerState {
         )
         .absolute()
         .inset_0()
+    }
+
+    /// Has a mouse pull them too, over its parent, as a finger does: for a wheel, that looks
+    /// like something to take hold of. Beside [`listen`](Self::listen), under what it's over.
+    pub(crate) fn pulled_by_mouse(&self, axis: Axis) -> Canvas<Hitbox> {
+        let state = self.clone();
+        canvas(
+            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+            move |_, hitbox, window, _| {
+                let view = window.current_view();
+                let pressed = state.clone();
+                window.on_mouse_event(move |event: &MouseDownEvent, phase, window, _| {
+                    if phase != DispatchPhase::Capture || !hitbox.is_hovered(window) {
+                        return;
+                    }
+                    let mut motion = pressed.0.borrow_mut();
+                    motion.pulled = false;
+                    // A finger's scrolling moves them already.
+                    if event.button == MouseButton::Left && !window.pointer_is_finger() {
+                        motion.mouse = Some(event.position);
+                        motion.pulled = motion.moving() && motion.touched(motion::now());
+                    }
+                });
+                let moved = state.clone();
+                window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                    if phase != DispatchPhase::Capture || event.pressed_button != Some(MouseButton::Left) {
+                        return;
+                    }
+                    let turned = {
+                        let mut motion = moved.0.borrow_mut();
+                        let Some(was) = motion.mouse else { return };
+                        let by = event.position - was;
+                        if !motion.pulled {
+                            if f32::from(by.along(axis)).abs() <= SETS_OFF {
+                                return;
+                            }
+                            motion.touched(motion::now());
+                            motion.pulled = true;
+                        }
+                        motion.mouse = Some(event.position);
+                        // Along it alone, whatever way the hand goes.
+                        let along = f32::from(by.along(axis));
+                        let by = match axis {
+                            Axis::Horizontal => point(along, 0.),
+                            Axis::Vertical => point(0., along),
+                        };
+                        motion.swiped(by, axis, motion::now()).1
+                    };
+                    window.set_moving();
+                    moved.turned(turned, window, cx);
+                    cx.notify(view);
+                });
+                window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+                    if phase != DispatchPhase::Capture || event.button != MouseButton::Left {
+                        return;
+                    }
+                    let turned = {
+                        let mut motion = state.0.borrow_mut();
+                        if motion.mouse.take().is_none() || !motion.pulled {
+                            return;
+                        }
+                        motion.lifted(motion::now()).1
+                    };
+                    state.turned(turned, window, cx);
+                    cx.notify(view);
+                });
+            },
+        )
+        .absolute()
+        .inset_0()
+    }
+
+    /// Whether the press that's just over pulled them, rather than clicking what's on them.
+    pub(crate) fn was_pulled(&self) -> bool {
+        self.0.borrow().pulled
     }
 }
 

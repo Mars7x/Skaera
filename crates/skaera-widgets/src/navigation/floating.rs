@@ -56,9 +56,12 @@ pub fn floating_palette(style: &Style) -> Style {
 
 /// The pill itself, `height` high, round what `bar` holds.
 pub(crate) fn pill(bar: Stateful<Div>, height: f32, style: &Style) -> Stateful<Div> {
-    bar.h(px(height))
-        .px(px(PADDING))
-        .rounded(px(radius::PILL))
+    surface(bar.h(px(height)).px(px(PADDING)), style)
+}
+
+/// What it's made of.
+pub(super) fn surface(bar: Stateful<Div>, style: &Style) -> Stateful<Div> {
+    bar.rounded(px(radius::PILL))
         .bg(style.menu_over_dialog)
         .border_1()
         .border_color(floating_palette(style).border)

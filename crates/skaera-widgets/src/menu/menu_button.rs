@@ -71,6 +71,7 @@ pub struct MenuButton {
     ring: Option<crate::focus::Ring>,
     circular: Option<ButtonSize>,
     pill: bool,
+    in_pill: bool,
     indicator: Option<skaera::Hsla>,
 }
 
@@ -97,6 +98,7 @@ impl MenuButton {
             ring: None,
             circular: None,
             pill: false,
+            in_pill: false,
             indicator: None,
         }
     }
@@ -111,6 +113,12 @@ impl MenuButton {
     /// Round at its ends, as [`Button::pill`]: a circle with an icon alone.
     pub fn pill(mut self) -> Self {
         self.pill = true;
+        self
+    }
+
+    /// One of those in a [`crate::ButtonPill`], as [`Button::in_pill`].
+    pub fn in_pill(mut self) -> Self {
+        self.in_pill = true;
         self
     }
 
@@ -281,7 +289,9 @@ impl MenuButton {
         if let Some(size) = self.circular {
             button = button.circular().size(size);
         }
-        if self.pill {
+        if self.in_pill {
+            button = button.in_pill();
+        } else if self.pill {
             button = button.pill();
         }
         if let Some(icon) = self.icon.clone() {

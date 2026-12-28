@@ -146,6 +146,8 @@ pub struct Button {
     within: Option<Within>,
     tab_stop: bool,
     circular: bool,
+    /// It springs under a press though it's flat ([`Button::in_pill`]).
+    springs: bool,
     tooltip: Option<crate::feedback::Tooltip>,
     shortcut: Option<SharedString>,
     /// How far its work has got (`Some(None)`: not known), drawn as its
@@ -180,6 +182,7 @@ impl Button {
             within: None,
             tab_stop: true,
             circular: false,
+            springs: false,
             tooltip: None,
             shortcut: None,
             progress: None,
@@ -348,6 +351,15 @@ impl Button {
         self
     }
 
+    /// One of those in a [`crate::ButtonPill`]: round, flat until it's pressed or the pointer
+    /// is over it, and springing then, as the tabs in a bar along the foot do.
+    pub fn in_pill(mut self) -> Self {
+        self = self.pill();
+        self.role = ButtonRole::Flat;
+        self.springs = true;
+        self
+    }
+
     /// The keys that do the same ("ctrl-f"), said after its words in its
     /// tooltip. Give it every icon-only button that has any.
     pub fn shortcut(mut self, keys: impl Into<SharedString>) -> Self {
@@ -426,7 +438,8 @@ impl Button {
         // button's.
         // One with a shape at rest springs, at every size; a flat one, whose
         // shape only shows under the pointer, changes colour.
-        let spring = !matches!(self.role, ButtonRole::Flat | ButtonRole::Glass) && self.progress.is_none();
+        let shaped = !matches!(self.role, ButtonRole::Flat | ButtonRole::Glass);
+        let spring = (shaped || self.springs) && self.progress.is_none();
         let (rest, hover, pressed, ink) = match self.role {
             ButtonRole::Primary => (
                 style.accent,
@@ -740,6 +753,14 @@ mod tests {
             assert!(fill.rest.a == 0. && fill.hover.a > 0. && fill.pressed.a > fill.hover.a);
             assert!(!fill.spring);
         }
+    }
+
+    /// Flat, but springing: the pill round it is its shape at rest.
+    #[test]
+    fn one_in_a_pill_springs() {
+        let style = Style::for_scheme("Inter".into(), true, 0x3584e4);
+        let (fill, _) = Button::new("x").in_pill().size(ButtonSize::Icon).colours(&style);
+        assert!(fill.spring && fill.rest.a == 0. && fill.radius == ROUND);
     }
 
     struct Buttons {
