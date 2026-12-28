@@ -542,12 +542,12 @@ fn sort_tracking<T, K: Ord>(items: &mut [T], mut key: impl FnMut(&T) -> K) -> Op
 }
 
 /// Moving a primitive without redoing it.
-trait Shift {
+pub(super) trait Shift {
     fn shift(&mut self, by: Point<ScaledPixels>);
 }
 
 impl Bounds<ScaledPixels> {
-    fn moved(mut self, by: Point<ScaledPixels>) -> Self {
+    pub(super) fn moved(mut self, by: Point<ScaledPixels>) -> Self {
         self.origin = self.origin + by;
         self
     }

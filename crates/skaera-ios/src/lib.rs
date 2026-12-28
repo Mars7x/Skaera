@@ -9,6 +9,7 @@
 
 mod dispatcher;
 mod platform;
+mod typing;
 mod uikit;
 mod window;
 

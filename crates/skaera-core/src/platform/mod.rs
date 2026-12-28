@@ -965,6 +965,33 @@ impl PlatformInputHandler {
             .ok();
     }
 
+    /// What's selected, in UTF-16 offsets.
+    pub fn selected_text_range(&mut self) -> Option<UTF16Selection> {
+        self.cx
+            .update(|window, cx| self.handler.selected_text_range(true, window, cx))
+            .ok()
+            .flatten()
+    }
+
+    /// Selects a UTF-16 range, or puts the caret there if it's empty.
+    pub fn select_range(&mut self, range_utf16: Range<usize>) {
+        self.cx
+            .update(|window, cx| self.handler.select_range(range_utf16, window, cx))
+            .ok();
+    }
+
+    /// What's typed in it.
+    pub fn text_kind(&mut self) -> TextKind {
+        self.cx
+            .update(|window, cx| self.handler.text_kind(window, cx))
+            .unwrap_or_default()
+    }
+
+    /// Where the element is in the window.
+    pub fn element_bounds(&self) -> Option<Bounds<Pixels>> {
+        self.handler.element_bounds()
+    }
+
     /// Commits the preedit as it is.
     pub fn unmark_text(&mut self) {
         self.cx
@@ -991,6 +1018,18 @@ impl PlatformInputHandler {
             .ok()
             .flatten()
     }
+}
+
+/// What's typed in a field, for a keyboard on the screen to suit it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextKind {
+    /// Words.
+    #[default]
+    Plain,
+    /// A password: nothing is corrected, suggested or remembered.
+    Secret,
+    /// What to search for.
+    Search,
 }
 
 /// A struct representing a selection in a text buffer, in UTF16 characters.
@@ -1020,6 +1059,20 @@ pub trait InputHandler: 'static {
         window: &mut Window,
         cx: &mut App,
     ) -> Option<UTF16Selection>;
+
+    /// Selects a range of the text, in UTF-16 characters, or puts the caret
+    /// there if it's empty: a keyboard on the screen can move it.
+    fn select_range(&mut self, _range_utf16: Range<usize>, _window: &mut Window, _cx: &mut App) {}
+
+    /// What's typed in it.
+    fn text_kind(&mut self, _window: &mut Window, _cx: &mut App) -> TextKind {
+        TextKind::default()
+    }
+
+    /// Where the element is in the window, if it's known.
+    fn element_bounds(&self) -> Option<Bounds<Pixels>> {
+        None
+    }
 
     /// Get the range of the currently marked text, if any
     /// Corresponds to [markedRange()](https://developer.apple.com/documentation/appkit/nstextinputclient/1438250-markedrange)

@@ -8,5 +8,7 @@ rm -rf "$app"
 mkdir -p "$app"
 cp "$here/../../target/$2/release/examples/$1" "$app/$1"
 strip -x "$app/$1"
-sed "s/PLATFORM/$3/; s/EXAMPLE/$1/" "$here/Info.plist" > "$app/Info.plist"
+# An app's id has no underscores.
+id=$(echo "$1" | tr _ -)
+sed "s/PLATFORM/$3/; s/Skaera.EXAMPLE/Skaera.$id/; s/EXAMPLE/$1/" "$here/Info.plist" > "$app/Info.plist"
 plutil -lint "$app/Info.plist"

@@ -1,4 +1,6 @@
-use crate::{App, Bounds, Context, Entity, InputHandler, Pixels, UTF16Selection, Window};
+use crate::{
+    App, Bounds, Context, Entity, InputHandler, Pixels, TextKind, UTF16Selection, Window,
+};
 use std::ops::Range;
 
 /// Implement this trait to allow views to handle textual input when implementing an editor, field, etc.
@@ -24,6 +26,14 @@ pub trait EntityInputHandler: 'static + Sized {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<UTF16Selection>;
+
+    /// See [`InputHandler::select_range`] for details
+    fn select_range(&mut self, _range: Range<usize>, _window: &mut Window, _cx: &mut Context<Self>) {}
+
+    /// See [`InputHandler::text_kind`] for details
+    fn text_kind(&self) -> TextKind {
+        TextKind::default()
+    }
 
     /// See [`InputHandler::marked_text_range`] for details
     fn marked_text_range(
@@ -101,6 +111,19 @@ impl<V: EntityInputHandler> InputHandler for ElementInputHandler<V> {
         self.view.update(cx, |view, cx| {
             view.selected_text_range(ignore_disabled_input, window, cx)
         })
+    }
+
+    fn select_range(&mut self, range_utf16: Range<usize>, window: &mut Window, cx: &mut App) {
+        self.view
+            .update(cx, |view, cx| view.select_range(range_utf16, window, cx));
+    }
+
+    fn text_kind(&mut self, _: &mut Window, cx: &mut App) -> TextKind {
+        self.view.read(cx).text_kind()
+    }
+
+    fn element_bounds(&self) -> Option<Bounds<Pixels>> {
+        Some(self.element_bounds)
     }
 
     fn marked_text_range(&mut self, window: &mut Window, cx: &mut App) -> Option<Range<usize>> {

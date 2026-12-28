@@ -60,7 +60,7 @@ use skaera::{
     ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable, Global,
     GlobalElementId, Hsla, KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, PaintQuad, ScrollWheelEvent, Pixels, Point, ShapedLine, SharedString, Size, Style, Task, TextAlign, TextRun, TextStyle,
-    UTF16Selection, UnderlineStyle, Window, actions, div, fill, hsla, point, prelude::*, px,
+    TextKind, UTF16Selection, UnderlineStyle, Window, actions, div, fill, hsla, point, prelude::*, px,
     relative,
 };
 
@@ -1466,6 +1466,20 @@ impl EntityInputHandler for TextInput {
             range: self.range_to_utf16(&self.selected_range),
             reversed: self.selection_reversed,
         })
+    }
+
+    fn select_range(&mut self, range: Range<usize>, _: &mut Window, cx: &mut Context<'_, Self>) {
+        let range = self.range_from_utf16(&range);
+        self.move_to(range.start, cx);
+        self.select_to(range.end, cx);
+    }
+
+    fn text_kind(&self) -> TextKind {
+        match (self.secret, self.search) {
+            (true, _) => TextKind::Secret,
+            (_, true) => TextKind::Search,
+            _ => TextKind::Plain,
+        }
     }
 
     fn marked_text_range(&self, _window: &mut Window, _cx: &mut Context<'_, Self>) -> Option<Range<usize>> {

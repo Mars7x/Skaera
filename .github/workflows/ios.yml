@@ -1,7 +1,7 @@
 name: iOS
 
-# Builds `hello` as an iOS app on a Mac, as Apple's SDK is only for those
-# (docs/ios.md). The .ipa isn't signed: whoever installs it signs it.
+# Builds `hello` and `text_input` as iOS apps on a Mac, as Apple's SDK is only for those
+# (docs/ios.md). The .ipa files aren't signed: whoever installs one signs it.
 on:
   push:
     branches: [ios-support]
@@ -27,14 +27,16 @@ jobs:
       - name: Build
         run: |
           rustup target add aarch64-apple-ios
-          cargo build --locked --release --target aarch64-apple-ios -p skaera-examples --example hello
-          examples/ios/package.sh hello aarch64-apple-ios iPhoneOS out/Payload
-          (cd out && zip -qr SkaeraHello.ipa Payload && unzip -l SkaeraHello.ipa)
-          xcrun vtool -show-build out/Payload/hello.app/hello
+          cargo build --locked --release --target aarch64-apple-ios -p skaera-examples --example hello --example text_input
+          for example in hello text_input; do
+            examples/ios/package.sh $example aarch64-apple-ios iPhoneOS out/$example/Payload
+            (cd out/$example && zip -qr ../$example.ipa Payload && unzip -l ../$example.ipa)
+            xcrun vtool -show-build out/$example/Payload/$example.app/$example
+          done
       - uses: actions/upload-artifact@v4
         with:
-          name: SkaeraHello
-          path: out/SkaeraHello.ipa
+          name: apps
+          path: out/*.ipa
           if-no-files-found: error
 
   # Used in the simulator, before anyone installs it.
@@ -47,16 +49,26 @@ jobs:
       - name: Build
         run: |
           rustup target add aarch64-apple-ios-sim
-          cargo build --locked --release --target aarch64-apple-ios-sim -p skaera-examples --example hello
-          examples/ios/package.sh hello aarch64-apple-ios-sim iPhoneSimulator out
-          codesign --force --sign - out/hello.app
-      - name: Tap, leave and come back
+          cargo build --locked --release --target aarch64-apple-ios-sim -p skaera-examples --example hello --example text_input
+          for example in hello text_input; do
+            examples/ios/package.sh $example aarch64-apple-ios-sim iPhoneSimulator out
+            codesign --force --sign - out/$example.app
+          done
+      - name: Tap, leave, come back and type
         run: |
           mkdir -p out/pictures
           phone=$(xcrun simctl list devices available | grep -m1 'iPhone' | grep -oE '[0-9A-F-]{36}')
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          xcrun simctl bootstatus "$phone" -b
+          # English, Japanese typed by its sounds, and emoji, one after another,
+          # without the introduction to swiping. Read as the phone starts.
+          xcrun simctl spawn "$phone" defaults write -g AppleKeyboards -array "en_US@sw=QWERTY;hw=Automatic" "ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic" "emoji@sw=Emoji"
+          xcrun simctl spawn "$phone" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
+          xcrun simctl shutdown "$phone"
           xcrun simctl bootstatus "$phone" -b
           xcrun simctl status_bar "$phone" override --time 9:41
           xcrun simctl install "$phone" out/hello.app
+          xcrun simctl install "$phone" out/text_input.app
           # Once by itself, for what it says as it starts.
           SIMCTL_CHILD_SKAERA_MEASUREMENTS=1 xcrun simctl launch --stdout="$PWD/out/said.txt" --stderr="$PWD/out/errors.txt" "$phone" io.github.Mars7x.Skaera.hello
           sleep 10
@@ -65,7 +77,7 @@ jobs:
           TEST_RUNNER_PICTURES="$PWD/out/pictures" xcodebuild test -project examples/ios/Taps.xcodeproj -scheme Taps -destination "id=$phone" -derivedDataPath out/xcode
       - name: Crashes
         if: failure()
-        run: cp ~/Library/Logs/DiagnosticReports/hello* out/pictures/ || true
+        run: cp ~/Library/Logs/DiagnosticReports/{hello,text_input}* out/pictures/ || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

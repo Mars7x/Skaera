@@ -6,19 +6,25 @@
 //! may be busy, so a new size or appearance only starts the link, and is seen
 //! to at its next frame.
 //!
+//! The app is laid out in the part of the screen that's clear of the camera, the
+//! home bar and the keyboard, and takes that to be the window. Its backgrounds
+//! are drawn on to the screen's edges (`Scene::spread`).
+//!
 //! In the background the GPU may not be used at all: nothing is drawn there,
 //! and the frame that comes with the app's return is drawn whether anything
 //! changed or not.
 
 use crate::platform::{IosPlatform, keep_screen_on};
+use crate::typing::TypingView;
 use crate::uikit::{UIResponder, UIView, appearance_of};
 use anyhow::Result;
 use objc2::rc::{Allocated, Retained};
-use objc2::runtime::{AnyClass, AnyObject, NSObject};
+use objc2::encode::{Encode, Encoding};
+use objc2::runtime::{AnyClass, AnyObject, NSObject, Sel};
 use objc2::{ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, class, define_class, msg_send, sel};
 use objc2_core_foundation::{CGPoint, CGRect};
 use objc2_foundation::{NSArray, NSRunLoop, NSRunLoopCommonModes};
-use objc2_quartz_core::{CADisplayLink, CAFrameRateRange, CAMetalLayer};
+use objc2_quartz_core::{CADisplayLink, CAFrameRateRange, CALayer, CAMetalLayer};
 use raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawWindowHandle, UiKitWindowHandle,
     WindowHandle,
@@ -75,11 +81,14 @@ pub struct WindowInner {
     platform: Rc<IosPlatform>,
     window: Retained<AnyObject>,
     view: Retained<SkaeraView>,
+    typing: Retained<TypingView>,
+    keyboard: Keyboard,
     link: Retained<CADisplayLink>,
     renderer: RefCell<BladeRenderer>,
     callbacks: Callbacks,
     input_handler: RefCell<Option<PlatformInputHandler>>,
-    size: Cell<Size<Pixels>>,
+    /// The whole view's size, and the part of it the app has.
+    place: Cell<Place>,
     scale: Cell<f32>,
     appearance: Cell<WindowAppearance>,
     active: Cell<bool>,
@@ -139,37 +148,55 @@ impl WindowInner {
         if self.background.get() {
             return;
         }
-        self.look_again();
+        let moving = self.look_again();
+        self.keyboard.moving.set(moving);
         let options = RequestFrameOptions {
             require_presentation: self.present.take(),
         };
         call(&self.callbacks.request_frame, |callback| callback(options));
+        self.typing.follow();
     }
 
-    /// Takes a new size or appearance, if there is one.
-    fn look_again(&self) {
-        let (size, scale) = measure(&self.view);
-        if (size, scale) != (self.size.get(), self.scale.get()) {
-            self.size.set(size);
-            self.scale.set(scale);
+    /// Takes a new size or appearance, if there is one. Whether the keyboard is
+    /// on its way in or out, for the next frame to look again.
+    fn look_again(&self) -> bool {
+        let (place, scale, moving) = measure(&self.view, &self.keyboard);
+        let (before, scale_before) = (self.place.replace(place), self.scale.replace(scale));
+        if (place.whole, scale) != (before.whole, scale_before) {
             self.view.set_content_scale(scale);
-            self.renderer.borrow_mut().update_drawable_size(size.to_device_pixels(scale));
+            let pixels = place.whole.to_device_pixels(scale);
+            self.renderer.borrow_mut().update_drawable_size(pixels);
+        }
+        if (place, scale) != (before, scale_before) {
             self.present.set(true);
-            call(&self.callbacks.resize, |callback| callback(size, scale));
+            call(&self.callbacks.resize, |callback| callback(place.clear.size, scale));
         }
         let appearance = appearance_of(&self.view);
         if self.appearance.replace(appearance) != appearance {
             call(&self.callbacks.appearance, |callback| callback());
         }
+        moving
     }
 
-    /// Gives the app `input`. Whether its default was prevented.
-    fn input(&self, input: PlatformInput) -> bool {
+    /// Where on the screen the app's own corner is.
+    pub fn origin(&self) -> Point<Pixels> {
+        self.place.get().clear.origin
+    }
+
+    /// Asks the field with the focus, if there's one.
+    pub fn with_typing<R>(&self, ask: impl FnOnce(&mut PlatformInputHandler) -> R) -> Option<R> {
+        let mut handler = self.input_handler.borrow_mut().take()?;
+        let answer = ask(&mut handler);
+        self.input_handler.borrow_mut().get_or_insert(handler);
+        Some(answer)
+    }
+
+    /// Gives the app `input`, and says what came of it.
+    pub fn input(&self, input: PlatformInput) -> DispatchEventResult {
         if let PlatformInput::MouseMove(event) = &input {
             self.pointer.set(event.position);
         }
-        call(&self.callbacks.input, |callback| callback(input))
-            .is_some_and(|result| result.default_prevented)
+        call(&self.callbacks.input, |callback| callback(input)).unwrap_or_default()
     }
 
     /// Gives the app what a finger did, and tells the finger what came of it.
@@ -177,6 +204,10 @@ impl WindowInner {
         if let Some(gesture) = gesture {
             let taken = touch::give(gesture, Modifiers::default(), |input| self.input(input));
             self.fingers.borrow_mut().touch.answered(gesture, taken);
+            if let Gesture::Click { position, .. } = gesture {
+                self.typing.tapped(position);
+                self.wake();
+            }
         }
     }
 
@@ -188,6 +219,7 @@ impl WindowInner {
             modifiers: Modifiers::default(),
             touch_phase,
         }))
+        .default_prevented
     }
 
     /// Reads the finger again in a while, if it's still there.
@@ -266,8 +298,94 @@ impl WindowInner {
     }
 }
 
-/// The view's size, and how many of the screen's own pixels a point is.
-fn measure(view: &SkaeraView) -> (Size<Pixels>, f32) {
+/// Where the app is on the screen.
+#[derive(Clone, Copy, PartialEq)]
+struct Place {
+    /// The whole view's size.
+    whole: Size<Pixels>,
+    /// The part of it that's clear of the camera, home bar and keyboard.
+    clear: Bounds<Pixels>,
+}
+
+/// Follows the keyboard: a view of no size, its top held to the keyboard's by
+/// UIKit, or to the home bar's with the keyboard away. It moves as the keyboard
+/// does, in step with it.
+struct Keyboard {
+    marker: Retained<AnyObject>,
+    /// Whether it's on its way in or out.
+    moving: Cell<bool>,
+}
+
+impl Keyboard {
+    fn of(view: &UIView) -> Self {
+        // SAFETY: the methods' own types.
+        let marker = unsafe {
+            let marker: Retained<AnyObject> = msg_send![class!(UIView), new];
+            let _: () = msg_send![&*marker, setTranslatesAutoresizingMaskIntoConstraints: false];
+            let _: () = msg_send![view, addSubview: &*marker];
+            let guide: Retained<AnyObject> = msg_send![view, keyboardLayoutGuide];
+            let hold = |constraint: Retained<AnyObject>| {
+                let _: () = msg_send![&*constraint, setActive: true];
+            };
+            let anchor = |of: &AnyObject, side: Sel| -> Retained<AnyObject> {
+                msg_send![of, performSelector: side]
+            };
+            let (top, left) = (sel!(topAnchor), sel!(leftAnchor));
+            let to = anchor(&guide, top);
+            hold(msg_send![&*anchor(&marker, top), constraintEqualToAnchor: &*to]);
+            let to = anchor(view, left);
+            hold(msg_send![&*anchor(&marker, left), constraintEqualToAnchor: &*to]);
+            for side in [sel!(widthAnchor), sel!(heightAnchor)] {
+                hold(msg_send![&*anchor(&marker, side), constraintEqualToConstant: 0f64]);
+            }
+            marker
+        };
+        Keyboard {
+            marker,
+            moving: Cell::new(false),
+        }
+    }
+
+    /// Where its top is on the screen now, and whether it's moving.
+    fn top(&self) -> (f64, bool) {
+        // SAFETY: the methods' own types.
+        unsafe {
+            let layer: Retained<CALayer> = msg_send![&*self.marker, layer];
+            let settled: CGRect = msg_send![&*layer, frame];
+            // As it is on the screen, partway through its movement.
+            let moving: Option<Retained<NSArray<AnyObject>>> = msg_send![&*layer, animationKeys];
+            let shown: Option<Retained<CALayer>> = msg_send![&*layer, presentationLayer];
+            match (moving, shown) {
+                (Some(keys), Some(shown)) if !keys.is_empty() => {
+                    let shown: CGRect = msg_send![&*shown, frame];
+                    (shown.origin.y, true)
+                }
+                _ => (settled.origin.y, false),
+            }
+        }
+    }
+}
+
+/// `UIEdgeInsets`.
+#[repr(C)]
+struct Insets {
+    top: f64,
+    left: f64,
+    bottom: f64,
+    right: f64,
+}
+
+// SAFETY: it's laid out as UIKit's is, and called what it's called.
+unsafe impl Encode for Insets {
+    const ENCODING: Encoding = Encoding::Struct(
+        "UIEdgeInsets",
+        &[f64::ENCODING, f64::ENCODING, f64::ENCODING, f64::ENCODING],
+    );
+}
+
+/// Where the app goes in the view, how many of the screen's own pixels a point
+/// is, and whether the keyboard is moving.
+fn measure(view: &SkaeraView, keyboard: &Keyboard) -> (Place, f32, bool) {
     // SAFETY: the methods' own types.
     unsafe {
         let bounds: CGRect = msg_send![view, bounds];
@@ -279,8 +397,25 @@ fn measure(view: &SkaeraView) -> (Size<Pixels>, f32) {
             }
             None => msg_send![view, contentScaleFactor],
         };
-        let size = size(px(bounds.size.width as f32), px(bounds.size.height as f32));
-        (size, scale as f32)
+        let insets: Insets = msg_send![view, safeAreaInsets];
+        let (width, height) = (bounds.size.width, bounds.size.height);
+        let (keyboard, moving) = keyboard.top();
+        let mut bottom = height - insets.bottom;
+        // Before it's first laid out it's at the top.
+        if keyboard > insets.top {
+            bottom = bottom.min(keyboard);
+        }
+        // On whole pixels of the screen, for words to stay sharp.
+        let whole = |at: f64| px(((at * scale).round() / scale) as f32);
+        let clear = Bounds::from_corners(
+            point(whole(insets.left), whole(insets.top)),
+            point(whole(width - insets.right), whole(bottom.max(insets.top + 1.))),
+        );
+        let place = Place {
+            whole: size(px(width as f32), px(height as f32)),
+            clear,
+        };
+        (place, scale as f32, moving)
     }
 }
 
@@ -308,6 +443,13 @@ define_class!(
         fn layout_subviews(&self) {
             // SAFETY: what's overridden.
             let _: () = unsafe { msg_send![super(self), layoutSubviews] };
+            self.look_again();
+        }
+
+        #[unsafe(method(safeAreaInsetsDidChange))]
+        fn safe_area_changed(&self) {
+            // SAFETY: what's overridden.
+            let _: () = unsafe { msg_send![super(self), safeAreaInsetsDidChange] };
             self.look_again();
         }
 
@@ -389,11 +531,13 @@ impl SkaeraView {
             return;
         };
         // SAFETY: the methods' own types.
+        let origin = window.origin();
         let touches: Retained<NSArray<AnyObject>> = unsafe { msg_send![touches, allObjects] };
         for touch in touches.to_vec() {
             // SAFETY: as above.
             let at: CGPoint = unsafe { msg_send![&*touch, locationInView: self] };
-            act(&window, &raw const *touch, point(px(at.x as f32), px(at.y as f32)));
+            let at = point(px(at.x as f32), px(at.y as f32)) - origin;
+            act(&window, &raw const *touch, at);
         }
     }
 }
@@ -409,7 +553,7 @@ impl IosWindow {
     ) -> Result<Self> {
         let main_thread = MainThreadMarker::new().expect("windows open on the main thread");
         // SAFETY: the methods' own types.
-        let (window, view) = unsafe {
+        let (window, view, typing, keyboard) = unsafe {
             let window: Allocated<AnyObject> = msg_send![class!(UIWindow), alloc];
             let window: Retained<AnyObject> = msg_send![window, initWithWindowScene: scene];
             let bounds: CGRect = msg_send![&*window, bounds];
@@ -417,12 +561,15 @@ impl IosWindow {
             let controller: Retained<AnyObject> = msg_send![class!(UIViewController), new];
             let _: () = msg_send![&*controller, setView: &*view];
             let _: () = msg_send![&*window, setRootViewController: &*controller];
+            let typing = TypingView::over(&view, main_thread);
+            let keyboard = Keyboard::of(&view);
             let _: () = msg_send![&*window, makeKeyAndVisible];
-            (window, view)
+            let _: () = msg_send![&*view, layoutIfNeeded];
+            (window, view, typing, keyboard)
         };
-        let (size, scale) = measure(&view);
+        let (place, scale, _) = measure(&view, &keyboard);
         view.set_content_scale(scale);
-        let pixels = size.to_device_pixels(scale);
+        let pixels = place.whole.to_device_pixels(scale);
         let renderer = BladeRenderer::new(
             gpu,
             &ViewHandle(&view),
@@ -457,11 +604,13 @@ impl IosWindow {
             platform,
             window,
             view,
+            typing,
+            keyboard,
             link,
             renderer: RefCell::new(renderer),
             callbacks: Callbacks::default(),
             input_handler: RefCell::default(),
-            size: Cell::new(size),
+            place: Cell::new(place),
             scale: Cell::new(scale),
             appearance: Cell::new(appearance),
             active: Cell::new(false),
@@ -471,6 +620,7 @@ impl IosWindow {
             fingers: RefCell::default(),
         });
         *inner.view.ivars().window.borrow_mut() = Rc::downgrade(&inner);
+        inner.typing.set_window(&inner);
         Ok(Self(inner))
     }
 
@@ -516,7 +666,7 @@ impl PlatformWindow for IosWindow {
     fn bounds(&self) -> Bounds<Pixels> {
         Bounds {
             origin: Point::default(),
-            size: self.0.size.get(),
+            size: self.content_size(),
         }
     }
 
@@ -529,10 +679,10 @@ impl PlatformWindow for IosWindow {
     }
 
     fn content_size(&self) -> Size<Pixels> {
-        self.0.size.get()
+        self.0.place.get().clear.size
     }
 
-    /// The window is the screen's size.
+    /// The window is as large as the screen lets it be.
     fn resize(&mut self, _size: Size<Pixels>) {}
 
     fn scale_factor(&self) -> f32 {
@@ -650,7 +800,13 @@ impl PlatformWindow for IosWindow {
             return;
         }
         let mut renderer = self.0.renderer.borrow_mut();
-        renderer.draw(scene);
+        let Place { whole, clear } = self.0.place.get();
+        if clear.size == whole {
+            renderer.draw(scene);
+        } else {
+            let scale = self.0.scale.get();
+            renderer.draw(&scene.spread(clear.scale(scale), whole.scale(scale)));
+        }
         if renderer.device_lost() {
             // Nothing can be drawn again, and a window that stops drawing
             // looks hung: say why and stop, as when there's no GPU at startup.
@@ -661,7 +817,8 @@ impl PlatformWindow for IosWindow {
     }
 
     fn completed_frame(&self, wants_another: bool) {
-        self.0.link.setPaused(!wants_another || self.0.background.get());
+        let idle = !wants_another && !self.0.keyboard.moving.get();
+        self.0.link.setPaused(idle || self.0.background.get());
     }
 
     fn redraw_waker(&self) -> Option<Rc<dyn Fn()>> {

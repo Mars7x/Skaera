@@ -1,5 +1,6 @@
-// Uses `hello` as a person would, in the simulator: taps its button, leaves the
-// app and comes back. The pictures go in the folder PICTURES names.
+// Uses the examples as a person would, in the simulator: taps `hello`'s button,
+// leaves the app and comes back, and types in `text_input`. The pictures go in
+// the folder PICTURES names.
 import XCTest
 
 final class Taps: XCTestCase {
@@ -9,9 +10,10 @@ final class Taps: XCTestCase {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
         let opened = try picture("1-opened")
 
-        // The button is just under the middle, below the count.
+        // The button is just under the middle of what's clear of the camera and
+        // the home bar, below the count.
         let button = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .withOffset(CGVector(dx: 0, dy: 16))
+            .withOffset(CGVector(dx: 0, dy: 30))
         for _ in 0..<3 {
             button.tap()
             sleep(1)
@@ -30,6 +32,63 @@ final class Taps: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         _ = try picture("5-sideways")
         XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    func testTypingWithCorrectionsAndOtherLanguages() throws {
+        continueAfterFailure = true
+        let app = XCUIApplication(bundleIdentifier: "io.github.Mars7x.Skaera.text-input")
+        app.launch()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 30), "no keyboard for the field")
+        _ = try picture("6-keyboard")
+        try note(app.debugDescription, "keyboard-english")
+
+        // Corrected to "The" as the space is typed.
+        type("teh", on: keyboard)
+        keyboard.keys["space"].tap()
+        let corrected = try picture("7-corrected")
+        type("cat", on: keyboard)
+        keyboard.keys["delete"].tap()
+        XCTAssertNotEqual(corrected, try picture("8-deleted"), "typing changed nothing")
+
+        // Japanese by its sounds, then the word in kanji.
+        app.buttons["Next keyboard"].tap()
+        sleep(2)
+        try note(app.debugDescription, "keyboard-japanese")
+        type("nihongo", on: keyboard)
+        _ = try picture("9-composing")
+        try note(app.debugDescription, "keyboard-composing")
+        let word = app.descendants(matching: .any)["日本語"].firstMatch
+        if word.waitForExistence(timeout: 5) { word.tap() }
+        _ = try picture("10-japanese")
+
+        app.buttons["Next keyboard"].tap()
+        sleep(2)
+        try note(app.debugDescription, "keyboard-emoji")
+        let emoji = app.keyboards.keys["😀"].firstMatch
+        XCTAssertTrue(emoji.waitForExistence(timeout: 5), "no emoji to tap")
+        if emoji.exists { emoji.tap() }
+        _ = try picture("11-emoji")
+
+        // Beside the fields, a tap puts the keyboard away.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        _ = try picture("12-put-away")
+        XCTAssertFalse(keyboard.exists, "the keyboard stayed")
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    func type(_ word: String, on keyboard: XCUIElement) {
+        for letter in word {
+            // Its keys are capitals at a sentence's start.
+            let small = keyboard.keys[String(letter)]
+            (small.exists ? small : keyboard.keys[letter.uppercased()]).tap()
+        }
+    }
+
+    func note(_ words: String, _ name: String) throws {
+        let folder = try XCTUnwrap(ProcessInfo.processInfo.environment["PICTURES"])
+        let place = URL(fileURLWithPath: folder).appendingPathComponent("\(name).txt")
+        try words.write(to: place, atomically: true, encoding: .utf8)
     }
 
     /// What's on the screen once it has settled.

@@ -1,6 +1,9 @@
 mod bounds_tree;
 mod path_builder;
 pub(crate) mod scene;
+// Only a phone's screen has edges a window's content keeps clear of.
+#[cfg(any(target_os = "ios", test))]
+mod spread;
 mod svg_renderer;
 
 pub(crate) use bounds_tree::*;

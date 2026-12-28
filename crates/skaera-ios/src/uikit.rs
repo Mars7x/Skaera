@@ -20,6 +20,24 @@ extern_class!(
     pub struct UIView;
 );
 
+extern_class!(
+    /// A place in a field's text.
+    #[unsafe(super(NSObject))]
+    pub struct UITextPosition;
+);
+
+extern_class!(
+    /// A part of a field's text.
+    #[unsafe(super(NSObject))]
+    pub struct UITextRange;
+);
+
+extern_protocol!(
+    /// What the keyboard types into. What we answer is in the class itself.
+    #[allow(clippy::missing_safety_doc)]
+    pub unsafe trait UITextInput {}
+);
+
 extern_protocol!(
     /// The app's delegate. What we answer is in the class itself.
     #[allow(clippy::missing_safety_doc)]

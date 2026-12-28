@@ -62,7 +62,7 @@ pub use platform::{
     CursorBlink, CursorStyle, Decorations, DisplayColour, DisplayId, DummyKeyboardMapper, FileType,
     Image, ImageFormat, InputHandler, PathPromptOptions, PlatformDispatcher, PlatformDisplay,
     PlatformKeyboardLayout, PlatformKeyboardMapper, PointerLockEvent, ResizeEdge, Tiling,
-    TitlebarOptions, UTF16Selection, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
+    TextKind, TitlebarOptions, UTF16Selection, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
     WindowControls, WindowDecorations, WindowKind, WindowDrag, WindowOptions,
 };
 pub use render::*;
