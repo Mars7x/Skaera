@@ -605,8 +605,9 @@ What a control does under a press depends on what it is.
 - Text and icons that brighten do so with the fill behind them.
 - A press shows for at least 70 ms, however quick the tap. Enter and Space show
   the same press.
-- A finger presses a button in as it lands. A row or a picture waits until the finger
-  has rested for 100 ms, so that scrolling doesn't flash what it starts on.
+- A finger presses a button in as it lands. A row, a picture and anything in an area
+  that scrolls wait until the finger has rested for 60 ms, so that scrolling doesn't
+  flash what it starts on.
   Lifting it clicks, and moving off lets go without a click.
 - The keyboard's focus lights a control as the pointer does.
 - If a click anywhere on a row works, the whole row lights.

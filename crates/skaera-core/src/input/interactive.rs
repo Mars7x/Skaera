@@ -568,9 +568,10 @@ impl MouseEvent for FileDropEvent {}
 /// How far a hold on a touchscreen has got.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TouchHold {
-    /// The finger has just landed, and may yet scroll: only a button presses in
-    /// this soon, as a row would flash each time a list is scrolled. What takes
-    /// it stops it, as with [`TouchHold::Rested`].
+    /// The finger has just landed: a button presses in this soon. What can
+    /// scroll stops it on its way there, as the finger may be about to: what's
+    /// in it waits for [`TouchHold::Rested`], and doesn't flash each time it's
+    /// scrolled. What takes it stops it too.
     Touched,
     /// The finger rests on it, and hasn't moved: what a press would press in
     /// is pressed in, until the finger clicks it, leaves or moves off. What

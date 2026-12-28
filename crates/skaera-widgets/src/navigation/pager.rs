@@ -34,7 +34,8 @@ use crate::motion;
 use skaera::prelude::*;
 use skaera::{
     AnyElement, App, Axis, Bounds, Canvas, DispatchPhase, Div, EntityId, Hitbox, HitboxBehavior,
-    Pixels, Point, ScrollDelta, ScrollWheelEvent, SharedString, Spring, Stateful, TouchPhase, Window,
+    Pixels, Point, ScrollDelta, ScrollWheelEvent, SharedString, Spring, Stateful, TouchHold,
+    TouchHoldEvent, TouchPhase, Window,
     canvas, div, px, relative,
 };
 use std::cell::RefCell;
@@ -590,6 +591,17 @@ impl PagerState {
             move |_, hitbox, window, _| {
                 let view = window.current_view();
                 state.tick(view, window);
+                // A finger landing on a page may be about to turn it: a button
+                // or a day there doesn't press in yet.
+                let landed = hitbox.clone();
+                window.on_mouse_event(move |event: &TouchHoldEvent, phase, window, cx| {
+                    if phase == DispatchPhase::Capture
+                        && event.phase == TouchHold::Touched
+                        && landed.is_hovered(window)
+                    {
+                        cx.stop_propagation();
+                    }
+                });
                 window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
                     if phase != DispatchPhase::Capture || !hitbox.should_handle_scroll(window) {
                         return;

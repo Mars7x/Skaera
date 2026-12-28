@@ -441,7 +441,7 @@ pub(crate) fn drawn_press_fill(
             });
             // A finger presses it too, before it clicks: a button as it lands,
             // for the press to answer the touch and not its end, and a row once
-            // it rests, as it may be about to scroll. What's about as wide as
+            // it rests. In what scrolls, a button waits too. What's about as wide as
             // it's high (an icon button, a day) is no row.
             let shape = under.size;
             let at_once = fill.spring || shape.width <= shape.height * 1.5;
