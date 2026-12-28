@@ -83,26 +83,28 @@ final class Taps: XCTestCase {
         keyboard.keys["delete"].tap()
         XCTAssertNotEqual(corrected, try picture("8-deleted"), "typing changed nothing")
 
-        // The other two keyboards, whichever comes first.
-        for _ in 0..<2 {
-            nextKeyboard(app)
-            let emoji = app.keyboards.keys["😂"].firstMatch
-            if emoji.waitForExistence(timeout: 3) {
-                try note(app.debugDescription, "keyboard-emoji")
-                emoji.tap()
-                _ = try picture("11-emoji")
-                continue
-            }
-            // Japanese by its sounds, then the word in kanji.
-            try note(app.debugDescription, "keyboard-japanese")
-            type("nihongo", on: keyboard)
-            _ = try picture("9-composing")
-            try note(app.debugDescription, "keyboard-composing")
-            let word = app.descendants(matching: .any)["日本語"].firstMatch
-            XCTAssertTrue(word.waitForExistence(timeout: 5), "日本語 isn't offered")
-            if word.exists { word.tap() }
-            _ = try picture("10-japanese")
-        }
+        // Japanese by its sounds, then the word in kanji.
+        nextKeyboard(app)
+        try note(app.debugDescription, "keyboard-japanese")
+        type("nihongo", on: keyboard)
+        _ = try picture("9-composing")
+        try note(app.debugDescription, "keyboard-composing")
+        let word = app.descendants(matching: .any)["日本語"].firstMatch
+        XCTAssertTrue(word.waitForExistence(timeout: 5), "日本語 isn't offered")
+        if word.exists { word.tap() }
+        _ = try picture("10-japanese")
+
+        // Emoji have a key of their own.
+        let emojis = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label ==[c] 'emoji' OR identifier ==[c] 'emoji'")).firstMatch
+        if !emojis.exists { nextKeyboard(app) }
+        try note(app.debugDescription, "keyboard-emoji")
+        XCTAssertTrue(emojis.exists, "no key for emoji")
+        if emojis.exists { emojis.tap() }
+        let emoji = app.keyboards.keys["😂"].firstMatch
+        XCTAssertTrue(emoji.waitForExistence(timeout: 5), "no emoji to tap")
+        if emoji.exists { emoji.tap() }
+        _ = try picture("11-emoji")
 
         // Beside the fields, a tap puts the keyboard away.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()

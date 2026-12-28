@@ -113,7 +113,10 @@ impl Render for Form {
             )
             .child(
                 div()
-                    .h(px(20.))
+                    .min_h(px(20.))
+                    .max_w_full()
+                    .px(px(20.))
+                    .text_center()
                     .text_color(style.muted)
                     .children(self.submitted.clone()),
             )
