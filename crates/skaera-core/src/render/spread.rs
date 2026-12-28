@@ -4,7 +4,7 @@
 //! screen's.
 
 use super::scene::{Scene, Shift};
-use crate::{Bounds, ContentMask, ScaledPixels, Size, point};
+use crate::{Bounds, ContentMask, Corners, ScaledPixels, Size, point};
 
 /// How far from the window's edge still counts as at it.
 const AT_EDGE: f32 = 1.;
@@ -35,6 +35,35 @@ impl Place {
         Bounds::from_corners(from.map(ScaledPixels), to.map(ScaledPixels))
     }
 
+    /// The same for a fill with round corners. An edge they're at is its own, and stays:
+    /// a pill at the window's foot is still a pill.
+    fn spread_round(
+        &self,
+        bounds: Bounds<ScaledPixels>,
+        round: &Corners<ScaledPixels>,
+    ) -> Bounds<ScaledPixels> {
+        let all = self.covered_by(&bounds);
+        let spread = self.spread(bounds, all);
+        if all {
+            return spread;
+        }
+        let moved = bounds + self.window.origin;
+        let edge = |one: ScaledPixels, other: ScaledPixels, kept, spread| {
+            if one.0 > 0. || other.0 > 0. { kept } else { spread }
+        };
+        let Corners { top_left, top_right, bottom_right, bottom_left } = *round;
+        Bounds::from_corners(
+            point(
+                edge(top_left, bottom_left, moved.left(), spread.left()),
+                edge(top_left, top_right, moved.top(), spread.top()),
+            ),
+            point(
+                edge(top_right, bottom_right, moved.right(), spread.right()),
+                edge(bottom_left, bottom_right, moved.bottom(), spread.bottom()),
+            ),
+        )
+    }
+
     /// Whether it covers the whole window, as what dims it does.
     fn covered_by(&self, bounds: &Bounds<ScaledPixels>) -> bool {
         bounds.left().0 < AT_EDGE
@@ -61,7 +90,7 @@ impl Scene {
             ($($list:ident),*) => {$(
                 scene.$list = self.$list.clone();
                 for it in &mut scene.$list {
-                    it.bounds = place.spread(it.bounds, place.covered_by(&it.bounds));
+                    it.bounds = place.spread_round(it.bounds, &it.corner_radii);
                     place.mask(&mut it.content_mask);
                 }
             )*};
@@ -84,7 +113,7 @@ impl Scene {
 #[cfg(test)]
 mod tests {
     use crate::platform::{Quad, Scene};
-    use crate::{Bounds, ContentMask, ScaledPixels, point, size};
+    use crate::{Bounds, ContentMask, Corners, ScaledPixels, point, size};
 
     fn at(x: f32, y: f32, width: f32, height: f32) -> Bounds<ScaledPixels> {
         Bounds::new(
@@ -98,9 +127,10 @@ mod tests {
         // 100 by 200, below a camera 20 high and above a keyboard 80 high.
         let window = at(0., 20., 100., 200.);
         let all = at(0., 0., 100., 200.);
-        let spread = |bounds| {
+        let spread_round = |bounds, corner_radii| {
             let quad = Quad {
                 bounds,
+                corner_radii,
                 content_mask: ContentMask {
                     bounds: all,
                     corner_bounds: all,
@@ -111,6 +141,7 @@ mod tests {
             let screen = size(ScaledPixels(100.), ScaledPixels(300.));
             Scene::of_quads([quad]).spread(window, screen).quads[0].clone()
         };
+        let spread = |bounds| spread_round(bounds, Corners::default());
         let background = spread(all);
         assert_eq!(background.bounds, at(0., 0., 100., 300.));
         assert_eq!(background.content_mask.bounds, at(0., 0., 100., 300.));
@@ -122,5 +153,16 @@ mod tests {
         // A button only moves, and so does a row half scrolled away.
         assert_eq!(spread(at(10., 50., 30., 20.)).bounds, at(10., 70., 30., 20.));
         assert_eq!(spread(at(0., -10., 100., 40.)).bounds, at(0., 10., 100., 40.));
+        // A pill at the foot stays one. A sheet runs on below, and not to the sides.
+        let round = ScaledPixels(10.);
+        let pill = spread_round(at(10., 180., 80., 20.), Corners::all(round));
+        assert_eq!(pill.bounds, at(10., 200., 80., 20.));
+        let top = Corners {
+            top_left: round,
+            top_right: round,
+            ..Default::default()
+        };
+        let sheet = spread_round(at(0., 100., 100., 100.), top);
+        assert_eq!(sheet.bounds, at(0., 120., 100., 180.));
     }
 }

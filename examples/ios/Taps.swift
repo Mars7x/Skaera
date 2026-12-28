@@ -191,7 +191,7 @@ final class Taps: XCTestCase {
         place(30, 90, app).tap()
         try changed("38-calendars", "the calendars didn't open")
         // The sheet goes with a swipe down from its top.
-        place(200, 200, app).press(forDuration: 0.05, thenDragTo: place(200, 800, app))
+        place(200, 500, app).press(forDuration: 0.05, thenDragTo: place(200, 820, app))
         try changed("39-sheet-gone", "the sheet didn't close")
         place(376, 90, app).tap()
         try changed("40-menu", "the menu didn't open")
