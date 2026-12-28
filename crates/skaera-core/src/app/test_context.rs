@@ -615,6 +615,12 @@ impl VisualTestContext {
         self.simulate_window_resize(self.window, size)
     }
 
+    /// The window at `scale` of the screen's pixels to a point, and `size`.
+    pub fn simulate_scale(&self, scale: f32, size: Size<Pixels>) {
+        self.cx.test_window(self.window).0.lock().scale = scale;
+        self.simulate_resize(size);
+    }
+
     /// The pointer entering (`true`) or leaving the window, as the
     /// compositor would tell it. Only a hovered window sets the cursor.
     pub fn simulate_window_hover(&mut self, hovered: bool) {

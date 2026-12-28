@@ -60,3 +60,10 @@ Skaera's core lays out with it. It is excluded from the workspace, as
   test: `element::img::tests::a_picture_that_shows_while_another_loads_fits_the_box_too`.
 - `Cargo.toml`: `grid` 1.0.1, where upstream has 0.18, which has a known security
   problem.
+- `src/compute/flexbox.rs`, `distribute_remaining_free_space`: items are a
+  `gap` apart in a line with an auto margin too. Upstream gives the room that's
+  left to the margin and places the items with no gap between them, so what's
+  at a row's end after `ml_auto` came out short of the end by the gap. In a row
+  whose title takes all the room (`flex_1`) that came and went with the scale,
+  as rounding left a sliver of room or didn't. Skaera's test:
+  `preferences::tests::a_value_stays_at_its_rows_end_at_any_scale`.

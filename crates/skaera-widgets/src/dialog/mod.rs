@@ -679,9 +679,17 @@ impl Dialog {
 
     /// The header bar: Cancel and what's at the start, the title in the
     /// middle, what's at the end and the action or close button, over a
-    /// band that moves the window.
+    /// band that moves the window. One with no title still has it for its buttons.
     fn header(&mut self, style: &Style, cx: &App) -> Option<Div> {
-        let title = self.title.clone()?;
+        let buttons = self.cancel.is_some()
+            || self.action.is_some()
+            || !self.header_start.is_empty()
+            || !self.header_end.is_empty();
+        let title = match self.title.clone() {
+            Some(title) => title,
+            None if buttons => SharedString::default(),
+            None => return None,
+        };
         let id = self.id.clone();
         let ring = self.ring.clone();
         let touch = self.touch;

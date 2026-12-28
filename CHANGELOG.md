@@ -23,6 +23,9 @@ middle number goes up when an app may have to change, and the last one when it d
 
 ### Fixed
 
+- What follows an `ml_auto` is at the end of its row at every scale, and `gap` holds in that
+  row. A setting's value could be 16 points short of the end.
+- A `Dialog` with no title still shows its Cancel and its action.
 - A tap on a text field no longer lights all of it for a moment.
 - Three quick taps in a text field select the whole line. The third tap was taken as a new
   first one.
