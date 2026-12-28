@@ -20,6 +20,8 @@ middle number goes up when an app may have to change, and the last one when it d
   the page's foot in a narrow window. Toasts come up over it.
 - `ViewSwitcherBar::action`, something to do beside the tabs in a pill of its own, such as
   going to today
+- An event that moves in a `MonthView` or a `WeekView` glides to its new time, and a new one
+  grows in
 - `Reveal::pops`, for a small mark that grows as it comes, such as the circle on the day
   chosen in a `MonthView`
 - `Crossfade::near`, for a view that looks closer at the same thing: it grows into its

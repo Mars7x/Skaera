@@ -5,6 +5,7 @@ use super::*;
 use crate::collections::{ScrollBar, ScrolledWindow, reveal};
 use crate::focus::Ring;
 use crate::island::island;
+use crate::motion::Places;
 use crate::navigation::PagerState;
 use skaera::{Axis, DefiniteLength, ElementId, FocusHandle, Role, ScrollHandle, kept, relative};
 use std::cell::OnceCell;
@@ -1121,7 +1122,22 @@ impl WeekPage {
     fn column(&self, day: usize) -> Stateful<Div> {
         let date = self.date(day);
         let timed = self.days.timed(day);
-        let blocks = (0..timed.len()).map(|nth| self.block(day, nth));
+        // An event that's moved goes to its new time, and a new one grows in.
+        let places = Places::within();
+        let id = |event: usize| self.view.events[event].id.clone();
+        let blocks = (0..timed.len()).map(|nth| {
+            let block = self.block(day, nth);
+            places.holds(id(timed[nth].event), block)
+        });
+        let adding = self.adding(date).map(|block| places.holds("adding", block));
+        let new = self.view.adding.as_ref().filter(|_| adding.is_some());
+        let layout: Vec<_> = timed
+            .iter()
+            .map(|span| (id(span.event), span.from, span.to))
+            .collect();
+        let layout = (layout, new.map(|event| format!("{:?}", event.time)));
+        let blocks = div().absolute().inset_0().children(blocks).children(adding);
+        let blocks = places.clone().arranges("events", layout, blocks);
         let now = self.view.now.filter(|now| now.date() == date).map(|now| {
             div()
                 .absolute()
@@ -1169,8 +1185,7 @@ impl WeekPage {
                         on_create(&slot, window, cx);
                     })
             })
-            .children(blocks)
-            .children(self.adding(date))
+            .child(blocks)
             .children(now)
     }
 

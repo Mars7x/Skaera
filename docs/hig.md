@@ -555,6 +555,8 @@ use to the next, and `Spring` can't be made any other way.
 | `progress::GLIDE` | 800 ms | A bar going to each new figure |
 | `progress::FINISH` | 350 ms | A bar going to its end, before what comes next |
 
+- An event that moves in a month or a week glides to its new time, and a new one grows in
+  about its middle. One that's deleted goes at once, and what was under it closes up.
 - Something fading in may rise 10 points (`RISE`). A dialog grows from 80% of
   its size (`GROW_FROM`). A menu, a popover or a pill in a corner grows from 60%
   (`SPROUT_FROM`), out of the pointer, the button or the corner it belongs to, and

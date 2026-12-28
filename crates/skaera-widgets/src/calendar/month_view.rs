@@ -5,6 +5,7 @@ use super::picker::date_key;
 use super::*;
 use crate::focus::Ring;
 use crate::island::measured;
+use crate::motion::Places;
 use crate::navigation::PagerState;
 use skaera::{Axis, ElementId, FocusHandle, Role, StatefulInteractiveElement, kept};
 
@@ -860,10 +861,24 @@ impl MonthPage {
                     self.view.on_activate.clone(),
                 )
             }))
-            .children((0..days).map(|day| self.day(week, row, day)))
+            // An event that's moved goes to its new day, and a new one grows in.
+            .child({
+                let places = Places::within();
+                let at = |event: usize| &self.view.events[event];
+                let layout: Vec<_> = week
+                    .bars
+                    .iter()
+                    .map(|bar| bar.event)
+                    .chain(week.timed.iter().flatten().copied())
+                    .map(|event| (at(event).id.clone(), format!("{:?}", at(event).time)))
+                    .collect();
+                let days = (0..days).map(|day| self.day(week, row, day, &places));
+                let days = div().absolute().inset_0().children(days);
+                places.clone().arranges("events", layout, days)
+            })
     }
 
-    fn day(&self, week: &Week, row: Row, day: usize) -> Stateful<Div> {
+    fn day(&self, week: &Week, row: Row, day: usize, places: &Places) -> Stateful<Div> {
         let (view, style) = (&self.view, &self.style);
         let date = add_days(row.first, day as i32);
         // Months that scroll are all as much shown as each other.
@@ -901,17 +916,22 @@ impl MonthPage {
                 let on = radius::CONTROL;
                 let edges = [bar.before, bar.after].map(|past| if past { -on } else { self.edge() });
                 let width = self.width * bar.days.len() as f32 - edges[0] - edges[1];
-                self.event(bar.event, date, bar.lane, true)
+                let element = self
+                    .event(bar.event, date, bar.lane, true)
                     .left(px(edges[0]))
                     .w(px(width))
-                    .when(bar.before, |bar| bar.pl(px(on)))
+                    .when(bar.before, |bar| bar.pl(px(on)));
+                places.holds(view.events[bar.event].id.clone(), element)
             })
         });
         let slots = &week.slots[day];
         let timed = slots.timed.iter().map(|&(nth, row)| {
-            self.event(week.timed[day][nth], date, row, false)
+            let event = week.timed[day][nth];
+            let element = self
+                .event(event, date, row, false)
                 .left(px(self.edge()))
-                .w(px(self.width - self.edge() * 2.))
+                .w(px(self.width - self.edge() * 2.));
+            places.holds(view.events[event].id.clone(), element)
         });
         div()
             .id(id.clone())

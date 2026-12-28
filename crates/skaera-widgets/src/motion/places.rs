@@ -6,7 +6,10 @@
 
 use super::{Layer, animate, layer, now, page_progress};
 use skaera::prelude::*;
-use skaera::{App, Bounds, ElementId, Float, GlobalElementId, LayoutId, Pixels, Window, point, px};
+use skaera::{
+    AnyElement, App, Bounds, ElementId, Float, GlobalElementId, LayoutId, Pixels, Point, Window,
+    point, px,
+};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -22,15 +25,27 @@ struct Kept {
     /// Where each was seen as the layout changed, and when that was.
     from: HashMap<ElementId, Bounds<Pixels>>,
     since: Option<Instant>,
+    /// Where what they're all in is: places are from there, so that scrolling it is no move.
+    origin: Point<Pixels>,
 }
 
 impl Kept {
+    /// Where `id` was seen as the layout changed. A new one that's exactly where one that
+    /// has gone was is that one under another name: an event being added, once it's kept.
+    fn left(&self, id: &ElementId, to: Bounds<Pixels>) -> Option<Bounds<Pixels>> {
+        let renamed = || {
+            let mut gone = self.from.iter().filter(|(id, _)| !self.places.contains_key(id));
+            gone.find(|(_, from)| **from == to).map(|(_, from)| *from)
+        };
+        self.from.get(id).copied().or_else(renamed)
+    }
+
     /// Laid out as `layout` now: it changed, or it goes on.
     fn lay_out(&mut self, layout: u64, animate: bool) {
         let changed = self.layout.replace(layout).is_some_and(|was| was != layout);
         let places = std::mem::take(&mut self.places);
         let (at, moving) = self.since.map_or((1., false), page_progress);
-        if changed && animate && !places.is_empty() {
+        if changed && animate {
             let from = std::mem::take(&mut self.from);
             let seen = |(id, place): (ElementId, Bounds<Pixels>)| {
                 let was = from.get(&id).filter(|_| moving);
@@ -81,7 +96,9 @@ impl Places {
         let kept = kept.read(cx).clone();
         let mut hasher = DefaultHasher::new();
         layout.hash(&mut hasher);
-        kept.borrow_mut().lay_out(hasher.finish(), animate(cx));
+        // With nothing in them yet, there's nothing to go anywhere.
+        let filled = !kept.borrow().places.is_empty();
+        kept.borrow_mut().lay_out(hasher.finish(), animate(cx) && filled);
         Places(kept)
     }
 
@@ -93,6 +110,99 @@ impl Places {
             places: self.clone(),
             layer: layer(child),
         }
+    }
+
+    /// Places for what's in `child` of [`Places::arranges`].
+    pub(crate) fn within() -> Places {
+        Places(Rc::default())
+    }
+
+    /// `child`, with the things in it held by these, as [`Places::new`] has them for a
+    /// `layout`, but made where there's no window at hand and kept from `child`'s corner: it
+    /// may scroll meanwhile. The first thing in an empty one grows in as well.
+    pub(crate) fn arranges(
+        self,
+        id: impl Into<ElementId>,
+        layout: impl Hash,
+        child: impl IntoElement,
+    ) -> Arranged {
+        let mut hasher = DefaultHasher::new();
+        layout.hash(&mut hasher);
+        Arranged {
+            id: id.into(),
+            layout: hasher.finish(),
+            places: self,
+            child: child.into_any_element(),
+        }
+    }
+}
+
+/// See [`Places::arranges`].
+pub(crate) struct Arranged {
+    id: ElementId,
+    layout: u64,
+    places: Places,
+    child: AnyElement,
+}
+
+impl IntoElement for Arranged {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl Element for Arranged {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let id = self.id.clone();
+        let last = window.use_keyed_state(id, cx, |_, _| Rc::<RefCell<Kept>>::default());
+        // What's in it holds these ones, so they take on what the last frame's had.
+        let places = self.places.0.clone();
+        let was = last.update(cx, |last, _| std::mem::replace(last, places.clone()));
+        if !Rc::ptr_eq(&was, &places) {
+            *places.borrow_mut() = was.take();
+        }
+        let mut kept = places.borrow_mut();
+        kept.lay_out(self.layout, animate(cx));
+        kept.origin = bounds.origin;
+        drop(kept);
+        self.child.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
     }
 }
 
@@ -137,13 +247,14 @@ impl Element for Placed {
         cx: &mut App,
     ) -> bool {
         let mut kept = self.places.0.borrow_mut();
-        kept.places.insert(self.id.clone(), bounds);
+        let place = Bounds::new(bounds.origin - kept.origin, bounds.size);
+        let from = kept.left(&self.id, place);
+        kept.places.insert(self.id.clone(), place);
         if let Some(since) = kept.since {
-            let from = kept.from.get(&self.id).copied();
             // A new one grows about its middle.
             let about = if from.is_some() { 0. } else { 0.5 };
             self.layer.about = point(about, about);
-            self.layer.now = Some(Rc::new(move || on_its_way(from, bounds, since)));
+            self.layer.now = Some(Rc::new(move || on_its_way(from, place, since)));
         }
         drop(kept);
         self.layer.prepaint(id, bounds, state, window, cx)
@@ -251,6 +362,67 @@ mod tests {
         assert_eq!(places(window), point(px(0.), px(100.)));
         on(window, 2_000);
         assert_eq!(places(window), point(px(0.), px(100.)));
+        motion::freeze_clock(None);
+    }
+
+    /// Events on a day, by what each is called and how far down it is, the day this far down.
+    struct Day(Vec<(&'static str, f32)>, f32);
+
+    impl Render for Day {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let places = Places::within();
+            let events = self.0.iter().map(|(name, down)| {
+                let event = div()
+                    .absolute()
+                    .top(px(*down))
+                    .size(px(50.))
+                    .bg(skaera::red());
+                places.holds(*name, event)
+            });
+            let events = div().absolute().inset_0().children(events);
+            let day = places.clone().arranges("events", &format!("{:?}", self.0), events);
+            let day = div().relative().h(px(500.)).w(px(50.)).child(day);
+            div().pt(px(self.1)).child(day)
+        }
+    }
+
+    /// Scrolled as they change, they go no further than on their own day.
+    #[skaera::test]
+    fn events_grow_in_and_go_to_their_times(cx: &mut TestAppContext) {
+        cx.disable_accessibility();
+        cx.update(|cx| cx.set_animations_enabled(true));
+        motion::freeze_clock(Some(motion::now()));
+        let (view, window) = cx.add_window_view(|_, _| Day(vec![], 0.));
+        window.run_until_parked();
+        // Each one's top and height, as drawn.
+        let mut show = |events: Vec<(&'static str, f32)>, down: f32, wait: u64| {
+            view.update(window, |day, cx| {
+                *day = Day(events, down);
+                cx.notify();
+            });
+            window.run_until_parked();
+            motion::advance(Duration::from_millis(wait));
+            window.update(|window, cx| window.run_next_frame(cx));
+            window.run_until_parked();
+            window.update(|window, _| {
+                let scale = window.scale_factor();
+                let fills = window.rendered_scene().fills();
+                let red = fills.filter(|(_, fill)| fill.s > 0.9 && fill.l > 0.4);
+                let seen = |(bounds, _): (Bounds<skaera::ScaledPixels>, _)| {
+                    (bounds.origin.y.0 / scale, bounds.size.height.0 / scale)
+                };
+                red.map(seen).collect::<Vec<_>>()
+            })
+        };
+        let first = show(vec![("adding", 100.)], 0., 60);
+        assert!(first[0].1 > 1. && first[0].1 < 49., "it grows in, on an empty day: {first:?}");
+        assert_eq!(show(vec![("adding", 100.)], 0., 2_000), [(100., 50.)]);
+        // Kept, it's another by name, and stays as it is.
+        assert_eq!(show(vec![("lunch", 100.)], 0., 60), [(100., 50.)]);
+        show(vec![("lunch", 100.)], 0., 2_000);
+        let moved = show(vec![("lunch", 200.)], 40., 60);
+        assert!(moved[0].0 > 140. && moved[0].0 < 240., "from its last time: {moved:?}");
+        assert_eq!(show(vec![("lunch", 200.)], 40., 2_000), [(240., 50.)]);
         motion::freeze_clock(None);
     }
 
