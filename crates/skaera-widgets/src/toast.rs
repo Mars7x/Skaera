@@ -22,6 +22,9 @@
 //! ([`ToastOverlay::live`]): drawn alike, but from the app's state each
 //! frame, with no timing of its own.
 //!
+//! Escape takes away the one showing, before it does anything to the page. A
+//! menu or a dialog the focus is in closes first.
+//!
 //! Times are read from Skaera's executor, so tests move them with its clock.
 //!
 //! Screen readers are told of a toast as it comes, without it taking the
@@ -39,8 +42,8 @@ use crate::progress::ProgressBar;
 use crate::style::{Style, radius, space, text};
 use skaera::prelude::*;
 use skaera::{
-    AnyElement, App, Bounds, Context, Div, Entity, FontWeight, Hsla, Path, PathBuilder, Pixels,
-    SharedString, Stateful, Task, Window, canvas, div, point, px,
+    AnyElement, AnyWindowHandle, App, Bounds, Context, Div, Entity, FontWeight, Hsla, KeyContext,
+    Path, PathBuilder, Pixels, SharedString, Stateful, Subscription, Task, WeakEntity, Window, canvas, div, point, px,
 };
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -374,6 +377,14 @@ impl Toasts {
         self.shown.as_ref().map(|shown| (shown.id, &shown.toast))
     }
 
+    /// Escape was pressed: takes away the toast showing, if it can be closed.
+    /// Whether there was one.
+    fn escape(&mut self, cx: &mut Context<Self>) -> bool {
+        let closes = self.shown.as_ref().filter(|shown| shown.toast.closes);
+        let id = closes.map(|shown| shown.id);
+        id.inspect(|id| self.dismiss(*id, cx)).is_some()
+    }
+
     /// The pointer came onto toast `id` or left it: its time stands still
     /// while it's on it.
     pub fn hold(&mut self, id: ToastId, inside: bool, cx: &mut Context<Self>) {
@@ -520,8 +531,10 @@ impl RenderOnce for ToastOverlay {
         // Drawn again whenever the toasts change (pushed, timed out,
         // dismissed), wherever that happens.
         let toasts = self.toasts.clone();
+        let this_window = window.window_handle();
         window.use_keyed_state(("toasts", toasts.entity_id()), cx, |_, cx| {
-            cx.observe(&toasts, |_, _, cx| cx.notify())
+            let changed = cx.observe(&toasts, |_, _, cx| cx.notify());
+            (changed, closes_on_escape(toasts.downgrade(), this_window, cx))
         });
         let now = cx.background_executor().now();
         let (shown, left) = self.toasts.update(cx, |toasts, _| {
@@ -608,6 +621,33 @@ impl RenderOnce for ToastOverlay {
                     .children(timed),
             )
     }
+}
+
+/// Escape in `window` takes away the toast showing, and does nothing else.
+/// First, wherever the focus is, but for what's open over the page, and for
+/// what's being dragged, which it puts back.
+fn closes_on_escape(
+    toasts: WeakEntity<Toasts>,
+    window: AnyWindowHandle,
+    cx: &mut App,
+) -> Subscription {
+    cx.intercept_keystrokes(move |event, pressed_in, cx| {
+        let key = &event.keystroke;
+        let open = |context: &KeyContext| {
+            context.contains(crate::menu::MENU_CONTEXT) || context.contains(crate::dialog::DIALOG_CONTEXT)
+        };
+        if key.key != "escape"
+            || key.modifiers.modified()
+            || pressed_in.window_handle() != window
+            || cx.has_active_drag()
+            || event.context_stack.iter().any(open)
+        {
+            return;
+        }
+        if toasts.update(cx, |toasts, cx| toasts.escape(cx)).unwrap_or(false) {
+            cx.stop_propagation();
+        }
+    })
 }
 
 /// One toast drawn.
@@ -1022,6 +1062,74 @@ mod tests {
         window.simulate_click(close.center(), Modifiers::default());
         window.run_until_parked();
         assert!(!showing(window, &toasts));
+    }
+
+    #[skaera::test]
+    fn escape_takes_the_toast_away_but_not_one_that_cant_be_closed(cx: &mut TestAppContext) {
+        let (toasts, _, window) = open(cx);
+        push(window, &toasts, Toast::new("Couldn't copy").failed());
+        window.simulate_keystrokes("ctrl-escape");
+        assert!(showing(window, &toasts));
+        window.simulate_keystrokes("escape");
+        assert!(!showing(window, &toasts));
+        // The next one waiting comes, and goes the same way.
+        push(window, &toasts, Toast::new("Moved to Trash").action("undo", "Undo"));
+        window.update(|_, cx| toasts.update(cx, |toasts, cx| toasts.queue(Toast::new("Synced"), cx)));
+        window.simulate_keystrokes("escape");
+        let title = |window: &mut VisualTestContext| {
+            window.update(|_, cx| toasts.read(cx).current().map(|(_, toast)| toast.title().clone()))
+        };
+        assert_eq!(title(window), Some("Synced".into()));
+        window.simulate_keystrokes("escape");
+        assert_eq!(title(window), None);
+        push(window, &toasts, Toast::new("Copying").closes(false));
+        window.simulate_keystrokes("escape");
+        assert!(showing(window, &toasts));
+    }
+
+    /// Escape does one thing at a time: what's open over the page, the toast,
+    /// then the page.
+    #[skaera::test]
+    fn escape_closes_a_dialog_before_the_toast_and_the_toast_before_the_page(cx: &mut TestAppContext) {
+        struct Over {
+            toasts: Entity<Toasts>,
+            focus: skaera::FocusHandle,
+            dialog: bool,
+            heard: usize,
+        }
+        impl Render for Over {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .size_full()
+                    .track_focus(&self.focus)
+                    .when(self.dialog, |page| page.key_context(crate::dialog::DIALOG_CONTEXT))
+                    .on_key_down(cx.listener(|this, _, _, _| this.heard += 1))
+                    .child(ToastOverlay::new(&self.toasts))
+            }
+        }
+        cx.update(|cx| {
+            cx.set_global(Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT));
+            cx.set_animations_enabled(false);
+        });
+        let toasts = cx.new(|_| Toasts::new(TIMEOUT));
+        let (page, window) = cx.add_window_view(|window, cx| {
+            let focus = cx.focus_handle();
+            window.focus(&focus);
+            Over { toasts: toasts.clone(), focus, dialog: true, heard: 0 }
+        });
+        push(window, &toasts, Toast::new("Moved to Trash"));
+        let mut escape = |dialog: bool| {
+            page.update(window, |page, cx| {
+                page.dialog = dialog;
+                cx.notify();
+            });
+            window.run_until_parked();
+            window.simulate_keystrokes("escape");
+            (page.read_with(window, |page, _| page.heard), showing(window, &toasts))
+        };
+        assert_eq!(escape(true), (1, true));
+        assert_eq!(escape(false), (1, false));
+        assert_eq!(escape(false), (2, false));
     }
 
     #[skaera::test]
