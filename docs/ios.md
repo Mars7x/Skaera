@@ -33,7 +33,9 @@ In:
 - One full-screen window, upright and sideways, light and dark
 - Touch, scrolling, pinching and the on-screen keyboard
 - Text in every language, and pictures
-- The clipboard, links, passwords and alerts, as Henday needs them
+- The clipboard, links, passwords and notifications, as Henday needs them. The last two are
+  `skaera::ios::keychain` and `skaera::ios::notices`. iOS stops an app that's not on the
+  screen, so notifications are set ahead of time
 - VoiceOver
 
 Out:
@@ -109,6 +111,8 @@ An unseen view over the window is what iOS types into (`UITextInput`, in
   There is no magnifier.
 - Emoji are drawn by Core Text from the font's own file. Apple keeps them in a form that
   swash can't read. All other text is drawn as on Linux.
+- Touches are timed by when they happened. As a keyboard comes up the app is busy for a
+  moment, and a quick second tap was taken for a hold.
 - iOS says a wrong height for a few frames as it swaps one keyboard for another. The page
   waits for one that stands (`keyboard_top.rs`).
 

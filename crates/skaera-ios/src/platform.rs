@@ -155,6 +155,12 @@ define_class!(
             }
         }
 
+        #[unsafe(method(application:didFinishLaunchingWithOptions:))]
+        fn launched(&self, _app: &AnyObject, _options: Option<&AnyObject>) -> bool {
+            crate::notices::show_while_open(self.mtm());
+            true
+        }
+
         #[unsafe(method(applicationWillTerminate:))]
         fn will_terminate(&self, _app: &AnyObject) {
             let quit = running().and_then(|platform| platform.quit.borrow_mut().take());
@@ -337,8 +343,19 @@ impl Platform for IosPlatform {
         scene.as_deref().map(appearance_of).unwrap_or_default()
     }
 
-    fn open_url(&self, _url: &str) {
-        log::warn!("links can't be opened on iOS yet");
+    fn open_url(&self, url: &str) {
+        // SAFETY: the methods' own types. The handler may be nil.
+        unsafe {
+            let url: Option<Retained<AnyObject>> =
+                msg_send![class!(NSURL), URLWithString: &*NSString::from_str(url)];
+            let (Some(url), Some(app)) = (url, application()) else {
+                return log::warn!("that isn't a link iOS can open");
+            };
+            let options: Retained<AnyObject> = msg_send![class!(NSDictionary), dictionary];
+            let handler: Option<&AnyObject> = None;
+            let _: () =
+                msg_send![&*app, openURL: &*url, options: &*options, completionHandler: handler];
+        }
     }
 
     fn on_open_urls(&self, _callback: Box<dyn FnMut(Vec<String>)>) {}

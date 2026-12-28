@@ -226,11 +226,17 @@ impl WindowInner {
     /// Reads the finger again in a while, if it's still there.
     fn act_after(self: &Rc<Self>, wait: Duration, read: fn(&mut Touch, Instant) -> Option<Gesture>) {
         let this = Rc::downgrade(self);
-        let timer = self.platform.background().timer(wait);
+        let background = self.platform.background().clone();
+        let (began, timer) = (Instant::now(), background.timer(wait));
         self.platform
             .foreground()
             .spawn(async move {
                 timer.await;
+                // The app was busy, such as with a keyboard coming up. The finger may have
+                // lifted meanwhile: that's heard of first, or a tap would be a hold.
+                if began.elapsed() > wait + LATE {
+                    background.timer(LATE).await;
+                }
                 if let Some(this) = this.upgrade() {
                     let gesture = read(&mut this.fingers.borrow_mut().touch, Instant::now());
                     this.act(gesture);
@@ -239,12 +245,17 @@ impl WindowInner {
             .detach();
     }
 
-    fn finger_down(self: &Rc<Self>, finger: *const AnyObject, position: Point<Pixels>) {
+    fn finger_down(
+        self: &Rc<Self>,
+        finger: *const AnyObject,
+        position: Point<Pixels>,
+        when: Instant,
+    ) {
         let mut fingers = self.fingers.borrow_mut();
         let id = fingers.next;
         fingers.next = id.wrapping_add(1);
         fingers.down.push((finger, id));
-        if fingers.touch.down(id, position, Instant::now()) {
+        if fingers.touch.down(id, position, when) {
             drop(fingers);
             self.act_after(touch::REST, Touch::rest);
             self.act_after(touch::HOLD, Touch::hold);
@@ -280,13 +291,13 @@ impl WindowInner {
         self.act(gesture);
     }
 
-    fn finger_up(&self, finger: *const AnyObject) {
+    fn finger_up(&self, finger: *const AnyObject, when: Instant) {
         let mut fingers = self.fingers.borrow_mut();
         let Some(at) = fingers.down.iter().position(|(down, _)| *down == finger) else {
             return;
         };
         let (_, id) = fingers.down.swap_remove(at);
-        let gesture = fingers.touch.up(id, Instant::now());
+        let gesture = fingers.touch.up(id, when);
         drop(fingers);
         self.act(gesture);
     }
@@ -300,6 +311,10 @@ impl WindowInner {
         self.act(gesture);
     }
 }
+
+/// How late a timer comes only where the app was busy, and how long that then waits for
+/// the touches there were meanwhile.
+const LATE: Duration = Duration::from_millis(30);
 
 /// Where the app is on the screen.
 #[derive(Clone, Copy, PartialEq)]
@@ -480,17 +495,17 @@ define_class!(
 
         #[unsafe(method(touchesBegan:withEvent:))]
         fn touches_began(&self, touches: &AnyObject, _event: Option<&AnyObject>) {
-            self.each_touch(touches, |window, finger, at| window.finger_down(finger, at));
+            self.each_touch(touches, |window, finger, at, when| window.finger_down(finger, at, when));
         }
 
         #[unsafe(method(touchesMoved:withEvent:))]
         fn touches_moved(&self, touches: &AnyObject, _event: Option<&AnyObject>) {
-            self.each_touch(touches, |window, finger, at| window.finger_moved(finger, at));
+            self.each_touch(touches, |window, finger, at, _| window.finger_moved(finger, at));
         }
 
         #[unsafe(method(touchesEnded:withEvent:))]
         fn touches_ended(&self, touches: &AnyObject, _event: Option<&AnyObject>) {
-            self.each_touch(touches, |window, finger, _| window.finger_up(finger));
+            self.each_touch(touches, |window, finger, _, when| window.finger_up(finger, when));
         }
 
         #[unsafe(method(touchesCancelled:withEvent:))]
@@ -531,11 +546,12 @@ impl SkaeraView {
         let _: () = unsafe { msg_send![self, setContentScaleFactor: scale as f64] };
     }
 
-    /// Each of a set of `UITouch`es, and where it is.
+    /// Each of a set of `UITouch`es, where it is, and when that was: the app may have been
+    /// busy since.
     fn each_touch(
         &self,
         touches: &AnyObject,
-        act: impl Fn(&Rc<WindowInner>, *const AnyObject, Point<Pixels>),
+        act: impl Fn(&Rc<WindowInner>, *const AnyObject, Point<Pixels>, Instant),
     ) {
         let Some(window) = self.window() else {
             return;
@@ -543,11 +559,20 @@ impl SkaeraView {
         // SAFETY: the methods' own types.
         let origin = window.origin();
         let touches: Retained<NSArray<AnyObject>> = unsafe { msg_send![touches, allObjects] };
+        // Touches are timed from when the phone started.
+        // SAFETY: as above.
+        let (now, uptime): (_, f64) = unsafe {
+            let process: Retained<AnyObject> = msg_send![class!(NSProcessInfo), processInfo];
+            (Instant::now(), msg_send![&*process, systemUptime])
+        };
         for touch in touches.to_vec() {
             // SAFETY: as above.
             let at: CGPoint = unsafe { msg_send![&*touch, locationInView: self] };
             let at = point(px(at.x as f32), px(at.y as f32)) - origin;
-            act(&window, &raw const *touch, at);
+            // SAFETY: as above.
+            let when: f64 = unsafe { msg_send![&*touch, timestamp] };
+            let ago = Duration::try_from_secs_f64(uptime - when).unwrap_or_default();
+            act(&window, &raw const *touch, at, now.checked_sub(ago).unwrap_or(now));
         }
     }
 }
@@ -690,6 +715,11 @@ impl PlatformWindow for IosWindow {
 
     fn content_size(&self) -> Size<Pixels> {
         self.0.place.get().clear.size
+    }
+
+    fn kept_below(&self) -> Pixels {
+        let Place { whole, clear } = self.0.place.get();
+        whole.height - clear.bottom()
     }
 
     /// The window is as large as the screen lets it be.

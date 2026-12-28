@@ -13,6 +13,8 @@
 use std::sync::Arc;
 
 pub use skaera_core::*;
+#[cfg(target_os = "ios")]
+pub use skaera_ios as ios;
 #[cfg(target_os = "linux")]
 pub use skaera_portal as portal;
 #[cfg(target_os = "linux")]
