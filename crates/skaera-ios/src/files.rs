@@ -70,17 +70,18 @@ fn kind(name: &str) -> Option<Retained<AnyObject>> {
     unsafe { msg_send![class!(UTType), typeWithIdentifier: &*NSString::from_str(name)] }
 }
 
-/// Shows the picker over `window`, for files of one of `kinds`. As copies, what's picked is
-/// the app's own, and the original is left alone. A folder can't be copied.
-fn pick(
-    window: &AnyObject,
-    kinds: &[Retained<AnyObject>],
-    copies: bool,
-    many: bool,
-    answer: Answer,
-) -> Result<()> {
+/// What the picker's for.
+enum Asks<'a> {
+    /// Files of one of `kinds`. As copies, what's picked is the app's own, and the original is
+    /// left alone. A folder can't be copied.
+    Open { kinds: &'a [Retained<AnyObject>], copies: bool, many: bool },
+    /// Where this file goes.
+    Place(&'a Path),
+}
+
+/// Shows the picker over `window`.
+fn pick(window: &AnyObject, asks: Asks, answer: Answer) -> Result<()> {
     let main = MainThreadMarker::new().context("files are asked for on the main thread")?;
-    let kinds = NSArray::from_retained_slice(kinds);
     // SAFETY: the methods' own types.
     unsafe {
         let root: Option<Retained<AnyObject>> = msg_send![window, rootViewController];
@@ -91,9 +92,21 @@ fn pick(
         let picked = Picked::alloc(main).set_ivars(RefCell::new(Some(answer)));
         let picked: Retained<Picked> = msg_send![super(picked), init];
         let picker: Allocated<AnyObject> = msg_send![class!(UIDocumentPickerViewController), alloc];
-        let picker: Retained<AnyObject> =
-            msg_send![picker, initForOpeningContentTypes: &*kinds, asCopy: copies];
-        let _: () = msg_send![&*picker, setAllowsMultipleSelection: many];
+        let picker: Retained<AnyObject> = match asks {
+            Asks::Open { kinds, copies, many } => {
+                let kinds = NSArray::from_retained_slice(kinds);
+                let picker: Retained<AnyObject> =
+                    msg_send![picker, initForOpeningContentTypes: &*kinds, asCopy: copies];
+                let _: () = msg_send![&*picker, setAllowsMultipleSelection: many];
+                picker
+            }
+            Asks::Place(file) => {
+                let file = NSString::from_str(&file.to_string_lossy());
+                let file: Retained<AnyObject> = msg_send![class!(NSURL), fileURLWithPath: &*file];
+                // Moved, as only then may the app write to it where it's put.
+                msg_send![picker, initForExportingURLs: &*NSArray::from_retained_slice(&[file]), asCopy: false]
+            }
+        };
         let _: () = msg_send![&*picker, setDelegate: &*picked];
         PICKED.set(Some(picked));
         let done: Option<&AnyObject> = None;
@@ -122,29 +135,40 @@ pub(crate) fn open(window: Option<&AnyObject>, options: &PathPromptOptions, type
     if options.directories {
         kinds.extend(kind("public.folder"));
     }
-    ask(window, &kinds, !options.directories, options.multiple, sender, Some);
+    let asks = Asks::Open {
+        kinds: &kinds,
+        copies: !options.directories,
+        many: options.multiple,
+    };
+    ask(window, asks, sender, Some);
     receiver
 }
 
-/// Asks for a folder to save `name` in. iOS's own way to save takes a file that's written
-/// already, and an app is told where to write. One that's there isn't written over, as the
-/// person sees only the folder: it's given a number.
+/// Asks where to save a file called `name`, which can be changed there. iOS asks it of a file
+/// that's written already, and an app is told where to write: it's asked of an empty one,
+/// for the app to write over where it's put.
 pub(crate) fn save(window: Option<&AnyObject>, name: &str) -> oneshot::Receiver<Result<Option<PathBuf>>> {
     let (sender, receiver) = oneshot::channel();
-    let name = name.to_owned();
-    let folder = kind("public.folder");
-    ask(window, folder.as_slice(), false, false, sender, move |folders| {
-        folders.first().map(|folder| free(folder, &name))
-    });
+    match empty(name) {
+        Ok(file) => ask(window, Asks::Place(&file), sender, |paths| paths.into_iter().next()),
+        Err(error) => _ = sender.send(Err(error)),
+    }
     receiver
+}
+
+/// An empty file called `name`, among the app's temporary ones.
+fn empty(name: &str) -> Result<PathBuf> {
+    let folder = std::env::temp_dir().join("saving");
+    std::fs::create_dir_all(&folder)?;
+    let file = folder.join(name.replace('/', "-"));
+    std::fs::write(&file, "").with_context(|| format!("couldn't make {}", file.display()))?;
+    Ok(file)
 }
 
 /// `pick`, with `sender` told what `made` makes of it.
 fn ask<T: 'static>(
     window: Option<&AnyObject>,
-    kinds: &[Retained<AnyObject>],
-    copies: bool,
-    many: bool,
+    asks: Asks,
     sender: oneshot::Sender<Result<Option<T>>>,
     made: impl FnOnce(Vec<PathBuf>) -> Option<T> + 'static,
 ) {
@@ -157,19 +181,7 @@ fn ask<T: 'static>(
         sender.send(Ok(paths.and_then(made))).ok();
     });
     // Left unanswered, whoever asked hears that nothing was picked.
-    if let Err(error) = pick(window, kinds, copies, many, answer) {
+    if let Err(error) = pick(window, asks, answer) {
         log::error!("couldn't show the file picker: {error:#}");
     }
-}
-
-/// `name` in `folder`, or with a number after it where that's taken: "Home 2.ics".
-fn free(folder: &Path, name: &str) -> PathBuf {
-    let whole = Path::new(name);
-    let stem = whole.file_stem().unwrap_or_default().to_string_lossy();
-    let end = whole.extension().map(|end| format!(".{}", end.to_string_lossy())).unwrap_or_default();
-    let numbered = (2..).map(|number| folder.join(format!("{stem} {number}{end}")));
-    std::iter::once(folder.join(name))
-        .chain(numbered)
-        .find(|path| !path.exists())
-        .expect("numbers go on")
 }

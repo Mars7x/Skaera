@@ -198,27 +198,45 @@ final class Taps: XCTestCase {
         // Beside the fields, for the keyboard to go.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
         var last = try picture("50-before-files", after: 2)
-        for number in 1...2 {
-            place(322, 578, app).tap()
-            sleep(4)
-            _ = try picture("51-folder-\(number)", after: 1)
-            try note(app.debugDescription, "picker-folder-\(number)")
-            let here = app.cells.matching(NSPredicate(format: "label BEGINSWITH 'On My iPhone'")).firstMatch
-            let open = app.buttons["Open"].firstMatch
-            if !(open.exists && open.isEnabled), here.exists { here.tap() }
-            XCTAssertTrue(open.waitForExistence(timeout: 10), "no way to pick a folder")
-            if open.exists { open.tap() }
-            let saved = try picture("52-saved-\(number)", after: 3)
-            XCTAssertNotEqual(last, saved, "nothing says it's saved")
-            last = saved
+        // The picker is another program's, whose parts are found by name but not listed.
+        func parts(_ name: String) throws {
+            let found = app.buttons.allElementsBoundByIndex + app.cells.allElementsBoundByIndex
+            let said = found.map { "\($0.elementType.rawValue) \($0.label) \($0.isEnabled) \($0.frame)" }
+            try note(said.joined(separator: "\n"), name)
         }
+        // On the phone itself, wherever it opens.
+        func onThePhone() {
+            let browse = app.buttons["Browse"].firstMatch
+            if browse.waitForExistence(timeout: 5) { browse.tap() }
+            sleep(2)
+            let phone = NSPredicate(format: "label BEGINSWITH 'On My iPhone'")
+            let here = app.cells.matching(phone).firstMatch
+            if here.exists { here.tap() }
+            sleep(2)
+        }
+        place(322, 578, app).tap()
+        sleep(4)
+        _ = try picture("51-save", after: 1)
+        try parts("picker-save")
+        onThePhone()
+        _ = try picture("51-save-here", after: 1)
+        try parts("picker-save-here")
+        let save = app.buttons.matching(NSPredicate(format: "label IN {'Save', 'Move'}")).firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 10), "no way to save")
+        if save.exists { save.tap() }
+        let saved = try picture("52-saved", after: 3)
+        XCTAssertNotEqual(last, saved, "nothing says it's saved")
+        last = saved
         place(322, 638, app).tap()
         sleep(4)
+        onThePhone()
         _ = try picture("53-files", after: 1)
-        try note(app.debugDescription, "picker-files")
-        let file = app.cells.matching(NSPredicate(format: "label BEGINSWITH 'Notes 2'")).firstMatch
+        try parts("picker-files")
+        let file = app.cells.matching(NSPredicate(format: "label BEGINSWITH 'Notes'")).firstMatch
         XCTAssertTrue(file.waitForExistence(timeout: 10), "what was saved isn't there")
         if file.exists { file.tap() }
+        let open = app.buttons["Open"].firstMatch
+        if open.exists, open.isEnabled { open.tap() }
         XCTAssertNotEqual(last, try picture("54-opened", after: 3), "nothing says it's opened")
         XCTAssertEqual(app.state, .runningForeground)
     }

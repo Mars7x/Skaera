@@ -110,8 +110,8 @@ This is the largest change to code that Linux uses.
 (`crates/skaera-ios/src/files.rs`).
 
 - A file that's opened is a copy, and the original is left alone.
-- To save, a folder is picked, as an app is told where to write before it does. A name
-  that's taken gets a number.
+- To save, iOS is given an empty file to place, as it wants one that's written already and
+  an app is told where to write. The app writes over it where it's put.
 - Opening an app's own kind of file from Files or Mail isn't here yet.
 
 ### Typing
