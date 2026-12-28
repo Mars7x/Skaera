@@ -137,12 +137,13 @@ impl Pinch {
     }
 }
 
-/// The finger being followed, and the last tap, for double taps.
+/// The finger being followed, and the last tap, for double and triple taps.
 #[derive(Debug, Default)]
 pub(crate) struct Touch {
     finger: Option<Finger>,
     pinch: Option<Pinch>,
-    last_tap: Option<(Instant, Point<Pixels>)>,
+    /// When and where it was, and which one of those following quickly.
+    last_tap: Option<(Instant, Point<Pixels>, usize)>,
 }
 
 fn distance(a: Point<Pixels>, b: Point<Pixels>) -> f32 {
@@ -321,18 +322,15 @@ impl Touch {
             return Some(Gesture::Leave);
         }
         let count = match self.last_tap {
-            Some((at, last))
+            Some((at, last, count))
                 if now.duration_since(at) <= DOUBLE_TAP
                     && distance(last, position) <= DOUBLE_TAP_DISTANCE =>
             {
-                self.last_tap = None;
-                2
+                count + 1
             }
-            _ => {
-                self.last_tap = Some((now, position));
-                1
-            }
+            _ => 1,
         };
+        self.last_tap = Some((now, position, count));
         Some(Gesture::Click { position, count })
     }
 
@@ -411,7 +409,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     #[test]
-    fn a_tap_clicks_and_two_quick_taps_double_click() {
+    fn a_tap_clicks_and_quick_taps_after_it_are_counted() {
         let mut t = Touch::default();
         let now = Instant::now();
         let p = point(px(100.), px(50.));
@@ -426,6 +424,11 @@ mod tests {
         assert_eq!(
             t.up(0, now + Duration::from_millis(260)),
             Some(Gesture::Click { position: p, count: 2 })
+        );
+        t.down(0, p, now + Duration::from_millis(400));
+        assert_eq!(
+            t.up(0, now + Duration::from_millis(460)),
+            Some(Gesture::Click { position: p, count: 3 })
         );
         // Long after: a single click again.
         t.down(0, p, now + Duration::from_secs(3));
