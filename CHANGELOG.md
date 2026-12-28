@@ -71,6 +71,10 @@ middle number goes up when an app may have to change, and the last one when it d
 
 ### Fixed
 
+- In a window too low for events, a month's busy days have a dot. Slivers of events showed
+- Text that wraps is centred or aligned right by its words: the space it broke at was counted
+- A long value in an `ActionRow` wraps at the row's end, and leaves the title its room. It was
+  cut short, and could squeeze the title to a letter a line
 - What follows an `ml_auto` is at the end of its row at every scale, and `gap` holds in that
   row. A setting's value could be 16 points short of the end
 - A day in a month is pressed by its edges too

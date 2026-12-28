@@ -24,7 +24,7 @@ use crate::text_input::TextInput;
 use skaera::prelude::*;
 use skaera::{
     AnyElement, App, Bounds, ClickEvent, Div, Entity, FontWeight, Hsla, Pixels,
-    SharedString, Stateful, Window, canvas, div, px,
+    SharedString, Stateful, Window, canvas, div, px, relative,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -149,6 +149,24 @@ pub fn row_value(value: impl Into<SharedString>, style: &Style) -> Div {
         .child(value.into())
 }
 
+/// How much of a row its value has before it wraps, so that the title is
+/// never squeezed.
+const VALUE_SHARE: f32 = 0.6;
+
+/// An [`ActionRow`]'s value: a long one wraps, and nothing of it is cut.
+fn wrapped_value(value: SharedString, style: &Style) -> Div {
+    div()
+        .ml_auto()
+        .min_w_0()
+        .max_w(relative(VALUE_SHARE))
+        .text_size(text::BODY.px())
+        .line_height(text::BODY.line_px())
+        .text_color(style.muted)
+        .font_weight(FontWeight::NORMAL)
+        .text_right()
+        .child(value)
+}
+
 /// A row: a title, an optional subtitle, things before the title
 /// ([`ActionRow::prefix`]) and at the end ([`ActionRow::value`],
 /// [`ActionRow::suffix`]). With [`ActionRow::on_click`] the whole row is a
@@ -247,7 +265,8 @@ impl ActionRow {
         self
     }
 
-    /// A value at the end, in muted text, before any suffix.
+    /// A value at the end, in muted text, before any suffix. One too long
+    /// for its part of the row wraps there.
     pub fn value(mut self, value: impl Into<SharedString>) -> Self {
         self.value = Some(value.into());
         self
@@ -302,11 +321,8 @@ impl ActionRow {
         let activatable = on_click.is_some();
         let spoken_value = value.clone();
         let description = subtitle.clone().filter(|subtitle| !subtitle.is_empty());
-        let mut ends: Vec<AnyElement> = value
-            .map(|value| row_value(value, style).into_any_element())
-            .into_iter()
-            .chain(suffix)
-            .collect();
+        let value = value.map(|value| wrapped_value(value, style));
+        let mut ends = suffix;
         match ticked {
             Some(true) => {
                 ends.push(icon("object-select", 16.).text_color(style.accent).into_any_element())
@@ -359,10 +375,14 @@ impl ActionRow {
                     row.flex_col()
                         .gap(px(space::S))
                         .child(line().children(start).child(words))
-                        .when(!ends.is_empty(), |row| row.child(line().children(ends)))
+                        .when(value.is_some() || !ends.is_empty(), |row| {
+                            let value = value.map(|value| value.ml_0().max_w_full().text_left());
+                            row.child(line().children(value).children(ends))
+                        })
                 } else {
                     row.children(start)
                         .child(words)
+                        .children(value.map(|value| value.debug_selector(|| "row-value".into())))
                         .when(!ends.is_empty(), |row| row.child(end().children(ends)))
                 }
             })

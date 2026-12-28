@@ -832,3 +832,37 @@ fn a_value_stays_at_its_rows_end_at_any_scale(cx: &mut TestAppContext) {
     }
     assert!(short.is_empty(), "{}: {:?}", short.len(), &short[..short.len().min(3)]);
 }
+
+/// A value far longer than its row.
+struct LongValue;
+
+impl Render for LongValue {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        let value = "Every Monday, Tuesday and Wednesday until the 14th of January, 2027";
+        div().size_full().p(px(16.)).flex().flex_col().child(
+            PreferencesGroup::new()
+                .row(ActionRow::new("Repeat").value(value).build(&style))
+                .row(ActionRow::new("Next").build(&style))
+                .build(&style),
+        )
+    }
+}
+
+#[skaera::test]
+fn a_long_value_wraps_and_leaves_the_title_its_room(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT))
+    });
+    let (_, window) = cx.add_window_view(|_, _| LongValue);
+    window.simulate_resize(size(px(360.), px(700.)));
+    window.run_until_parked();
+    let row = window.debug_bounds("Repeat").unwrap();
+    let value = window.debug_bounds("row-value").unwrap();
+    assert!((row.right() - value.right()).abs() <= px(1.), "{row:?} {value:?}");
+    assert!(value.left() - row.left() >= row.size.width * 0.35, "{row:?} {value:?}");
+    // On lines of its own, the row grown to hold them.
+    assert!(value.size.height >= px(40.) && value.size.height < px(140.), "{value:?}");
+    assert!(row.size.height >= value.size.height, "{row:?} {value:?}");
+    assert!(window.debug_bounds("Next").unwrap().top() >= row.bottom());
+}
