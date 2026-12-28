@@ -144,6 +144,26 @@ impl WindowInner {
         }
     }
 
+    /// Does `act`, and draws what comes of it as soon as that's over. The display link
+    /// stands still while nothing changes, and once it's let go its first frame is one
+    /// or two later.
+    pub fn at_once<R>(&self, act: impl FnOnce() -> R) -> R {
+        let still = self.link.isPaused();
+        let result = act();
+        if still && !self.link.isPaused() {
+            let window = self.view.ivars().window.borrow().clone();
+            self.platform
+                .foreground()
+                .spawn(async move {
+                    if let Some(window) = window.upgrade().filter(|window| !window.link.isPaused()) {
+                        window.frame();
+                    }
+                })
+                .detach();
+        }
+        result
+    }
+
     /// The display is ready for a frame.
     fn frame(&self) {
         if self.background.get() {
@@ -202,14 +222,17 @@ impl WindowInner {
 
     /// Gives the app what a finger did, and tells the finger what came of it.
     fn act(&self, gesture: Option<Gesture>) {
-        if let Some(gesture) = gesture {
+        let Some(gesture) = gesture else {
+            return;
+        };
+        self.at_once(|| {
             let taken = touch::give(gesture, Modifiers::default(), |input| self.input(input));
             self.fingers.borrow_mut().touch.answered(gesture, taken);
             if let Gesture::Click { position, .. } = gesture {
                 self.typing.tapped(position);
                 self.wake();
             }
-        }
+        });
     }
 
     /// Where a finger is scrolling from, with nothing scrolled.
@@ -720,6 +743,10 @@ impl PlatformWindow for IosWindow {
     fn kept_below(&self) -> Pixels {
         let Place { whole, clear } = self.0.place.get();
         whole.height - clear.bottom()
+    }
+
+    fn types_on_screen(&self) -> bool {
+        true
     }
 
     /// The window is as large as the screen lets it be.

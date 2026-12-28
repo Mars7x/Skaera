@@ -22,6 +22,8 @@ workspace, as `kbvm` is, and built as `skaera-core`'s dependency.
   where upstream has 0.5, 0.40 and 0.23, so that they're the ones `resvg` shapes
   the words in SVGs with. `swash` takes no newer `skrifa` yet, which holds `resvg`
   at 0.49. Letters come out as they did, in every script and font tried.
+- `src/font/fallback/ios.rs`: iOS's fonts to fall back on. With the list for Linux, none
+  of which an iPhone has, every font there was tried in turn for each new emoji.
 
 ## Left out
 

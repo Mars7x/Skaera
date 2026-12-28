@@ -2879,6 +2879,12 @@ impl Window {
         self.platform_window.kept_below()
     }
 
+    /// Whether its keyboard is on the screen, as a phone's is: it covers part of the window
+    /// while it's up, and has no keys for shortcuts.
+    pub fn types_on_screen(&self) -> bool {
+        self.platform_window.types_on_screen()
+    }
+
     /// Returns the client_inset value by [`Self::set_client_inset`].
     pub fn client_inset(&self) -> Option<Pixels> {
         self.client_inset
@@ -5243,6 +5249,7 @@ impl Window {
         // what the pointer opened gives the focus back without lighting it.
         if let PlatformInput::KeyDown(key) = &event
             && key.keystroke.key != "escape"
+            && !self.platform_window.types_on_screen()
         {
             self.focus_was_by_keys = self.focus_by_keys;
             self.focus_by_keys = true;

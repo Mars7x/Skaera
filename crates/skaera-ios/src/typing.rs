@@ -552,7 +552,8 @@ impl TypingView {
 
     /// Asks the field with the focus.
     fn ask<R>(&self, ask: impl FnOnce(&mut PlatformInputHandler) -> R) -> Option<R> {
-        self.window()?.with_typing(ask)
+        let window = self.window()?;
+        window.at_once(|| window.with_typing(ask))
     }
 
     fn delegate(&self) -> Option<Retained<AnyObject>> {
@@ -592,15 +593,17 @@ impl TypingView {
         let (Some(window), Ok(keystroke)) = (self.window(), Keystroke::parse(key)) else {
             return;
         };
-        window.input(PlatformInput::KeyDown(KeyDownEvent {
-            keystroke: keystroke.clone(),
-            is_held: false,
-            keycode: None,
-        }));
-        window.input(PlatformInput::KeyUp(KeyUpEvent {
-            keystroke,
-            keycode: None,
-        }));
+        window.at_once(|| {
+            window.input(PlatformInput::KeyDown(KeyDownEvent {
+                keystroke: keystroke.clone(),
+                is_held: false,
+                keycode: None,
+            }));
+            window.input(PlatformInput::KeyUp(KeyUpEvent {
+                keystroke,
+                keycode: None,
+            }));
+        });
     }
 
     fn rect(&self, range: Range<usize>) -> CGRect {

@@ -40,7 +40,7 @@ pub const LONG_PRESS: Duration = Duration::from_millis(500);
 /// How soon a second tap makes a double click.
 const DOUBLE_TAP: Duration = Duration::from_millis(400);
 /// How near a second tap must land for a double click.
-const DOUBLE_TAP_DISTANCE: f32 = 24.;
+const DOUBLE_TAP_DISTANCE: f32 = 40.;
 
 /// The nearest two fingers pinching are taken to be: closer, the smallest
 /// movement would zoom a long way.
@@ -344,7 +344,7 @@ impl Touch {
         }
         let count = match self.last_tap {
             Some((at, last, count))
-                if now.duration_since(at) <= DOUBLE_TAP
+                if finger.down.saturating_duration_since(at) <= DOUBLE_TAP
                     && distance(last, position) <= DOUBLE_TAP_DISTANCE =>
             {
                 count + 1
@@ -607,6 +607,12 @@ mod tests {
             t.up(0, now + Duration::from_millis(460)),
             Some(Gesture::Click { position: p, count: 3 })
         );
+        // It's how long the finger was away that counts, not how long it stayed.
+        t.down(0, p, now + Duration::from_millis(840));
+        assert!(matches!(
+            t.up(0, now + Duration::from_millis(1080)),
+            Some(Gesture::Click { count: 4, .. })
+        ));
         // Long after: a single click again.
         t.down(0, p, now + Duration::from_secs(3));
         assert!(matches!(

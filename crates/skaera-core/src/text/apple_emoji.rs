@@ -4,7 +4,12 @@
 //! swash comes to read them.
 
 use cosmic_text::{SwashContent, SwashImage};
-use std::{ffi::c_void, os::unix::ffi::OsStrExt, path::Path};
+use parking_lot::Mutex;
+use std::{
+    ffi::c_void,
+    os::unix::ffi::OsStrExt,
+    path::{Path, PathBuf},
+};
 
 /// What the font's PostScript name starts with.
 const NAME: &str = "AppleColorEmoji";
@@ -93,6 +98,23 @@ impl Drop for Owned {
     }
 }
 
+// SAFETY: a Core Text font can be used on any thread.
+unsafe impl Send for Owned {}
+
+/// The font at the sizes last drawn, by its file, index and size. Opening it takes far
+/// longer than drawing from it, and each new emoji did.
+static OPEN: Mutex<Vec<((PathBuf, u32, u32), Owned)>> = Mutex::new(Vec::new());
+const MOST_OPEN: usize = 8;
+
+/// The device pixels in a point on an iPhone.
+const SCALE: f32 = 3.;
+
+/// How much larger than the letters round it iOS draws an emoji, at `size` device pixels
+/// to the em: by a quarter up to 16 points, and by less and less up to 24.
+pub(super) fn larger(size: f32) -> f32 {
+    1. + 0.25 * ((24. - size / SCALE) / 8.).clamp(0., 1.)
+}
+
 /// Whether the font called `name` is Apple's emoji.
 pub(super) fn draws(name: &str) -> bool {
     name.starts_with(NAME)
@@ -132,7 +154,16 @@ pub(super) fn image(file: &Path, index: u32, glyph: u16, size: f32) -> Option<Sw
     /// RGBA in memory, premultiplied: a context draws in no other way.
     const RGBA: u32 = (4 << 12) | 1;
 
-    let font = font(file, index, size)?;
+    let key = (file.to_owned(), index, size.to_bits());
+    let mut open = OPEN.lock();
+    if !open.iter().any(|(there, _)| *there == key) {
+        let font = font(file, index, size)?;
+        if open.len() == MOST_OPEN {
+            open.remove(0);
+        }
+        open.push((key.clone(), font));
+    }
+    let (_, font) = open.iter().find(|(there, _)| *there == key)?;
     let mut rect = Rect::default();
     // SAFETY: the function's own types, with one glyph and one rectangle, as
     // it's told.

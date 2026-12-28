@@ -599,6 +599,11 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn kept_below(&self) -> Pixels {
         Pixels::ZERO
     }
+    /// Whether its keys are on the screen, under a finger: pressing one doesn't show
+    /// where the focus is.
+    fn types_on_screen(&self) -> bool {
+        false
+    }
     /// What GPU draws it, for logs and bug reports.
     fn gpu_specs(&self) -> Option<GpuSpecs>;
 

@@ -626,6 +626,7 @@ impl CosmicTextSystemState {
                 | cosmic_text::fontdb::Source::SharedFile(file, _) = &face.source
         {
             let size = f32::from(params.font_size) * params.scale_factor;
+            let size = size * super::apple_emoji::larger(size);
             return super::apple_emoji::image(file, face.index, params.glyph_id.0 as u16, size)
                 .with_context(|| format!("no image for {params:?}"));
         }
@@ -796,18 +797,23 @@ impl CosmicTextSystemState {
         for glyph in &layout.glyphs {
             let shift = rounded - exact;
             exact += glyph.w;
-            rounded += glyph.w.round();
             let mut font_id = FontId(glyph.metadata);
             let shaped_in_it = self.loaded_font(font_id).is_ok_and(|loaded| {
                 loaded.font.id() == glyph.font_id && loaded.weight == glyph.font_weight
             });
             if !shaped_in_it {
                 let Some(id) = self.font_id_for_cosmic_id(glyph.font_id, glyph.font_weight) else {
+                    rounded += glyph.w.round();
                     continue;
                 };
                 font_id = id;
             }
             let is_emoji = self.loaded_fonts[font_id.0].is_colour;
+            #[cfg(target_os = "ios")]
+            let larger = if is_emoji { super::apple_emoji::larger(font_size.0) } else { 1. };
+            #[cfg(not(target_os = "ios"))]
+            let larger = 1.;
+            rounded += (glyph.w * larger).round();
 
             // Workaround, from gpui: a variation selector after an emoji
             // shapes to glyph 3 of the emoji font, which crashed when

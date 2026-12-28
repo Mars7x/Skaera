@@ -10,7 +10,11 @@ use unicode_script::Script;
 
 use crate::{BuildHasher, Font, FontMatchKey, FontSystem, HashMap, ShapeBuffer};
 
+#[cfg(not(target_os = "ios"))]
 #[path = "unix.rs"]
+mod platform;
+#[cfg(target_os = "ios")]
+#[path = "ios.rs"]
 mod platform;
 
 /// The `Fallback` trait allows for configurable font fallback lists to be set during construction of the [`FontSystem`].

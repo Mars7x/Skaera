@@ -234,14 +234,20 @@ const CARET_WIDTH: f32 = 2.;
 const CARRIED_GROWTH: f32 = 0.2;
 /// How strong the one is that shows where a carried caret will land.
 const LANDING_OPACITY: f32 = 0.35;
-/// How far past the field's edge a carried caret still turns its text.
-const CARRIED_PAST: f32 = 12.;
+
+/// How fast the text goes by under a carried caret, to how fast it does for a drag: a
+/// finger on the space bar hasn't far to go.
+const CARRIED_PACE: f32 = 0.6;
 
 /// The caret carried by a finger, or on its way down once it's let go: drawn
 /// where the finger has it, and not only between letters. The field's own is
 /// where it will land.
 struct Carried {
     held: bool,
+    /// Where the finger has it, in the field or not.
+    finger: Point<Pixels>,
+    /// When the text last went by under it, held at the field's edge.
+    went_by: Option<Instant>,
     /// Where its middle is, in the window.
     x: Glide,
     y: Glide,
@@ -254,6 +260,8 @@ impl Carried {
         let on = |at| Glide::on(at, Spring::lively(38.));
         Carried {
             held: true,
+            finger: at,
+            went_by: None,
             x: on(at.x.into()),
             y: on(at.y.into()),
             lift: on(0.),
@@ -369,6 +377,8 @@ pub struct TextInput {
     /// Whether the caret is kept clear of where the text fades: as it's typed
     /// or moved by keys, but not by the pointer, under which nothing may slide.
     keeps_clear: bool,
+    /// How far in from each edge the text faded when last drawn.
+    faded: Edges<Pixels>,
     /// Whether it had the keyboard when last drawn.
     was_focused: bool,
     carried: Option<Carried>,
@@ -508,6 +518,7 @@ impl TextInput {
             blink_wake: None,
             blink_timer: None,
             keeps_clear: true,
+            faded: Edges::default(),
             was_focused: false,
             carried: None,
             touch: Touch::default(),
@@ -1295,6 +1306,79 @@ impl TextInput {
         true
     }
 
+    /// Where a carried caret goes, clear of where the text fades.
+    fn carried_room(&self) -> Option<Bounds<Pixels>> {
+        let field = self.last_bounds?;
+        let faded = &self.faded;
+        Some(Bounds::from_corners(
+            field.origin + point(faded.left, faded.top),
+            field.bottom_right() - point(faded.right + px(CARET_WIDTH), faded.bottom),
+        ))
+    }
+
+    /// Puts the carried caret where the finger has it, as near as the field goes, and
+    /// the field's own at the nearest place between letters.
+    fn place_carried(&mut self, cx: &mut Context<'_, Self>) {
+        let (Some(room), Some(carried)) = (self.carried_room(), &mut self.carried) else {
+            return;
+        };
+        let row = self.last_rows.as_ref().map_or(room.size.height, |rows| rows.height) / 2.;
+        let (top, foot) = (room.top() + row, room.bottom() - row);
+        let at = point(
+            carried.finger.x.min(room.right()).max(room.left()),
+            carried.finger.y.min(foot).max(top),
+        );
+        for (along, at) in [(&mut carried.x, at.x), (&mut carried.y, at.y)] {
+            along.head_for(at.into(), false);
+        }
+        self.move_to(self.index_for_drag(at), cx);
+        // The finger has the scroll, not the caret.
+        (self.reveal, self.keeps_clear) = (false, false);
+        cx.notify();
+    }
+
+    /// Has the text go by under a caret carried to the field's edge, faster the further
+    /// past it the finger is. Whether another frame is needed.
+    fn step_carried(&mut self, cx: &mut Context<'_, Self>) -> bool {
+        let Some((room, field)) = self.carried_room().zip(self.last_bounds) else {
+            return false;
+        };
+        let width = self.last_layout.as_ref().map(|line| line.width);
+        let Some(carried) = self.carried.as_mut().filter(|carried| carried.held) else {
+            return false;
+        };
+        let past = |at: Pixels, from: Pixels, to: Pixels| {
+            f32::from(at - at.min(to).max(from))
+        };
+        let (across, down) = (
+            past(carried.finger.x, room.left(), room.right()),
+            past(carried.finger.y, room.top(), room.bottom()),
+        );
+        let past = if self.last_rows.is_some() { down } else { across };
+        if past == 0. {
+            carried.went_by = None;
+            return false;
+        }
+        let now = crate::motion::now();
+        let first = carried.went_by.is_none();
+        let dt = carried.went_by.replace(now).map_or(0., |last| {
+            now.saturating_duration_since(last).as_secs_f32().min(0.05)
+        });
+        let by = px(drag_scroll_speed(past * CARRIED_PACE) * dt);
+        let moved = match width {
+            Some(width) if self.last_rows.is_none() => {
+                let most = (width - (field.size.width - px(CARET_WIDTH))).max(px(0.));
+                let to = (self.scroll_x + by).clamp(px(0.), most);
+                std::mem::replace(&mut self.scroll_x, to) != to
+            }
+            _ => self.scroll_rows(by, cx),
+        };
+        if moved {
+            self.place_carried(cx);
+        }
+        moved || first
+    }
+
     /// Scrolls the rows by `by`: whether they had that far to go.
     fn scroll_rows(&mut self, by: Pixels, cx: &mut Context<'_, Self>) -> bool {
         let (Some(rows), Some(bounds)) = (&self.last_rows, self.last_bounds) else {
@@ -1363,15 +1447,20 @@ impl TextInput {
         if self.secret {
             return 0..self.content.len();
         }
-        let mut last = 0..0;
+        // Emoji side by side are one word: each alone is a small thing to tap.
+        let (mut found, mut emoji) = (0..0, false);
         for (start, word) in self.content.split_word_bound_indices() {
-            let range = start..start + word.len();
-            if offset < range.end {
-                return range;
+            let joins = emoji && is_emoji(word);
+            if !joins {
+                if offset < found.end {
+                    break;
+                }
+                found.start = start;
             }
-            last = range;
+            found.end = start + word.len();
+            emoji = is_emoji(word);
         }
-        last
+        found
     }
 
     /// The start of the word before `offset`, past any spaces or
@@ -1550,41 +1639,25 @@ impl EntityInputHandler for TextInput {
 
     fn select_range(&mut self, range: Range<usize>, _: &mut Window, cx: &mut Context<'_, Self>) {
         let range = self.range_from_utf16(&range);
+        // Said again of what's selected already, it would put a finger's menu away.
+        if range == self.selected_range {
+            return;
+        }
         self.move_to(range.start, cx);
         self.select_to(range.end, cx);
     }
 
     fn carry_caret(&mut self, to: Option<Point<Pixels>>, _: &mut Window, cx: &mut Context<'_, Self>) {
-        let (Some(to), Some(field)) = (to, self.last_bounds) else {
+        let Some(to) = to else {
             if let Some(carried) = &mut self.carried {
                 carried.held = false;
             }
             return cx.notify();
         };
         self.finger_loses();
-        // Past an edge, a little at a time, for the text to follow.
-        let past = px(CARRIED_PAST);
-        let row = match &self.last_rows {
-            Some(rows) => rows.height / 2.,
-            None => field.size.height / 2.,
-        };
-        let down = if self.last_rows.is_some() { past } else { px(0.) };
-        let over = point(
-            to.x.clamp(field.left() - past, field.right() + past),
-            to.y.clamp(field.top() - down, field.bottom() + down),
-        );
-        self.move_to(self.index_for_mouse_position(over), cx);
-        // It's never out of the field itself.
-        let at = point(
-            to.x.clamp(field.left(), field.right() - px(CARET_WIDTH)),
-            to.y.clamp(field.top() + row, (field.bottom() - row).max(field.top() + row)),
-        );
-        let carried = self.carried.get_or_insert_with(|| Carried::new(at));
-        carried.held = true;
-        for (along, at) in [(&mut carried.x, at.x), (&mut carried.y, at.y)] {
-            along.head_for(at.into(), false);
-        }
-        cx.notify();
+        let carried = self.carried.get_or_insert_with(|| Carried::new(to));
+        (carried.held, carried.finger) = (true, to);
+        self.place_carried(cx);
     }
 
     fn text_kind(&self) -> TextKind {
@@ -2415,8 +2488,10 @@ impl Element for TextElement {
             input.reveal = false;
             input.last_bounds = Some(bounds);
             input.scroll_x = prepaint.scroll_x;
+            input.faded = prepaint.fades;
             input.touch.seen = seen;
-            interactive && input.dragging.is_some() && input.step_drag_scroll(cx)
+            let dragged = input.dragging.is_some() && input.step_drag_scroll(cx);
+            interactive && (dragged || input.step_carried(cx))
         });
         if let Some(reach) = &prepaint.reach {
             touch::listen(&self.input, reach, window);
@@ -2515,6 +2590,16 @@ fn line_at(text: &str, offset: usize) -> Range<usize> {
 /// Pasted text on one line: its line breaks as spaces.
 fn one_line(text: &str) -> String {
     text.replace("\r\n", " ").replace(['\n', '\r'], " ")
+}
+
+/// Whether a word segment is an emoji.
+fn is_emoji(segment: &str) -> bool {
+    let mut letters = segment.chars();
+    letters.next().is_some_and(|first| matches!(
+        first,
+        '\u{1f000}'..='\u{1faff}' | '\u{2600}'..='\u{27bf}' | '\u{2b50}' | '\u{2b55}'
+    ))
+        || letters.any(|c| c == '\u{fe0f}')
 }
 
 /// Whether a word segment is a word, rather than spaces or punctuation.
@@ -3181,6 +3266,56 @@ mod tests {
         let blinks = input.read_with(cx, |input, _| input.blink_timer.is_some());
         assert!(blinks, "it blinks again");
         crate::motion::freeze_clock(None);
+    }
+
+    #[skaera::test]
+    fn text_goes_by_under_a_caret_carried_past_the_edge(cx: &mut TestAppContext) {
+        let (input, cx) = field(&"/directory".repeat(100), cx);
+        cx.update(|window, _| window.activate_window());
+        cx.simulate_keystrokes("home");
+        let start = std::time::Instant::now();
+        let bounds = input.read_with(cx, |input, _| input.last_bounds.unwrap());
+        let frame = |ms: u64, to: Option<Point<Pixels>>, cx: &mut VisualTestContext| {
+            crate::motion::freeze_clock(Some(start + Duration::from_millis(ms)));
+            if to.is_some() {
+                cx.update(|window, cx| input.update(cx, |input, cx| input.carry_caret(to, window, cx)));
+            }
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+            input.read_with(cx, |input, _| (input.scroll_x, input.selected_range().start))
+        };
+        frame(0, Some(bounds.center()), cx);
+        let past = point(bounds.right() + px(20.), bounds.center().y);
+        let mut before = frame(10, Some(past), cx);
+        assert!(before.0 < px(8.), "it doesn't jump: {before:?}");
+        // The finger is still, and the text goes on, by about as much each time.
+        let mut steps = Vec::new();
+        for ms in (20..=200).step_by(10) {
+            let now = frame(ms, None, cx);
+            assert!(now.1 >= before.1);
+            steps.push(f32::from(now.0 - before.0));
+            before = now;
+        }
+        let (least, most) = steps.iter().fold((f32::MAX, 0f32), |(l, m), s| (l.min(*s), m.max(*s)));
+        assert!(least > 1. && most - least < 0.5, "{steps:?}");
+        // Back in the field it stops.
+        let back = frame(210, Some(bounds.center()), cx);
+        assert_eq!(frame(300, None, cx).0, back.0);
+        crate::motion::freeze_clock(None);
+    }
+
+    #[skaera::test]
+    fn a_double_click_selects_emoji_side_by_side(cx: &mut TestAppContext) {
+        let (input, cx) = field("hi 😋🤽🏽‍♂️🦕 there", cx);
+        let word = |offset, cx: &mut VisualTestContext| {
+            input.read_with(cx, |input, _| input.content[input.word_range_at(offset)].to_owned())
+        };
+        let last = "hi 😋🤽🏽‍♂️".len();
+        for offset in [3, last] {
+            assert_eq!(word(offset, cx), "😋🤽🏽‍♂️🦕");
+        }
+        assert_eq!(word(1, cx), "hi");
+        assert_eq!(word(last + 6, cx), "there");
     }
 
     #[skaera::test]

@@ -156,6 +156,26 @@ final class Taps: XCTestCase {
         _ = try picture("22-password", after: 2)
         place(150, 200, app).tap()
         _ = try picture("23-back-in-name", after: 2)
+
+        // Return leaves no highlight round the field.
+        keyboard.buttons["Return"].firstMatch.tap()
+        _ = try picture("24-after-return", after: 1)
+        // Emoji in Notes, which is emptied by holding delete.
+        place(200, 430, app).tap()
+        let delete = keyboard.keys["delete"].firstMatch
+        delete.press(forDuration: 5)
+        _ = try picture("25-held-delete", after: 1)
+        let emojis = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label ==[c] 'emoji' OR identifier ==[c] 'emoji'")).firstMatch
+        if emojis.exists { emojis.tap() }
+        let emoji = app.keyboards.keys["😂"].firstMatch
+        XCTAssertTrue(emoji.waitForExistence(timeout: 5), "no emoji to tap")
+        for _ in 0..<12 where emoji.exists {
+            emoji.tap()
+        }
+        _ = try picture("26-emoji", after: 1)
+        place(110, 408, app).doubleTap()
+        _ = try picture("27-emoji-selected", after: 2)
     }
 
     /// A whole app: its pages, a swipe, a sheet, a menu and a new event.
@@ -193,8 +213,14 @@ final class Taps: XCTestCase {
         // The sheet goes with a swipe down from its top.
         place(200, 500, app).press(forDuration: 0.05, thenDragTo: place(200, 820, app))
         try changed("39-sheet-gone", "the sheet didn't close")
+        // The same button opens the search and closes it.
+        let keyboard = app.keyboards.firstMatch
         place(376, 90, app).tap()
-        try changed("40-menu", "the menu didn't open")
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 10), "no keyboard for the search")
+        try changed("40-search", "the search didn't open")
+        place(376, 90, app).tap()
+        try changed("41-search-closed", "the search didn't close")
+        XCTAssertFalse(keyboard.exists, "the keyboard stayed")
         XCTAssertEqual(app.state, .runningForeground)
     }
 
