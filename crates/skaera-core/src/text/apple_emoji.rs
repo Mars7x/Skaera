@@ -4,7 +4,7 @@
 //! swash comes to read them.
 
 use cosmic_text::{SwashContent, SwashImage};
-use std::ffi::{c_char, c_void};
+use std::{ffi::c_void, os::unix::ffi::OsStrExt, path::Path};
 
 /// What the font's PostScript name starts with.
 const NAME: &str = "AppleColorEmoji";
@@ -26,11 +26,14 @@ struct Rect {
 
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
-    fn CFStringCreateWithCString(
+    fn CFURLCreateFromFileSystemRepresentation(
         allocator: *const c_void,
-        text: *const c_char,
-        encoding: u32,
+        path: *const u8,
+        length: isize,
+        is_folder: u8,
     ) -> *const c_void;
+    fn CFArrayGetCount(array: *const c_void) -> isize;
+    fn CFArrayGetValueAtIndex(array: *const c_void, index: isize) -> *const c_void;
     fn CFRelease(object: *const c_void);
 }
 
@@ -51,8 +54,9 @@ unsafe extern "C" {
 
 #[link(name = "CoreText", kind = "framework")]
 unsafe extern "C" {
-    fn CTFontCreateWithName(
-        name: *const c_void,
+    fn CTFontManagerCreateFontDescriptorsFromURL(file: *const c_void) -> *const c_void;
+    fn CTFontCreateWithFontDescriptor(
+        descriptor: *const c_void,
         size: f64,
         matrix: *const c_void,
     ) -> *const c_void;
@@ -94,32 +98,47 @@ pub(super) fn draws(name: &str) -> bool {
     name.starts_with(NAME)
 }
 
-/// The glyph of Apple's emoji, `size` device pixels to the em, as swash gives
-/// a colour glyph: RGBA, not premultiplied.
-pub(super) fn image(glyph: u16, size: f32) -> Option<SwashImage> {
-    /// UTF-8.
-    const ENCODING: u32 = 0x0800_0100;
+/// The font in `file`, its `index`th, `size` device pixels to the em. Asked for
+/// by name, Core Text gave another copy, whose glyphs are numbered otherwise:
+/// one emoji was drawn as another.
+fn font(file: &Path, index: u32, size: f32) -> Option<Owned> {
+    let path = file.as_os_str().as_bytes();
+    // SAFETY: the functions' own types. The path is as long as it's said to
+    // be, and what's in the array is used while the array is there.
+    unsafe {
+        let url = Owned::new(CFURLCreateFromFileSystemRepresentation(
+            std::ptr::null(),
+            path.as_ptr(),
+            path.len() as isize,
+            0,
+        ))?;
+        let fonts = Owned::new(CTFontManagerCreateFontDescriptorsFromURL(url.0))?;
+        let last = CFArrayGetCount(fonts.0) - 1;
+        if last < 0 {
+            return None;
+        }
+        let descriptor = CFArrayGetValueAtIndex(fonts.0, (index as isize).min(last));
+        Owned::new(CTFontCreateWithFontDescriptor(
+            descriptor,
+            size.into(),
+            std::ptr::null(),
+        ))
+    }
+}
+
+/// The glyph of Apple's emoji in `file`, `size` device pixels to the em, as
+/// swash gives a colour glyph: RGBA, not premultiplied.
+pub(super) fn image(file: &Path, index: u32, glyph: u16, size: f32) -> Option<SwashImage> {
     /// RGBA in memory, premultiplied: a context draws in no other way.
     const RGBA: u32 = (4 << 12) | 1;
 
+    let font = font(file, index, size)?;
     let mut rect = Rect::default();
-    // SAFETY: the functions' own types; the name ends in a zero, and one glyph
-    // and one rectangle are what's said to be there.
-    let font = unsafe {
-        let name = c"AppleColorEmoji";
-        let name = Owned::new(CFStringCreateWithCString(
-            std::ptr::null(),
-            name.as_ptr(),
-            ENCODING,
-        ))?;
-        let font = Owned::new(CTFontCreateWithName(
-            name.0,
-            size.into(),
-            std::ptr::null(),
-        ))?;
+    // SAFETY: the function's own types, with one glyph and one rectangle, as
+    // it's told.
+    unsafe {
         CTFontGetBoundingRectsForGlyphs(font.0, 0, &glyph, &mut rect, 1);
-        font
-    };
+    }
     let (left, bottom) = (rect.origin.x.floor(), rect.origin.y.floor());
     let width = ((rect.origin.x + rect.width).ceil() - left) as usize;
     let height = ((rect.origin.y + rect.height).ceil() - bottom) as usize;

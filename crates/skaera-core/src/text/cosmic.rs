@@ -622,9 +622,11 @@ impl CosmicTextSystemState {
         if loaded.is_colour
             && let Some(face) = self.font_system.db().face(id)
             && super::apple_emoji::draws(&face.post_script_name)
+            && let cosmic_text::fontdb::Source::File(file)
+                | cosmic_text::fontdb::Source::SharedFile(file, _) = &face.source
         {
             let size = f32::from(params.font_size) * params.scale_factor;
-            return super::apple_emoji::image(params.glyph_id.0 as u16, size)
+            return super::apple_emoji::image(file, face.index, params.glyph_id.0 as u16, size)
                 .with_context(|| format!("no image for {params:?}"));
         }
         // Every glyph is drawn on a whole device pixel (its advances are
