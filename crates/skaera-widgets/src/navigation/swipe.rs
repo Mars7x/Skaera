@@ -396,6 +396,9 @@ impl SwipeState {
             move |_, hitbox: Hitbox, window, _| {
                 let view = window.current_view();
                 state.tick(view, back.clone(), forward.clone(), window);
+                if back.is_some() || forward.is_some() {
+                    window.press_after_rest(hitbox.id);
+                }
                 window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
                     if phase != DispatchPhase::Capture || !hitbox.should_handle_scroll(window) {
                         return;
