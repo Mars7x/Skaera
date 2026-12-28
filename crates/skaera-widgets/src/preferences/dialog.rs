@@ -13,7 +13,7 @@ use crate::navigation::{ViewSwitcherBar, ViewSwitcherItem, floating};
 use crate::dialog::{Dialog, SHEET_GAP};
 use crate::focus::Ring;
 use crate::icons::icon;
-use crate::motion::Phase;
+use crate::motion::{self, Phase};
 use crate::press::{Fill, press_fill};
 use crate::style::{Style, radius, size, space, text};
 use crate::window::{DIALOG_CLOSE_INSET, Look, close_button};
@@ -416,18 +416,17 @@ impl PreferencesDialog {
         // The page's header as every header: its title centred, the same
         // room each side (the close button's), and the standard shadow
         // over the page once it's scrolled under it (`ToolbarView`).
+        let shown = self.shown;
+        let title = div().size_full().flex().items_center().justify_center().child(
+            crate::navigation::page_title(format!("{id}-page-title"), page_title, style),
+        );
+        // Another page fades in over the last, and its title with it.
+        let title = motion::crossfade(format!("{id}-title-comes"), shown, style.main, title);
         let page_header = div()
             .flex_none()
             .h(px(header))
-            .flex()
-            .items_center()
-            .justify_center()
             .px(px(close + DIALOG_CLOSE_INSET))
-            .child(crate::navigation::page_title(
-                format!("{id}-page-title"),
-                page_title,
-                style,
-            ));
+            .child(title);
         let nav_selector = format!("{id}-nav");
         let mut toolbar = crate::navigation::ToolbarView::new(format!("{id}-page"))
             .palette(style)
@@ -436,6 +435,8 @@ impl PreferencesDialog {
             toolbar = toolbar.scroll(scroll);
         }
         if let Some(content) = self.content.take() {
+            let content = motion::crossfade(format!("{id}-page-comes"), shown, style.main, content);
+            let content = content.into_any_element();
             toolbar = match self.sheet {
                 true => toolbar.content(floating::over(content)),
                 false => toolbar.content(content),

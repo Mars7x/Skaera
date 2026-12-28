@@ -37,6 +37,7 @@ middle number goes up when an app may have to change, and the last one when it d
   and leave `floating_room` at the end of the page.
 - The tabs of a settings sheet float over its page, as a page's own do. `PreferencesPage`
   leaves room for them.
+- The pages of a `PreferencesDialog` fade from one to the next, titles too.
 - A sheet has no close button, as it's swiped down. Its handle stays over a page that
   slides in, and closes it for a screen reader.
 - In the dark style menus and tooltips are a lighter grey and have no shadow. Over a dialog
