@@ -71,6 +71,8 @@ middle number goes up when an app may have to change, and the last one when it d
 
 ### Fixed
 
+- What follows an `ml_auto` is at the end of its row at every scale, and `gap` holds in that
+  row. A setting's value could be 16 points short of the end
 - A day in a month is pressed by its edges too
 - A `Dialog` with no title still shows its Cancel and its action
 - Pressing an event in a month no longer lights the day behind it.

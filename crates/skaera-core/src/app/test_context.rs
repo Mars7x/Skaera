@@ -615,6 +615,12 @@ impl VisualTestContext {
         self.simulate_window_resize(self.window, size)
     }
 
+    /// The window at `scale` of the screen's pixels to a point, and `size`.
+    pub fn simulate_scale(&self, scale: f32, size: Size<Pixels>) {
+        self.cx.test_window(self.window).0.lock().scale = scale;
+        self.simulate_resize(size);
+    }
+
     /// A keyboard on the screen that takes `kept` of it, with `size` left for the window.
     pub fn simulate_keyboard(&self, kept: Pixels, size: Size<Pixels>) {
         self.cx.test_window(self.window).0.lock().kept_below = kept;

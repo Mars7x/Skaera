@@ -1663,7 +1663,8 @@ fn distribute_remaining_free_space(flex_lines: &mut [FlexLine], constants: &Algo
             }
         }
 
-        if free_space > 0.0 && num_auto_margins > 0 {
+        let fills_margins = free_space > 0.0 && num_auto_margins > 0;
+        if fills_margins {
             let margin = free_space / num_auto_margins as f32;
 
             for child in line.items.iter_mut() {
@@ -1682,7 +1683,11 @@ fn distribute_remaining_free_space(flex_lines: &mut [FlexLine], constants: &Algo
                     }
                 }
             }
-        } else {
+        }
+        // Skaera: the gaps are there with margins that fill the line too, which leave nothing
+        // for `justify-content`.
+        {
+            let free_space = if fills_margins { 0.0 } else { free_space };
             let num_items = line.items.len();
             let layout_reverse = constants.dir.is_reverse();
             let gap = constants.gap.main(constants.dir);

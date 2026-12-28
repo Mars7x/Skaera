@@ -2,7 +2,7 @@ use super::*;
 use crate::text_input::TextInput;
 use skaera::{
     Bounds, Context, Entity, Focusable, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent,
-    Pixels, Point, Render, TestAppContext, VisualTestContext, point,
+    Pixels, Point, Render, TestAppContext, VisualTestContext, point, size,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -795,4 +795,40 @@ fn controls_grow_to_be_touched(cx: &mut TestAppContext) {
             assert_eq!(height, px(tall), "{name}, touch {touch}");
         }
     }
+}
+
+/// Short values, as wide as the row leaves.
+struct Short;
+
+impl Render for Short {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        let end = |id: &'static str| div().debug_selector(move || id.into()).child("None");
+        div().size_full().p(px(16.)).flex().flex_col().child(
+            PreferencesGroup::new()
+                .row(ActionRow::new("Calendar").value("UK holidays").build(&style))
+                .row(ActionRow::new("Alert").suffix(end("none")).build(&style))
+                .build(&style),
+        )
+    }
+}
+
+#[skaera::test]
+fn a_value_stays_at_its_rows_end_at_any_scale(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT))
+    });
+    let (_, window) = cx.add_window_view(|_, _| Short);
+    let mut short = Vec::new();
+    for hundredths in 100..400 {
+        let scale = hundredths as f32 / 100.;
+        window.simulate_scale(scale, size(px(360.), px(700.)));
+        window.run_until_parked();
+        let row = window.debug_bounds("Alert").unwrap();
+        let none = window.debug_bounds("none").unwrap();
+        if (row.right() - none.right()).abs() > px(1.) || row.size.width < px(200.) {
+            short.push((scale, row, none));
+        }
+    }
+    assert!(short.is_empty(), "{}: {:?}", short.len(), &short[..short.len().min(3)]);
 }
