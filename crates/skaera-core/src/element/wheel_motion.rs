@@ -42,7 +42,7 @@
 //! around it moved by different amounts from frame to frame, and edges and
 //! pictures went soft and sharp again as they moved.
 
-use crate::{Pixels, Point, Size, point, px};
+use crate::{Pixels, Point, Size, Spring, point, px};
 use std::time::Instant;
 
 /// The share of each notch that waits to glide in.
@@ -75,9 +75,8 @@ const FURTHEST: f32 = 0.4;
 /// How long a container is a page's, in pixels: a shorter one, such as a
 /// dialog's, gives less of itself, or a pull would leave much of it empty.
 const PAGE: f32 = 700.;
-/// The spring that brings it back: critically damped, so it never swings past
-/// its place. Home in about a quarter of a second.
-const SPRING: f32 = 20.;
+/// The spring that brings it back, never past its place. Home in about a quarter of a second.
+const SPRING: Spring = Spring::settle(20.);
 /// Nearer its place than this, in pixels, and slower than [`STOPPED`], it's
 /// home.
 const HOME: f32 = 0.3;
@@ -123,10 +122,8 @@ impl Pull {
 
     /// The spring over `dt`.
     fn spring(&mut self, dt: f32) {
-        let (from, decay) = (self.by, (-SPRING * dt).exp());
-        let drive = self.speed + SPRING * from;
-        self.by = (from + drive * dt) * decay;
-        self.speed = (self.speed - SPRING * drive * dt) * decay;
+        let from = self.by;
+        (self.by, self.speed) = SPRING.after(from, self.speed, dt);
         let home = self.by.abs() < HOME && self.speed.abs() < STOPPED;
         if home || self.by * from < 0. {
             *self = Pull::default();

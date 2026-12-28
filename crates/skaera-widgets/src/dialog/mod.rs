@@ -156,20 +156,19 @@ pub fn sheet_handle(style: &Style) -> Div {
         )
 }
 
-/// How far a sheet has risen `t` (0 to 1) through its coming: a critically
-/// damped spring, quick away and settling gently into place with no
-/// overshoot.
+/// How far a sheet has risen `t` (0 to 1) through its coming: quick away, and
+/// settling gently into place, never past it.
 fn sheet_rise(t: f32) -> f32 {
     if t >= 1. {
         return 1.;
     }
-    /// The spring's rate, by its whole time.
-    const RATE: f32 = 4.8;
+    /// Its speed is by its whole time.
+    const SPRING: skaera::Spring = skaera::Spring::settle(4.8);
     let t = t.max(0.);
-    let spring = (-RATE * t).exp() * (1. + RATE * t);
+    let (left, _) = SPRING.after(1., 0., t);
     // The spring alone never quite arrives: cut off here, a tall sheet jumped
     // its last 20 points. This leaves its start be and brings it to rest.
-    1. - spring * (1. - t.powi(3)).powi(2)
+    1. - left * (1. - t.powi(3)).powi(2)
 }
 
 /// A sheet's own coming and going, kept from frame to frame.

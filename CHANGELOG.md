@@ -8,6 +8,8 @@ was made: year, month, day.
 ### Added
 
 - `TabBarState::is_out` says whether a tab is dragged off its strip, over its own window.
+- `Spring` is one of three springs, by what a movement is for: `settle`, `lively` and
+  `bouncy`. `Glide::on` moves on one.
 
 ### Changed
 
@@ -17,6 +19,11 @@ was made: year, month, day.
   its strip. That fill, and the shadow it has off the strip, fade in and out.
 - Tabs moved into another order are calmer. They go barely past their places, and the one
   that's dragged stretches less, with no wobble.
+- Everything moves on one of those three springs, where each widget had its own. Dialogs,
+  menus, switches, rows put in order and a view switcher's highlight go barely past their
+  places. A view switcher's icons rock less. Buttons bounce as they did.
+- `Glide::bouncy` is now `Glide::on`, with a `Spring` in place of its time and damping.
+  `motion::bounce`, `BOUNCE_DECAY` and `BOUNCE_FREQUENCY` are gone: use `Spring::after`.
 
 ### Fixed
 

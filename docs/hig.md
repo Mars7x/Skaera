@@ -135,8 +135,8 @@ its choices are one setting.
 - Rows whose order matters are dragged into place. Each has a grip at its start, but the
   whole row can be dragged. The one on top comes first.
 - The row follows the pointer exactly. Its highlight stretches with its speed, and its
-  words don't. The others hop aside.
-- Let go, it bounces into place. The app's order changes then, not on the way.
+  words don't. The others move aside, barely past their places.
+- Let go, it springs into place. The app's order changes then, not on the way.
 - Alt+Up and Alt+Down move the focused row the same way.
 - A row that is added fades in as the others make room.
 
@@ -509,6 +509,20 @@ The typeface is Inter, which Skaera includes.
 Things move on a spring or ease out on one shared curve. Which presses bounce
 is under [Presses and highlights](#presses-and-highlights).
 
+There are three springs, by what a movement is for. Only their speed differs from one
+use to the next, and `Spring` can't be made any other way.
+
+| Spring | Damping | Goes past its place | For |
+| --- | --- | --- | --- |
+| `Spring::settle` | 1 | Never | What moves because something else did: panels, pages, sheets, tabs making room for a new one |
+| `Spring::lively` | 0.8 | By a sixty-fifth of the way | What the user moves, what makes room for that, and what opens: dragged tabs and rows, highlights, a switch's knob, dialogs, menus |
+| `Spring::bouncy` | 0.5 | By a sixth of the way | Something small: a button let go, an icon that's knocked, a view switcher's highlight popping as it lands |
+
+- What follows a finger or the pointer keeps as close to it as it can: either exactly,
+  or on a fast `settle`. A dragged tab does the second, for some weight.
+- What scrolls and pages that are swiped are on `settle` as well. One flung into its end
+  goes past it for the speed it had, not for its spring.
+
 | Token | Time | For |
 | --- | --- | --- |
 | `HOVER_IN` | 40 ms | Lighting up under the pointer |
@@ -533,8 +547,8 @@ is under [Presses and highlights](#presses-and-highlights).
   (`SPROUT_FROM`), out of the pointer, the button or the corner it belongs to, and
   goes back into it.
 - The focus ring has timings of its own ([The focus ring](#the-focus-ring)).
-- Only small things bounce. A page that makes room for something, such as a search
-  bar, glides there and stops (`Glide`), and the field drops into its
+- Never use `bouncy` for anything larger than a button. A page that makes room for
+  something, such as a search bar, glides there and stops (`Glide`), and the field drops into its
   place and stops there too, as it's wide and there are words in it.
 - What opens over a page is painted once: a menu, a dialog, a sheet, a toast, a
   tooltip. Its frames only scale, fade and move that picture, and nothing behind it is

@@ -8,20 +8,20 @@
 use super::tab_bar::{GAP, INSET, Shares, Tab};
 use crate::motion;
 use crate::slide::Sprung;
-use skaera::SharedString;
+use skaera::{SharedString, Spring};
 use std::mem;
 use std::time::Instant;
 
-/// The tabs' spring, and the strip's: how fast, and damped with no bounce.
-const SPRING: (f32, f32) = (24., 1.);
+/// The tabs' spring, and the strip's.
+const SPRING: Spring = Spring::settle(24.);
 /// The same as they step aside for one that's dragged, and as that goes home:
 /// barely past their places, as a few tabs that swing at once are too much.
-const ASIDE: (f32, f32) = (24., 0.8);
-/// The dragged one's to the pointer, along the strip and down it.
-const FOLLOWS: ((f32, f32), (f32, f32)) = ((46., 0.9), (46., 0.8));
+const ASIDE: Spring = Spring::lively(24.);
+/// The dragged one's to the pointer.
+const FOLLOWS: Spring = Spring::settle(52.);
 /// How it takes its stretch, with no bounce, or it would wobble as the pointer
 /// changes pace; and the most of that, at how many points a second.
-const STRETCHES: (f32, f32) = (34., 1.);
+const STRETCHES: Spring = Spring::settle(34.);
 const STRETCH: f32 = 0.04;
 const STRETCHED_AT: f32 = 900.;
 /// How far it gives as it's pulled up or down, or past the strip's end.
@@ -247,7 +247,7 @@ impl Spots {
         let still = !self.drawn || !self.animate || (open == 0. && self.open.at == 0.);
         self.drawn = true;
         self.moving = false;
-        let mut go = |value: &mut Sprung, to: f32, spring: (f32, f32), near: f32| match still {
+        let mut go = |value: &mut Sprung, to: f32, spring: Spring, near: f32| match still {
             true => *value = Sprung::rest(to),
             false => self.moving |= value.run(to, spring, seconds, near),
         };
@@ -328,9 +328,9 @@ impl Spots {
             lifted.stretch = Sprung::rest(0.);
             (lifted.lit, lifted.off) = (Sprung::rest(lit), Sprung::rest(off));
         } else {
-            let (along, up) = if held.is_some() { FOLLOWS } else { (ASIDE, ASIDE) };
-            let mut moving = lifted.left.run(left, along, seconds, NEAR);
-            moving |= lifted.top.run(down, up, seconds, NEAR);
+            let spring = if held.is_some() { FOLLOWS } else { ASIDE };
+            let mut moving = lifted.left.run(left, spring, seconds, NEAR);
+            moving |= lifted.top.run(down, spring, seconds, NEAR);
             moving |= lifted.width.run(wide, SPRING, seconds, NEAR);
             let speed = lifted.left.speed.abs() / STRETCHED_AT * STRETCH;
             let stretch = speed.min(STRETCH);

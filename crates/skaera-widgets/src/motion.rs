@@ -5,8 +5,10 @@
 //! There are two kinds of motion:
 //!
 //! - **Springs**, for what answers a press physically: a switch's knob
-//!   ([`SwitchSpring`] along [`bounce`]), a sidebar sliding ([`Glide`]), a
-//!   menu or dialog opening ([`snap`]), a button's fill (`press`).
+//!   ([`SwitchSpring`]), a sidebar sliding ([`Glide`]), a menu or dialog
+//!   opening ([`snap`]), a button's fill (`press`). There are three
+//!   ([`Spring`]), by what the movement is for: [`Spring::settle`],
+//!   [`Spring::lively`] and [`Spring::bouncy`].
 //! - **Eases**, for everything else: one curve, [`ease_out`] (cubic), and
 //!   three durations:
 //!   - [`QUICK`] for a colour or opacity changing in place: a press lighting
@@ -62,8 +64,7 @@ pub const RISE_OUT: f32 = QUICK;
 pub const RISE: f32 = 10.;
 /// How large a dialog starts as it opens, growing to its size about its centre
 /// on the spring (measured from a screencast of Files' Preferences: from about
-/// 80%, a touch past full size, settled in about a quarter of a second, no
-/// rise).
+/// 80%, settled in about a quarter of a second, no rise).
 pub const GROW_FROM: f32 = 0.8;
 /// How large something small starts as it grows out of a corner: smaller than
 /// a dialog, or on a pill it's too little to see.
@@ -96,6 +97,8 @@ thread_local! {
 /// test that pins or moves it ([`freeze_clock`], [`advance`]) moves all of
 /// it.
 pub use skaera::clock::{advance, elapsed, freeze_clock, now};
+
+pub use skaera::Spring;
 
 /// Asks for another frame while something moves: the one way motion does.
 pub fn next_frame(window: &Window) {
@@ -177,20 +180,14 @@ pub fn ease_out(t: f32) -> f32 {
     1. - (1. - t).powi(3)
 }
 
-/// The spring things open on: quick and firm, about a twelfth past their place
-/// and back, no wobble. `t` runs from 0 to 1 over [`SNAP`]; past 1 it's
+/// The spring things open on: quick and firm, barely past their place. `t` runs from 0 to 1 over [`SNAP`]; past 1 it's
 /// settled at 1.
 pub fn snap(t: f32) -> f32 {
-    // Damping ratio and natural frequency (radians a second).
-    const ZETA: f32 = 0.62;
-    const OMEGA: f32 = 28.;
+    const SPRING: Spring = Spring::lively(28.);
     if t >= 1. {
         return 1.;
     }
-    let time = t.max(0.) * SNAP;
-    let damped = OMEGA * (1. - ZETA * ZETA).sqrt();
-    let decay = (-ZETA * OMEGA * time).exp();
-    let left = decay * ((damped * time).cos() + ZETA * OMEGA / damped * (damped * time).sin());
+    let (left, _) = SPRING.after(1., 0., t.max(0.) * SNAP);
     // The spring alone never quite arrives: cut off, what had slowed to a stop
     // jumped its last few hundredths, its words from soft to sharp. This
     // leaves its movement be and brings it to rest.
@@ -215,54 +212,30 @@ pub fn stage(t: f32, from: f32, to: f32) -> f32 {
     ease_out((t - from) / (to - from))
 }
 
-/// The shared bounce's damping and frequency: a damping ratio of about 0.7,
-/// firm with a slight overshoot.
-pub const BOUNCE_DECAY: f32 = 22.;
-pub const BOUNCE_FREQUENCY: f32 = 22.;
-
-/// Steps the shared bounce: where a spring `offset` from its target with
-/// `velocity` is after `t` seconds, and its velocity then.
-pub fn bounce(offset: f32, velocity: f32, t: f32) -> (f32, f32) {
-    swing(offset, velocity, (BOUNCE_DECAY, BOUNCE_FREQUENCY), t)
-}
-
-/// The same for a spring of any `decay` and `frequency`.
-fn swing(offset: f32, velocity: f32, (decay, frequency): (f32, f32), t: f32) -> (f32, f32) {
-    let b = (velocity + decay * offset) / frequency;
-    let (sin, cos) = (frequency * t).sin_cos();
-    let envelope = (-decay * t).exp();
-    (
-        envelope * (offset * cos + b * sin),
-        envelope
-            * ((b * frequency - decay * offset) * cos - (offset * frequency + decay * b) * sin),
-    )
-}
-
-/// The same bounce's curve from 0 to 1 over a fixed time, `t` running from
-/// 0 to 1: a menu opening.
+/// A lively spring's curve from 0 to 1 over a fixed time, `t` running from 0
+/// to 1: a picture being turned.
 pub fn spring(t: f32) -> f32 {
     if t >= 1. {
         return 1.;
     }
-    let w = 10. * (1f32 - 0.7f32.powi(2)).sqrt();
-    1. - (-7. * t).exp() * ((w * t).cos() + 7. / w * (w * t).sin())
+    1. - Spring::lively(10.).after(1., 0., t).0
 }
 
-/// A switch's knob position, 0 (off) to 1 (on), as an analytic damped
-/// spring along [`bounce`]: a quick second change carries on from where the
+/// A switch's knob position, 0 (off) to 1 (on), on a spring: a quick second change carries on from where the
 /// first left it, keeping its speed.
 #[derive(Clone, Copy, Debug)]
 pub struct SwitchSpring {
     position: f32,
     velocity: f32,
     target: f32,
-    /// Held by hand: it keeps close, and doesn't bounce.
+    /// Held by hand: it keeps close.
     held: bool,
     updated: Instant,
 }
 
-/// How closely a held knob keeps to the hand, per second.
-const HELD_KNOB: f32 = 90.;
+/// A knob's spring, sent on its way and held in a hand.
+const KNOB: Spring = Spring::lively(31.);
+const HELD_KNOB: Spring = Spring::settle(90.);
 
 impl SwitchSpring {
     /// A spring at rest, on or off.
@@ -309,20 +282,13 @@ impl SwitchSpring {
         self.velocity = 0.;
     }
 
-    /// Where the knob is at `now`, and whether it's still moving. The
-    /// bounce may carry it a little past either end.
+    /// Where the knob is at `now`, and whether it's still moving. It may go
+    /// barely past either end.
     pub fn sample(&mut self, now: Instant) -> (f32, bool) {
         let dt = now.saturating_duration_since(self.updated).as_secs_f32();
         self.updated = now;
-        let (offset, velocity) = match self.held {
-            true => {
-                let (from, rate) = (self.position - self.target, HELD_KNOB);
-                let pull = self.velocity + rate * from;
-                let left = (-rate * dt).exp();
-                ((from + pull * dt) * left, (self.velocity - rate * pull * dt) * left)
-            }
-            false => bounce(self.position - self.target, self.velocity, dt),
-        };
+        let spring = if self.held { HELD_KNOB } else { KNOB };
+        let (offset, velocity) = spring.after(self.position - self.target, self.velocity, dt);
         self.position = self.target + offset;
         self.velocity = velocity;
         let active = (self.position - self.target).abs() > 0.001 || self.velocity.abs() > 0.02;
@@ -333,13 +299,12 @@ impl SwitchSpring {
     }
 }
 
-/// How quickly a [`Glide`] gets there, per second: settled in about
-/// [`MOVE`].
-const GLIDE: f32 = 28.;
+/// A [`Glide`]'s spring: settled in about [`MOVE`].
+const GLIDE: Spring = Spring::settle(28.);
 
 /// The same for a whole page ([`Glide::page`]), which has further to go:
 /// settled in about [`PAGE`].
-const PAGE_GLIDE: f32 = 18.;
+const PAGE_GLIDE: Spring = Spring::settle(18.);
 
 /// How far a page that set off at `start` has come, 0 to 1, and whether it's
 /// still moving: a [`Glide::page`] that's never turned round.
@@ -348,7 +313,7 @@ pub fn page_progress(start: Instant) -> (f32, bool) {
     if t >= PAGE {
         return (1., false);
     }
-    let gone = |t: f32| 1. - (1. + PAGE_GLIDE * t) * (-PAGE_GLIDE * t).exp();
+    let gone = |t: f32| 1. - PAGE_GLIDE.after(1., 0., t).0;
     (gone(t) / gone(PAGE), true)
 }
 
@@ -361,40 +326,27 @@ pub struct Glide {
     position: f32,
     velocity: f32,
     target: f32,
-    rate: f32,
-    /// How often it swings about its place, if it goes past it.
-    frequency: Option<f32>,
+    spring: Spring,
     updated: Instant,
 }
 
 impl Glide {
     /// At rest at `at`.
     pub fn new(at: f32) -> Self {
-        Self::at_rate(at, GLIDE)
+        Self::on(at, GLIDE)
     }
 
     /// At rest at `at`, for a whole page: slower to its place, and softer
     /// into it.
     pub fn page(at: f32) -> Self {
-        Self::at_rate(at, PAGE_GLIDE)
+        Self::on(at, PAGE_GLIDE)
     }
 
-    /// At rest at `at`, on a spring that does go past its place and back:
-    /// about `seconds` a swing, and the less `damping` has (under 1) the more
-    /// it bounces.
-    pub fn bouncy(at: f32, seconds: f32, damping: f32) -> Self {
-        let pace = std::f32::consts::TAU / seconds;
-        let frequency = pace * (1. - damping * damping).sqrt();
+    /// At rest at `at`, on `spring`: [`Spring::lively`] for what the user
+    /// moves, or what makes room for that.
+    pub fn on(at: f32, spring: Spring) -> Self {
         Self {
-            frequency: Some(frequency),
-            ..Self::at_rate(at, pace * damping)
-        }
-    }
-
-    fn at_rate(at: f32, rate: f32) -> Self {
-        Self {
-            rate,
-            frequency: None,
+            spring,
             position: at,
             velocity: 0.,
             target: at,
@@ -434,15 +386,8 @@ impl Glide {
         let t = now.saturating_duration_since(self.updated).as_secs_f32();
         self.updated = now;
         let offset = self.position - self.target;
-        if let Some(frequency) = self.frequency {
-            let (left, speed) = swing(offset, self.velocity, (self.rate, frequency), t);
-            (self.position, self.velocity) = (self.target + left, speed);
-        } else {
-            let pull = self.velocity + self.rate * offset;
-            let left = (-self.rate * t).exp();
-            self.position = self.target + (offset + pull * t) * left;
-            self.velocity = (self.velocity - self.rate * pull * t) * left;
-        }
+        let (left, speed) = self.spring.after(offset, self.velocity, t);
+        (self.position, self.velocity) = (self.target + left, speed);
         let moving = (self.position - self.target).abs() > 0.001 || self.velocity.abs() > 0.02;
         if !moving {
             (self.position, self.velocity) = (self.target, 0.);
@@ -723,7 +668,7 @@ impl Phase {
     }
 
     /// How far into place it's moved: snapping in on the [`snap`] spring as
-    /// it comes (a little past, and back), eased out as it goes, quickly.
+    /// it comes (barely past it), eased out as it goes, quickly.
     pub fn motion(self) -> f32 {
         if self.leaving {
             1. - ease_out(1. - self.t)
@@ -1515,11 +1460,11 @@ mod tests {
     }
 
     #[test]
-    fn things_snap_in_a_little_past_their_place_and_settle() {
+    fn things_snap_in_barely_past_their_place_and_settle() {
         assert_eq!(snap(0.), 0.);
         // Past its place on the way...
         let peak = (1..100).map(|i| snap(i as f32 / 100.)).fold(0f32, f32::max);
-        assert!(peak > 1.05 && peak < 1.12, "{peak}");
+        assert!(peak > 1.01 && peak < 1.02, "{peak}");
         // ...settled by the end, and still after.
         // It comes to rest, with nothing left to jump at the end.
         assert!((snap(0.97) - 1.).abs() < 0.0008, "{}", snap(0.97));
@@ -1723,7 +1668,7 @@ mod tests {
         let peak = (1..60)
             .map(|ms| spring.sample(start + Duration::from_millis(ms * 5)).0)
             .fold(0f32, f32::max);
-        assert!(peak > 1.01 && peak < 1.08, "{peak}");
+        assert!(peak > 1.01 && peak < 1.02, "{peak}");
         let (end, active) = spring.sample(start + Duration::from_secs(2));
         assert_eq!((end, active), (1., false));
     }
@@ -1792,9 +1737,7 @@ mod tests {
         let peak = (1..100)
             .map(|i| spring(i as f32 / 100.))
             .fold(0f32, f32::max);
-        assert!(peak > 1. && peak < 1.1, "{peak}");
-        // A bounce at rest stays at rest.
-        assert_eq!(bounce(0., 0., 0.5), (0., 0.));
+        assert!(peak > 1.01 && peak < 1.02, "{peak}");
     }
 
     #[test]

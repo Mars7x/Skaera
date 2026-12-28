@@ -1438,8 +1438,9 @@ Widgets animate themselves. For an app's own content, use `widgets::motion`. The
 | `reveal(id, shown, child)` | Eases something in and out, such as a name under the pointer |
 | `Presence`, `Phase` | Keep a closed dialog until it has faded out |
 | `Fade`, `ColourFade` | Ease a number or a colour |
-| `Glide` | Slides something large |
-| `SwitchSpring` | Moves something small between two places, with a bounce |
+| `Spring` | The three springs: `settle`, `lively` and `bouncy`, each at any speed. See [Motion](hig.md#motion) |
+| `Glide` | Slides something large, or anything on a `Spring` (`Glide::on`) |
+| `SwitchSpring` | Moves something small between two places |
 
 For anything else, check `motion::animate(cx)`, read the time from
 `motion::now`, and call `motion::next_frame` only while something is moving. That

@@ -19,7 +19,7 @@ use skaera::{
     App, BorderStyle, Bounds, ClickEvent, ContentMask, Corners, Element, ElementId,
     GlobalElementId, Hitbox, HitboxBehavior, Hsla, IntoElement, LayoutId, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta, ScrollWheelEvent,
-    SharedString, Styled, TouchHold, TouchHoldEvent, TouchPhase, Window, canvas, point, px, quad,
+    SharedString, Spring, Styled, TouchHold, TouchHoldEvent, TouchPhase, Window, canvas, point, px, quad,
     transparent_black,
 };
 use std::cell::{Cell, RefCell};
@@ -29,17 +29,16 @@ use std::time::Instant;
 
 mod play;
 
-/// Each edge's spring, as how fast and how damped: the one in front, and
-/// the one behind.
-const FRONT: (f32, f32) = (33., 0.9);
-const BEHIND: (f32, f32) = (18., 0.92);
+/// Each edge's spring: the one in front, and the one behind.
+const FRONT: Spring = Spring::lively(33.);
+const BEHIND: Spring = Spring::lively(18.);
 /// How much of its height it loses at full speed.
 const THINS: f32 = 0.52;
 /// Full speed, in points a second.
 const FULL_SPEED: f32 = 520.;
 /// Its height's spring, thinning and filling back out.
-const THINNING: (f32, f32) = (50., 0.85);
-const FILLING: (f32, f32) = (30., 0.85);
+const THINNING: Spring = Spring::lively(50.);
+const FILLING: Spring = Spring::lively(30.);
 /// The springs' step, short enough to be the same at any frame rate.
 const STEP: f32 = 1. / 480.;
 
@@ -75,9 +74,8 @@ impl Sprung {
         Sprung { at, speed: 0. }
     }
 
-    fn step(&mut self, to: f32, (rate, damping): (f32, f32), dt: f32) {
-        let pull = rate * rate * (to - self.at) - 2. * damping * rate * self.speed;
-        self.speed += pull * dt;
+    fn step(&mut self, to: f32, spring: Spring, dt: f32) {
+        self.speed += spring.pull(self.at - to, self.speed) * dt;
         self.at += self.speed * dt;
     }
 
@@ -87,7 +85,7 @@ impl Sprung {
 
     /// `seconds` on, heading for `to` and at rest once it's `near`; whether
     /// it's still moving.
-    pub fn run(&mut self, to: f32, spring: (f32, f32), seconds: f32, near: f32) -> bool {
+    pub fn run(&mut self, to: f32, spring: Spring, seconds: f32, near: f32) -> bool {
         let mut left_over = seconds;
         while left_over > 0. {
             let dt = left_over.min(STEP);

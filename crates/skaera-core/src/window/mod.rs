@@ -1724,8 +1724,8 @@ struct Opening {
 }
 
 impl Opening {
-    /// Its spring: how fast, how damped, and how long until it's still.
-    const SPRING: (f32, f32) = (17., 0.8);
+    /// Its spring, and how long until that's still.
+    const SPRING: crate::Spring = crate::Spring::lively(17.);
     const LASTS: f32 = 0.55;
 
     /// How far it has got, and whether it still moves.
@@ -1734,11 +1734,7 @@ impl Opening {
         if t >= Self::LASTS {
             return (1., false);
         }
-        let (rate, damping) = Self::SPRING;
-        let swing = rate * (1. - damping * damping).sqrt();
-        let (sin, cos) = (swing * t).sin_cos();
-        let left = (-damping * rate * t).exp() * (cos + damping * rate / swing * sin);
-        (1. - left, true)
+        (1. - Self::SPRING.after(1., 0., t).0, true)
     }
 
     /// What shows once it's `at` of the way to the whole of `window`.

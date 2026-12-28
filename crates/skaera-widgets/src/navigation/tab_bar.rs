@@ -15,7 +15,7 @@
 //! pointer), a middle click, or Delete.
 //!
 //! Dragged, a tab follows the pointer on a spring, stretching a little with its
-//! speed, and the others bounce aside. It can be thrown along the strip, which
+//! speed, and the others step aside. It can be thrown along the strip, which
 //! holds on to it for a moment before it comes off. Off it
 //! ([`TabBarState::is_out`]), it's a [`DraggedTab`] that anything can take
 //! ([`TabBar::on_adopt`] for another strip's), and let go outside the window

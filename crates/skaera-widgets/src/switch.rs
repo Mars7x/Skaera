@@ -1,8 +1,8 @@
 //! On/off switches.
 //!
 //! A switch is a 48 × 28 track with a 20-point knob kept 4 points from every
-//! edge. When it changes, the knob slides along the shared bounce
-//! ([`SwitchSpring`]: firm, with a slight overshoot) while the track and
+//! edge. When it changes, the knob slides along on a spring
+//! ([`SwitchSpring`]: firm, barely past its end) while the track and
 //! knob blend between their off and on colours: off, [`Style::switch_off`]
 //! and [`Style::knob_off`]; on, the muted accent and [`Style::knob_on`].
 //! Under the pointer, on the switch or anywhere on its row
@@ -194,7 +194,7 @@ impl Switch {
                     // often it's asked.
                     let (travel, active) = { spring }.sample(motion::now());
                         let (tint, tinting) = tint.sample();
-                        // The knob bounces a touch past its end; the colours don't.
+                        // The knob goes barely past its end; the colours don't.
                         let travel = travel.clamp(-0.1, 1.1);
                         let progress = travel.clamp(0., 1.);
                         // Both ends on device pixels, or the right end loses its

@@ -10,7 +10,7 @@
 //! text).
 //!
 //! The press follows Jellyfiche's press spring (`jellyfiche-core`'s `item_press`): the
-//! fill presses in, critically damped, and holds while the button is down;
+//! fill presses in and holds while the button is down;
 //! let go, it
 //! springs back past its size a little and settles, where Jellyfiche's file tiles
 //! settle without one: a button is a solid shape, with no picture to wobble.
@@ -21,7 +21,7 @@ use skaera::{
     BorderStyle, Bounds, Hsla, IntoElement, MouseButton, MouseDownEvent, MouseExitEvent,
     AnyElement, App, ContentMask, Element, ElementId, GlobalElementId, Hitbox, Inked, KeyDownEvent,
     LayoutId,
-    MouseMoveEvent, MouseUpEvent, Pixels, Styled, TextStyleRefinement, UnderlineStyle, Window,
+    MouseMoveEvent, MouseUpEvent, Pixels, Spring, Styled, TextStyleRefinement, UnderlineStyle, Window,
     canvas, dithered_fill, point, px, quad, size, transparent_black,
 };
 use std::cell::{Cell, RefCell};
@@ -30,13 +30,13 @@ use std::time::{Duration, Instant};
 
 /// How far a press shrinks the fill.
 const DEPTH: f32 = 0.06;
-/// How fast it presses in: critically damped, as Jellyfiche's.
-const PRESS_RATE: f32 = 65.;
+/// The spring it presses in on, as Jellyfiche's.
+const PRESSES: Spring = Spring::settle(65.);
 /// Every click presses in for at least this long before springing back.
 const MIN_PRESS: f32 = 0.07;
-/// The spring back: a damping ratio near 0.5, overshooting a little.
-const RELEASE_DECAY: f32 = 14.;
-const RELEASE_FREQUENCY: f32 = 26.;
+/// The spring back, and when that's over, in seconds.
+const RELEASES: Spring = Spring::bouncy(29.5);
+const RELEASED: f32 = 0.42;
 
 /// A button's fill: at rest, under the pointer, and while pressed.
 #[derive(Clone, Copy, Debug)]
@@ -189,17 +189,11 @@ struct Press {
 }
 
 impl Press {
-    /// Pressing in: from full size toward `1 - DEPTH`, critically damped.
+    /// Pressing in: from full size toward `1 - DEPTH`.
     fn compression(&self, at: Instant) -> (f32, f32) {
         let t = at.saturating_duration_since(self.down).as_secs_f32();
-        let (from, target) = (1., 1. - DEPTH);
-        let displacement = from - target;
-        let coefficient = PRESS_RATE * displacement;
-        let decay = (-PRESS_RATE * t).exp();
-        (
-            target + (displacement + coefficient * t) * decay,
-            -PRESS_RATE * coefficient * t * decay,
-        )
+        let (left, speed) = PRESSES.after(DEPTH, 0., t);
+        (1. - DEPTH + left, speed)
     }
 
     /// Let go at `now`: springs back once it has pressed for `MIN_PRESS`.
@@ -225,15 +219,10 @@ impl Press {
             && now >= at
         {
             let t = (now - at).as_secs_f32();
-            let offset = from - 1.;
-            let b = (velocity + RELEASE_DECAY * offset) / RELEASE_FREQUENCY;
-            let (sin, cos) = (RELEASE_FREQUENCY * t).sin_cos();
-            let envelope = (-RELEASE_DECAY * t).exp();
-            let scale = 1. + envelope * (offset * cos + b * sin);
-            if envelope < 0.002 {
+            if t > RELEASED {
                 return None;
             }
-            return Some((scale, true));
+            return Some((1. + RELEASES.after(from - 1., velocity, t).0, true));
         }
         let (scale, speed) = self.compression(now);
         Some((scale, self.release.is_some() || speed.abs() > 0.001))

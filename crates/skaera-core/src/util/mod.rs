@@ -9,6 +9,7 @@ use std::{
 
 pub mod arc_cow;
 pub mod clock;
+pub mod spring;
 /// Hash maps and sets with a fast hasher, and the standard collections.
 // From Zed's `collections` crate, which documents none of it.
 #[allow(missing_docs)]

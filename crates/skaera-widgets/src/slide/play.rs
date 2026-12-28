@@ -13,21 +13,22 @@
 //! springs.
 
 use super::{STEP, Sprung, Travel};
-use skaera::{Pixels, Point, Subscription};
+use skaera::{Pixels, Point, Spring, Subscription};
 use std::time::{Duration, Instant};
 
 /// How far the pointer goes before it's sliding, not a tap, in points.
 const SLIDES: f32 = 6.;
 /// The springs of the edge in front and the one behind, held and let go.
-const HELD: [(f32, f32); 2] = [(85., 1.), (25., 0.75)];
-const FREE: [(f32, f32); 2] = [(36., 0.7), (21., 0.79)];
+const HELD: [Spring; 2] = [Spring::settle(85.), Spring::lively(25.)];
+const FREE: [Spring; 2] = [Spring::lively(36.), Spring::lively(21.)];
 /// How much of its height it loses at full speed, and full speed, held and
 /// let go, in points a second.
 const THINS: f32 = 0.34;
 const FULL_SPEED: [f32; 2] = [1100., 700.];
-/// Its height's spring, thinning and filling back out.
-const THINNING: (f32, f32) = (48., 0.36);
-const FILLING: (f32, f32) = (32., 0.36);
+/// Its height's spring, thinning and filling back out: it pops as it lands,
+/// by a point or two.
+const THINNING: Spring = Spring::bouncy(48.);
+const FILLING: Spring = Spring::bouncy(32.);
 /// How far the pointer goes past an end for most of the squash.
 const SHOVED: f32 = 70.;
 /// How far the highlight goes past the tabs at an end.
@@ -40,11 +41,11 @@ const CARRIES: f32 = 0.17;
 /// A pointer this long still isn't throwing.
 const STILL: Duration = Duration::from_millis(70);
 /// The press's spring, held and let go.
-const GRIPS: [(f32, f32); 2] = [(50., 1.), (24., 1.)];
+const GRIPS: [Spring; 2] = [Spring::settle(50.), Spring::settle(24.)];
 /// An icon's springs once it's knocked: turned, aside and its size.
-const TURNS: (f32, f32) = (21., 0.28);
-const SHIFTS: (f32, f32) = (24., 0.4);
-const SWELLS: (f32, f32) = (23., 0.32);
+const TURNS: Spring = Spring::bouncy(21.);
+const SHIFTS: Spring = Spring::bouncy(24.);
+const SWELLS: Spring = Spring::bouncy(23.);
 /// How much of a knock an icon takes that's only passed, on the way to another.
 const PASSED: f32 = 0.45;
 

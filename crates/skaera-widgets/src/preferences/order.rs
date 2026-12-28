@@ -2,14 +2,14 @@
 //! [`super::PreferencesGroup`].
 //!
 //! A row follows the pointer as it's dragged, its highlight long with its
-//! speed, and the others hop aside. Let go, it bounces into its place, and
+//! speed, and the others move aside. Let go, it springs into its place, and
 //! Escape puts it back where it was. Alt with Up or Down moves the one with the
 //! focus. New ones fade in as the rest make room.
 
 use super::CARD_PADDING;
 use super::rows::{LIT_GAP, LIT_INSET, LIT_RADIUS};
 use crate::icons::icon;
-use crate::motion::{self, Fade, Glide};
+use crate::motion::{self, Fade, Glide, Spring};
 use crate::style::Style;
 use skaera::prelude::*;
 use skaera::{
@@ -84,9 +84,9 @@ impl Held {
             at,
             speed: 0.,
             seen: motion::now(),
-            stretch: Glide::bouncy(0., 0.16, 0.8),
-            squash: Glide::bouncy(0., 0.26, 0.45),
-            size: Glide::bouncy(1., 0.25, 0.7),
+            stretch: Glide::on(0., Spring::lively(39.)),
+            squash: Glide::on(0., Spring::lively(24.)),
+            size: Glide::on(1., Spring::lively(25.)),
             lit: Fade::new(motion::QUICK, 1.),
         }
     }
@@ -104,9 +104,8 @@ impl Held {
     }
 }
 
-/// How the rows make room, and the one let go lands: how long a swing takes,
-/// and how soon it dies down.
-const HOP: (f32, f32) = (0.4, 0.6);
+/// How the rows make room, and the one let go lands.
+const HOP: Spring = Spring::lively(18.);
 /// What a held row shrinks to.
 const SUNK: f32 = 0.985;
 /// How fast a row can be, for its highlight, in points a second.
@@ -120,7 +119,7 @@ const SLACK: f32 = 4.;
 const NEW_FROM: f32 = 0.94;
 
 fn hop(at: f32) -> Glide {
-    Glide::bouncy(at, HOP.0, HOP.1)
+    Glide::on(at, HOP)
 }
 
 /// Where the rows are, from the top of the first.
@@ -211,7 +210,7 @@ impl OrderedRows {
         let state = window.use_keyed_state(id.clone(), cx, |_, _| Kept::default());
         let names: Vec<SharedString> = rows.iter().map(|(name, ..)| name.clone()).collect();
         let now = state.update(cx, |kept, cx| kept.step(&names, cx));
-        // Let go, it's the app's to move, and bounces the rest of the way.
+        // Let go, it's the app's to move, and springs the rest of the way.
         if let (Some(moved), Some(act)) = (now.moved, on_move.clone()) {
             window.defer(cx, move |window, cx| act(&moved, window, cx));
         }

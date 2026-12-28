@@ -631,9 +631,9 @@ fn escape_puts_a_held_row_back(cx: &mut TestAppContext) {
     assert_eq!(heard.get(), 1, "with nothing held it's the page's");
 }
 
-/// The others hop past their places and back, and it all comes to rest.
+/// The others go barely past their places, and it all comes to rest.
 #[skaera::test]
-fn rows_bounce_into_place_and_come_to_rest(cx: &mut TestAppContext) {
+fn rows_spring_into_place_and_come_to_rest(cx: &mut TestAppContext) {
     let (page, cx) = order(cx);
     crate::motion::freeze_clock(Some(crate::motion::now()));
     let top = |cx: &mut VisualTestContext, name| f32::from(cx.debug_bounds(name).unwrap().top());
@@ -648,8 +648,8 @@ fn rows_bounce_into_place_and_come_to_rest(cx: &mut TestAppContext) {
         seen.push((top(cx, "one"), top(cx, "two")));
     }
     assert!(seen[1].0 > first && seen[1].0 < second, "on its way, not there at once");
-    assert!(seen.iter().any(|(one, _)| *one > second + 1.), "past it and back");
-    assert!(seen.iter().any(|(_, two)| *two < first - 1.));
+    let past = seen.iter().map(|(one, two)| (one - second).max(first - two)).fold(0f32, f32::max);
+    assert!(past > 0.2 && past < 2., "only a little past, and back: {past}");
     let (one, two) = seen[149];
     assert!((one - second).abs() < 0.1 && (two - first).abs() < 0.1, "{one} {two}");
     let asked = crate::motion::frames_requested();

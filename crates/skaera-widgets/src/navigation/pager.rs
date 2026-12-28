@@ -34,7 +34,7 @@ use crate::motion;
 use skaera::prelude::*;
 use skaera::{
     AnyElement, App, Axis, Bounds, Canvas, DispatchPhase, Div, EntityId, Hitbox, HitboxBehavior,
-    Pixels, Point, ScrollDelta, ScrollWheelEvent, SharedString, Stateful, TouchPhase, Window,
+    Pixels, Point, ScrollDelta, ScrollWheelEvent, SharedString, Spring, Stateful, TouchPhase, Window,
     canvas, div, px, relative,
 };
 use std::cell::RefCell;
@@ -67,11 +67,9 @@ const MOST: f32 = 5.;
 /// the half that would turn it. And how much of the fingers' way it goes.
 const GIVES: f32 = 0.25;
 const GIVES_BY: f32 = 0.5;
-/// The spring a page comes to rest on: how fast it would swing, in radians a
-/// second (a stiffness of 260), and how much of that is damped. It gathers
-/// speed from rest, and goes on at the speed a page already has.
+/// How fast the spring is that a page comes to rest on ([`Spring::settle`]).
+/// It gathers speed from rest, and goes on at the speed a page already has.
 const SETTLE: f32 = 16.1;
-const DAMPED: f32 = 0.95;
 /// How many times faster it may swing for a page that's nearly there and still
 /// fast, which would go well past its place.
 const FIRMER: f32 = 2.;
@@ -124,14 +122,8 @@ impl Pull {
                 (left, left * rate)
             }
             Pull::Spring(swings) => {
-                let decay = DAMPED * swings;
-                let (sin, cos) = (swings * (1. - DAMPED * DAMPED).sqrt() * t).sin_cos();
-                let sin = sin / (swings * (1. - DAMPED * DAMPED).sqrt());
-                let faded = (-decay * t).exp();
-                (
-                    faded * (left * cos + (decay * left - velocity) * sin),
-                    faded * (velocity * cos + (swings * swings * left - decay * velocity) * sin),
-                )
+                let (at, speed) = Spring::settle(swings).after(-left, velocity, t);
+                (-at, speed)
             }
         }
     }
