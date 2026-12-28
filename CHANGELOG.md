@@ -13,11 +13,17 @@ middle number goes up when an app may have to change, and the last one when it d
   lifts. Holding the text cursor offers Select all.
 - Escape closes the toast that's showing. An open menu or dialog closes first. A swipe
   down closes it too.
+- `Window::pointer_is_finger`, for what a mouse lights and a tap shouldn't
 - `Window::take_finger`, for something small that a finger drags as soon as it lands
 - `paint_spread` on a line of text, which draws its letters at different sizes
 - `NavigationPage::floating_bar` and `ToolbarView::floating_bar`, for a bar that floats over
   the page's foot in a narrow window. Toasts come up over it.
-- `ActionBar::pill`, `ViewSwitcher::pill`, and `room_below` on `WeekView` and `MonthView`
+- `ViewSwitcherBar::action`, something to do beside the tabs in a pill of its own, such as
+  going to today
+- `MonthView::in_sight`, whether a month is on the page already
+- `Style::menu`, the palette of a menu
+- A `today` icon
+- `ActionBar::pill`, and `room_below` on `WeekView` and `MonthView`
 - `Window::kept_below`, the room a phone keeps for itself under the window
 - `Window::types_on_screen`, for a phone, whose keyboard is on the screen. Menus show no
   shortcuts there, and the shortcuts dialog doesn't bring the keyboard up.
@@ -29,6 +35,16 @@ middle number goes up when an app may have to change, and the last one when it d
   a letter or a row. The text cursor keeps clear of the fade as you type.
 - `ViewSwitcherBar` is a floating pill. Put it in `floating_bar` rather than `bottom_bar`,
   and leave `floating_room` at the end of the page.
+- The tabs of a settings sheet float over its page, as a page's own do. `PreferencesPage`
+  leaves room for them.
+- A sheet has no close button, as it's swiped down. Its handle stays over a page that
+  slides in, and closes it for a screen reader.
+- In the dark style menus and tooltips are a lighter grey and have no shadow. Over a dialog
+  they were its own grey, with a dark smudge round them.
+- A tap no longer flashes the row or list item it's on. One lights once a finger has rested
+  on it for 150 ms.
+- A `ComboRow` lights its button, not the whole row.
+- A swipe through the months stops wherever it ends. It was drawn to the start of one.
 - Dialogs are sheets in windows up to 450 points wide. It was 412, and some phones are
   wider.
 - A finger put down on the scrollbar while it shows drags it at once, and the scrollbar
@@ -41,6 +57,9 @@ middle number goes up when an app may have to change, and the last one when it d
 
 ### Fixed
 
+- Pressing an event in a month no longer lights the day behind it.
+- A finger that catches a list as it springs back holds it where it is, and one that has
+  rested for a second goes on scrolling. The first of a scroll no longer jumps.
 - A tap on a text field no longer lights all of it for a moment.
 - The rows of the shortcuts dialog fade out across all of it, not short of its sides.
 - Taps count as a double tap by how soon the finger comes down again, and up to 40 points

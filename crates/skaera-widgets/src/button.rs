@@ -40,7 +40,7 @@
 //!   "Online". The label says the same in words; the dot isn't heard.
 
 use crate::icons::icon;
-use crate::press::{Fill, ROUND, rimmed_press_fill};
+use crate::press::{Drawn, Fill, ROUND, Within, drawn_press_fill};
 use crate::progress::{Spinner, progress_fill, sweep_fill};
 use crate::style::{Style, radius, size, text};
 use skaera::prelude::*;
@@ -143,6 +143,7 @@ pub struct Button {
     disabled: bool,
     touch: bool,
     spoken_for: bool,
+    within: Option<Within>,
     tab_stop: bool,
     circular: bool,
     tooltip: Option<crate::feedback::Tooltip>,
@@ -176,6 +177,7 @@ impl Button {
             disabled: false,
             touch: false,
             spoken_for: false,
+            within: None,
             tab_stop: true,
             circular: false,
             tooltip: None,
@@ -298,6 +300,12 @@ impl Button {
     /// its own.
     pub fn spoken_for(mut self, spoken_for: bool) -> Self {
         self.spoken_for = spoken_for;
+        self
+    }
+
+    /// Lit and pressed from anywhere in `place`: the row it's at the end of.
+    pub(crate) fn within(mut self, place: Within) -> Self {
+        self.within = Some(place);
         self
     }
 
@@ -631,7 +639,15 @@ impl Button {
             crate::feedback::status_dot(SharedString::from(format!("{id}-indicator")), colour)
         });
         button = button
-            .child(rimmed_press_fill(id.to_string(), fill, rim))
+            .child(drawn_press_fill(
+                id.to_string(),
+                fill,
+                Drawn {
+                    rim,
+                    within: self.within,
+                    ..Drawn::default()
+                },
+            ))
             .children(progress)
             .children(dot)
             .children(picture)

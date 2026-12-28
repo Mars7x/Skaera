@@ -420,7 +420,7 @@ impl Change {
 
     /// What the words are on: [`tooltip::card`]'s, as long as it is by now.
     fn card(self, style: &Style) -> impl IntoElement + use<> {
-        let (fill, edge) = (style.surface, style.edge);
+        let (fill, edge) = (style.menu().surface, style.edge);
         let shadows = crate::menu::shadows(style);
         let laid_out = self.whole.clone();
         canvas(

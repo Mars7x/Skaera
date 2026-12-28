@@ -1112,7 +1112,7 @@ fn the_pill_glides_to_the_next_name(cx: &mut TestAppContext) {
     let drawn = |window: &mut VisualTestContext| {
         window.update(|window, cx| {
             let scale = window.scale_factor();
-            let fill = cx.global::<Style>().surface;
+            let fill = cx.global::<Style>().menu().surface;
             let mut fills = window.rendered_scene().fills();
             let (bounds, _) = fills.find(|(_, colour)| *colour == fill).expect("the pill");
             bounds.map(|v| v / scale)

@@ -202,6 +202,9 @@ impl Split {
                 .h_full()
                 .min_h_0()
                 .overflow_hidden()
+                // The pane's edge is off the window, so on a phone lying on its side its
+                // colour wouldn't go on to the screen's edge (`Scene::spread`).
+                .bg(colour)
                 .flex()
                 .when(!end, |clip| clip.justify_end())
                 .child(pane)

@@ -145,6 +145,7 @@ impl Assets {
             "system-users",
             "table",
             "terminal",
+            "today",
             "trash",
             "trophy",
             "usb-stick",
@@ -221,7 +222,7 @@ mod tests {
                 checked += 1;
             }
         }
-        assert_eq!(checked, 104);
+        assert_eq!(checked, 105);
         assert!(Assets.load("no-such-icon").unwrap().is_none());
     }
 

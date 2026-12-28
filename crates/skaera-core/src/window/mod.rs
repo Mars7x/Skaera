@@ -1176,6 +1176,8 @@ pub struct Window {
     default_prevented: bool,
     /// Something takes the finger that has just landed ([`Window::take_finger`]).
     finger_taken: bool,
+    /// What moves the pointer is a finger ([`Window::pointer_is_finger`]).
+    finger: bool,
     scrolled: bool,
     /// Something scrolled, or was pulled past its end, by the precise scroll
     /// event being dispatched: nothing round it is pulled.
@@ -1689,6 +1691,7 @@ impl Window {
             focus_lost_listeners: SubscriberSet::new(),
             default_prevented: true,
             finger_taken: false,
+            finger: false,
             scrolled: false,
             stretched: false,
             start_still: false,
@@ -3062,6 +3065,12 @@ impl Window {
     /// For what's small and there to be pulled, such as the end of selected text.
     pub fn take_finger(&mut self) {
         self.finger_taken = true;
+    }
+
+    /// Whether the pointer is a finger on a touchscreen, from when it lands until it has
+    /// clicked or left: for what a mouse should light and a tap shouldn't.
+    pub fn pointer_is_finger(&self) -> bool {
+        self.finger
     }
 
     /// Obtain whether default has been prevented for the event currently being dispatched.
@@ -5293,6 +5302,7 @@ impl Window {
             }
             PlatformInput::MouseExited(mouse_exited) => {
                 self.modifiers = mouse_exited.modifiers;
+                self.finger = false;
                 PlatformInput::MouseExited(mouse_exited)
             }
             PlatformInput::ModifiersChanged(modifiers_changed) => {
@@ -5308,6 +5318,7 @@ impl Window {
             }
             PlatformInput::TouchHold(hold) => {
                 self.mouse_position = hold.position;
+                self.finger = true;
                 if hold.phase == crate::TouchHold::Touched {
                     self.default_prevented = std::mem::take(&mut self.finger_taken);
                 }

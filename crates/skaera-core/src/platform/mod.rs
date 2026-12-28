@@ -999,11 +999,21 @@ impl PlatformInputHandler {
             .ok();
     }
 
+    /// Has the element let go of the keyboard, put away by a tap beside it.
+    pub fn leave(&mut self) {
+        self.cx.update(|window, _| window.blur()).ok();
+    }
+
     /// What's typed in it.
     pub fn text_kind(&mut self) -> TextKind {
         self.cx
             .update(|window, cx| self.handler.text_kind(window, cx))
             .unwrap_or_default()
+    }
+
+    /// Where the menu it has over the page is.
+    pub fn menu_bounds(&mut self) -> Option<Bounds<Pixels>> {
+        self.cx.update(|_, cx| self.handler.menu_bounds(cx)).ok().flatten()
     }
 
     /// Where the element is in the window.
@@ -1090,6 +1100,12 @@ pub trait InputHandler: 'static {
     /// What's typed in it.
     fn text_kind(&mut self, _window: &mut Window, _cx: &mut App) -> TextKind {
         TextKind::default()
+    }
+
+    /// Where the menu it has over the page is, such as Cut and Copy, while that's open. A
+    /// tap there isn't one beside it.
+    fn menu_bounds(&self, _cx: &App) -> Option<Bounds<Pixels>> {
+        None
     }
 
     /// Where the element is in the window, if it's known.

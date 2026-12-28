@@ -258,7 +258,10 @@ A form for adding something quickly starts small and grows:
 
 - Settings are `PreferencesGroup`s of rows, with a thin line between rows.
 - Light only what a click will act on. A row with a button at its end lights the
-  button. Where a click anywhere on the row flips a switch, the switch lights.
+  button. Where a click anywhere on the row flips a switch or opens a menu, the switch
+  or the menu's button lights.
+- A tap lights no row: what it opens is its answer. A finger that rests on a row lights
+  it after 150 ms.
 - Say in plain words what a setting does. Name the tool behind it in the small
   print.
 - Use `ListView`, `GridView` or `ColumnView` for many items. A selected item is
@@ -298,14 +301,14 @@ A form for adding something quickly starts small and grows:
 - A dialog is a card over the dimmed window, 420 points wide unless its content
   needs another size.
 - A form has Cancel at the start of its header and its action at the end. Other
-  dialogs have a close button.
+  dialogs have a close button, except as sheets.
 - Escape, a press outside, Cancel and Close all close a dialog.
 - A question is an `AlertDialog`: a heading, what it means, and the answers
   along the foot. If an answer can't be undone, the keyboard starts on Cancel.
 - A sheet has a handle at the top and closes with a swipe down. A toast closes with one
   too.
 - Settings is a `PreferencesDialog`, with its pages down the side, or as tabs
-  along the foot of a sheet.
+  that float over the foot of a sheet.
 - Keyboard shortcuts is a `ShortcutsDialog`, opened from the main menu and with
   Ctrl+?.
 
@@ -479,7 +482,8 @@ least 4.5:1.
   (`Popover::glass`, `PopoverMenu::glass`), whose content uses `Style::on_glass`. High
   contrast keeps them solid.
 - In the dark style they are a step lighter than the page (`Style::raised`).
-- Only floating things have a shadow.
+- Only floating things have a shadow. In the dark style menus and tooltips have none: they
+  are lighter than a dialog instead (`Style::menu`).
 - HDR pictures can be brighter than the interface. Don't brighten interface
   colours to match ([HDR](hdr.md)).
 

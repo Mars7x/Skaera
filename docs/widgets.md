@@ -262,7 +262,9 @@ label and an optional count (`badge`), a plain number beside the label.
 | `InlineViewSwitcher` | Inside a page |
 
 The fill of the tab shown can be slid along the others and thrown, with a pointer or a
-finger. `on_activate` hears only of the tab it's let go on. In a header bar, dragging a
+finger. `on_activate` hears only of the tab it's let go on. `ViewSwitcherBar::action` puts
+something to do from any of the views, such as going to today, in a pill of its own beside
+the tabs. In a header bar, dragging a
 tab up or down moves the window.
 
 Keys: Left and Right move along the tabs, Home and End to the first and last.
@@ -355,7 +357,7 @@ One page of a run, such as weeks or pictures, turned by a sideways swipe.
   moves as a swipe does. `slide_through` passes every page on the way, and
   `rest` doesn't slide.
 - `PagerState::rows`, with `listen`, is for rows without an end, such as the
-  weeks of a month. `land` chooses the row a fling stops on.
+  weeks of a month. They scroll freely, and stay where they are left.
 - `PagerState::offset` lets something elsewhere move along with the pages.
 
 Keys: none of its own. Give the page previous and next buttons.
@@ -748,8 +750,8 @@ Screen readers: a group of radio buttons, each named by its colour.
 
 ### PreferencesDialog
 
-An app's settings: `PageTab`s down the side of a dialog, or along the foot of a
-sheet.
+An app's settings: `PageTab`s down the side of a dialog, or in a pill that floats over
+the foot of a sheet. A `PreferencesPage` leaves room for it at its end.
 
 - `shown` is the page shown, `content` is what is in it, and `on_page` changes
   it.
@@ -867,7 +869,8 @@ Screen readers: the description of its button.
 ## Dialogs
 
 The `dialogs` and `about` examples show these. In a window up to 450 points wide
-they become sheets, which rise from the foot and close with a swipe down.
+they become sheets, which rise from the foot and close with a swipe down. A sheet has no
+close button.
 
 Keys: Tab moves through a dialog's controls and stays inside it. Escape, Cancel,
 Close and a press outside all call `on_close`. The close button is for the

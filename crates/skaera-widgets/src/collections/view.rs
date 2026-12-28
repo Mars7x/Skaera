@@ -457,11 +457,30 @@ impl ViewState {
     /// Whether item `index` is drawn pressed: while it's held, and for a
     /// moment however quick the press was.
     fn shows_pressed(&self, index: usize) -> bool {
+        if self.waits(index) {
+            return false;
+        }
         self.pressed == Some(index)
             || self.animate
                 && self
                     .pressed_at
                     .is_some_and(|(at, down)| at == index && press::shows_since(down))
+    }
+
+    /// Whether the finger on item `index` has yet to rest there for long enough
+    /// ([`press::ROW_RESTS`]).
+    fn waits(&self, index: usize) -> bool {
+        self.pressed_at.is_some_and(|(at, down)| at == index && motion::now() < down)
+    }
+
+    /// Lets go of the item that's pressed, if one is. A press that never showed is
+    /// forgotten.
+    fn let_go(&mut self) -> bool {
+        let pressed = self.pressed.take();
+        if pressed.is_some_and(|index| self.waits(index)) {
+            self.pressed_at = None;
+        }
+        pressed.is_some()
     }
 
     /// The item under the pointer, if it's over one.
@@ -1150,7 +1169,8 @@ pub(crate) fn paint_fill(
         keyboard,
     } = cell;
     let (state, index, fill) = (state.clone(), *index, *fill);
-    let hovered = hitbox.is_some_and(|hitbox| hitbox.is_hovered(window));
+    // A finger lights nothing by being there: only its press shows.
+    let hovered = !window.pointer_is_finger() && hitbox.is_some_and(|hitbox| hitbox.is_hovered(window));
     if hovered {
         state.borrow_mut().lit = Some(index);
     }
@@ -1162,6 +1182,7 @@ pub(crate) fn paint_fill(
     motion::paint_moving(window, move |shapes| {
         let mut state = state.borrow_mut();
         let pressed = state.shows_pressed(index);
+        let waits = state.waits(index);
         let letting_go = pressed && state.pressed != Some(index);
         let target = if pressed {
             fill.pressed
@@ -1194,7 +1215,7 @@ pub(crate) fn paint_fill(
                 BorderStyle::default(),
             ));
         }
-        fading || letting_go
+        fading || letting_go || waits
     });
 }
 
@@ -1237,14 +1258,18 @@ fn pointer_events(config: &Rc<Config>, state: &Shared) -> Option<AnyElement> {
                     // Skaera unlights what the pointer was over itself; a
                     // press it won't hear released is let go.
                     let mut state = left.borrow_mut();
-                    state.pressed = None;
+                    state.let_go();
                     if fill && state.lit.is_some() {
                         window.refresh();
                     }
                 });
                 let held = state.clone();
                 window.on_mouse_event(move |event: &MouseDownEvent, phase, window, _| {
-                    if fill && phase == DispatchPhase::Capture && event.button == MouseButton::Left
+                    // A tap is answered by what it opens.
+                    if fill
+                        && phase == DispatchPhase::Capture
+                        && event.button == MouseButton::Left
+                        && !window.pointer_is_finger()
                     {
                         let mut state = held.borrow_mut();
                         state.pressed = state.item_under_pointer(window);
@@ -1264,13 +1289,14 @@ fn pointer_events(config: &Rc<Config>, state: &Shared) -> Option<AnyElement> {
                     match event.phase {
                         TouchHold::Rested => {
                             state.pressed = state.item_under_pointer(window);
-                            state.pressed_at = state.pressed.map(|item| (item, motion::now()));
+                            let shows = motion::now() + press::ROW_RESTS;
+                            state.pressed_at = state.pressed.map(|item| (item, shows));
                             if state.pressed.is_some() {
                                 cx.stop_propagation();
                                 window.refresh();
                             }
                         }
-                        TouchHold::Opened if state.pressed.take().is_some() => window.refresh(),
+                        TouchHold::Opened if state.let_go() => window.refresh(),
                         _ => {}
                     }
                 });
@@ -1303,7 +1329,7 @@ fn pointer_events(config: &Rc<Config>, state: &Shared) -> Option<AnyElement> {
                         // takes the release.
                         DispatchPhase::Capture => {
                             let mut state = released.borrow_mut();
-                            if event.button == MouseButton::Left && state.pressed.take().is_some() {
+                            if event.button == MouseButton::Left && state.let_go() {
                                 window.refresh();
                             }
                         }

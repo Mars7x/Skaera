@@ -4,8 +4,8 @@
 //!
 //! - lifted where it went down: a click (two quick taps, a double click);
 //! - moved further than `SLOP` first: a pan, scrolling the content under it
-//!   one-to-one, as a trackpad's precise scrolling does, and flinging it on
-//!   when it lifts. It scrolls what it went down on, wherever it goes;
+//!   one-to-one from there, as a trackpad's precise scrolling does, and
+//!   flinging it on when it lifts. It scrolls what it went down on, wherever it goes;
 //! - down on content still moving: stops it, and clicks nothing;
 //! - landing: a button under it presses in at once, unless it's in something that
 //!   scrolls;
@@ -303,6 +303,10 @@ impl Touch {
         }
         if !finger.panning && distance(position, finger.start) > SLOP {
             finger.panning = true;
+            // What it scrolls goes on from here, rather than jump by what it took to
+            // tell this from a tap.
+            let gone = SLOP / distance(position, finger.start);
+            finger.last = finger.start + (position - finger.start).map(|by| by * gone);
         }
         if !finger.panning {
             return None;
@@ -644,12 +648,12 @@ mod tests {
         let mut t = Touch::default();
         let now = Instant::now();
         t.down(3, point(px(200.), px(300.)), now);
-        // Past the slop: scrolling follows the finger from where it went down.
+        // Past the slop: scrolling follows the finger from there.
         assert_eq!(
             t.motion(3, point(px(200.), px(280.))),
             Some(Gesture::Scroll {
                 position: point(px(200.), px(300.)),
-                delta: point(px(0.), px(-20.))
+                delta: point(px(0.), px(-12.))
             })
         );
         assert_eq!(

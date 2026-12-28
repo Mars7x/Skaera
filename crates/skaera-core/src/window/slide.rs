@@ -429,6 +429,7 @@ mod tests {
         lights: bool,
         within: bool,
         turns: bool,
+        still: bool,
     }
 
     impl Render for Page {
@@ -498,6 +499,10 @@ mod tests {
                 .w(px(5.))
                 .h_full(),
             );
+            if self.still {
+                let still = kept("still", (), move |_, _| page.into_any_element());
+                return div().size(px(100.)).child(still.live_under_pointer().size_full()).into_any_element();
+            }
             match self.within {
                 true => div()
                     .id("round")
@@ -860,6 +865,90 @@ mod tests {
         wait(cx);
         let home = lit(cx);
         crate::clock::freeze_clock(None);
-        assert_eq!((held, home), (Some(46.), Some(40.)));
+        assert_eq!((held, home), (Some(54.), Some(40.)));
+    }
+
+    /// Flung to its top and then pulled down by a finger, frame by frame: where it is
+    /// each time.
+    fn pulled_at_the_top(cx: &mut TestAppContext, still: bool) -> Vec<Option<f32>> {
+        use crate::platform::touch::{Gesture, give};
+        cx.disable_accessibility();
+        let mut now = crate::clock::now();
+        crate::clock::freeze_clock(Some(now));
+        let page = Page {
+            still,
+            ..Page::default()
+        };
+        let (_, cx) = cx.add_window_view(|_, _| page);
+        let position = point(px(50.), px(50.));
+        let started = |cx: &mut VisualTestContext| {
+            cx.simulate_event(ScrollWheelEvent {
+                position,
+                delta: ScrollDelta::Pixels(point(px(0.), px(0.))),
+                touch_phase: crate::TouchPhase::Started,
+                ..Default::default()
+            })
+        };
+        let act = |cx: &mut VisualTestContext, gesture| {
+            let cx = RefCell::new(cx);
+            give(gesture, Default::default(), |input| {
+                cx.borrow_mut().update(|window, cx| window.dispatch_event(input, cx))
+            });
+        };
+        let by = |by: f32| Gesture::Scroll {
+            position,
+            delta: point(px(0.), px(by)),
+        };
+        let mut seen = Vec::new();
+        let mut frame = |cx: &mut VisualTestContext| {
+            now += std::time::Duration::from_millis(16);
+            crate::clock::freeze_clock(Some(now));
+            cx.executor().advance_clock(std::time::Duration::from_millis(16));
+            cx.update(|window, cx| window.run_next_frame(cx));
+            cx.run_until_parked();
+            seen.push(cx.update(|window, _| {
+                let quads = window.rendered_frame.scene.quads.iter();
+                let first = quads.filter(|quad| quad.background.solid == Hsla::from(rgb(0)));
+                let tops = first.map(|quad| quad.bounds.top().0 / window.scale_factor());
+                tops.reduce(f32::min)
+            }));
+        };
+        started(cx);
+        for (count, distance) in [(8, -8.), (3, 12.)] {
+            for _ in 0..count {
+                act(cx, by(distance));
+                frame(cx);
+            }
+        }
+        act(cx, Gesture::Lift { position });
+        for _ in 0..40 {
+            frame(cx);
+        }
+        started(cx);
+        act(cx, Gesture::Touch { position });
+        for _ in 0..4 {
+            frame(cx);
+        }
+        act(cx, Gesture::Rest { position });
+        for _ in 0..10 {
+            act(cx, by(6.));
+            frame(cx);
+        }
+        act(cx, Gesture::Lift { position });
+        for _ in 0..6 {
+            frame(cx);
+        }
+        crate::clock::freeze_clock(None);
+        seen
+    }
+
+    #[skaera::test]
+    fn a_pull_at_the_top_is_seen_as_it_goes(cx: &mut TestAppContext) {
+        let plain = pulled_at_the_top(cx, false);
+        assert_eq!(plain, pulled_at_the_top(cx, true));
+        // From where it lies at its top: a little further each frame, less and less.
+        let pulled: Vec<f32> = plain[55..65].iter().flatten().copied().collect();
+        assert_eq!(pulled.len(), 10);
+        assert!(pulled.is_sorted() && pulled[0] < 4. && pulled[9] > 8., "{pulled:?}");
     }
 }

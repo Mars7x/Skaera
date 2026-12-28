@@ -17,7 +17,7 @@ use crate::input::entry::{
     CAPS_LOCK, Field, caps_lock_icon, caps_lock_warns, error_under, follow_caps_lock, name_field,
     note_under, reveal_button,
 };
-use crate::press::{Fill, press_fill};
+use crate::press::{Fill, Within, press_fill, within};
 use crate::style::{Style, space, text};
 use crate::switch::{Switch, SwitchHover, hover_probe};
 use crate::text_input::TextInput;
@@ -604,6 +604,7 @@ impl ComboRow {
         // after it.
         let drawn: Anchor = Rc::default();
         let noted = drawn.clone();
+        let row = Within::default();
         let chooser_id = SharedString::from(format!("{id}-button"));
         let chooser_selector = chooser_id.clone();
         let chooser = Button::new(chooser_id)
@@ -613,6 +614,7 @@ impl ComboRow {
             .touch(touch)
             // The row is what takes the focus, and says what's chosen.
             .spoken_for(true)
+            .when(on_open.is_some(), |chooser| chooser.within(row.clone()))
             .build(style)
             .debug_selector(move || chooser_selector.to_string())
             .child(
@@ -629,8 +631,8 @@ impl ComboRow {
                 .inset_0(),
             );
         let selector = id.clone();
-        let fill_id = format!("{id}-hover");
         let description = subtitle.clone().filter(|subtitle| !subtitle.is_empty());
+        let place = within(row);
         let row = frame()
             .id(id)
             .debug_selector(move || selector.to_string())
@@ -642,9 +644,10 @@ impl ComboRow {
             .when_some(description, |row, description| {
                 row.aria_description(description)
             })
-            // A press anywhere on it opens the menu, so all of it lights.
+            // A press anywhere on it opens the menu, from the chooser: that lights.
             .relative()
-            .children(on_open.is_some().then(|| row_fill(fill_id, style)))
+            .child(place)
+            .children(on_open.is_some().then(|| lit_place().child(ring_fills())))
             .child(title_block(title, subtitle, style.muted).relative())
             .child(end().relative().child(chooser));
         match on_open {

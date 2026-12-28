@@ -1,6 +1,6 @@
 //! A dialog of preference pages: their list down its side, the chosen page's
 //! title and groups beside it. At phone width it's a sheet, its pages as tabs
-//! along its foot.
+//! in a pill over its foot.
 //!
 //! Screen readers hear a modal dialog called by its title, holding a tab
 //! list (its pages, each saying whether it's shown and its place among
@@ -9,13 +9,12 @@
 //! and right along the tabs), Home and End move to another.
 //! Escape closes the dialog.
 
-use crate::navigation::view_switcher::{BAR_INSET, slid_colour};
+use crate::navigation::{ViewSwitcherBar, ViewSwitcherItem, floating};
 use crate::dialog::{Dialog, SHEET_GAP};
 use crate::focus::Ring;
 use crate::icons::icon;
 use crate::motion::Phase;
 use crate::press::{Fill, press_fill};
-use crate::slide::Slide;
 use crate::style::{Style, radius, size, space, text};
 use crate::window::{DIALOG_CLOSE_INSET, Look, close_button};
 use skaera::prelude::*;
@@ -73,10 +72,10 @@ pub fn sheet_height(window: f32) -> f32 {
 
 /// How tall a page is under its header, in a window `window` tall: one
 /// height for every page, so the dialog holds still as they change. A
-/// sheet's page fills it, over the tabs along its foot.
+/// sheet's page fills it, its tabs floating over its foot.
 pub fn page_height(window: f32, sheet: bool, touch: bool) -> f32 {
     if sheet {
-        (sheet_height(window) - header_height(touch) - size::header_height(touch)).max(96.)
+        (sheet_height(window) - header_height(touch)).max(96.)
     } else {
         (window - 108.).clamp(96., 520.)
     }
@@ -280,28 +279,41 @@ impl PreferencesDialog {
         self
     }
 
-    /// An entry for each page: in the side list, or (`tab`) along the
-    /// sheet's foot. Each is passed through `wrap` (for an app's focus
-    /// ring) with its place in the list.
+    /// The pages as a sheet's tabs, in a pill that floats over its foot as every page's do.
+    fn tabs(
+        &mut self,
+        style: &Style,
+        mut wrap: impl FnMut(usize, Stateful<Div>) -> Stateful<Div>,
+    ) -> Stateful<Div> {
+        let ids: Vec<_> = self.pages.iter().map(|page| page.id.clone()).collect();
+        let bar = ViewSwitcherBar::new(format!("{}-nav", self.id))
+            .label(self.title.clone())
+            .touch(self.touch)
+            .active(self.shown);
+        let bar = self.pages.iter().fold(bar, |bar, page| {
+            bar.item(ViewSwitcherItem::new(page.id.clone(), page.title.clone()).icon(page.icon.clone()))
+        });
+        let bar = match self.on_page.clone() {
+            Some(on_page) => bar.on_activate(move |index, window, cx| on_page(index, window, cx)),
+            None => bar,
+        };
+        bar.build_with(style, |index, tab| {
+            let selector = ids[index].clone();
+            wrap(index, tab.debug_selector(move || selector.to_string()))
+        })
+    }
+
+    /// An entry for each page in the side list. Each is passed through `wrap` (for an app's
+    /// focus ring) with its place in the list.
     fn entries(
         &self,
-        tab: bool,
-        slide: &Slide,
         style: &Style,
         mut wrap: impl FnMut(usize, Stateful<Div>) -> Stateful<Div>,
     ) -> Vec<Stateful<Div>> {
         let (touch, compact, keyboard) = (self.touch, self.compact, self.keyboard);
         let count = self.pages.len();
         // The side list lies on the sidebar's shade.
-        let style = &if tab { style.clone() } else { style.on(style.sidebar) };
-        // In the side list, rows concentric with the dialog's corners, as a
-        // sidebar's; along the foot, tabs, rounded as every tab.
-        // As a view switcher bar's.
-        let corners = if tab {
-            radius::SURFACE - BAR_INSET
-        } else {
-            radius::ROW
-        };
+        let style = &style.on(style.sidebar);
         self.pages
             .iter()
             .enumerate()
@@ -309,8 +321,8 @@ impl PreferencesDialog {
                 let chosen = index == self.shown;
                 let selector = page.id.clone();
                 // The shown page filled, fading as it's chosen; others lit
-                // under the pointer. It fills where it is; only the tabs'
-                // slides, as every tab's does.
+                // under the pointer. Rows concentric with the dialog's
+                // corners, as a sidebar's.
                 let fill = Fill {
                     rest: if chosen {
                         style.selected
@@ -319,18 +331,8 @@ impl PreferencesDialog {
                     },
                     hover: if chosen { style.pressed } else { style.hover },
                     pressed: style.pressed,
-                    radius: corners,
+                    radius: radius::ROW,
                     spring: false,
-                };
-                let fill_id = format!("{}-fill", page.id);
-                let inked = |child: Div| {
-                    if tab {
-                        slide
-                            .ink(index, fill_id.clone(), style.muted, style.text, child)
-                            .into_any_element()
-                    } else {
-                        child.text_color(style.text).into_any_element()
-                    }
                 };
                 let mut entry = div()
                     .id(page.id.clone())
@@ -343,68 +345,24 @@ impl PreferencesDialog {
                     .relative()
                     .flex()
                     .items_center()
-                    .rounded(px(corners))
-                    .map(|entry| match tab {
-                        true => entry.child(slide.place(index)).child(slide.item(
-                            index,
-                            fill_id.clone(),
-                            style.hover,
-                            style.pressed,
-                            corners,
-                        )),
-                        false => entry.child(press_fill(fill_id.clone(), fill)),
-                    })
-                    .child({
-                        let icon = icon(page.icon.clone(), if tab { 16. } else { 18. }).relative();
-                        match tab {
-                            true => {
-                                let id = fill_id.clone();
-                                slide
-                                    .icon_ink(index, id, style.muted, style.text, icon)
-                                    .into_any_element()
-                            }
-                            false => inked(icon),
-                        }
-                    });
-                entry = if tab {
-                    entry
-                        .flex_1()
-                        .min_w_0()
-                        .h(px(size::header_height(touch) - 2. * BAR_INSET))
-                        .flex_col()
-                        .justify_center()
-                        .gap(px(3.))
-                        .text_size(text::CAPTION.px())
-                        .line_height(text::CAPTION.line_px())
-                        .child(inked(
+                    .rounded(px(radius::ROW))
+                    .h(px(size::control_height(touch)))
+                    .gap(px(space::S))
+                    .px(px(if compact { 11. } else { space::S }))
+                    .child(press_fill(format!("{}-fill", page.id), fill))
+                    .child(icon(page.icon.clone(), 18.).relative().text_color(style.text))
+                    .when(!compact, |entry| {
+                        entry.child(
                             div()
                                 .relative()
-                                .max_w_full()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .whitespace_nowrap()
+                                .text_size(text::BODY.px())
                                 .child(page.title.clone()),
-                        ))
-                } else {
-                    entry
-                        .h(px(size::control_height(touch)))
-                        .gap(px(space::S))
-                        .px(px(if compact { 11. } else { space::S }))
-                        .when(!compact, |entry| {
-                            entry.child(
-                                div()
-                                    .relative()
-                                    .text_size(text::BODY.px())
-                                    .child(page.title.clone()),
-                            )
-                        })
-                };
+                        )
+                    });
                 if let Some(on_page) = self.on_page.clone() {
-                    let slide = slide.clone();
                     entry = entry.on_click(move |event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
-                        let clicked = !tab || slide.clicked(event);
-                        if clicked && (keyboard || !event.is_keyboard()) {
+                        if keyboard || !event.is_keyboard() {
                             on_page(&index, window, cx)
                         }
                     });
@@ -414,23 +372,12 @@ impl PreferencesDialog {
                                 return;
                             }
                             let last = count.saturating_sub(1);
-                            // Down the side list, or along the tabs.
-                            let (back, on) = if tab {
-                                ("left", "right")
-                            } else {
-                                ("up", "down")
-                            };
-                            let key = event.keystroke.key.as_str();
-                            let to = if key == back {
-                                index.saturating_sub(1)
-                            } else if key == on {
-                                (index + 1).min(last)
-                            } else if key == "home" {
-                                0
-                            } else if key == "end" {
-                                last
-                            } else {
-                                return;
+                            let to = match event.keystroke.key.as_str() {
+                                "up" => index.saturating_sub(1),
+                                "down" => (index + 1).min(last),
+                                "home" => 0,
+                                "end" => last,
+                                _ => return,
                             };
                             // At an end the arrow goes on, to what's beside
                             // the list (`Window::focus_toward`).
@@ -466,8 +413,6 @@ impl PreferencesDialog {
             .get(self.shown)
             .map(|page| page.title.clone())
             .unwrap_or_default();
-        let slide = Slide::tabs(vec![true; self.pages.len()], self.shown);
-        let mut entries = self.entries(self.sheet, &slide, style, wrap);
         // The page's header as every header: its title centred, the same
         // room each side (the close button's), and the standard shadow
         // over the page once it's scrolled under it (`ToolbarView`).
@@ -491,59 +436,31 @@ impl PreferencesDialog {
             toolbar = toolbar.scroll(scroll);
         }
         if let Some(content) = self.content.take() {
-            toolbar = toolbar.content(content);
+            toolbar = match self.sheet {
+                true => toolbar.content(floating::over(content)),
+                false => toolbar.content(content),
+            };
         }
         if self.sheet {
-            // At phone width the tabs are the page's bottom bar: the page
-            // casts the standard shadow over them while there's more beneath.
-            let selector = nav_selector.clone();
-            toolbar = toolbar.bottom_bar(
-                div()
-                    .id(SharedString::from(nav_selector.clone()))
-                    .debug_selector(move || selector)
-                    .role(skaera::Role::TabList)
-                    .aria_label(self.title.clone())
-                    .aria_orientation(skaera::Orientation::Horizontal)
-                    .flex_none()
-                    .h(px(size::header_height(self.touch)))
-                    .px(px(BAR_INSET))
-                    .flex()
-                    .items_center()
-                    .gap(px(2.))
-                    .relative()
-                    .child(
-                        slide
-                            .fill(
-                                format!("{id}-slide"),
-                                style.selected,
-                                radius::SURFACE - BAR_INSET,
-                                style.rim,
-                            )
-                            .on_slide(slid_colour(style), self.on_page.clone()),
-                    )
-                    .children(std::mem::take(&mut entries)),
-            );
-        }
-        let page = div()
-            .relative()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .when(!self.sheet, |page| page.h_full())
-            .flex()
-            .flex_col()
-            .child(toolbar.build(style).flex_1().min_h_0());
-        if self.sheet {
+            toolbar = toolbar.floating_bar(self.tabs(style, wrap));
             return div()
                 .relative()
                 .flex()
                 .flex_col()
                 .min_h_0()
-                .when_some(height, |body, height| {
-                    body.h(px(height + header + size::header_height(self.touch)))
-                })
-                .child(page);
+                .when_some(height, |body, height| body.h(px(height + header)))
+                .child(toolbar.build(style).flex_1().min_h_0());
         }
+        let entries = self.entries(style, wrap);
+        let page = div()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .h_full()
+            .flex()
+            .flex_col()
+            .child(toolbar.build(style).flex_1().min_h_0());
         let list = div()
             .id(SharedString::from(nav_selector.clone()))
             .debug_selector(move || nav_selector)
@@ -620,7 +537,6 @@ impl RenderOnce for PreferencesDialog {
         let ring = self.ring.take();
         let on_close = self.on_close.clone();
         let close = on_close.clone();
-        let close_id = SharedString::from(format!("{id}-close"));
         let close_button = close_button(
             SharedString::from(format!("{id}-close")),
             Look {
@@ -635,21 +551,21 @@ impl RenderOnce for PreferencesDialog {
                 close(window, cx)
             }
         });
-        // Never focused (`window::round_button`): no ring.
-        let _ = close_id;
         let ids: Vec<SharedString> = self.pages.iter().map(|page| page.id.clone()).collect();
+        let corners = if sheet { radius::PILL } else { radius::ROW };
         let body = self
             .build_body_with(&style, |index, entry| match &ring {
-                Some(ring) => ring.control(entry, ids[index].clone().into(), radius::ROW, cx),
+                Some(ring) => ring.control(entry, ids[index].clone().into(), corners, cx),
                 None => entry,
             })
-            .child(
+            // A sheet is swiped down instead. Never focused (`window::round_button`): no ring.
+            .children((!sheet).then(|| {
                 div()
                     .absolute()
                     .top(px(DIALOG_CLOSE_INSET))
                     .right(px(DIALOG_CLOSE_INSET))
-                    .child(close_button),
-            );
+                    .child(close_button)
+            }));
         let drag = header_drag_area(format!("{id}-header-drag"), touch);
         let mut dialog = Dialog::new(id)
             .palette(&palette)

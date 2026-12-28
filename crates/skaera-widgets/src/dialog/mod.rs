@@ -625,7 +625,7 @@ impl Dialog {
     }
 
     /// A close button (×) at the header's end, unless it's a form: it calls
-    /// [`Dialog::on_close`].
+    /// [`Dialog::on_close`]. A sheet has none: it's swiped down.
     pub fn close_button(mut self, shown: bool) -> Self {
         self.close_button = shown;
         self
@@ -921,6 +921,8 @@ impl RenderOnce for Dialog {
         if self.on_enter.is_none() && self.action.as_ref().is_some_and(|a| a.enabled && !a.busy) {
             self.on_enter = self.on_action.clone();
         }
+        // A swipe down closes a sheet, as its handle says.
+        self.close_button &= !sheet;
         let header = self.header(&style, cx);
         let has_header = header.is_some();
         let label = self.label.clone().or_else(|| self.title.clone());
@@ -972,7 +974,6 @@ impl RenderOnce for Dialog {
                     style.main,
                     sheet_shadow(&style),
                 ))
-                .child(sheet_handle(&style))
         } else {
             let tallest = height - 2. * MARGIN;
             let card = card
@@ -1071,6 +1072,23 @@ impl RenderOnce for Dialog {
             ),
             None => card.children(self.children),
         };
+        // Over what's in it, or a page sliding in would hide it on its way. It's also what
+        // a screen reader closes the sheet by, which has no close button.
+        let card = card.when(sheet, |card| {
+            let close = self.on_close.clone();
+            card.child(
+                sheet_handle(&style)
+                    .id(SharedString::from(format!("{}-handle", self.id)))
+                    .when_some(close, |handle, close| {
+                        handle
+                            .role(skaera::Role::Button)
+                            .aria_label("Close")
+                            .on_a11y_action(skaera::AccessibleAction::Click, move |_, window, cx| {
+                                close(window, cx)
+                            })
+                    }),
+            )
+        });
 
         let mut scrim = Scrim::new(format!("{}-scrim", self.id)).floating(floating);
         if let Some(close) = self.on_close {

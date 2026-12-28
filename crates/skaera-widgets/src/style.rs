@@ -567,7 +567,21 @@ impl Style {
         cx.set_global(style);
     }
 
-    /// The palette on a solid floating surface (a menu, popover or dialog):
+    /// The palette of a menu, which opens over dialogs as often as pages: in the dark scheme
+    /// a step above a dialog's own ([`Style::raised`]), so it's seen to float with no shadow.
+    pub fn menu(&self) -> Style {
+        let raised = self.raised();
+        let own = self.menu_over_dialog == rgb(Colours::DARK.menu_over_dialog).into();
+        if !own || self.light || self.high_contrast {
+            return raised;
+        }
+        Style {
+            surface: self.menu_over_dialog,
+            ..raised.on(self.menu_over_dialog)
+        }
+    }
+
+    /// The palette on a solid floating surface (a popover or dialog):
     /// its page is [`Style::surface`], and in the dark scheme its cards,
     /// fills and lines go up with it, each as clear a step as on the black
     /// page. A palette coloured by an app, and high contrast's, keep theirs.
@@ -1219,6 +1233,10 @@ mod tests {
         }
         // Again, as a popover in a dialog, it goes no higher.
         assert_eq!(raised.raised(), raised);
+        // A menu does, or it would be the dialog's own grey.
+        assert!(dark.menu().surface.l > dark.surface.l + 0.03);
+        assert_eq!(dark.menu().main, dark.menu().surface);
+        assert_eq!(raised.menu(), dark.menu());
         let light = Style::new("Inter".into(), WindowAppearance::Light, DEFAULT_ACCENT);
         assert_eq!(light.raised().fill, light.fill);
         let high = dark.with_high_contrast(true);

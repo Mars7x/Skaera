@@ -18,8 +18,8 @@
 //!   and up to five for a hard flick. They resist more the nearer the next
 //!   page is, so fingers that go further aren't met by a stop. On a touchpad,
 //!   fingers that stay down and keep going take page after page with them.
-//!   Rows ([`PagerState::rows`]) fling on, and
-//!   stop on a whole one.
+//!   Rows ([`PagerState::rows`]) scroll as any page does: they stay where they're
+//!   left, and fling on.
 //! - A page comes to rest on a spring. Let go, it goes on at the speed it had;
 //!   gone to by a key or a button it gathers speed from rest, or keeps what it
 //!   has from the one before.
@@ -65,9 +65,11 @@ const HARDER: f32 = 2000.;
 /// by several times that: what the first's speed counts for beside the other's.
 const ON_SCREEN: f32 = 2.;
 const MOST: f32 = 5.;
-/// How long a flicked finger's speed carries small pages on, in seconds: 1500 points a
-/// second is a day more on a phone, which shows two.
-const CARRIES: f32 = 0.12;
+/// How long a flicked finger's speed carries small pages on, in seconds, and how far
+/// short of the next page that may end, in pages, and still not go on to it: an
+/// everyday swipe is one day on a phone, which shows two.
+const CARRIES: f32 = 0.1;
+const SPARE: f32 = 0.3;
 /// The most the first or last page is pulled off its place, in pages: short of
 /// the half that would turn it. And how much of the fingers' way it goes.
 const GIVES: f32 = 0.25;
@@ -78,8 +80,7 @@ const SETTLE: f32 = 16.1;
 /// How many times faster it may swing for a page that's nearly there and still
 /// fast, which would go well past its place.
 const FIRMER: f32 = 2.;
-/// How fast flung rows slow: a little sooner than a page of content does,
-/// having a row to stop on.
+/// How fast flung rows slow: a little sooner than a page of content does.
 const FLING: f32 = 4.;
 /// The lines a wheel's notch counts as.
 const NOTCH: f32 = 3.;
@@ -173,8 +174,6 @@ struct Motion {
     /// How many pages there are back from the current one, and on from it,
     /// where there's an end ([`PagerState::ends`]).
     ends: [Option<i32>; 2],
-    /// Where flung rows stop, given where they would ([`PagerState::land`]).
-    land: Option<Rc<dyn Fn(i32) -> i32>>,
     animate: bool,
     ticking: bool,
     on_turn: Option<OnTurn>,
@@ -371,15 +370,12 @@ impl Motion {
         self.samples.clear();
         let fast = speed.abs() * self.extent > TURNS;
         let (goal, pull) = match self.rows {
-            true if fast => {
-                let goal = (self.offset + speed / FLING).round();
-                let land = self.land.as_ref().map(|land| land(goal as i32) as f32);
-                (land.unwrap_or(goal), Pull::Slowing(FLING))
-            }
+            true if fast => (self.offset + speed / FLING, Pull::Slowing(FLING)),
+            true => (self.offset, Pull::Slowing(FLING)),
             false if fast && self.small && on_screen => {
                 let way = speed.signum();
                 let on = speed * CARRIES;
-                let to = (self.offset + on.clamp(-MOST, MOST)).round();
+                let to = (self.offset + on.clamp(-MOST, MOST) - SPARE * way).round();
                 // One at least, the way it was flicked.
                 let least = self.began.round() + way;
                 let short = (self.offset - self.began) * way > 0. && (least - to) * way > 0.;
@@ -466,17 +462,11 @@ pub struct PagerState(Rc<RefCell<Motion>>);
 
 impl PagerState {
     /// For rows one page of which shows several, such as a month's weeks: a
-    /// swipe flings through them.
+    /// swipe scrolls them, and they stay wherever it leaves them.
     pub fn rows() -> Self {
         let state = PagerState::default();
         state.0.borrow_mut().rows = true;
         state
-    }
-
-    /// Says which row a fling stops on, given the one it would: for rows with
-    /// some that are better to stop on, as a month's first is.
-    pub fn land(&self, land: impl Fn(i32) -> i32 + 'static) {
-        self.0.borrow_mut().land = Some(Rc::new(land));
     }
 
     /// How many pages there are `back` from the current one, and `on` from it:
@@ -796,7 +786,8 @@ mod tests {
             turned += motion.step(now);
         }
         assert!(!motion.moving(), "it comes to rest");
-        assert_eq!(motion.offset, 0., "in its place");
+        // Rows stay wherever they were left.
+        assert!(motion.rows || motion.offset == 0., "in its place: {}", motion.offset);
         turned
     }
 
@@ -931,8 +922,9 @@ mod tests {
         // Across most of a phone and held there: the days it went past.
         assert_eq!(taken(-6., 57, 200), 2);
         assert_eq!(taken(6., 57, 200), -2);
-        // A gentle flick is one, a brisk one two, and a hard one more.
-        for (each, pages) in [(-3., 1), (-6., 1), (-12., 2), (-20., 3), (12., -2)] {
+        // An everyday swipe is one, long or short, a brisk one two, and a hard one more.
+        assert_eq!(taken(-8., 25, 0), 1);
+        for (each, pages) in [(-3., 1), (-6., 1), (-12., 1), (-18., 2), (-30., 3), (18., -2)] {
             assert_eq!(taken(each, 8, 0), pages, "{each}");
         }
         // Not half way, and not flicked: back.
@@ -1094,13 +1086,20 @@ mod tests {
     }
 
     #[test]
-    fn rows_fling_on_and_stop_on_a_whole_one() {
+    fn rows_fling_on_and_stay_where_they_are_left() {
         let (mut motion, start) = motion(true);
         motion.extent = 100.;
         let (end, turned) = swipe(&mut motion, point(-30., 0.), 10, start);
         assert_eq!(turned, 3);
         let turned = motion.lifted(end).1 + settle(&mut motion, end);
         assert!(turned > 4, "flung on: {turned}");
+        // Moved slowly: not on to a whole one.
+        let (mut motion, start) = self::motion(true);
+        motion.extent = 100.;
+        let (end, turned) = swipe(&mut motion, point(-10., 0.), 13, start);
+        let still = end + Duration::from_millis(200);
+        assert_eq!(turned + motion.lifted(still).1 + settle(&mut motion, still), 1);
+        assert!((motion.offset - 0.3).abs() < 0.01, "{}", motion.offset);
     }
 
     #[test]

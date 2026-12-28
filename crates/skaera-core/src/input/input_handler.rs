@@ -38,6 +38,11 @@ pub trait EntityInputHandler: 'static + Sized {
         TextKind::default()
     }
 
+    /// See [`InputHandler::menu_bounds`] for details
+    fn menu_bounds(&self) -> Option<Bounds<Pixels>> {
+        None
+    }
+
     /// See [`InputHandler::marked_text_range`] for details
     fn marked_text_range(
         &self,
@@ -128,6 +133,10 @@ impl<V: EntityInputHandler> InputHandler for ElementInputHandler<V> {
 
     fn text_kind(&mut self, _: &mut Window, cx: &mut App) -> TextKind {
         self.view.read(cx).text_kind()
+    }
+
+    fn menu_bounds(&self, cx: &App) -> Option<Bounds<Pixels>> {
+        self.view.read(cx).menu_bounds()
     }
 
     fn element_bounds(&self) -> Option<Bounds<Pixels>> {

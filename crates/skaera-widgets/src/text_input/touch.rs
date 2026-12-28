@@ -477,10 +477,15 @@ impl TextInput {
         (Some(swell), growing || moving)
     }
 
+    /// Where that menu is, while it's open.
+    pub(super) fn open_menu(&self) -> Option<Bounds<Pixels>> {
+        self.touch.menu.then(|| self.touch.menu_bounds.get())
+    }
+
     /// Cut, Copy and Paste over what's selected by touch, once the finger lifts,
     /// or Select all and Paste over the caret.
     pub(super) fn touch_menu(&mut self, window: &Window, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
-        let style = cx.try_global::<Style>()?.raised();
+        let style = cx.try_global::<Style>()?.menu();
         let selected = !self.selected_range.is_empty();
         let (first, last) = match selected {
             true => (End::Start, End::End),

@@ -1613,6 +1613,10 @@ impl TextInput {
 }
 
 impl EntityInputHandler for TextInput {
+    fn menu_bounds(&self) -> Option<Bounds<Pixels>> {
+        self.open_menu()
+    }
+
     fn text_for_range(
         &mut self,
         range_utf16: Range<usize>,

@@ -176,6 +176,17 @@ final class Taps: XCTestCase {
         _ = try picture("26-emoji", after: 1)
         place(110, 408, app).doubleTap()
         _ = try picture("27-emoji-selected", after: 2)
+        // They stay so, however often: iOS put the caret back now and then.
+        for again in 1...3 {
+            place(300, 440, app).tap()
+            sleep(1)
+            place(110, 408, app).doubleTap()
+            _ = try picture("28-selected-again-\(again)", after: 1)
+        }
+        // Copy leaves the keyboard up and the emoji selected.
+        place(130, 368, app).tap()
+        _ = try picture("29-copied", after: 1)
+        XCTAssertTrue(keyboard.exists, "Copy put the keyboard away")
     }
 
     /// A whole app: its pages, a swipe, a sheet, a menu and a new event.
@@ -206,7 +217,7 @@ final class Taps: XCTestCase {
         app.terminate()
         app.launch()
         _ = try picture("36-again", after: 2)
-        place(184, 815, app).tap()
+        place(170, 815, app).tap()
         try changed("37-month", "Month didn't show")
         place(30, 90, app).tap()
         try changed("38-calendars", "the calendars didn't open")
@@ -221,6 +232,19 @@ final class Taps: XCTestCase {
         place(376, 90, app).tap()
         try changed("41-search-closed", "the search didn't close")
         XCTAssertFalse(keyboard.exists, "the keyboard stayed")
+        // A tap beside the field puts the keyboard away, and with nothing to find the search.
+        place(376, 90, app).tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 10), "no keyboard for the search")
+        place(200, 170, app).tap()
+        _ = try picture("42-search-left", after: 2)
+        XCTAssertFalse(keyboard.exists, "the keyboard stayed there")
+        // Lying on its side, with the sidebar out.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        _ = try picture("43-on-its-side", after: 3)
+        place(82, 30, app).tap()
+        _ = try picture("44-sidebar", after: 2)
+        XCUIDevice.shared.orientation = .portrait
+        _ = try picture("45-upright", after: 3)
         XCTAssertEqual(app.state, .runningForeground)
     }
 

@@ -23,9 +23,13 @@ use skaera_core::{
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ops::Range;
 use std::rc::{Rc, Weak};
+use std::time::{Duration, Instant};
 
 /// How far outside a field a tap still is on it: its frame is drawn round it.
 const ROUND_FIELD: f32 = 16.;
+
+/// How long after the app selects something iOS may not undo that ([`TypingView::undoes`]).
+const SETTLES: Duration = Duration::from_millis(400);
 
 /// `NSNotFound`.
 const NOT_FOUND: usize = isize::MAX as usize;
@@ -174,6 +178,8 @@ pub struct TypingState {
     /// While a finger held on the space bar carries the caret: how far that is
     /// from where iOS has the finger.
     carrying: Cell<Option<Point<Pixels>>>,
+    /// When the app last selected something by itself, as a double tap does.
+    chose: Cell<Option<Instant>>,
     /// Who iOS has hear of changes.
     delegate: RefCell<Option<WeakObject<AnyObject>>>,
     tokenizer: OnceCell<Retained<AnyObject>>,
@@ -283,6 +289,11 @@ define_class!(
                 return;
             };
             let text = text.to_string();
+            // What's there already: typed again, it would no longer be selected.
+            let there = self.ask(|handler| handler.text_for_range(range.clone(), &mut None));
+            if there.flatten().as_ref() == Some(&text) && self.undoes(range.end) {
+                return;
+            }
             self.expect(range.clone(), &text);
             self.ask(|handler| handler.replace_text_in_range(Some(range), &text));
         }
@@ -300,6 +311,9 @@ define_class!(
             };
             // The finger that carries the caret says where it is.
             if self.ivars().carrying.get().is_some() {
+                return;
+            }
+            if range.is_empty() && self.undoes(range.start) {
                 return;
             }
             if let Some(known) = self.ivars().known.borrow_mut().as_mut() {
@@ -528,6 +542,7 @@ impl TypingView {
             field: Cell::default(),
             tapped: Cell::default(),
             carrying: Cell::default(),
+            chose: Cell::default(),
             delegate: RefCell::default(),
             tokenizer: OnceCell::new(),
         });
@@ -568,6 +583,20 @@ impl TypingView {
     fn selected(&self) -> Range<usize> {
         let selected = self.ask(|handler| handler.selected_text_range()).flatten();
         selected.map_or(0..0, |selection| selection.range)
+    }
+
+    /// Whether a caret at `at` would undo what the app has just selected. Told of a
+    /// selection, the keyboard now and then puts the caret back at its end a moment
+    /// later, where it takes the tap to have put it: a double tap selected everything
+    /// for two frames. This can go if the keyboard stops doing so.
+    fn undoes(&self, at: usize) -> bool {
+        let selected = self.selected();
+        if selected.is_empty() || at != selected.start && at != selected.end {
+            return false;
+        }
+        let told = self.ivars().known.borrow().as_ref().is_some_and(|known| known.selected == selected);
+        let just = self.ivars().chose.get().is_some_and(|chose| chose.elapsed() < SETTLES);
+        !told || just
     }
 
     fn kind(&self) -> TextKind {
@@ -697,11 +726,15 @@ impl TypingView {
         };
     }
 
-    /// A finger tapped: on a field brings the keyboard back, and beside it puts
-    /// the keyboard away. Seen to after the next frame, which has the focus
-    /// where the tap put it.
+    /// A finger tapped: on a field brings the keyboard back, and beside it leaves the
+    /// field, which puts the keyboard away. Seen to after the next frame, which has the focus
+    /// where the tap put it. Told before the app is, whose menu goes with the tap.
     pub fn tapped(&self, at: Point<Pixels>) {
-        self.ivars().tapped.set(Some(at));
+        let menu = self.ask(|handler| handler.menu_bounds()).flatten();
+        // One on Cut or Copy is on the field's own menu: all stays as it is.
+        if !menu.is_some_and(|menu| menu.contains(&at)) {
+            self.ivars().tapped.set(Some(at));
+        }
     }
 
     /// Follows the focus, and what the app did to the field, after a frame.
@@ -723,6 +756,9 @@ impl TypingView {
             (None, Some(_)) => return self.show_keyboard(true),
             (Some(before), Some(now)) => (before, now),
         };
+        if before.selected != now.selected && !now.selected.is_empty() {
+            state.chose.set(Some(Instant::now()));
+        }
         if before.kind != now.kind {
             // SAFETY: the method's own types.
             let _: () = unsafe { msg_send![self, reloadInputViews] };
@@ -748,7 +784,12 @@ impl TypingView {
                 field.contains(&tapped)
             });
             // Another field that took the focus is typed in, wherever it is.
-            self.show_keyboard(on_it || field != field_before);
+            if on_it || field != field_before {
+                self.show_keyboard(true);
+            } else {
+                // The field is left too, for the app to know. The keyboard goes with it.
+                self.ask(|handler| handler.leave());
+            }
         }
     }
 }

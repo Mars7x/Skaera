@@ -1307,7 +1307,8 @@ impl RenderOnce for AboutDialog {
             .unwrap_or_else(|| format!("About {}", self.name).into());
         let ring = self.ring.take();
         let on_close = self.on_close.clone();
-        self.closes = true;
+        // A sheet is swiped down instead.
+        self.closes = !sheet;
         let body = self
             .build_body_with(&style, window, cx, |id, element, radius, cx| match &ring {
                 Some(ring) => ring.control(

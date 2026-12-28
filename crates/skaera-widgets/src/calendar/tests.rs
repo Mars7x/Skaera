@@ -599,7 +599,7 @@ fn months_that_scroll_are_blocks_of_their_own() {
 }
 
 #[skaera::test]
-fn a_flick_through_the_months_stops_at_the_start_of_one(cx: &mut TestAppContext) {
+fn a_flick_through_the_months_stops_wherever_it_ends(cx: &mut TestAppContext) {
     let (diary, window) = open(cx, Shown::Endless);
     let swipe = |window: &mut VisualTestContext, by: f32, touch_phase| {
         window.simulate_event(ScrollWheelEvent {
@@ -615,7 +615,7 @@ fn a_flick_through_the_months_stops_at_the_start_of_one(cx: &mut TestAppContext)
     }
     swipe(window, 0., skaera::TouchPhase::Ended);
     diary.read_with(window, |diary, _| {
-        assert_eq!(diary.top.day(), 1, "{}", diary.top);
+        assert!(diary.top.day() > 1, "not drawn to a month's start: {}", diary.top);
         assert!(diary.top > date(12, 1));
     });
 }

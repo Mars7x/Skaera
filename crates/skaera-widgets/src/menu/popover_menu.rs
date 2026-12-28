@@ -1302,7 +1302,7 @@ impl RenderOnce for PopoverMenu {
             .palette
             .clone()
             .unwrap_or_else(|| cx.global::<Style>().clone());
-        let style = if self.glass { style.on_glass() } else { style.raised() };
+        let style = if self.glass { style.on_glass() } else { style.menu() };
         let state = window.use_keyed_state(self.config.id.clone(), cx, |_, cx| MenuState::new(cx));
         let animate = motion::animate(cx);
         let focused = window.focused(cx);

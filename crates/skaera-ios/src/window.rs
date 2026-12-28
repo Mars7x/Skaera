@@ -10,6 +10,9 @@
 //! home bar and the keyboard, and takes that to be the window. Its backgrounds
 //! are drawn on to the screen's edges (`Scene::spread`).
 //!
+//! What moves is drawn for the display's own beat, and a slow frame holds it back
+//! rather than skip it on (`skaera_core::clock::frame_time`), as on Linux.
+//!
 //! In the background the GPU may not be used at all: nothing is drawn there,
 //! and the frame that comes with the app's return is drawn whether anything
 //! changed or not.
@@ -29,6 +32,7 @@ use raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawWindowHandle, UiKitWindowHandle,
     WindowHandle,
 };
+use skaera_core::clock::{self, Beat};
 use skaera_core::platform::keyboard_top::KeyboardTop;
 use skaera_core::platform::touch::{self, Gesture, Touch};
 use skaera_core::platform::{
@@ -96,6 +100,11 @@ pub struct WindowInner {
     background: Cell<bool>,
     /// The next frame is shown even if nothing in it changed.
     present: Cell<bool>,
+    /// How long the display shows a frame for, and the times they were drawn for.
+    refresh: Duration,
+    beat: Cell<Beat>,
+    /// The last frame asked for another, as something was moving.
+    following: Cell<bool>,
     pointer: Cell<Point<Pixels>>,
     fingers: RefCell<Fingers>,
 }
@@ -174,7 +183,12 @@ impl WindowInner {
         let options = RequestFrameOptions {
             require_presentation: self.present.take(),
         };
-        call(&self.callbacks.request_frame, |callback| callback(options));
+        let mut beat = self.beat.get();
+        let at = clock::frame_time(&mut beat, Instant::now(), self.refresh, self.following.get());
+        self.beat.set(beat);
+        clock::during_frame(at, || {
+            call(&self.callbacks.request_frame, |callback| callback(options))
+        });
         self.typing.follow();
     }
 
@@ -226,10 +240,12 @@ impl WindowInner {
             return;
         };
         self.at_once(|| {
-            let taken = touch::give(gesture, Modifiers::default(), |input| self.input(input));
-            self.fingers.borrow_mut().touch.answered(gesture, taken);
             if let Gesture::Click { position, .. } = gesture {
                 self.typing.tapped(position);
+            }
+            let taken = touch::give(gesture, Modifiers::default(), |input| self.input(input));
+            self.fingers.borrow_mut().touch.answered(gesture, taken);
+            if let Gesture::Click { .. } = gesture {
                 self.wake();
             }
         });
@@ -674,6 +690,9 @@ impl IosWindow {
             active: Cell::new(false),
             background: Cell::new(false),
             present: Cell::new(true),
+            refresh: Duration::from_secs_f32(1. / rate),
+            beat: Cell::default(),
+            following: Cell::new(false),
             pointer: Cell::default(),
             fingers: RefCell::default(),
         });
@@ -884,6 +903,7 @@ impl PlatformWindow for IosWindow {
     }
 
     fn completed_frame(&self, wants_another: bool) {
+        self.0.following.set(wants_another);
         let idle = !wants_another && !self.0.keyboard.moving.get();
         self.0.link.setPaused(idle || self.0.background.get());
     }

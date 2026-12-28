@@ -29,13 +29,15 @@ use crate::feedback::Badge;
 use crate::fitting::Tuck;
 use crate::icons::icon;
 use crate::motion;
+use crate::press::{Fill, press_fill};
 use crate::slide::Slide;
-use crate::style::{Style, radius, size, text};
+use crate::style::{Style, radius, size, space, text};
 use skaera::prelude::*;
 use skaera::{App, Div, FontWeight, Hsla, SharedString, Stateful, Window, div, px};
 use std::rc::Rc;
 
 type ActivateHandler = Rc<dyn Fn(&usize, &mut Window, &mut App) + 'static>;
+type ActionHandler = Box<dyn Fn(&mut Window, &mut App) + 'static>;
 
 /// One tab: its name (element id and debug selector), its label, and
 /// optionally an icon, a count and whether it can be chosen.
@@ -78,9 +80,6 @@ impl ViewSwitcherItem {
     }
 }
 
-/// The room round the tabs along a settings sheet's foot.
-pub(crate) const BAR_INSET: f32 = 6.;
-
 /// The fill of the tab shown while it's held: a little nearer to the text's
 /// colour.
 pub(crate) fn slid_colour(style: &Style) -> Hsla {
@@ -103,7 +102,7 @@ struct Switcher {
     active: usize,
     on_activate: Option<ActivateHandler>,
     touch: bool,
-    pill: bool,
+    action: Option<(ViewSwitcherItem, ActionHandler)>,
 }
 
 impl Switcher {
@@ -115,7 +114,7 @@ impl Switcher {
             active: 0,
             on_activate: None,
             touch: false,
-            pill: false,
+            action: None,
         }
     }
 
@@ -132,7 +131,7 @@ impl Switcher {
             active,
             on_activate,
             touch,
-            pill,
+            action,
         } = self;
         let floating = floating_palette(style);
         let page = style;
@@ -156,10 +155,9 @@ impl Switcher {
             }
             // All of the bar but the room round them and its edge.
             Look::Bar => bar - inset,
-            Look::Header if pill => HEIGHT - inset,
             Look::Header => size::control_height(touch),
         };
-        let corners = match pill || look == Look::Bar {
+        let corners = match look == Look::Bar {
             // Concentric with the pill they're in.
             true => height / 2.,
             false => radius::BUTTON,
@@ -323,7 +321,7 @@ impl Switcher {
             }
             each(index, tab)
         });
-        let selector = id.clone();
+        let (selector, row) = (id.clone(), id.clone());
         let list = div()
             .id(id)
             .debug_selector(move || selector.to_string())
@@ -340,12 +338,83 @@ impl Switcher {
                 .flex_none()
                 .gap(px(4.))
                 .children(tabs.collect::<Vec<_>>()),
-            Look::Bar => floating::pill(list, bar, page)
-                .flex_none()
-                .w_full()
-                .gap(px(2.))
-                .children(tabs.collect::<Vec<_>>()),
+            Look::Bar => {
+                let list = floating::pill(list, bar, page)
+                    .gap(px(2.))
+                    .children(tabs.collect::<Vec<_>>());
+                let Some((item, act)) = action else {
+                    return list.flex_none().w_full();
+                };
+                let button = beside_tabs(item, act, height, style);
+                let name = SharedString::from(format!("{row}-row"));
+                let holder = div()
+                    .id(SharedString::from(format!("{row}-action")))
+                    .flex()
+                    .items_center();
+                div()
+                    .id(name)
+                    .flex_none()
+                    .w_full()
+                    .flex()
+                    .gap(px(space::S))
+                    .child(floating::pill(holder, bar, page).flex_none().child(each(count, button)))
+                    .child(list.flex_1())
+            }
         }
+    }
+}
+
+/// The action in a pill of its own beside a bar's tabs, laid out as they are: its icon
+/// over its label.
+fn beside_tabs(
+    item: ViewSwitcherItem,
+    act: ActionHandler,
+    height: f32,
+    style: &Style,
+) -> Stateful<Div> {
+    let ViewSwitcherItem { name, label, icon: symbol, disabled, .. } = item;
+    let selector = name.clone();
+    let corners = height / 2.;
+    let stacked = symbol.is_some();
+    let button = div()
+        .id(name.clone())
+        .debug_selector(move || selector.to_string())
+        .role(skaera::Role::Button)
+        .aria_label(label.clone())
+        .relative()
+        .h(px(height))
+        .min_w(px(height))
+        .px(px(14.))
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(2.))
+        .rounded(px(corners))
+        .text_size(if stacked { text::CAPTION.px() } else { text::BODY.px() })
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(style.muted)
+        .child(press_fill(
+            format!("{name}-press"),
+            Fill {
+                rest: style.hover.opacity(0.),
+                hover: style.hover,
+                pressed: style.pressed,
+                radius: corners,
+                spring: true,
+            },
+        ))
+        .children(symbol.map(|symbol| icon(symbol, 16.).relative().text_color(style.muted)))
+        .child(
+            div()
+                .relative()
+                .whitespace_nowrap()
+                .when(stacked, |label| label.line_height(px(16.)))
+                .child(label),
+        );
+    match disabled {
+        true => button.opacity(0.5).aria_disabled(true),
+        false => button.tab_index(0).on_click(move |_, window, cx| act(window, cx)),
     }
 }
 
@@ -451,15 +520,19 @@ switcher!(
     Look::Inline
 );
 
-impl ViewSwitcher {
-    /// With round ends, for a floating [`ActionBar`](super::ActionBar) that is a pill.
-    pub fn pill(mut self, pill: bool) -> Self {
-        self.switcher.pill = pill;
+impl ViewSwitcherBar {
+    /// Something to do from any of the views, such as going to today: `item` in a pill of
+    /// its own before the tabs, which it isn't one of. An app's `each`
+    /// ([`Self::build_with`]) is given it last, numbered as the tab after them.
+    pub fn action(
+        mut self,
+        item: ViewSwitcherItem,
+        act: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.switcher.action = Some((item, Box::new(act)));
         self
     }
-}
 
-impl ViewSwitcherBar {
     /// Whether the bar shows: on narrow windows
     /// ([`super::breakpoints::switcher_at_foot`]). Hidden, it's nothing.
     pub fn reveal(mut self, reveal: bool) -> Self {

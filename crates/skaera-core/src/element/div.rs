@@ -2930,8 +2930,14 @@ impl Interactivity {
             window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
                 if phase == DispatchPhase::Bubble && hitbox.should_handle_scroll(window) {
                     if event.touch_phase == crate::TouchPhase::Started {
-                        if wheel_motion.as_ref().is_some_and(|motion| motion.borrow_mut().press()) {
+                        let now = crate::clock::now();
+                        if let Some(motion) = wheel_motion.as_ref()
+                            && motion.borrow_mut().touched(now)
+                        {
                             window.prevent_default();
+                            if motion.borrow().is_pulled() {
+                                window.note_pulled(motion, current_view);
+                            }
                             cx.notify(current_view);
                         }
                         return;

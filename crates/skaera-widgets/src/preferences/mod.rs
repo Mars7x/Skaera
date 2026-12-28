@@ -434,6 +434,7 @@ impl PreferencesPage {
                     .children(children)
                     .children(footnote),
             )
+            .child(crate::navigation::floating::Room)
     }
 }
 

@@ -569,7 +569,7 @@ pub(super) fn card(style: &Style) -> Div {
         .flex()
         .items_center()
         .rounded(px(HEIGHT / 2.))
-        .bg(style.surface)
+        .bg(style.menu().surface)
         .border_1()
         .border_color(style.edge)
         .shadow(crate::menu::shadows(style))

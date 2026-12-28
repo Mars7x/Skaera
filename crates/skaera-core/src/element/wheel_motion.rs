@@ -73,7 +73,7 @@ const GIVE: f32 = 0.55;
 /// The furthest it's ever drawn from there, of the container's length.
 const FURTHEST: f32 = 0.4;
 /// How long a container is a page's, in pixels: a shorter one, such as a
-/// dialog's, gives less of itself, or a pull would leave much of it empty.
+/// dialog's, gives a smaller share of itself, or a pull would leave much of it empty.
 const PAGE: f32 = 700.;
 /// The spring that brings it back, never past its place. Home in about a quarter of a second.
 const SPRING: Spring = Spring::settle(20.);
@@ -81,7 +81,7 @@ const SPRING: Spring = Spring::settle(20.);
 /// home.
 const HOME: f32 = 0.3;
 /// Fingers this long still past the end have gone without a word, as those of
-/// a device that never tells of it have.
+/// a device that never tells of it have. A touchscreen always tells.
 const GONE_SECONDS: f32 = 1.;
 
 /// How far content pulled `by` past its end is drawn from it, in a container
@@ -90,7 +90,7 @@ fn stretched(by: f32, across: f32) -> f32 {
     if by == 0. || across <= 0. {
         return 0.;
     }
-    let furthest = across * FURTHEST * (across / PAGE).min(1.);
+    let furthest = across * FURTHEST * (across / PAGE).min(1.).sqrt();
     by.signum() * furthest * (1. - 1. / (by.abs() * GIVE / furthest + 1.))
 }
 
@@ -152,6 +152,9 @@ pub(crate) struct WheelMotion {
     pull: Point<Pull>,
     /// The fingers pulling it haven't lifted; and when they last moved.
     held: Option<Instant>,
+    /// They're on a touchscreen, which tells when they lift: until then it's theirs,
+    /// however long they stay still.
+    on_screen: bool,
     /// When the spring last moved it.
     sprung: Option<Instant>,
     /// How far it scrolls each way, as last laid out.
@@ -236,6 +239,7 @@ impl WheelMotion {
             samples: std::mem::take(&mut self.samples),
             pull: self.pull,
             held: self.held,
+            on_screen: self.on_screen,
             sprung: self.sprung,
             max: self.max,
             ..Self::default()
@@ -281,6 +285,7 @@ impl WheelMotion {
     /// The fingers lifted: what they pulled springs back, from the speed they
     /// had.
     pub(crate) fn let_go(&mut self, now: Instant) {
+        self.on_screen = false;
         if self.held.take().is_none() {
             return;
         }
@@ -333,6 +338,7 @@ impl WheelMotion {
     pub(crate) fn stretch(&mut self, viewport: Size<Pixels>, now: Instant) -> Point<Pixels> {
         if self
             .held
+            .filter(|_| !self.on_screen)
             .is_some_and(|held| now.saturating_duration_since(held).as_secs_f32() > GONE_SECONDS)
         {
             self.let_go(now);
@@ -423,6 +429,18 @@ impl WheelMotion {
             .skip(1)
             .fold(point(0., 0.), |sum, (_, d)| point(sum.x + d.x, sum.y + d.y));
         Some(point(moved.x / span, moved.y / span))
+    }
+
+    /// A finger landed on it: what's moving stops where it is, on its way home from
+    /// past an end too, and stays under the finger. Whether anything was.
+    pub(crate) fn touched(&mut self, now: Instant) -> bool {
+        self.on_screen = true;
+        let springing = self.is_pulled();
+        if springing {
+            (self.held, self.sprung) = (Some(now), None);
+            (self.pull.x.speed, self.pull.y.speed) = (0., 0.);
+        }
+        self.press() || springing
     }
 
     /// A press in the container: a fling stops where it is, as a finger
@@ -641,7 +659,7 @@ mod tests {
     #[test]
     fn a_short_container_gives_less_of_itself() {
         let share = |across: f32| stretched(10_000., across) / across;
-        assert!(share(250.) < 0.15, "{}", share(250.));
+        assert!(share(250.) < 0.25, "{}", share(250.));
         assert!(share(900.) > 0.35, "{}", share(900.));
     }
 
@@ -659,7 +677,7 @@ mod tests {
             assert!(now > last && now - last < gave, "{now} after {last}");
             (gave, last) = (now - last, now);
         }
-        assert!(last < 60. && last > 30., "{last}");
+        assert!(last < 70. && last > 40., "{last}");
         // Held still, it stays; let go, it goes home and never past.
         assert_eq!(drawn(&mut motion, start + Duration::from_millis(500)), last);
         motion.let_go(start + Duration::from_millis(500));
@@ -725,6 +743,33 @@ mod tests {
             drawn(&mut motion, now);
         }
         assert!(!motion.is_pulled());
+    }
+
+    #[test]
+    fn a_finger_catches_it_on_its_way_home() {
+        let start = Instant::now();
+        let mut motion = page();
+        motion.pulled_by(point(px(0.), px(80.)), Point::default(), ROOM, start);
+        motion.let_go(start);
+        let mut now = start;
+        for _ in 0..3 {
+            now += Duration::from_millis(16);
+            drawn(&mut motion, now);
+        }
+        assert!(motion.touched(now));
+        let caught = drawn(&mut motion, now);
+        assert!(caught > 1., "{caught}");
+        // However long it's held there.
+        now += Duration::from_secs(3);
+        assert_eq!(drawn(&mut motion, now), caught);
+        motion.let_go(now);
+        for _ in 0..80 {
+            now += Duration::from_millis(16);
+            drawn(&mut motion, now);
+        }
+        assert!(!motion.is_pulled());
+        // One that lies still isn't caught by a touch.
+        assert!(!motion.touched(now));
     }
 
     #[test]

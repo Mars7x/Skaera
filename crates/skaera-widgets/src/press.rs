@@ -20,8 +20,8 @@ use crate::navigation::PictureSpot;
 use skaera::{
     AnyElement, App, BorderStyle, Bounds, ContentMask, Element, ElementId, GlobalElementId,
     Hitbox, Hsla, Inked, IntoElement, KeyDownEvent, LayoutId, MouseButton, MouseDownEvent,
-    MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, ScrollWheelEvent, Spring, Styled,
-    TextStyleRefinement, TouchHold, TouchHoldEvent, TouchPhase, UnderlineStyle, Window, canvas,
+    MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Spring, Styled,
+    TextStyleRefinement, TouchHold, TouchHoldEvent, UnderlineStyle, Window, canvas,
     dithered_fill, point, px, quad, size, transparent_black,
 };
 use std::cell::{Cell, RefCell};
@@ -34,6 +34,9 @@ const DEPTH: f32 = 0.06;
 const PRESSES: Spring = Spring::settle(65.);
 /// Every click presses in for at least this long before springing back.
 const MIN_PRESS: f32 = 0.07;
+/// How much longer a finger rests on a row before that lights: 150 ms in all, where a tap is
+/// over. What a tap opens is its answer, and a whole row flashing behind that only annoys.
+pub(crate) const ROW_RESTS: Duration = Duration::from_millis(90);
 /// The spring back, and when that's over, in seconds.
 const RELEASES: Spring = Spring::bouncy(29.5);
 const RELEASED: f32 = 0.42;
@@ -122,8 +125,6 @@ struct ButtonState {
     ink: Rc<Cell<Option<(ColourFade, Hsla)>>>,
     /// Whether its ink is a line under its text.
     underlined: Rc<Cell<bool>>,
-    /// Whether what's on it now is a finger, for a [`Drawn::pointer_only`].
-    finger: Rc<Cell<bool>>,
 }
 
 /// The state of the button called `id`, inside the element being drawn.
@@ -213,7 +214,12 @@ impl Press {
     /// Whether it still shows as pressed at `now`: until it's let go, and
     /// for [`MIN_PRESS`] at least.
     fn holds(&self, now: Instant) -> bool {
-        self.release.is_none_or(|(at, ..)| now < at)
+        self.release.is_none_or(|(at, ..)| now < at) && !self.waits(now)
+    }
+
+    /// Whether the finger on it has yet to rest there for long enough ([`ROW_RESTS`]).
+    fn waits(&self, now: Instant) -> bool {
+        now < self.down
     }
 
     /// The fill's scale at `now`, and whether the press is still moving or
@@ -239,6 +245,20 @@ fn press_down(state: &Cell<Option<Press>>, window: &mut Window) {
         state.set(Some(Press {
             down: motion::now(),
             release: None,
+        }));
+        window.refresh();
+    }
+}
+
+/// Lets go of a press. One that never showed is forgotten.
+fn let_go(state: &Cell<Option<Press>>, window: &mut Window) {
+    let now = motion::now();
+    if let Some(mut press) = state.get()
+        && press.release.is_none()
+    {
+        state.set((!press.waits(now)).then(|| {
+            press.release(now);
+            press
         }));
         window.refresh();
     }
@@ -409,13 +429,16 @@ pub(crate) fn drawn_press_fill(
             }
             let button = button_state(&id, window);
             let (state, fade) = (button.press, button.fade);
+            let beside = within.is_some();
             let hitbox = within
                 .and_then(|within| within.borrow().clone())
                 .unwrap_or(hitbox);
             let pointer = hitbox.is_hovered(window);
             // The keyboard on it lights it as the pointer does.
             let keyboard = crate::focus::keyboard_on(hitbox.bounds, window);
-            let hovered = lit.unwrap_or(pointer || keyboard);
+            // A finger lights nothing by being there: only its press shows.
+            let finger = window.pointer_is_finger();
+            let hovered = lit.unwrap_or(pointer && !finger || keyboard);
             let by_keyboard = keyboard && !pointer;
             // And its keys press it, as briefly as a tap.
             if keyboard && fill.pressed != fill.rest {
@@ -438,21 +461,6 @@ pub(crate) fn drawn_press_fill(
                     }
                 });
             }
-            let finger = button.finger;
-            if pointer_only {
-                // A finger is there as the pointer until it leaves the window. This is the
-                // first that's said of it, and only of a finger; what scrolls keeps
-                // `TouchHold::Touched` from what's in it.
-                let on = finger.clone();
-                window.on_mouse_event(move |event: &ScrollWheelEvent, phase, _, _| {
-                    if phase.capture() && event.touch_phase == TouchPhase::Started {
-                        on.set(true);
-                    }
-                });
-                let on = finger.clone();
-                window.on_mouse_event(move |_: &MouseExitEvent, _, _, _| on.set(false));
-            }
-            let hovered = hovered && !(pointer_only && finger.get() && !by_keyboard);
             let watched = hitbox.clone();
             window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, _| {
                 if phase.bubble() && watched.is_hovered(window) != pointer {
@@ -463,27 +471,28 @@ pub(crate) fn drawn_press_fill(
             // hear released (Skaera unlights what it was over itself).
             let dropped = state.clone();
             window.on_mouse_event(move |_: &MouseExitEvent, _, window, _| {
-                if let Some(mut press) = dropped.get() {
-                    press.release(motion::now());
-                    dropped.set(Some(press));
-                }
+                let_go(&dropped, window);
                 window.refresh();
             });
             // Pressed while it holds the pointer, released when it's let go
             // anywhere.
             let under = hitbox.clone();
+            // What's about as wide as it's high (an icon button, a day) is no row.
+            let shape = under.size;
+            let at_once = fill.spring || beside || shape.width <= shape.height * 1.5;
             let (down, held) = (state.clone(), hitbox);
             window.on_mouse_event(move |event: &MouseDownEvent, phase, window, _| {
-                if phase.bubble() && event.button == MouseButton::Left && held.is_hovered(window) {
+                if phase.bubble()
+                    && event.button == MouseButton::Left
+                    && held.is_hovered(window)
+                    && (at_once || !window.pointer_is_finger())
+                {
                     press_down(&down, window);
                 }
             });
             // A finger presses it too, before it clicks: a button as it lands,
             // for the press to answer the touch and not its end, and a row once
-            // it rests. In what scrolls, a button waits too. What's about as wide as
-            // it's high (an icon button, a day) is no row.
-            let shape = under.size;
-            let at_once = fill.spring || shape.width <= shape.height * 1.5;
+            // it rests for a while. In what scrolls, a button waits too, though not as long.
             let (rested, held) = (state.clone(), under);
             window.on_mouse_event(move |event: &TouchHoldEvent, phase, window, cx| {
                 if !phase.bubble() {
@@ -493,28 +502,20 @@ pub(crate) fn drawn_press_fill(
                     TouchHold::Touched if !at_once => {}
                     TouchHold::Touched | TouchHold::Rested if held.is_hovered(window) => {
                         press_down(&rested, window);
+                        if !at_once && let Some(mut press) = rested.get() {
+                            press.down += ROW_RESTS;
+                            rested.set(Some(press));
+                        }
                         cx.stop_propagation();
                     }
-                    TouchHold::Opened => {
-                        if let Some(mut press) = rested.get() {
-                            press.release(motion::now());
-                            rested.set(Some(press));
-                            window.refresh();
-                        }
-                    }
+                    TouchHold::Opened => let_go(&rested, window),
                     _ => {}
                 }
             });
             let up = state.clone();
             window.on_mouse_event(move |event: &MouseUpEvent, phase, window, _| {
-                if phase.bubble()
-                    && event.button == MouseButton::Left
-                    && let Some(mut press) = up.get()
-                    && press.release.is_none()
-                {
-                    press.release(motion::now());
-                    up.set(Some(press));
-                    window.refresh();
+                if phase.bubble() && event.button == MouseButton::Left {
+                    let_go(&up, window);
                 }
             });
 
@@ -525,9 +526,10 @@ pub(crate) fn drawn_press_fill(
             motion::paint_moving(window, move |shapes| {
                 let now = motion::now();
                 let quiet = quiet.as_ref().is_some_and(|quiet| quiet());
+                let waits = state.get().is_some_and(|press| press.waits(now));
                 let held = state.get().is_some_and(|press| match animate {
                     true => press.holds(now),
-                    false => press.release.is_none(),
+                    false => press.release.is_none() && !waits,
                 });
                 // With the desktop's animations off, nothing springs or fades.
                 let (scale, springing) = if fill.spring && animate {
@@ -543,7 +545,7 @@ pub(crate) fn drawn_press_fill(
                     }
                 } else {
                     // No spring: the press is over once it no longer holds.
-                    if !held {
+                    if !held && !waits {
                         state.set(None);
                     }
                     let letting_go = state.get().is_some_and(|press| press.release.is_some());
@@ -591,7 +593,7 @@ pub(crate) fn drawn_press_fill(
                 }
                 let colour = fill_fade.colour.sample().0;
                 lights.set((hovered || held) && !quiet);
-                let moving = springing || fading;
+                let moving = springing || fading || waits;
                 // The rim shows as much as the fill does: all of a button's,
                 // which is always filled; a row's only as its fill fades in.
                 let fullest = fill.rest.a.max(fill.hover.a).max(fill.pressed.a);
@@ -872,6 +874,7 @@ impl Element for Ink {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use skaera::{ScrollWheelEvent, TouchPhase};
 
     #[test]
     fn what_the_keyboard_lights_comes_in_with_the_focus_ring() {
@@ -929,6 +932,17 @@ mod tests {
         });
         cx.simulate_mouse_move(at, None, Default::default());
         assert!(lit(cx), "the pointer over it");
+    }
+
+    #[test]
+    fn a_finger_rests_on_a_row_before_it_lights() {
+        let start = Instant::now();
+        let press = Press {
+            down: start + ROW_RESTS,
+            release: None,
+        };
+        assert!(!press.holds(start + ROW_RESTS / 2));
+        assert!(press.holds(start + ROW_RESTS));
     }
 
     #[test]

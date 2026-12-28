@@ -130,21 +130,22 @@ pub(crate) fn on_surface<E: Styled>(panel: E, style: &Style, glass: bool) -> E {
 /// The shadows a popover casts, a step above the page: a tight one at its edge
 /// and a soft one round it. Tooltips and a slider's value cast them too, so
 /// every floating thing has the one shadow.
+///
+/// There are none in the dark scheme, where a shadow is only a black smudge round a grey
+/// panel: its edge and its lighter grey lift it instead.
 pub fn shadows(style: &Style) -> Vec<BoxShadow> {
-    let (tight, wide) = if style.light {
-        (0.09, 0.05)
-    } else {
-        (0.25, 0.15)
-    };
+    if !style.light {
+        return Vec::new();
+    }
     vec![
         BoxShadow {
-            color: skaera::black().opacity(tight),
+            color: skaera::black().opacity(0.09),
             offset: point(px(0.), px(1.)),
             blur_radius: px(5.),
             spread_radius: px(1.),
         },
         BoxShadow {
-            color: skaera::black().opacity(wide),
+            color: skaera::black().opacity(0.05),
             offset: point(px(0.), px(2.)),
             blur_radius: px(14.),
             spread_radius: px(3.),

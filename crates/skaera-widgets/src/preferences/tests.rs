@@ -316,8 +316,10 @@ fn the_keyboard_works_each_row(cx: &mut TestAppContext) {
 }
 
 struct Dialogue {
+    sheet: bool,
     shown: usize,
     closes: usize,
+    scroll: ScrollHandle,
 }
 
 impl Render for Dialogue {
@@ -332,7 +334,13 @@ impl Render for Dialogue {
                     PageTab::new("sorting", "Sorting", "view-sort-ascending"),
                 ])
                 .shown(self.shown)
-                .content(div().child("Page"))
+                .sheet(self.sheet)
+                .content(
+                    PreferencesPage::new("page", 400.)
+                        .child(div().id("tall").debug_selector(|| "tall".into()).h(px(900.)).flex_none())
+                        .track_scroll(&self.scroll)
+                        .build(&cx.global::<Style>().clone()),
+                )
                 .on_page(move |&index, _, cx| {
                     view.update(cx, |dialogue, cx| {
                         dialogue.shown = index;
@@ -365,8 +373,10 @@ fn a_preferences_dialogs_pages_are_tabs_the_arrows_move_between(cx: &mut TestApp
         cx.set_animations_enabled(false);
     });
     let (view, window) = cx.add_window_view(|_, _| Dialogue {
+        sheet: false,
         shown: 0,
         closes: 0,
+        scroll: ScrollHandle::new(),
     });
     window.run_until_parked();
     let nodes = window.a11y_tree();
@@ -404,6 +414,38 @@ fn a_preferences_dialogs_pages_are_tabs_the_arrows_move_between(cx: &mut TestApp
     assert_eq!(find(&nodes, Role::Tab, "General").is_selected(), Some(true));
     window.simulate_keystrokes("escape");
     assert_eq!(view.read_with(window, |d, _| d.closes), 1);
+}
+
+#[skaera::test]
+fn a_sheets_tabs_float_over_a_page_that_scrolls_clear_of_them(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT));
+        cx.set_animations_enabled(false);
+    });
+    let scroll = ScrollHandle::new();
+    let kept = scroll.clone();
+    let (view, window) = cx.add_window_view(move |_, _| Dialogue {
+        sheet: true,
+        shown: 0,
+        closes: 0,
+        scroll: kept,
+    });
+    window.simulate_resize(skaera::size(px(390.), px(800.)));
+    window.run_until_parked();
+    let sheet = window.debug_bounds("settings").unwrap();
+    let bar = window.debug_bounds("settings-nav").unwrap();
+    assert!(bar.left() > sheet.left() && bar.right() < sheet.right(), "{bar:?}");
+    assert!(bar.bottom() < sheet.bottom(), "{bar:?} in {sheet:?}");
+    assert!(window.debug_bounds("settings-close").is_none());
+    // The page runs on under them, and its end comes out above.
+    scroll.set_offset(skaera::point(px(0.), px(-5000.)));
+    view.update(window, |_, cx| cx.notify());
+    window.run_until_parked();
+    let end = window.debug_bounds("tall").unwrap();
+    assert!(end.bottom() < bar.top(), "{end:?} under {bar:?}");
+    let tab = window.debug_bounds("display").unwrap();
+    window.simulate_click(tab.center(), Default::default());
+    assert_eq!(view.read_with(window, |d, _| d.shown), 1);
 }
 
 /// A narrow column of an entry row whose subtitle wraps, and a list's

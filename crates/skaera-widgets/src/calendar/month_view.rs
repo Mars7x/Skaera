@@ -316,6 +316,19 @@ impl MonthView {
         (first..Self::row_on(first, rows as i32, week_starts)).contains(&date)
     }
 
+    /// [`shows`](Self::shows), or the row partly in sight at either end with `state` left
+    /// part way through one: a day pressed there is in sight already.
+    pub fn in_sight(first: Date, state: &PagerState, date: Date, week_starts: Weekday) -> bool {
+        let past = match state.offset() {
+            at if at > 0.05 => 1,
+            at if at < -0.05 => -1,
+            _ => 0,
+        };
+        [0, past].into_iter().any(|by| {
+            Self::shows(Self::row_on(first, by, week_starts), date, week_starts)
+        })
+    }
+
     /// The first day of the row `date` is in.
     fn row_of(&self, date: Date) -> Date {
         match self.scrolling {
@@ -348,9 +361,9 @@ impl MonthView {
             let (on_turn, state) = (scrolling.on_turn.clone(), scrolling.state.clone());
             let below = self.room_below;
             let first = Row::of(start, week_starts);
-            scrolling.state.land(move |row| best_stop(first, row, week_starts));
+            let least = least_height(window);
             let row = move |bounds: Bounds<Pixels>| {
-                let height = row_height(f32::from(bounds.size.height) - below, WEEKS);
+                let height = row_height(f32::from(bounds.size.height) - below, WEEKS).max(least);
                 let at = first.on(state.offset().floor() as i32, week_starts);
                 height + room_after(at, week_starts)
             };
@@ -384,7 +397,10 @@ impl MonthView {
             let width = f32::from(size.width) / 7.;
             let scrolls = self.scrolling.is_some();
             let clear = f32::from(size.height) - self.room_below;
-            let height = row_height(clear, if scrolls { WEEKS } else { weeks });
+            let height = match scrolls {
+                true => row_height(clear, WEEKS).max(least_height(window)),
+                false => row_height(clear, weeks),
+            };
             let rows = ((height - NUMBER_ROOM - line_height()) / (line_height() + GAP)).floor();
             let rows = rows.max(0.) as usize + 1;
             let page = MonthPage {
@@ -673,6 +689,16 @@ fn row_height(height: f32, rows: usize) -> f32 {
     ((height - headings_height()) / rows as f32).max(0.)
 }
 
+/// The least height of a row of months that scroll, on a phone: room for a day's number and
+/// two lines under it, an event and how many more. Lying on its side it has too little for a whole month, and shows fewer
+/// weeks. A keyboard goes by the weeks there are in sight, so elsewhere there's always a month.
+fn least_height(window: &Window) -> f32 {
+    match window.types_on_screen() {
+        true => NUMBER_ROOM + 2. * (line_height() + GAP),
+        false => 0.,
+    }
+}
+
 /// The room between `row` and the next: for the next month's name.
 fn room_after(row: Row, week_starts: Weekday) -> f32 {
     match row.on(1, week_starts).starts_month() {
@@ -697,20 +723,6 @@ fn rows_shown(first: Date, week_starts: Weekday) -> usize {
     let first = Row::of(first, week_starts);
     let named = (1..WEEKS as i32).any(|by| first.on(by, week_starts).starts_month());
     if named { WEEKS - 1 } else { WEEKS }
-}
-
-/// Where a fling from `first` that would stop `rows` on does: at the start of
-/// a month, if there's one near by the same way.
-fn best_stop(first: Row, rows: i32, week_starts: Weekday) -> i32 {
-    let starts = |by: i32| {
-        by.signum() == rows.signum() && first.on(by, week_starts).starts_month()
-    };
-    // A month is six rows at most, so one is never further off than three.
-    [0, 1, -1, 2, -2, 3, -3]
-        .into_iter()
-        .map(|near| rows + near)
-        .find(|&by| starts(by))
-        .unwrap_or(rows)
 }
 
 /// The room the weekdays take.
@@ -1030,6 +1042,8 @@ impl MonthPage {
             view.on_cursor.clone(),
             view.on_activate.clone(),
         )
+        // The day behind it isn't pressed.
+        .block_mouse_except_scroll()
     }
 }
 

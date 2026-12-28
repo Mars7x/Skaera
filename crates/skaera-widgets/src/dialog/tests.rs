@@ -630,6 +630,9 @@ fn shortcuts_are_two_columns_on_a_desktop_and_one_on_a_phone(cx: &mut TestAppCon
     // A bottom sheet, across the window.
     let card = window.debug_bounds("shortcuts").unwrap();
     assert_eq!(card.size.width, px(PHONE));
+    // Swiped down rather than closed by a button, and a screen reader has its handle.
+    assert!(window.debug_bounds("shortcuts-close").is_none());
+    find(&window.a11y_tree(), Role::Button, "Close");
 }
 
 #[skaera::test]

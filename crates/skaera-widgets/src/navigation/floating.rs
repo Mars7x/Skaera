@@ -7,8 +7,8 @@
 use crate::style::{Style, radius, space};
 use skaera::prelude::*;
 use skaera::{
-    AnyElement, App, BoxShadow, Div, Global, SharedString, Stateful, WeakEntity, Window,
-    WindowId, div, point, px,
+    AnyElement, App, Bounds, BoxShadow, Div, Element, ElementId, Global, GlobalElementId,
+    LayoutId, Pixels, SharedString, Stateful, WeakEntity, Window, WindowId, div, point, px,
 };
 
 /// How high a floating bar is, its edge included.
@@ -21,6 +21,8 @@ pub(crate) const PADDING: f32 = 6.;
 const BELOW: f32 = 28.;
 /// The most the system keeps at the screen's foot for itself. More is a keyboard.
 const HOME: f32 = 34.;
+/// The widest it's ever drawn.
+const WIDEST: f32 = 440.;
 /// How far over it the page begins to fade.
 const FADE: f32 = 42.;
 
@@ -139,8 +141,88 @@ impl RenderOnce for Floating {
                     // What's under it isn't pressed through it.
                     .occlude()
                     .focus_section()
-                    .child(self.bar),
+                    // No wider than on a phone held upright, in the middle: lying on its side
+                    // its tabs would be far apart.
+                    .flex()
+                    .justify_center()
+                    .child(div().w_full().max_w(px(WIDEST)).child(self.bar)),
             )
+    }
+}
+
+thread_local! {
+    /// The room to keep in what's being laid out ([`over`]).
+    static ROOM: std::cell::Cell<f32> = const { std::cell::Cell::new(0.) };
+}
+
+/// `child`, which a floating bar lies over: a [`Room`] anywhere in it is as high as the
+/// bar needs. An app builds what's in a preferences dialog before the dialog knows whether
+/// it's a sheet with a bar, so it can't leave the room itself.
+pub(crate) fn over(child: AnyElement) -> Over {
+    Over(child)
+}
+
+pub(crate) struct Over(AnyElement);
+
+impl IntoElement for Over {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl Element for Over {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let before = ROOM.replace(floating_room(window));
+        let id = self.0.request_layout(window, cx);
+        ROOM.set(before);
+        (id, ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.0.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.0.paint(window, cx);
+    }
+}
+
+/// Room at a page's end for the bar that floats over it, if one does ([`over`]).
+#[derive(IntoElement)]
+pub(crate) struct Room;
+
+impl RenderOnce for Room {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        div().flex_none().h(px(ROOM.get()))
     }
 }
 
