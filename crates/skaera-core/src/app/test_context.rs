@@ -621,6 +621,11 @@ impl VisualTestContext {
         self.simulate_resize(size);
     }
 
+    /// The window's keys being on the screen, as a phone's are.
+    pub fn simulate_typing_on_screen(&self) {
+        self.cx.test_window(self.window).0.lock().types_on_screen = true;
+    }
+
     /// A keyboard on the screen that takes `kept` of it, with `size` left for the window.
     pub fn simulate_keyboard(&self, kept: Pixels, size: Size<Pixels>) {
         self.cx.test_window(self.window).0.lock().kept_below = kept;

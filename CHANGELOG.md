@@ -8,6 +8,9 @@ middle number goes up when an app may have to change, and the last one when it d
 ### Added
 
 - On iOS files are opened and saved with the Files app's picker
+- `TimeWheel`, for turning to a time where typing is done on the screen
+- `Calendar::wheels`, which makes the month's name a button that turns the days into wheels
+  for the month and year, for a day far off such as a birthday
 - Text can be selected by touch. Hold a word or tap it twice, then pull either end from
   anywhere near it: there are no handles, and the letters at the edge grow while you pull.
   The text cursor is pulled the same way. Cut, Copy and Paste come up when the finger

@@ -171,6 +171,8 @@ struct Motion {
     /// Whether several pages are in sight at once, as last drawn.
     small: bool,
     rows: bool,
+    /// Rows that come to rest on one of them, as a wheel's do.
+    snaps: bool,
     /// How many pages there are back from the current one, and on from it,
     /// where there's an end ([`PagerState::ends`]).
     ends: [Option<i32>; 2],
@@ -370,6 +372,15 @@ impl Motion {
         self.samples.clear();
         let fast = speed.abs() * self.extent > TURNS;
         let (goal, pull) = match self.rows {
+            true if self.snaps => {
+                let on = if fast { speed / FLING } else { 0. };
+                let goal = self.within((self.offset + on).round());
+                // A short way slows too soon to be seen to land.
+                match (goal - self.offset).abs() > 1.5 {
+                    true => (goal, Pull::Slowing(FLING)),
+                    false => (goal, Pull::Spring(SETTLE)),
+                }
+            }
             true if fast => (self.offset + speed / FLING, Pull::Slowing(FLING)),
             true => (self.offset, Pull::Slowing(FLING)),
             false if fast && self.small && on_screen => {
@@ -466,6 +477,14 @@ impl PagerState {
     pub fn rows() -> Self {
         let state = PagerState::default();
         state.0.borrow_mut().rows = true;
+        state
+    }
+
+    /// For the rows of a wheel, one of which is chosen: they're flung as [`rows`](Self::rows)
+    /// are, and come to rest with one in the middle.
+    pub(crate) fn wheel() -> Self {
+        let state = PagerState::rows();
+        state.0.borrow_mut().snaps = true;
         state
     }
 
@@ -970,6 +989,28 @@ mod tests {
         let (end, turned) = swipe(&mut motion, point(-10., 0.), 8, start);
         let still = end + Duration::from_millis(200);
         assert_eq!(turned + motion.lifted(still).1 + settle(&mut motion, still), 0);
+    }
+
+    /// A wheel goes as far as it's flung, and always lands on a row.
+    #[test]
+    fn a_wheel_lands_on_a_row() {
+        let landed = |each: f32, events: u32, still: u64| {
+            let (mut motion, start) = motion(true);
+            (motion.extent, motion.small, motion.snaps) = (36., true, true);
+            motion.touched(start);
+            let (end, turned) = swipe(&mut motion, point(each, 0.), events, start);
+            let end = end + Duration::from_millis(still);
+            let turned = turned + motion.lifted(end).1 + settle(&mut motion, end);
+            assert_eq!(motion.offset, 0., "{each}: between two");
+            turned
+        };
+        // Put where it's let go, or on the nearest.
+        assert_eq!(landed(-6., 12, 200), 2);
+        assert_eq!(landed(-5., 12, 200), 2);
+        assert_eq!(landed(4., 12, 200), -1);
+        // And flung, the harder the further.
+        let (soft, hard) = (landed(-6., 8, 0), landed(-18., 8, 0));
+        assert!(soft > 3 && hard > soft * 2, "{soft} then {hard}");
     }
 
     /// However hard it's flicked, or however many notches a wheel turns.

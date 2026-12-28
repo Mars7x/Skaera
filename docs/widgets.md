@@ -1174,6 +1174,8 @@ A month of days to choose one from.
 - `heading(false)` leaves out the month's name and arrows. `year_arrows` adds
   arrows for the year, and `week_numbers` a number for each week.
 - `showing` puts a band behind the days that a `WeekView` beside it shows.
+- `wheels` makes the month's name a button that turns the days into wheels for the month
+  and the year, and back. Use it wherever the day may be years off, such as a birthday.
 - `one_week` shows one week as a strip. In a `Pager` of weeks, put
   `weekday_letters` once above it and use `weekdays(false)` on each. `going`
   moves the fill along with a swipe elsewhere.
@@ -1183,6 +1185,30 @@ Page Up and Page Down by month, or by year with Shift.
 
 Screen readers: a grid named by its month. Each day says its date, and whether
 it is today or has events.
+
+### TimeWheel
+
+A time, turned to on wheels for the hour, the minute and, on a twelve-hour clock, am or pm.
+Use it where `Window::types_on_screen` is true. With a keyboard, a field to type the time in
+is quicker.
+
+```rust
+TimeWheel::new("starts", self.time, &self.wheels)
+    .every(5)
+    .on_change(cx.listener(|this, &time, _, cx| {
+        this.time = time;
+        cx.notify();
+    }))
+```
+
+- Keep a `TimeWheelState` in the app, and call `rest` on it when the wheels are opened for
+  another time.
+- `every` sets the minutes between rows. A time between two keeps a row of its own until
+  it's turned from.
+
+Keys: Up and Down turn a wheel, and Tab goes to the next.
+
+Screen readers: a spin button for each wheel.
 
 ### MonthView
 

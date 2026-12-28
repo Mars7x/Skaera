@@ -115,7 +115,8 @@ pub use about::AboutDialog;
 pub use button::{Button, ButtonRole, ButtonSize};
 pub use calendar::{
     Calendar, CalendarClock, CalendarColour, CalendarCursor, CalendarEvent, CalendarOpened,
-    CalendarPlace, CalendarSlot, EventTime, MonthView, WeekView,
+    CalendarPlace, CalendarSlot, CalendarWheels, EventTime, MonthView, TimeWheel,
+    TimeWheelState, WeekView,
 };
 pub use collections::{
     CardPart, Column, ColumnView, ColumnViewHeader, DragCard, DragIcon, DropTarget, DropZone,

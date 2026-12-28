@@ -19,6 +19,7 @@ pub(crate) struct TestWindowState {
     pub(crate) kept_below: Pixels,
     /// How many of the screen's pixels a point is.
     pub(crate) scale: f32,
+    pub(crate) types_on_screen: bool,
     pub(crate) handle: AnyWindowHandle,
     display: Rc<dyn PlatformDisplay>,
     pub(crate) title: Option<String>,
@@ -83,6 +84,7 @@ impl TestWindow {
             bounds: params.bounds,
             kept_below: Pixels::ZERO,
             scale: 2.,
+            types_on_screen: false,
             display,
             platform,
             handle,
@@ -239,6 +241,10 @@ impl PlatformWindow for TestWindow {
 
     fn is_maximized(&self) -> bool {
         false
+    }
+
+    fn types_on_screen(&self) -> bool {
+        self.0.lock().types_on_screen
     }
 
     fn kept_below(&self) -> Pixels {

@@ -18,13 +18,16 @@
 mod layout;
 mod month_view;
 mod picker;
+mod time_wheel;
+mod wheel;
 #[cfg(test)]
 mod tests;
 mod week_view;
 
 pub use jiff::civil::{Date, DateTime, Time, Weekday};
 pub use month_view::MonthView;
-pub use picker::Calendar;
+pub use picker::{Calendar, CalendarWheels};
+pub use time_wheel::{TimeWheel, TimeWheelState};
 pub use week_view::WeekView;
 
 use crate::press::{Fill, press_fill};

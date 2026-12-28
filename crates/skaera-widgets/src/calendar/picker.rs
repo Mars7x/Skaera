@@ -1,13 +1,58 @@
 //! A month of days, one to be chosen: [`Calendar`].
 
+use super::wheel::{self, Wheel};
 use super::layout::{add_days, add_months, days_between, month_weeks, week_start};
 use super::*;
 use crate::button::{Button, ButtonSize};
 use crate::focus::Ring;
+use crate::navigation::PagerState;
 use skaera::{FocusHandle, Role, relative};
 
 type OnDate = Rc<dyn Fn(&Date, &mut Window, &mut App)>;
 type HasEvents = Rc<dyn Fn(Date) -> bool>;
+
+/// Whether a [`Calendar`]'s month and year are being turned to, and where their wheels have
+/// got to: kept by the app from frame to frame.
+#[derive(Clone)]
+pub struct CalendarWheels {
+    open: Rc<Cell<bool>>,
+    months: PagerState,
+    years: PagerState,
+    /// The day they're turned to, which may be ahead of the one drawn.
+    now: Rc<Cell<Date>>,
+}
+
+impl Default for CalendarWheels {
+    fn default() -> Self {
+        CalendarWheels {
+            open: Rc::default(),
+            months: PagerState::wheel(),
+            years: PagerState::wheel(),
+            now: Rc::default(),
+        }
+    }
+}
+
+impl CalendarWheels {
+    /// Back to the days, with the wheels in their places: for when the calendar's opened.
+    pub fn close(&self) {
+        self.open.set(false);
+        self.months.rest();
+        self.years.rest();
+    }
+}
+
+/// The years there are to turn to.
+const YEARS: std::ops::RangeInclusive<i16> = 1..=9999;
+
+/// `date` with its month turned `months` on, round and round one year, and its year `years`.
+/// A day the month hasn't got is its last.
+fn turned(date: Date, months: i32, years: i32) -> Date {
+    let month = (i32::from(date.month()) - 1 + months).rem_euclid(12) as i8 + 1;
+    let year = (i32::from(date.year()) + years).clamp((*YEARS.start()).into(), (*YEARS.end()).into());
+    let first = Date::constant(year as i16, month, 1);
+    add_days(first, i32::from(date.day().min(first.days_in_month())) - 1)
+}
 
 /// A month of days, one chosen: in a sidebar, or in a [`crate::Popover`] under
 /// a date.
@@ -32,6 +77,7 @@ pub struct Calendar {
     touch: bool,
     heading: bool,
     years: bool,
+    wheels: Option<CalendarWheels>,
     week_numbers: bool,
     showing: Option<(Date, Date)>,
     one_week: bool,
@@ -58,6 +104,7 @@ impl Calendar {
             touch: false,
             heading: true,
             years: false,
+            wheels: None,
             week_numbers: false,
             showing: None,
             one_week: false,
@@ -115,6 +162,13 @@ impl Calendar {
     /// far.
     pub fn year_arrows(mut self, arrows: bool) -> Self {
         self.years = arrows;
+        self
+    }
+
+    /// Makes the month's name a button that turns the days into wheels for the month and the
+    /// year, and back: for a day that may be far off, such as a birthday.
+    pub fn wheels(mut self, wheels: &CalendarWheels) -> Self {
+        self.wheels = Some(wheels.clone());
         self
     }
 
@@ -204,8 +258,93 @@ impl Calendar {
     /// The calendar drawn in `style`.
     pub fn build(self, style: &Style, window: &Window, cx: &App) -> Div {
         let header = self.heading.then(|| self.header(style, cx));
-        let days = self.days(style, window);
+        let Some(wheels) = self.wheels.clone() else {
+            let days = self.days(style, window);
+            return div().w_full().flex().flex_col().children(header).child(days);
+        };
+        // As tall either way, so the card they're in stays as it is.
+        let weeks = if self.one_week { 1. } else { 6. };
+        let letters = if self.weekdays { line() + space::S } else { 0. };
+        let tall = self.row_height() * weeks + letters;
+        let (id, open) = (format!("{}-turns", self.id), wheels.open.get());
+        let days = match open {
+            true => self.turning(&wheels, style, cx).into_any_element(),
+            false => self.days(style, window).into_any_element(),
+        };
+        let days = crate::motion::crossfade(id, open, style.main, days);
+        let days = div().relative().w_full().h(px(tall)).child(days);
         div().w_full().flex().flex_col().children(header).child(days)
+    }
+
+    /// The wheels for the month and the year.
+    fn turning(&self, wheels: &CalendarWheels, style: &Style, cx: &App) -> Div {
+        wheels.now.set(self.cursor);
+        let wheel = |name: &str, label, state, width, by: fn(Date, i32) -> Date, says: fn(Date) -> SharedString| {
+            let (now, on_cursor) = (wheels.now.clone(), self.on_cursor.clone());
+            let year = self.cursor.year();
+            let ends = name == "year";
+            Wheel {
+                id: format!("{}-{name}", self.id).into(),
+                label,
+                state,
+                back: ends.then(|| (year - YEARS.start()).max(0) as usize),
+                on: ends.then(|| (YEARS.end() - year).max(0) as usize),
+                width,
+                words: &|on| says(by(self.cursor, on)),
+                turn: Rc::new(move |on, window, cx| {
+                    now.set(by(now.get(), on));
+                    if let Some(on_cursor) = &on_cursor {
+                        on_cursor(&now.get(), window, cx);
+                    }
+                }),
+                ring: self.ring.as_ref(),
+            }
+            .build(style, cx)
+        };
+        let month = wheel(
+            "month",
+            "Month",
+            &wheels.months,
+            124.,
+            |date, on| turned(date, on, 0),
+            |date| month_name(date).into(),
+        );
+        let year = wheel(
+            "year",
+            "Year",
+            &wheels.years,
+            72.,
+            |date, on| turned(date, 0, on),
+            |date| date.year().to_string().into(),
+        );
+        let wheels = wheel::side_by_side(style).child(month).child(year);
+        div().size_full().flex().items_center().child(wheels)
+    }
+
+    /// The month's name, as a button for its wheels.
+    fn title(&self, wheels: &CalendarWheels, style: &Style, cx: &App) -> Stateful<Div> {
+        let id = SharedString::from(format!("{}-title", self.id));
+        let (selector, open) = (id.clone(), wheels.open.clone());
+        let turning = wheels.clone();
+        let button = Button::new(id.clone())
+            .flat()
+            .size(ButtonSize::Small)
+            .touch(self.touch)
+            .label(month_title(self.cursor))
+            .chevron(true)
+            .chosen(open.get())
+            .on_click(move |_, window, _| {
+                let to = !open.get();
+                turning.close();
+                open.set(to);
+                window.refresh();
+            })
+            .build(style)
+            .debug_selector(move || selector.to_string());
+        match &self.ring {
+            Some(ring) => ring.control(button, id.into(), radius::BUTTON, cx),
+            None => button,
+        }
     }
 
     fn header(&self, style: &Style, cx: &App) -> Div {
@@ -261,6 +400,16 @@ impl Calendar {
                         .child(named(self.cursor.year().to_string()).px(px(space::XS)))
                         .child(arrow("next-year", "go-next", "Next year", 12)),
                 );
+        }
+        if let Some(wheels) = &self.wheels {
+            return div()
+                .flex()
+                .items_center()
+                .pb(px(space::XS))
+                .child(self.title(wheels, style, cx))
+                .child(div().flex_1())
+                .child(arrow("previous", "go-previous", "Previous month", -1))
+                .child(arrow("next", "go-next", "Next month", 1));
         }
         div()
             .flex()
@@ -596,6 +745,17 @@ impl RenderOnce for Calendar {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A month's turned to within its year, and a year with the month and day kept.
+    #[test]
+    fn a_far_off_month_is_turned_to() {
+        let day = Date::constant;
+        assert_eq!(turned(day(2026, 12, 21), 1, 0), day(2026, 1, 21));
+        assert_eq!(turned(day(2026, 1, 21), -1, 0), day(2026, 12, 21));
+        assert_eq!(turned(day(2026, 12, 21), 0, -36), day(1990, 12, 21));
+        assert_eq!(turned(day(2024, 2, 29), 0, 1), day(2025, 2, 28));
+        assert_eq!(turned(day(2026, 12, 21), 0, 9000), day(9999, 12, 21));
+    }
 
     #[test]
     fn the_ring_round_a_day_is_clear_of_the_days_over_and_under_it() {
