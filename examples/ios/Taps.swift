@@ -129,27 +129,40 @@ final class Taps: XCTestCase {
             .withOffset(CGVector(dx: 0, dy: 41)).tap()
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 10), "no keyboard for the notes")
-        for _ in 0..<3 where !(keyboard.keys["q"].exists || keyboard.keys["Q"].exists) {
+        // English again, whose keys are the only ones named in it.
+        for _ in 0..<3 where !(keyboard.keys["delete"].exists || keyboard.buttons["delete"].exists) {
             nextKeyboard(app)
         }
         type("bread", on: keyboard)
         keyboard.buttons["Return"].firstMatch.tap()
         type("apples", on: keyboard)
         _ = try picture("14-notes")
-
-        // The picture is taken while the finger is still down.
-        let folder = try XCTUnwrap(ProcessInfo.processInfo.environment["PICTURES"])
-        DispatchQueue.global().asyncAfter(deadline: .now() + 4) {
-            let picture = XCUIScreen.main.screenshot().pngRepresentation
-            try? picture.write(to: URL(fileURLWithPath: folder).appendingPathComponent("15-carried.png"))
-        }
-        let space = keyboard.keys["space"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        space.press(
-            forDuration: 1, thenDragTo: space.withOffset(CGVector(dx: -21, dy: -20)),
-            withVelocity: 60, thenHoldForDuration: 4)
+        try carry(keyboard, by: CGVector(dx: -21, dy: -20), "15-carried")
         _ = try picture("16-put-down", after: 2)
         keyboard.keys["x"].firstMatch.tap()
         _ = try picture("17-typed-there", after: 1)
+
+        // Two taps select a word in the first field, with one menu over it.
+        let name = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 70, dy: 170))
+        name.doubleTap()
+        _ = try picture("18-double-tap", after: 2)
+        // In one line too, a finger that wanders off it carries the caret.
+        name.withOffset(CGVector(dx: 200, dy: 0)).tap()
+        try carry(keyboard, by: CGVector(dx: -45, dy: -25), "19-one-line")
+        _ = try picture("20-put-down", after: 2)
+    }
+
+    /// Holds the space bar and drags, with a picture while the finger's down.
+    func carry(_ keyboard: XCUIElement, by: CGVector, _ name: String) throws {
+        let folder = try XCTUnwrap(ProcessInfo.processInfo.environment["PICTURES"])
+        let place = URL(fileURLWithPath: folder).appendingPathComponent("\(name).png")
+        DispatchQueue.global().asyncAfter(deadline: .now() + 4) {
+            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: place)
+        }
+        let space = keyboard.keys["space"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        space.press(
+            forDuration: 1, thenDragTo: space.withOffset(by),
+            withVelocity: 60, thenHoldForDuration: 4)
     }
 
     func nextKeyboard(_ app: XCUIApplication) {

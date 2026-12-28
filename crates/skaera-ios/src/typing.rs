@@ -209,6 +209,15 @@ define_class!(
             self.kind() == TextKind::Secret
         }
 
+        /// Said for every field: they're all this one view to iOS, which took
+        /// it for a password's for good once it had been, and offered those
+        /// over the keyboard in place of words.
+        #[unsafe(method_id(textContentType))]
+        fn content_type(&self) -> Option<Retained<NSString>> {
+            let secret = self.kind() == TextKind::Secret;
+            Some(NSString::from_str(if secret { "password" } else { "" }))
+        }
+
         /// None, or each sentence's first letter.
         #[unsafe(method(autocapitalizationType))]
         fn capitals(&self) -> isize {
@@ -293,6 +302,10 @@ define_class!(
                 return;
             };
             self.trace(|| format!("selects {range:?}"));
+            // The finger that carries the caret says where it is.
+            if self.ivars().carrying.get().is_some() {
+                return;
+            }
             if let Some(known) = self.ivars().known.borrow_mut().as_mut() {
                 known.selected = range.clone();
             }
@@ -473,7 +486,7 @@ define_class!(
                 handler.bounds_for_range(at..at)
             });
             if let Some(caret) = caret.flatten() {
-                self.trace(|| "picks the caret up".into());
+                self.trace(|| format!("picks the caret up at {finger:?}, from {caret:?}"));
                 self.ivars().carrying.set(Some(caret.center() - place(finger)));
                 self.carry(finger);
             }
@@ -481,6 +494,7 @@ define_class!(
 
         #[unsafe(method(updateFloatingCursorAtPoint:))]
         fn carry_to(&self, finger: CGPoint) {
+            self.trace(|| format!("carries the caret to {finger:?}"));
             self.carry(finger);
         }
 
@@ -629,16 +643,37 @@ impl TypingView {
         }
     }
 
+    /// The place between letters that's nearest `to`. iOS asks with a finger that
+    /// carries the caret, which wanders above and below the field: there it's
+    /// the nearest along the closest row, not the text's end.
     fn nearest(&self, to: CGPoint) -> usize {
         let origin = self.window().map(|window| window.origin()).unwrap_or_default();
         let to = place(to) - origin;
-        let end = self.text().length();
+        let text = self.text();
         self.ask(|handler| {
-            handler.character_index_for_point(to).unwrap_or_else(|| {
-                // Before its text or past it.
-                let before = handler.element_bounds().is_some_and(|field| to.x < field.left());
-                if before { 0 } else { end }
-            })
+            let at = match handler.element_bounds() {
+                Some(field) => point(
+                    to.x.min(field.right() - px(1.)).max(field.left()),
+                    to.y.min(field.bottom() - px(1.)).max(field.top()),
+                ),
+                None => to,
+            };
+            // Nothing is there past the end of the text.
+            let Some(under) = handler.character_index_for_point(at) else {
+                return text.length();
+            };
+            // It's on a letter: before that, or after it.
+            let after = step(&text, under, true);
+            let mut caret = |at| handler.bounds_for_range(at..at);
+            match (caret(under), caret(after)) {
+                (Some(left), Some(right))
+                    if left.top() == right.top()
+                        && (right.left() - at.x).abs() < (left.left() - at.x).abs() =>
+                {
+                    after
+                }
+                _ => under,
+            }
         })
         .unwrap_or(0)
     }
