@@ -122,6 +122,8 @@ struct ButtonState {
     ink: Rc<Cell<Option<(ColourFade, Hsla)>>>,
     /// Whether its ink is a line under its text.
     underlined: Rc<Cell<bool>>,
+    /// Whether what's on it now is a finger, for a [`Drawn::pointer_only`].
+    finger: Rc<Cell<bool>>,
 }
 
 /// The state of the button called `id`, inside the element being drawn.
@@ -179,6 +181,8 @@ pub(crate) struct Drawn {
     /// Neither lit nor pressed while this says so: a tab that the highlight
     /// is being slid over. Asked as it's painted.
     pub quiet: Option<Rc<dyn Fn() -> bool>>,
+    /// Lit by the pointer over it, and never by a press or a finger.
+    pub pointer_only: bool,
 }
 
 /// One press: when it went down, and when (and from where) it let go.
@@ -248,6 +252,25 @@ pub const ROUND: f32 = f32::MAX;
 /// the element, which must be `relative`; `id` is the element's own.
 pub fn hover_fill(id: impl Into<String>, hover: Hsla, radius: f32) -> impl IntoElement {
     rimmed_hover_fill(id, hover, radius, None)
+}
+
+/// [`hover_fill`] for a text field: a tap answers with the caret, and lighting
+/// all of the field for a moment as well only flickered.
+pub(crate) fn field_fill(id: impl Into<String>, hover: Hsla, radius: f32) -> impl IntoElement {
+    drawn_press_fill(
+        id,
+        Fill {
+            rest: hover.opacity(0.),
+            hover,
+            pressed: hover,
+            radius,
+            spring: false,
+        },
+        Drawn {
+            pointer_only: true,
+            ..Drawn::default()
+        },
+    )
 }
 
 /// What lights a whole card or picture under the pointer, and keeps it lit
@@ -371,6 +394,7 @@ pub(crate) fn drawn_press_fill(
         follows,
         spot,
         quiet,
+        pointer_only,
     } = drawn;
     let id: String = id.into();
     canvas(
@@ -414,6 +438,19 @@ pub(crate) fn drawn_press_fill(
                     }
                 });
             }
+            let finger = button.finger;
+            if pointer_only {
+                // A finger is there as the pointer until it leaves the window.
+                let on = finger.clone();
+                window.on_mouse_event(move |event: &TouchHoldEvent, _, _, _| {
+                    if event.phase == TouchHold::Touched {
+                        on.set(true);
+                    }
+                });
+                let on = finger.clone();
+                window.on_mouse_event(move |_: &MouseExitEvent, _, _, _| on.set(false));
+            }
+            let hovered = hovered && !(pointer_only && finger.get() && !by_keyboard);
             let watched = hitbox.clone();
             window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, _| {
                 if phase.bubble() && watched.is_hovered(window) != pointer {
@@ -510,6 +547,7 @@ pub(crate) fn drawn_press_fill(
                     let letting_go = state.get().is_some_and(|press| press.release.is_some());
                     (1., letting_go)
                 };
+                let held = held && !pointer_only;
                 if let Some(told) = &told {
                     begins.set(told(scale));
                 }
@@ -848,6 +886,41 @@ mod tests {
         assert_eq!(fill.seconds(hover, &fade, rest, false), motion::HOVER_IN);
         // A press is as quick either way.
         assert_eq!(fill.seconds(pressed, &fade, rest, true), motion::QUICK);
+    }
+
+    #[skaera::test]
+    fn a_fields_fill_lights_for_the_pointer_and_not_a_finger(cx: &mut skaera::TestAppContext) {
+        use skaera::{TouchHoldEvent, div, prelude::*};
+        struct Field;
+        impl Render for Field {
+            fn render(&mut self, _: &mut Window, _: &mut skaera::Context<Self>) -> impl IntoElement {
+                let red = skaera::hsla(0., 1., 0.5, 1.);
+                let field = div().relative().size_full().child(field_fill("field", red, 0.));
+                div().size_full().p(px(50.)).child(field)
+            }
+        }
+        cx.update(|cx| cx.set_animations_enabled(false));
+        let (_, cx) = cx.add_window_view(|_, _| Field);
+        let at = point(px(80.), px(80.));
+        let lit = |cx: &mut skaera::VisualTestContext| {
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+            cx.update(|window, _| {
+                let mut fills = window.rendered_scene().fills();
+                fills.any(|(_, colour)| colour.s == 1. && colour.a > 0.)
+            })
+        };
+        assert!(!lit(cx));
+        cx.simulate_event(TouchHoldEvent { position: at, phase: TouchHold::Touched });
+        cx.simulate_mouse_move(at, None, Default::default());
+        assert!(!lit(cx), "a finger resting on it");
+        cx.simulate_event(MouseExitEvent {
+            position: point(px(-10000.), px(-10000.)),
+            pressed_button: None,
+            modifiers: Default::default(),
+        });
+        cx.simulate_mouse_move(at, None, Default::default());
+        assert!(lit(cx), "the pointer over it");
     }
 
     #[test]
