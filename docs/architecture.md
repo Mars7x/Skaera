@@ -89,10 +89,28 @@ named until the app is moved.
 
 1. Give that version to every crate in `crates/` and to `examples/Cargo.toml`, then
    run `cargo check` for `Cargo.lock`.
-2. Put it at the top of `CHANGELOG.md`, and in the install steps of `README.md`.
+2. Put it at the top of `CHANGELOG.md`, and in the install steps of `README.md`. Lay its
+   entry out as [below](#the-releases-page).
 3. Push, and wait for CI to pass.
-4. Tag that commit `v2026.12.24` and publish a GitHub release with it.
+4. Tag that commit `v2026.12.24`, and publish a GitHub release named `Skaera 2026.12.24`
+   with what `scripts/release-notes.py v2026.12.24` writes.
 5. Move each app to the new tag, and test it.
+
+### The release's page
+
+`scripts/release-notes.py` writes the page of a release, for Skaera and for every app. An
+app's workflow fetches it from the Skaera the app is built with. It takes what's new from
+these parts of the release's entry in `CHANGELOG.md`:
+
+| Part | What it's for |
+| --- | --- |
+| A first paragraph | Sums the release up |
+| `### Added`, `### Changed`, `### Removed`, `### Fixed` | What's new. At least one is needed |
+| `### Moving to this release` | What someone has to do or change |
+| `### Known problems` | What's still wrong |
+
+Anything under another heading stays in the changelog, and the page links to it. The rest
+comes from `README.md`, `Cargo.toml` and Git's tags, as the top of the script says.
 
 ## How the code is organised
 

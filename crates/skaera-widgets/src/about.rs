@@ -270,6 +270,10 @@ pub fn system_details(
 /// headings are one release, under its own heading.
 const CHANGE_KINDS: [&str; 6] = ["Added", "Changed", "Deprecated", "Removed", "Fixed", "Security"];
 
+/// Headings in a release with nothing that's new under them. They're for the
+/// release's page, which `scripts/release-notes.py` writes.
+const NOT_CHANGES: [&str; 2] = ["Moving to this release", "Known problems"];
+
 /// The releases in a changelog in Markdown, newest first, as it lists them.
 ///
 /// Each heading with a list under it is one, the heading its title, and
@@ -278,7 +282,8 @@ const CHANGE_KINDS: [&str; 6] = ["Added", "Changed", "Deprecated", "Removed", "F
 /// with no list of its own (the document's title, or a release whose
 /// changes come in parts under headings of their own) isn't one; Keep a
 /// Changelog's kinds of change ("### Added", "### Fixed") are their
-/// release's, under its heading. Items nested in another are left out.
+/// release's, under its heading. Items nested in another are left out, and so
+/// is what's under "Moving to this release" and "Known problems".
 pub fn parse_changelog(changelog: &str) -> Vec<Release> {
     let mut releases: Vec<Release> = Vec::new();
     // The last heading that isn't a kind of change, and the one whose list
@@ -319,7 +324,16 @@ pub fn parse_changelog(changelog: &str) -> Vec<Release> {
             .map(str::trim)
         {
             close(&mut open, &mut items);
+            in_item = false;
+            nested = false;
             let heading = heading.trim_start_matches('[').replacen(']', "", 1);
+            // With no heading open, the list that follows is dropped.
+            if NOT_CHANGES
+                .iter()
+                .any(|other| other.eq_ignore_ascii_case(&heading))
+            {
+                continue;
+            }
             let kind = CHANGE_KINDS
                 .iter()
                 .any(|kind| kind.eq_ignore_ascii_case(&heading));
@@ -330,8 +344,6 @@ pub fn parse_changelog(changelog: &str) -> Vec<Release> {
                     Some((heading, false))
                 }
             };
-            in_item = false;
-            nested = false;
             continue;
         }
         let bullet = trimmed

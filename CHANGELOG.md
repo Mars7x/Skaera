@@ -3,7 +3,17 @@
 What changed in each release, newest first. A release's number is the day it
 was made: year, month, day.
 
+## Unreleased
+
+### Changed
+
+- `parse_changelog` and `recent_changes` leave out what's under "Moving to this release" and
+  "Known problems", so About shows only what's new.
+
 ## 2026.12.27
+
+Everything that moves is calmer and moves alike, on one of three springs, and a dragged tab
+holds on to its strip.
 
 ### Added
 
@@ -22,10 +32,7 @@ was made: year, month, day.
 - Everything moves on one of those three springs, where each widget had its own. Dialogs,
   menus, switches, rows put in order and a view switcher's highlight go barely past their
   places. A view switcher's icons rock less. Buttons bounce as they did.
-- `Glide::bouncy` is now `Glide::on`, with a `Spring` in place of its time and damping.
-  `motion::bounce`, `BOUNCE_DECAY` and `BOUNCE_FREQUENCY` are gone: use `Spring::after`.
-- The packages in Skaera's own lock file that had known faults are updated. An app has a
-  lock file of its own, so run `cargo update` there for the same.
+- The packages in Skaera's own lock file that had known faults with a fix are updated.
 
 ### Fixed
 
@@ -34,6 +41,18 @@ was made: year, month, day.
   forth, the ones between the ends no longer rock more than the others, or more each time.
 - A tab let go while its strip still holds it goes back. It was also dropped on what was
   under the pointer.
+
+### Moving to this release
+
+- `Glide::bouncy` is now `Glide::on`, with a `Spring` in place of its time and damping.
+- `motion::bounce`, `BOUNCE_DECAY` and `BOUNCE_FREQUENCY` are gone: use `Spring::after`.
+- An app has a lock file of its own, so run `cargo update` there for the updated packages.
+
+### Known problems
+
+- Another program on your computer could cut an app off from the desktop with a malformed
+  message ([RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724)). It
+  comes from `zbus`, which Skaera and AccessKit use to talk to the desktop.
 
 ## 2026.12.26
 
