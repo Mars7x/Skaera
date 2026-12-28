@@ -14,9 +14,17 @@ middle number goes up when an app may have to change, and the last one when it d
 - Escape closes the toast that's showing. An open menu or dialog closes first.
 - `Window::take_finger`, for something small that a finger drags as soon as it lands
 - `paint_spread` on a line of text, which draws its letters at different sizes
+- `Window::with_faded_edges`, inside which text fades out towards the edges it's given
+
+### Changed
+
+- Text that runs past a field's edge fades out there. It was cut off, through the middle of
+  a letter or a row. The text cursor keeps clear of the fade as you type.
 
 ### Fixed
 
+- A tap on a text field no longer lights all of it for a moment.
+- Three quick taps select the whole line. The third cleared what the second had selected.
 - Buttons, tabs, ticks and calendar days press in as a finger lands on them. On a quick tap
   nothing moved until it lifted. In something that scrolls, or a page or sheet that
   a swipe takes away, they wait until the finger has stayed still for 60 ms. So do rows

@@ -231,6 +231,7 @@ choice ([Presses and highlights](#presses-and-highlights)).
   message under it.
 - Search is a bar that slides down under the header. Ctrl+F or typing over the
   page opens it. Escape empties the field, then closes the bar.
+- Text too long for its field fades out at the edge it runs past. This is built in.
 - Notes use a field of several lines, where Enter starts a new line and
   Ctrl+Enter submits.
 - Where one line of text can be edited in place, save it on Enter or on leaving

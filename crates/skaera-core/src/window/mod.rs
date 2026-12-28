@@ -1009,6 +1009,56 @@ type PulledScroll = std::rc::Weak<RefCell<crate::element::wheel_motion::WheelMot
 /// How long the focus stays visible with no key pressed, as in GNOME.
 const FOCUS_IDLE: Duration = Duration::from_secs(3);
 
+/// Where glyphs fade out: towards the edges of `bounds`, over as far in from
+/// each as `edges` says.
+#[derive(Clone, Copy, Debug)]
+struct TextFade {
+    bounds: Bounds<Pixels>,
+    edges: crate::Edges<Pixels>,
+}
+
+/// What lies `from` one place `to` another, in pieces, each with how opaque it
+/// is: whole in the middle of a zone, and in strips `strip` wide in the first
+/// and last of it, as far in as `fades` says, where it goes to nothing at the
+/// zone's edges. Nothing past a faded edge is in a piece.
+fn faded_strips(
+    (from, to): (f32, f32),
+    zone: (f32, f32),
+    fades: (f32, f32),
+    strip: f32,
+) -> SmallVec<[(f32, f32, f32); 1]> {
+    // Where it's whole between.
+    let first = if fades.0 > 0. { (zone.0 + fades.0).round() } else { f32::MIN };
+    let last = if fades.1 > 0. { (zone.1 - fades.1).round() } else { f32::MAX };
+    if from >= first && to <= last {
+        return smallvec::smallvec![(from, to, 1.)];
+    }
+    let mut parts = SmallVec::new();
+    // Back from where it's whole, so that strips never straddle that.
+    let mut end = first;
+    while fades.0 > 0. && end > from.max(zone.0) {
+        let start = end - strip;
+        if start < to {
+            let opacity = (start + strip / 2. - zone.0) / (first - zone.0);
+            parts.push((start, end, opacity.clamp(0., 1.)));
+        }
+        end = start;
+    }
+    if to > first && from < last {
+        parts.push((from.max(first), to.min(last), 1.));
+    }
+    let mut start = last;
+    while fades.1 > 0. && start < to.min(zone.1) {
+        let end = start + strip;
+        if end > from {
+            let opacity = 1. - (start + strip / 2. - last) / (zone.1 - last);
+            parts.push((start, end, opacity.clamp(0., 1.)));
+        }
+        start = end;
+    }
+    parts
+}
+
 /// Holds the state for a specific window.
 pub struct Window {
     pub(crate) handle: AnyWindowHandle,
@@ -1037,7 +1087,7 @@ pub struct Window {
     pub(crate) element_offset_stack: Vec<Point<Pixels>>,
     pub(crate) element_opacity: f32,
     /// Where glyphs fade out ([`Window::with_text_fade`]).
-    text_fade: Option<Bounds<Pixels>>,
+    text_fade: Option<TextFade>,
     /// Where the pinch under way began.
     pinched_at: Point<Pixels>,
     /// A finger's hold has just turned into a drag ([`crate::TouchHold::Pulled`]).
@@ -3906,7 +3956,32 @@ impl Window {
         zone: Option<Bounds<Pixels>>,
         f: impl FnOnce(&mut Self) -> R,
     ) -> R {
-        let outer = std::mem::replace(&mut self.text_fade, zone);
+        let fade = zone.map(|zone| TextFade {
+            bounds: zone,
+            edges: crate::Edges {
+                right: zone.size.width,
+                ..Default::default()
+            },
+        });
+        let outer = std::mem::replace(&mut self.text_fade, fade);
+        let result = f(self);
+        self.text_fade = outer;
+        result
+    }
+
+    /// Paints what `f` does with its glyphs fading out towards the edges of
+    /// `bounds`, each over as far in as `edges` says: gone at the edge, and
+    /// nowhere at one of 0.
+    pub fn with_faded_edges<R>(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        edges: crate::Edges<Pixels>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let sides = [edges.top, edges.right, edges.bottom, edges.left];
+        let fades = sides.iter().any(|side| *side > px(0.));
+        let fade = fades.then_some(TextFade { bounds, edges });
+        let outer = std::mem::replace(&mut self.text_fade, fade);
         let result = f(self);
         self.text_fade = outer;
         result
@@ -3922,36 +3997,46 @@ impl Window {
     ) -> SmallVec<[(ContentMask<ScaledPixels>, f32); 1]> {
         let scale_factor = self.scale_factor();
         let mask = self.content_mask();
-        let zone = self.text_fade.map(|zone| zone.scale(scale_factor));
-        let Some(zone) = zone.filter(|zone| {
+        let fade = self.text_fade.filter(|fade| {
             // By its middle: a letter's tail may reach the next row.
-            bounds.right() > zone.left() && bounds.center().y > zone.top()
-        }) else {
+            bounds.center().y > fade.bounds.scale(scale_factor).top() || fade.edges.top > px(0.)
+        });
+        let Some(TextFade { bounds: zone, edges }) = fade else {
             return smallvec::smallvec![(mask.scale(scale_factor), 1.)];
         };
-        let (start, end) = (zone.left().0.round(), zone.right().0);
+        let zone = zone.scale(scale_factor);
         let strip = scale_factor.round().max(1.);
-        let part = |left: f32, right: f32, opacity| {
-            let bounds = Bounds::from_corners(
-                point(px(left / scale_factor), px(bounds.top().0 / scale_factor)),
-                point(px(right / scale_factor), px(bounds.bottom().0 / scale_factor)),
-            );
-            let part = ContentMask {
-                bounds,
-                corner_radii: Corners::default(),
-                corner_bounds: bounds,
-            };
-            (part.intersect(&mask).scale(scale_factor), opacity)
-        };
-        let mut parts = SmallVec::new();
-        if bounds.left().0 < start {
-            parts.push(part(bounds.left().0, start, 1.));
+        let [top, right, bottom, left] = [edges.top, edges.right, edges.bottom, edges.left]
+            .map(|side| f32::from(side) * scale_factor);
+        let across = faded_strips(
+            (bounds.left().0, bounds.right().0),
+            (zone.left().0, zone.right().0),
+            (left, right),
+            strip,
+        );
+        let down = faded_strips(
+            (bounds.top().0, bounds.bottom().0),
+            (zone.top().0, zone.bottom().0),
+            (top, bottom),
+            strip,
+        );
+        if let ([(_, _, 1.)], [(_, _, 1.)]) = (&*across, &*down) {
+            return smallvec::smallvec![(mask.scale(scale_factor), 1.)];
         }
-        let mut left = start + ((bounds.left().0 - start) / strip).floor().max(0.) * strip;
-        while left < bounds.right().0.min(end) {
-            let opacity = 1. - (left + strip / 2. - start) / (end - start);
-            parts.push(part(left, left + strip, opacity.clamp(0., 1.)));
-            left += strip;
+        let mut parts = SmallVec::new();
+        for (top, bottom, down) in down {
+            for (left, right, across) in &across {
+                let bounds = Bounds::from_corners(
+                    point(px(left / scale_factor), px(top / scale_factor)),
+                    point(px(right / scale_factor), px(bottom / scale_factor)),
+                );
+                let part = ContentMask {
+                    bounds,
+                    corner_radii: Corners::default(),
+                    corner_bounds: bounds,
+                };
+                parts.push((part.intersect(&mask).scale(scale_factor), across * down));
+            }
         }
         parts
     }
@@ -7024,5 +7109,30 @@ fn snap_to_pixels(bounds: Bounds<ScaledPixels>) -> Bounds<ScaledPixels> {
     Bounds {
         origin: point(ScaledPixels(x), ScaledPixels(y)),
         size: size(ScaledPixels(width), ScaledPixels(height)),
+    }
+}
+
+#[cfg(test)]
+mod fade_tests {
+    use super::faded_strips;
+
+    #[test]
+    fn text_fades_evenly_to_nothing_at_the_edges_that_fade() {
+        let zone = (0., 100.);
+        // Clear of them, it's one whole piece.
+        assert_eq!(faded_strips((30., 60.), zone, (20., 20.), 2.)[..], [(30., 60., 1.)]);
+        assert_eq!(faded_strips((-5., 60.), zone, (0., 20.), 2.)[..], [(-5., 60., 1.)]);
+        // Over both, every place once, and more opaque the further in.
+        let parts = faded_strips((-10., 110.), zone, (20., 20.), 2.);
+        let mut parts = parts.to_vec();
+        parts.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_eq!((parts[0].0, parts[parts.len() - 1].1), (0., 100.));
+        assert!(parts.windows(2).all(|two| two[0].1 == two[1].0), "{parts:?}");
+        let middle = parts.iter().position(|part| part.2 == 1.).unwrap();
+        assert_eq!((parts[middle].0, parts[middle].1), (20., 80.));
+        assert!(parts[..=middle].is_sorted_by(|a, b| a.2 < b.2), "{parts:?}");
+        assert!(parts[middle..].is_sorted_by(|a, b| a.2 > b.2), "{parts:?}");
+        // Past an edge that fades there's nothing.
+        assert!(faded_strips((120., 130.), zone, (0., 20.), 2.).is_empty());
     }
 }

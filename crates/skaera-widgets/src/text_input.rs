@@ -65,7 +65,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use skaera::{
     App, AvailableSpace, Bounds, ClipboardItem, Context, CursorStyle, DispatchPhase, ElementId,
-    ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable, Global,
+    ElementInputHandler, Edges, Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable, Global,
     GlobalElementId, Hitbox, HitboxBehavior, Hsla, KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, PaintQuad, ScrollWheelEvent, Pixels, Point, ShapedLine, SharedString, Size, Spring, Style, Task, TextAlign, TextRun, TextStyle,
     TextKind, UTF16Selection, UnderlineStyle, Window, actions, div, fill, hsla, point, prelude::*, px,
@@ -366,6 +366,9 @@ pub struct TextInput {
     /// When the caret is next due to show or hide, and the timer for it.
     blink_wake: Option<Instant>,
     blink_timer: Option<Task<()>>,
+    /// Whether the caret is kept clear of where the text fades: as it's typed
+    /// or moved by keys, but not by the pointer, under which nothing may slide.
+    keeps_clear: bool,
     /// Whether it had the keyboard when last drawn.
     was_focused: bool,
     carried: Option<Carried>,
@@ -504,6 +507,7 @@ impl TextInput {
             blink_from: crate::motion::now(),
             blink_wake: None,
             blink_timer: None,
+            keeps_clear: true,
             was_focused: false,
             carried: None,
             touch: Touch::default(),
@@ -1098,6 +1102,7 @@ impl TextInput {
 
     fn on_mouse_down(&mut self, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<'_, Self>) {
         self.press(event, cx);
+        self.keeps_clear = false;
         self.touch.by_touch = self.touch.on();
     }
 
@@ -1407,6 +1412,7 @@ impl TextInput {
     /// The caret blinks again from now, shown.
     fn restart_blink(&mut self) {
         self.reveal = true;
+        self.keeps_clear = self.dragging.is_none();
         self.column = None;
         // Whatever changed it, unless a finger is at it.
         if !self.touch.on() {
@@ -2003,6 +2009,8 @@ struct PrepaintState {
     reach: Option<Hitbox>,
     scroll_x: Pixels,
     scroll_y: Pixels,
+    /// How far in from each edge its text fades, with more past there.
+    fades: Edges<Pixels>,
 }
 
 impl IntoElement for TextElement {
@@ -2136,10 +2144,17 @@ impl Element for TextElement {
                 true => Point::default(),
                 false => rows.place(cursor),
             };
+            let fade = fade_reach(height * 0.8, bounds.size.height);
             if input.reveal {
-                let above = (place.y + height - bounds.size.height).max(px(0.));
-                scroll_y = scroll_y.clamp(above, place.y.max(above));
+                let clear = if input.keeps_clear { fade } else { px(0.) };
+                let above = place.y + height + clear - bounds.size.height;
+                scroll_y = scroll_y.min(place.y - clear).max(above).clamp(px(0.), most);
             }
+            let fades = Edges {
+                top: scroll_y.min(fade),
+                bottom: (most - scroll_y).min(fade),
+                ..Edges::default()
+            };
             let origin = bounds.origin - point(px(0.), scroll_y);
             let scale = window.scale_factor();
             let room = bounds.size.width - px(CARET_WIDTH);
@@ -2201,6 +2216,7 @@ impl Element for TextElement {
                 reach,
                 scroll_x: px(0.),
                 scroll_y,
+                fades,
             };
         }
 
@@ -2214,7 +2230,15 @@ impl Element for TextElement {
         } else {
             line.x_for_index(input.shown(cursor))
         };
-        let scroll_x = reveal_caret(input.scroll_x, cursor_pos, line.width, bounds.size.width);
+        let fade = fade_reach(window.line_height() * 1.25, bounds.size.width);
+        let clear = if input.keeps_clear { fade } else { px(0.) };
+        let scroll_x = reveal_caret(input.scroll_x, cursor_pos, line.width, bounds.size.width, clear);
+        let more = line.width - (bounds.size.width - px(CARET_WIDTH)) - scroll_x;
+        let fades = Edges {
+            left: scroll_x.min(fade),
+            right: more.clamp(px(0.), fade),
+            ..Edges::default()
+        };
         let origin_x = bounds.left() - scroll_x;
         let scale = window.scale_factor();
         let from_x = line.x_for_index(input.shown(selected_range.start));
@@ -2261,6 +2285,7 @@ impl Element for TextElement {
             reach,
             scroll_x,
             scroll_y: px(0.),
+            fades,
         }
     }
 
@@ -2326,33 +2351,35 @@ impl Element for TextElement {
             let origin = bounds.origin - point(prepaint.scroll_x, prepaint.scroll_y);
             // A line that fails to paint leaves the field blank rather than
             // taking the window down.
-            if let Some(line) = &line {
-                let height = window.line_height();
-                let _ = match swell {
-                    Some(swell) => {
-                        let spread = |row, x| (swell.across(row, x), swell.size(row, x));
-                        line.paint_spread(origin, height, &spread, window)
-                    }
-                    None => line.paint(origin, height, window, cx),
-                };
-            }
-            for (first, line) in rows.iter().flat_map(Rows::drawn) {
-                let at = origin + point(px(0.), window.line_height() * first as f32);
-                let through = first + line.wrap_boundaries().len();
-                if let Some(swell) = swell.filter(|swell| (first..=through).contains(&swell.row)) {
-                    let spread = |row, x| (swell.across(first + row, x), swell.size(first + row, x));
-                    let _ = line.paint_spread(at, window.line_height(), &spread, window);
-                    continue;
+            window.with_faded_edges(bounds, prepaint.fades, |window| {
+                if let Some(line) = &line {
+                    let height = window.line_height();
+                    let _ = match swell {
+                        Some(swell) => {
+                            let spread = |row, x| (swell.across(row, x), swell.size(row, x));
+                            line.paint_spread(origin, height, &spread, window)
+                        }
+                        None => line.paint(origin, height, window, cx),
+                    };
                 }
-                let _ = line.paint(
-                    at,
-                    window.line_height(),
-                    TextAlign::Left,
-                    None,
-                    window,
-                    cx,
-                );
-            }
+                for (first, line) in rows.iter().flat_map(Rows::drawn) {
+                    let at = origin + point(px(0.), window.line_height() * first as f32);
+                    let through = first + line.wrap_boundaries().len();
+                    if let Some(swell) = swell.filter(|swell| (first..=through).contains(&swell.row)) {
+                        let spread = |row, x| (swell.across(first + row, x), swell.size(first + row, x));
+                        let _ = line.paint_spread(at, window.line_height(), &spread, window);
+                        continue;
+                    }
+                    let _ = line.paint(
+                        at,
+                        window.line_height(),
+                        TextAlign::Left,
+                        None,
+                        window,
+                        cx,
+                    );
+                }
+            });
             for end in prepaint.ends.drain(..) {
                 window.paint_quad(end);
             }
@@ -2536,18 +2563,22 @@ fn drag_scroll_speed(overshoot: f32) -> f32 {
     overshoot.signum() * (40. + 14. * overshoot.abs()).min(1400.)
 }
 
-/// The scroll that keeps the caret in view, moving as little as possible.
-fn reveal_caret(scroll: Pixels, caret: Pixels, width: Pixels, viewport: Pixels) -> Pixels {
+/// How far in from an edge a field's text fades with more of it past there:
+/// `most`, but never so far that little of the field is left whole.
+fn fade_reach(most: Pixels, viewport: Pixels) -> Pixels {
+    most.min(viewport / 4.)
+}
+
+/// The scroll that keeps the caret in view and `clear` of the edges, but where
+/// the text ends, moving as little as possible.
+fn reveal_caret(scroll: Pixels, caret: Pixels, width: Pixels, viewport: Pixels, clear: Pixels) -> Pixels {
     let visible = (viewport - px(2.)).max(px(0.));
     let max = (width - visible).max(px(0.));
-    let scroll = scroll.clamp(px(0.), max);
-    if caret < scroll {
-        caret.max(px(0.))
-    } else if caret > scroll + visible {
-        (caret - visible).min(max)
-    } else {
-        scroll
-    }
+    let clear = clear.min(visible / 2.);
+    scroll
+        .min(caret - clear)
+        .max(caret + clear - visible)
+        .clamp(px(0.), max)
 }
 
 /// `runs` with what's in `range` in `colour`.
@@ -2934,9 +2965,15 @@ mod tests {
 
     #[test]
     fn the_caret_stays_in_view() {
-        assert_eq!(reveal_caret(px(0.), px(150.), px(300.), px(102.)), px(50.));
-        assert_eq!(reveal_caret(px(80.), px(20.), px(300.), px(102.)), px(20.));
-        assert_eq!(reveal_caret(px(40.), px(30.), px(60.), px(102.)), px(0.));
+        assert_eq!(reveal_caret(px(0.), px(150.), px(300.), px(102.), px(0.)), px(50.));
+        assert_eq!(reveal_caret(px(80.), px(20.), px(300.), px(102.), px(0.)), px(20.));
+        assert_eq!(reveal_caret(px(40.), px(30.), px(60.), px(102.), px(0.)), px(0.));
+        // Clear of an edge that fades, but not of the text's own ends.
+        let reveal = |scroll, caret| reveal_caret(px(scroll), px(caret), px(300.), px(102.), px(20.));
+        assert_eq!(reveal(0., 150.), px(70.));
+        assert_eq!(reveal(80., 60.), px(40.));
+        assert_eq!(reveal(80., 5.), px(0.));
+        assert_eq!(reveal(0., 300.), px(200.));
     }
 
     /// Moves the pointer to `position` and presses and lets go there,
