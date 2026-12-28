@@ -1,8 +1,8 @@
 # iOS: a plan
 
-Stages 1 and 2 are done: Skaera's `hello` runs on a phone with iOS 27.2, drawn with
-Metal. Typing is next. Points marked *not verified* are
-expected from reading, not tried.
+Stages 1 to 3 are done: Skaera's `hello` and `text_input` run on a phone with iOS 27.2,
+drawn with Metal, and text is typed with iOS's own keyboard. Points marked *not verified*
+are expected from reading, not tried.
 
 - [Goal](#goal)
 - [Scope](#scope)
@@ -96,6 +96,22 @@ This is the largest change to code that Linux uses.
 - The system's time zones can be read, in `/usr/share/zoneinfo`, as on Linux.
 - Syncing in the background is left out at first. It syncs when it's opened.
 
+### Typing
+
+An unseen view over the window is what iOS types into (`UITextInput`, in
+`crates/skaera-ios/src/typing.rs`). It asks the field that has the focus, so every
+`TextInput` works without knowing of iOS.
+
+- Corrections, dictation and languages written in steps, such as Japanese, are iOS's.
+- A finger held on the space bar carries the caret freely, up and down too. A faint caret
+  shows where it will land.
+- Selecting by touch and its Cut, Copy and Paste are Skaera's own, the same as on Linux.
+  There is no magnifier.
+- Emoji are drawn by Core Text from the font's own file. Apple keeps them in a form that
+  swash can't read. All other text is drawn as on Linux.
+- iOS says a wrong height for a few frames as it swaps one keyboard for another. The page
+  waits for one that stands (`keyboard_top.rs`).
+
 ## Building without a Mac
 
 1. A GitHub workflow on a Mac runner builds the app and packs it as an unsigned `.ipa`.
@@ -128,10 +144,10 @@ Each stage ends with something to see on a real phone. Stop at any that fails.
 | --- | --- | --- |
 | 1. The route (done) | A blank iOS app in Rust, without Skaera, and the workflow that builds it | It opens on the phone |
 | 2. A window (done) | `hello`, drawn with Metal | The button counts taps, words are sharp, and it survives leaving and coming back |
-| 3. Typing | `text_input`, with the keyboard, safe areas and other languages | A sentence typed with corrections, a Japanese word, and an emoji. The field stays above the keyboard |
+| 3. Typing (done) | `text_input`, with the keyboard, safe areas and other languages | A sentence typed with corrections, a Japanese word, and an emoji. The field stays above the keyboard |
 | 4. Decide | A look at the feel, the size of the change and the upkeep | Go on, or stop here |
 | 5. Tidy up | The shared changes done properly, starting with touch and settings | All tests pass, and Linux's `scroll_bench` and start time are no slower |
-| 6. A whole app | The `calendar` example | It scrolls smoothly and every page, menu and sheet works by touch |
+| 6. A whole app | The `calendar` example, and tabs along the foot as a floating pill at phone width, on Linux too | It scrolls smoothly and every page, menu and sheet works by touch |
 | 7. Henday | Passwords, alerts and saving | A week of daily use, with nothing lost |
 | 8. VoiceOver | AccessKit's iOS adapter | Henday can be used without looking |
 
@@ -140,9 +156,6 @@ even if stage 4 says stop.
 
 ## Risks
 
-- **Typing.** iOS expects a lot from a text field: corrections, selection handles, the
-  magnifier and dictation. Skaera has none of these, and can't yet select text with a
-  finger. This is the likeliest place to stop.
 - **Slow testing.** Every try is a push, a build, a download and an install.
 - **Two GPU backends.** Each later change to drawing has to work on both, and Metal can't
   be tested here.
@@ -159,9 +172,8 @@ even if stage 4 says stop.
 - What's the oldest iOS to support? The blank app is built for 15, and tried on 27.2.
 - Does AccessKit's iOS adapter work with the version of AccessKit used here?
   *Not verified.*
-- Can cosmic-text draw all of iOS's fonts? An app can open every one of their files, emoji
-  included, but Apple may keep emoji and some scripts in forms of its own. *Not verified.*
-  If it can't, those need a second text path.
+- Can cosmic-text draw all of iOS's fonts? Latin and Japanese are right, and emoji take
+  Core Text. Other scripts are *not verified*.
 - Does a free account allow everything Henday needs, such as the Keychain and alerts?
   *Not verified.*
 - Does drawing at 120 Hz need anything beyond asking for it in `Info.plist`?

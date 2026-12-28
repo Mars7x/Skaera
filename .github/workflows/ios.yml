@@ -70,7 +70,7 @@ jobs:
           sleep 10
           xcrun simctl io "$phone" screenshot out/pictures/0-launched.png
           cat out/said.txt out/errors.txt
-          SIMCTL_CHILD_RUST_LOG=skaera_ios=trace xcrun simctl launch --stdout="$PWD/out/typing.txt" --stderr="$PWD/out/typed.txt" "$phone" io.github.Mars7x.Skaera.text-input
+          xcrun simctl launch --stdout="$PWD/out/typing.txt" --stderr="$PWD/out/typed.txt" "$phone" io.github.Mars7x.Skaera.text-input
           TEST_RUNNER_PICTURES="$PWD/out/pictures" xcodebuild test -project examples/ios/Taps.xcodeproj -scheme Taps -destination "id=$phone" -derivedDataPath out/xcode
       - name: Crashes
         if: failure()

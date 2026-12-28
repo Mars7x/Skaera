@@ -246,7 +246,6 @@ define_class!(
         #[unsafe(method(insertText:))]
         fn insert_text(&self, text: &NSString) {
             let text = text.to_string();
-            self.trace(|| format!("types {text:?}"));
             match text.as_str() {
                 "\n" => self.press("enter"),
                 "\t" => self.press("tab"),
@@ -260,7 +259,6 @@ define_class!(
 
         #[unsafe(method(deleteBackward))]
         fn delete_backward(&self) {
-            self.trace(|| "deletes".into());
             let mut range = self.selected();
             if range.is_empty() {
                 range.start = step(&self.text(), range.start, false);
@@ -285,7 +283,6 @@ define_class!(
                 return;
             };
             let text = text.to_string();
-            self.trace(|| format!("puts {text:?} over {range:?}"));
             self.expect(range.clone(), &text);
             self.ask(|handler| handler.replace_text_in_range(Some(range), &text));
         }
@@ -301,7 +298,6 @@ define_class!(
             let Some(range) = of(range) else {
                 return;
             };
-            self.trace(|| format!("selects {range:?}"));
             // The finger that carries the caret says where it is.
             if self.ivars().carrying.get().is_some() {
                 return;
@@ -331,7 +327,6 @@ define_class!(
         fn mark(&self, text: Option<&NSString>, selected: NSRange) {
             let text = text.map(|text| text.to_string()).unwrap_or_default();
             let range = self.typed_over();
-            self.trace(|| format!("composes {text:?} over {range:?}"));
             let start = range.start;
             self.expect(range, &text);
             let selected = (selected.location != NOT_FOUND)
@@ -346,7 +341,6 @@ define_class!(
 
         #[unsafe(method(unmarkText))]
         fn unmark(&self) {
-            self.trace(|| "is done composing".into());
             self.ask(|handler| handler.unmark_text());
         }
 
@@ -486,7 +480,6 @@ define_class!(
                 handler.bounds_for_range(at..at)
             });
             if let Some(caret) = caret.flatten() {
-                self.trace(|| format!("picks the caret up at {finger:?}, from {caret:?}"));
                 self.ivars().carrying.set(Some(caret.center() - place(finger)));
                 self.carry(finger);
             }
@@ -494,13 +487,11 @@ define_class!(
 
         #[unsafe(method(updateFloatingCursorAtPoint:))]
         fn carry_to(&self, finger: CGPoint) {
-            self.trace(|| format!("carries the caret to {finger:?}"));
             self.carry(finger);
         }
 
         #[unsafe(method(endFloatingCursor))]
         fn put_down(&self) {
-            self.trace(|| "puts the caret down".into());
             self.ivars().carrying.set(None);
             self.ask(|handler| handler.carry_caret(None));
         }
@@ -586,13 +577,6 @@ impl TypingView {
     fn typed_over(&self) -> Range<usize> {
         let marked = self.ask(|handler| handler.marked_text_range()).flatten();
         marked.unwrap_or_else(|| self.selected())
-    }
-
-    /// Notes what iOS does, but nothing of a password.
-    fn trace(&self, what: impl FnOnce() -> String) {
-        if log::log_enabled!(log::Level::Trace) && self.kind() != TextKind::Secret {
-            log::trace!("iOS {}", what());
-        }
     }
 
     /// iOS types `new` over `range`, and takes that to be what happens. Where
@@ -736,9 +720,6 @@ impl TypingView {
             (None, Some(_)) => return self.show_keyboard(true),
             (Some(before), Some(now)) => (before, now),
         };
-        if before != now {
-            self.trace(|| format!("is told {before:?} is now {now:?}"));
-        }
         if before.kind != now.kind {
             // SAFETY: the method's own types.
             let _: () = unsafe { msg_send![self, reloadInputViews] };
