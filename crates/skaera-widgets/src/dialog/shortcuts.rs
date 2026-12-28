@@ -5,14 +5,14 @@
 //! The app fills a model ([`ShortcutsSection`], [`ShortcutsItem`]) from its
 //! own key bindings, and opens the dialog from its main menu and with Ctrl+?.
 
-use super::{Dialog, content_palette, is_sheet};
+use super::{Dialog, PADDING, content_palette, is_sheet};
 use crate::collections::{ScrollBar, ScrolledWindow};
 use crate::feedback::StatusPage;
 use crate::focus::Ring;
 use crate::input::SearchEntry;
 use crate::motion::Phase;
 use crate::shortcut_label::{ShortcutLabel, spoken};
-use crate::style::{Style, space, text};
+use crate::style::{Style, radius, size, space, text};
 use crate::text_input::TextInput;
 use skaera::prelude::*;
 use skaera::{
@@ -144,7 +144,8 @@ struct Kept {
 /// or in a narrow window). Typing filters them at once; "No results found"
 /// when nothing matches.
 ///
-/// It opens with the keyboard in the search field. Escape empties the
+/// It opens with the keyboard in the search field, unless that's one on the screen, which
+/// would cover half the list. Escape empties the
 /// field, then closes the dialog; Tab goes between the field and Close.
 ///
 /// Screen readers hear a modal dialog called by its title; each section a
@@ -415,6 +416,8 @@ impl RenderOnce for ShortcutsDialog {
             SearchEntry::new(SharedString::from(format!("{id}-search")), search).touch(self.touch);
         let entry = div()
             .flex_none()
+            .px(px(PADDING))
+            .pb(px(space::S))
             // Escape empties the search first; empty, it goes on to close
             // the dialog.
             .capture_action(move |_: &crate::text_input::Cancel, _, cx| {
@@ -425,6 +428,12 @@ impl RenderOnce for ShortcutsDialog {
             })
             .child(entry.build(&style, cx));
 
+        // The rows run to the card's edges, and so do the shadows over them.
+        let foot = match sheet {
+            true if crate::window::floating(window) => f32::from(size::WINDOW_RADIUS),
+            true => 0.,
+            false => radius::SURFACE,
+        };
         let mut dialog = Dialog::new(id.clone())
             .title(self.title.clone())
             .close_button(true)
@@ -434,15 +443,29 @@ impl RenderOnce for ShortcutsDialog {
             .touch(self.touch)
             .content_width(WIDTH)
             .content_height(HEIGHT.min(tall))
-            .initial_focus(&search_focus)
+            .flush(true)
             .child(entry)
             .child(
-                div().flex_1().min_h_0().child(
-                    ScrolledWindow::new(format!("{id}-scroll"), &scroll, &bar)
-                        .child(div().pb(px(space::S)).child(content))
-                        .build(&style),
-                ),
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .rounded_b(px(foot))
+                    .overflow_hidden()
+                    .child(
+                        ScrolledWindow::new(format!("{id}-scroll"), &scroll, &bar)
+                            .child(
+                                div()
+                                    .px(px(PADDING))
+                                    .pt(px(space::S))
+                                    .pb(px(PADDING))
+                                    .child(content),
+                            )
+                            .build(&style),
+                    ),
             );
+        if !window.types_on_screen() {
+            dialog = dialog.initial_focus(&search_focus);
+        }
         if let Some(ring) = &self.ring {
             dialog = dialog.focus_ring(ring);
         }

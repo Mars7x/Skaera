@@ -19,23 +19,31 @@ pub(crate) const HEIGHT_WITH_ICONS: f32 = 56.;
 pub(crate) const PADDING: f32 = 6.;
 /// The room from it to the screen's foot.
 const BELOW: f32 = 28.;
-/// The room from it to a keyboard on the screen.
-const OVER_KEYBOARD: f32 = space::S;
+/// The most the system keeps at the screen's foot for itself. More is a keyboard.
+const HOME: f32 = 34.;
 /// How far over it the page begins to fade.
 const FADE: f32 = 42.;
 
 /// The room from a floating bar to the window's foot. Some of it may be the
-/// system's already.
+/// system's already. A keyboard on the screen comes up over the bar, which stays where it
+/// is: that's under the window's foot, and the room less than none.
 fn below(window: &Window) -> f32 {
-    let kept = f32::from(window.kept_below());
-    // More than a bar's own room is a keyboard.
-    if kept > BELOW + HEIGHT { OVER_KEYBOARD } else { (BELOW - kept).max(0.) }
+    below_with(f32::from(window.kept_below()))
+}
+
+fn below_with(kept: f32) -> f32 {
+    BELOW.max(kept.min(HOME)) - kept
+}
+
+/// How far up the window a bar reaches.
+fn reach_with(below: f32) -> f32 {
+    (below + HEIGHT_WITH_ICONS).max(0.)
 }
 
 /// The room a page keeps at the end of what scrolls under a floating bar, so the last of
 /// it can be scrolled clear of the bar.
 pub fn floating_room(window: &Window) -> f32 {
-    below(window) + HEIGHT_WITH_ICONS + space::L
+    reach_with(below(window)) + space::L
 }
 
 /// The palette of what's in a floating bar.
@@ -94,7 +102,7 @@ pub(super) struct Floating {
 impl RenderOnce for Floating {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let below = below(window);
-        let reach = below + HEIGHT_WITH_ICONS;
+        let reach = reach_with(below);
         let here = window.window_handle().window_id();
         let kept = window.use_keyed_state(self.id.clone(), cx, |_, cx| {
             let reaches = cx.weak_entity();
@@ -107,7 +115,8 @@ impl RenderOnce for Floating {
             kept.update(cx, |kept, _| *kept = reach);
         }
         let selector = self.id.clone();
-        let whole = reach + FADE;
+        // None of it's left to fade under with the bar behind a keyboard.
+        let whole = reach + FADE.min(reach);
         div()
             .absolute()
             .left_0()
@@ -132,5 +141,21 @@ impl RenderOnce for Floating {
                     .focus_section()
                     .child(self.bar),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_keyboard_comes_up_over_the_bar() {
+        // Where nothing's kept, and over a home indicator.
+        assert_eq!((below_with(0.), below_with(20.), below_with(34.)), (28., 8., 0.));
+        // As a keyboard comes up the bar stays where it was on the screen.
+        for kept in [35., 60., 300.] {
+            assert_eq!(below_with(kept) + kept, 34.);
+        }
+        assert_eq!(reach_with(below_with(300.)), 0.);
     }
 }

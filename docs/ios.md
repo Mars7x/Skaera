@@ -1,7 +1,8 @@
 # iOS: a plan
 
-Stages 1 to 3 are done: Skaera's `hello` and `text_input` run on a phone with iOS 27.2,
-drawn with Metal, and text is typed with iOS's own keyboard. Points marked *not verified*
+Skaera's `hello`, `text_input` and `calendar` run on a phone with iOS 27.2, drawn with
+Metal, and text is typed with iOS's own keyboard. Henday builds for one too, and opens in
+the simulator. Points marked *not verified*
 are expected from reading, not tried.
 
 - [Goal](#goal)
@@ -113,6 +114,8 @@ An unseen view over the window is what iOS types into (`UITextInput`, in
   swash can't read. All other text is drawn as on Linux.
 - Touches are timed by when they happened. As a keyboard comes up the app is busy for a
   moment, and a quick second tap was taken for a hold.
+- The keyboard comes up over a bar that floats at the page's foot, which stays where it is.
+- Keys on the screen don't show where the focus is, and menus list no shortcuts.
 - iOS says a wrong height for a few frames as it swaps one keyboard for another. The page
   waits for one that stands (`keyboard_top.rs`).
 
@@ -149,10 +152,10 @@ Each stage ends with something to see on a real phone. Stop at any that fails.
 | 1. The route (done) | A blank iOS app in Rust, without Skaera, and the workflow that builds it | It opens on the phone |
 | 2. A window (done) | `hello`, drawn with Metal | The button counts taps, words are sharp, and it survives leaving and coming back |
 | 3. Typing (done) | `text_input`, with the keyboard, safe areas and other languages | A sentence typed with corrections, a Japanese word, and an emoji. The field stays above the keyboard |
-| 4. Decide | A look at the feel, the size of the change and the upkeep | Go on, or stop here |
-| 5. Tidy up | The shared changes done properly, starting with touch and settings | All tests pass, and Linux's `scroll_bench` and start time are no slower |
-| 6. A whole app | The `calendar` example, and tabs along the foot as a floating pill at phone width, on Linux too | It scrolls smoothly and every page, menu and sheet works by touch |
-| 7. Henday | Passwords, alerts and saving | A week of daily use, with nothing lost |
+| 4. Decide (go on) | A look at the feel, the size of the change and the upkeep | Go on, or stop here |
+| 5. Tidy up (done) | The shared changes done properly, starting with touch and settings | All tests pass, and Linux's `scroll_bench` and start time are no slower |
+| 6. A whole app (being tried) | The `calendar` example, and tabs along the foot as a floating pill at phone width, on Linux too | It scrolls smoothly and every page, menu and sheet works by touch |
+| 7. Henday (begun) | Passwords, alerts and saving | A week of daily use, with nothing lost |
 | 8. VoiceOver | AccessKit's iOS adapter | Henday can be used without looking |
 
 The touch and settings changes in stage 5 make Linux's code tidier, so they're worth doing

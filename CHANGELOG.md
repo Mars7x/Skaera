@@ -19,6 +19,8 @@ middle number goes up when an app may have to change, and the last one when it d
   the page's foot in a narrow window. Toasts come up over it.
 - `ActionBar::pill`, `ViewSwitcher::pill`, and `room_below` on `WeekView` and `MonthView`
 - `Window::kept_below`, the room a phone keeps for itself under the window
+- `Window::types_on_screen`, for a phone, whose keyboard is on the screen. Menus show no
+  shortcuts there, and the shortcuts dialog doesn't bring the keyboard up.
 - `Window::with_faded_edges`, inside which text fades out towards the edges it's given
 
 ### Changed
@@ -27,12 +29,22 @@ middle number goes up when an app may have to change, and the last one when it d
   a letter or a row. The text cursor keeps clear of the fade as you type.
 - `ViewSwitcherBar` is a floating pill. Put it in `floating_bar` rather than `bottom_bar`,
   and leave `floating_room` at the end of the page.
+- Dialogs are sheets in windows up to 450 points wide. It was 412, and some phones are
+  wider.
+- A finger put down on the scrollbar while it shows drags it at once, and the scrollbar
+  shows for longer after a finger scrolls. It had to be held for 300 ms.
+- A finger swiping days that are side by side takes as many as it goes past, and a flick
+  goes on by up to five more by its speed. It was held to about one.
+- A double click on emoji selects all those side by side
 - Toasts have 16 point corners (`radius::STRIP`), so a short one no longer looks like a pill
   beside a taller one
 
 ### Fixed
 
 - A tap on a text field no longer lights all of it for a moment.
+- The rows of the shortcuts dialog fade out across all of it, not short of its sides.
+- Taps count as a double tap by how soon the finger comes down again, and up to 40 points
+  apart. A slow second tap wasn't one.
 - Three quick taps in a text field select the whole line. The third tap was taken as a new
   first one.
 - Buttons, tabs, ticks and calendar days press in as a finger lands on them. On a quick tap

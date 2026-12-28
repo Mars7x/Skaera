@@ -11,9 +11,9 @@
 use crate::style::size;
 use skaera::Window;
 
-/// Up to this wide, a window is a phone's: 360 to 412 points across in
+/// Up to this wide, a window is a phone's: 360 to 440 points across in
 /// portrait, the widths phones give apps.
-pub const PHONE: f32 = 412.;
+pub const PHONE: f32 = 450.;
 /// Below this, a sidebar and its content can't sit side by side: a split view
 /// collapses to one page at a time, at `max-width: 600sp`.
 pub const SPLIT: f32 = 600.;

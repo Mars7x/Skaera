@@ -148,7 +148,7 @@ Design for a window 360 points wide. The layout changes at these widths:
 | --- | --- |
 | Below 600 | The sidebar and the page become two full-screen pages |
 | Below 550 | View tabs move from the header to a pill floating over the page's foot |
-| 412 or less | Dialogs become sheets that rise from the foot |
+| 450 or less | Dialogs become sheets that rise from the foot |
 
 - A `NavigationSplitView` starts on the sidebar. Choosing a place opens its page
   over it, with Back.
@@ -284,7 +284,9 @@ A form for adding something quickly starts small and grows:
 - The default action may be bold. An action that can't be undone is red.
 - Where a name doesn't make the result plain, add a second line saying what
   happens, such as "Steam deletes its files".
-- Shortcuts in a menu match those in the Keyboard shortcuts dialog.
+- Shortcuts in a menu match those in the Keyboard shortcuts dialog. Where the keyboard
+  is on the screen (`window.types_on_screen()`), menus show none, and the main menu
+  leaves out Keyboard shortcuts.
 - A click or scroll outside closes the menu and does nothing else.
 - A menu too tall for the screen scrolls, its rows running to its edges. They fade at
   an edge with more past it, and the shared scroll bar shows.
@@ -705,8 +707,8 @@ Everything can be reached from the keyboard.
   A thin accent line marks each end. While it's held, the few letters there grow by up to
   two fifths, on their own line and without moving any other. Cut, Copy and Paste come up
   over the text when the finger lifts, or Select all and Paste after holding the caret. This is built in.
-- A finger that holds the scrollbar for 300 ms while it shows takes hold of it, and
-  drags through the page quickly. This is built in.
+- A finger put down on the scrollbar while it shows drags through the page quickly, and
+  so does one held within 44 points of the edge for 300 ms. This is built in.
 - What zooms does so with a pinch, on a touchpad or a touchscreen, about the point
   between the fingers or under the pointer.
 - A swipe or a pinch is never the only way to do something. Give it a button too.

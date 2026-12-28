@@ -514,6 +514,11 @@ fn has_indicators(rows: &[Row<'_>]) -> bool {
     })
 }
 
+/// The shortcut shown at an item's end: none where there are no keys to press it with.
+fn shortcut_of<'a>(item: &'a MenuItem, window: &Window) -> Option<&'a SharedString> {
+    item.shortcut.as_ref().filter(|_| !window.types_on_screen())
+}
+
 /// How wide the menu is: its widest row whole, at any level, so it keeps
 /// its width as submenus slide in; within its least width and
 /// [`MAX_WIDTH`].
@@ -566,7 +571,7 @@ pub(crate) fn width(config: &Config, style: &Style, window: &Window) -> f32 {
                                         window,
                                     )
                                 })
-                                + item.shortcut.as_ref().map_or(0., |shortcut| {
+                                + shortcut_of(item, window).map_or(0., |shortcut| {
                                     2. * ROW_GAP
                                         + shortcut_label::width(shortcut, true, |key| {
                                             measure(
@@ -683,6 +688,7 @@ pub(crate) fn panel(
                     state,
                     &finish,
                     style,
+                    window,
                 )
             })
             .collect()
@@ -778,6 +784,7 @@ fn draw_row(
     state: &Entity<MenuState>,
     finish: &Finish,
     style: &Style,
+    window: &Window,
 ) -> AnyElement {
     let height = match row {
         Row::Item(item, _) => item_height(item, config.touch),
@@ -818,6 +825,7 @@ fn draw_row(
             let selector = key.clone();
             let fill_id = format!("{key}-fill");
             let shortcut_selector = format!("{key}-shortcut");
+            let shortcut = shortcut_of(item, window).cloned();
             let mut el = div()
                 .id(SharedString::from(key))
                 .debug_selector(move || selector)
@@ -880,7 +888,7 @@ fn draw_row(
                             skaera::Toggled::False
                         })
                     })
-                    .when_some(item.shortcut.clone(), |row, shortcut| {
+                    .when_some(shortcut.clone(), |row, shortcut| {
                         row.aria_keyboard_shortcut(shortcut_label::spoken(&shortcut))
                     })
                     .when_some(
@@ -929,7 +937,7 @@ fn draw_row(
                             .text_color(style.muted)
                             .children(item.detail.clone()),
                     )
-                    .children(item.shortcut.clone().map(|shortcut| {
+                    .children(shortcut.map(|shortcut| {
                         div().pl(px(ROW_GAP)).child(
                             ShortcutLabel::new(shortcut)
                                 .compact(true)

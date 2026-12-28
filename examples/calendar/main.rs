@@ -682,10 +682,21 @@ impl Diary {
         cx.notify();
     }
 
-    /// Opens the search, or closes it from its own field.
+    /// Ctrl+F: opens the search, or closes it from its own field.
     fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.searching = !(self.searching && search::find_closes(&self.search, window, cx));
-        if self.searching {
+        let closes = self.searching && search::find_closes(&self.search, window, cx);
+        self.set_searching(!closes, window, cx);
+    }
+
+    /// The search button: a press has taken the keyboard from the field, so
+    /// it goes by whether the search is open.
+    fn toggle_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_searching(!self.searching, window, cx);
+    }
+
+    fn set_searching(&mut self, searching: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.searching = searching;
+        if searching {
             window.focus(&self.search.focus_handle(cx));
         } else {
             self.search.update(cx, TextInput::clear);
@@ -760,7 +771,7 @@ impl Diary {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> HeaderBar {
-        let search = self.icon_button("find", "system-search", "Search", style, cx, Self::find);
+        let search = self.icon_button("find", "system-search", "Search", style, cx, Self::toggle_search);
         let header = HeaderBar::new("header").gap(px(space::S));
         if room == Room::Phone {
             // The month is said under it, large.
@@ -773,7 +784,9 @@ impl Diary {
                 .start(self.icon_button("calendars", "calendars", "Calendars", style, cx, calendars))
                 .title(div())
                 .end(search)
-                .end(self.main_menu(style, window, cx));
+                .when(!window.types_on_screen(), |header| {
+                    header.end(self.main_menu(style, window, cx))
+                });
         }
         let out = self.flap_out(room);
         let act = Self::act(cx, move |diary, _, _| diary.flap = Some(!out));
@@ -1316,7 +1329,9 @@ impl Diary {
             diary.view_bar(room, style, cx).into_any_element()
         });
         let words = self.search.read(cx).text().trim().to_owned();
-        let found = self.searching && !words.is_empty();
+        // A phone lists what's coming until there's something to find: its keyboard leaves
+        // no room for a month.
+        let found = self.searching && (phone || !words.is_empty());
         let section = |view: Stateful<Div>| {
             div()
                 .id("events-section")

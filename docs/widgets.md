@@ -208,7 +208,7 @@ let layout = Layout::of(width);
 
 | Call | Use it for |
 | --- | --- |
-| `Layout::of(width)` | `Phone` up to 412 points, `Narrow` below 600, then `Wide` |
+| `Layout::of(width)` | `Phone` up to 450 points, `Narrow` below 600, then `Wide` |
 | `layout.collapsed()` | A split view's `collapsed` |
 | `switcher_at_foot(width)` | Whether to have a `ViewSwitcherBar`, below 550 points |
 
@@ -866,7 +866,7 @@ Screen readers: the description of its button.
 
 ## Dialogs
 
-The `dialogs` and `about` examples show these. In a window up to 412 points wide
+The `dialogs` and `about` examples show these. In a window up to 450 points wide
 they become sheets, which rise from the foot and close with a swipe down.
 
 Keys: Tab moves through a dialog's controls and stays inside it. Escape, Cancel,

@@ -25,6 +25,8 @@
 //!   has from the one before.
 //! - A finger on a touchscreen does the same, and one put down on pages still
 //!   moving holds them.
+//! - Of small pages, several in sight at once (days), a finger takes as many as it goes
+//!   past, and a flick goes on by as many more as it's fast.
 //! - A mouse wheel's notch along the pager's way is one page, or row.
 //! - At the first or the last, the pages give a little under the fingers and
 //!   spring back, and nothing sends them further, however hard.
@@ -33,7 +35,7 @@
 use crate::motion;
 use skaera::prelude::*;
 use skaera::{
-    AnyElement, App, Axis, Bounds, Canvas, DispatchPhase, Div, EntityId, Hitbox, HitboxBehavior,
+    Along, AnyElement, App, Axis, Bounds, Canvas, DispatchPhase, Div, EntityId, Hitbox, HitboxBehavior,
     Pixels, Point, ScrollDelta, ScrollWheelEvent, SharedString, Spring, Stateful, TouchPhase, Window,
     canvas, div, px, relative,
 };
@@ -63,6 +65,9 @@ const HARDER: f32 = 2000.;
 /// by several times that: what the first's speed counts for beside the other's.
 const ON_SCREEN: f32 = 2.;
 const MOST: f32 = 5.;
+/// How long a flicked finger's speed carries small pages on, in seconds: 1500 points a
+/// second is a day more on a phone, which shows two.
+const CARRIES: f32 = 0.12;
 /// The most the first or last page is pulled off its place, in pages: short of
 /// the half that would turn it. And how much of the fingers' way it goes.
 const GIVES: f32 = 0.25;
@@ -162,6 +167,8 @@ struct Motion {
     notches: f32,
     /// A page's length, as last drawn.
     extent: f32,
+    /// Whether several pages are in sight at once, as last drawn.
+    small: bool,
     rows: bool,
     /// How many pages there are back from the current one, and on from it,
     /// where there's an end ([`PagerState::ends`]).
@@ -242,7 +249,7 @@ impl Motion {
     /// `loose`. Back from there they keep to the fingers.
     fn followed(&self, pages: f32, loose: f32) -> f32 {
         let gone = self.offset - self.home;
-        let to = if self.rows || gone * pages < 0. {
+        let to = if self.rows || self.small && self.held || gone * pages < 0. {
             self.offset + pages
         } else {
             let resisted = self.home + (gone.clamp(-0.999, 0.999).atanh() + pages).tanh();
@@ -368,6 +375,17 @@ impl Motion {
                 let goal = (self.offset + speed / FLING).round();
                 let land = self.land.as_ref().map(|land| land(goal as i32) as f32);
                 (land.unwrap_or(goal), Pull::Slowing(FLING))
+            }
+            false if fast && self.small && on_screen => {
+                let way = speed.signum();
+                let on = speed * CARRIES;
+                let to = (self.offset + on.clamp(-MOST, MOST)).round();
+                // One at least, the way it was flicked.
+                let least = self.began.round() + way;
+                let short = (self.offset - self.began) * way > 0. && (least - to) * way > 0.;
+                let goal = self.within(if short { least } else { to });
+                let by = (goal - self.offset).abs();
+                (goal, Pull::Spring(SETTLE / by.max(1.).sqrt()))
             }
             // Flicked the way it went, or back to where it was.
             false if fast => {
@@ -583,7 +601,8 @@ impl PagerState {
                 // Asked first: rows of different heights look at where it's got to.
                 let extent = extent(bounds);
                 let mut motion = measured.0.borrow_mut();
-                motion.extent = extent;
+                let whole = f32::from(bounds.size.along(axis));
+                (motion.extent, motion.small) = (extent, extent * 1.5 < whole);
                 motion.animate = motion::animate(cx);
                 window.insert_hitbox(bounds, HitboxBehavior::Normal)
             },
@@ -896,6 +915,28 @@ mod tests {
         let gone = (turned + back) as f32 + motion.offset;
         let turned = turned + back + motion.lifted(end).1;
         assert_eq!(turned + settle(&mut motion, end), gone.floor() as i32);
+    }
+
+    #[test]
+    fn a_finger_takes_as_many_small_pages_as_it_goes_past() {
+        let taken = |each: f32, events: u32, still: u64| {
+            let (mut motion, start) = motion(false);
+            (motion.extent, motion.small) = (170., true);
+            motion.touched(start);
+            let (end, turned) = swipe(&mut motion, point(each, 0.), events, start);
+            let end = end + Duration::from_millis(still);
+            let turned = turned + motion.lifted(end).1;
+            turned + settle(&mut motion, end)
+        };
+        // Across most of a phone and held there: the days it went past.
+        assert_eq!(taken(-6., 57, 200), 2);
+        assert_eq!(taken(6., 57, 200), -2);
+        // A gentle flick is one, a brisk one two, and a hard one more.
+        for (each, pages) in [(-3., 1), (-6., 1), (-12., 2), (-20., 3), (12., -2)] {
+            assert_eq!(taken(each, 8, 0), pages, "{each}");
+        }
+        // Not half way, and not flicked: back.
+        assert_eq!(taken(-6., 10, 200), 0);
     }
 
     #[test]

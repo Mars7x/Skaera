@@ -1070,6 +1070,61 @@ fn a_finger_held_on_the_scrollbar_drags_it(cx: &mut TestAppContext) {
     files.read_with(window, |files, _| assert!(files.activated.is_empty()));
 }
 
+/// Right on the thumb a finger has it as it lands, without waiting. A tap there is still
+/// the row's.
+#[skaera::test]
+fn a_finger_right_on_the_scrollbar_drags_it_at_once(cx: &mut TestAppContext) {
+    use skaera::{MouseExitEvent, ScrollDelta, ScrollWheelEvent};
+    use skaera::{TouchHold, TouchHoldEvent, TouchPhase};
+    let (files, window) = open(cx, Shown::List, 500, false);
+    let strip = window.debug_bounds("area-scrollbar").expect("a scrollbar");
+    let at = point(strip.right() - px(16.), strip.top() + px(20.));
+    let none = Modifiers::default();
+    let touch = |window: &mut VisualTestContext, touch_phase, dy: f32| {
+        window.simulate_event(ScrollWheelEvent {
+            position: at,
+            delta: ScrollDelta::Pixels(point(px(0.), px(dy))),
+            modifiers: none,
+            touch_phase,
+        });
+        redraw(window);
+    };
+    let hold = |window: &mut VisualTestContext, phase| {
+        window.simulate_event(TouchHoldEvent { position: at, phase });
+        let taken = window.update(|window, _| window.default_prevented());
+        redraw(window);
+        taken
+    };
+    let offset = |window: &mut VisualTestContext| {
+        files.read_with(window, |files, _| {
+            files.scroll.0.borrow().base_handle.offset().y
+        })
+    };
+    // Hidden, there's nothing to take hold of.
+    touch(window, TouchPhase::Started, 0.);
+    assert!(!hold(window, TouchHold::Touched));
+    touch(window, TouchPhase::Moved, -40.);
+    window.simulate_event(MouseExitEvent::default());
+    std::thread::sleep(std::time::Duration::from_millis(80));
+
+    touch(window, TouchPhase::Started, 0.);
+    assert!(hold(window, TouchHold::Touched), "it has it as it lands");
+    window.simulate_click(at, none);
+    window.simulate_event(MouseExitEvent::default());
+    assert_eq!(chosen(window, &files).len(), 1, "a tap is the row's");
+
+    let before = offset(window);
+    touch(window, TouchPhase::Started, 0.);
+    assert!(hold(window, TouchHold::Touched));
+    assert!(hold(window, TouchHold::Pulled));
+    window.simulate_mouse_down(at, MouseButton::Left, none);
+    for dy in [10., 60.] {
+        window.simulate_mouse_move(at + point(px(0.), px(dy)), MouseButton::Left, none);
+        redraw(window);
+    }
+    assert!(offset(window) < before - px(1000.));
+}
+
 /// Put down on the thumb of a list that's flinging, a finger stops it, and can
 /// still take hold.
 #[skaera::test]

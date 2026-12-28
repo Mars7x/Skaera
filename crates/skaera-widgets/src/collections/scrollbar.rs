@@ -11,9 +11,9 @@
 //! shows when everything fits. With animations off, it comes, widens and goes
 //! at once.
 //!
-//! A finger held on the thumb while it shows takes hold of it, and drags it
-//! from there. It needn't hit it exactly. Until it has hold, the finger is
-//! what's beneath's: it taps that, or scrolls the area.
+//! A finger put down on the thumb while it shows drags it, and one held near it takes
+//! hold of it too. Until then the finger is what's beneath's: it taps that, or
+//! scrolls the area. For a finger the thumb shows for longer, to be reached.
 //!
 //! Merged from Cubby's `scrollbar.rs` and Jellyfiche's `scrollbar.rs` and
 //! `SmoothScroll::scrollbar`. What it scrolls is anything [`Scrolled`]:
@@ -57,9 +57,12 @@ const SLIDE: f32 = THIN + THIN_INSET;
 /// The strip along the edge that takes the pointer: easy to catch, however
 /// thin the thumb (wider, it covered the edge of Jellyfiche's tiles).
 pub const HIT_WIDTH: f32 = 12.;
-/// How far in from the edge a finger can take hold of the thumb, and the
+/// How far in from the edge a finger held still takes hold of the thumb, and the
 /// least it can be along it.
-pub const TOUCH_WIDTH: f32 = 32.;
+pub const TOUCH_WIDTH: f32 = 44.;
+/// How far in from the edge a finger has the thumb as it lands: nearer than one that
+/// scrolls the page goes down.
+const TOUCH_AT_ONCE: f32 = 20.;
 const TOUCH_LENGTH: f32 = 56.;
 /// Content that moved this lately is still moving, to a finger put down.
 const MOVING: Duration = Duration::from_millis(60);
@@ -263,6 +266,8 @@ struct Finger {
     holds: bool,
     /// It has set off with it, but not yet moved it.
     sets_off: bool,
+    /// It landed right on it, and needn't wait.
+    at_once: bool,
 }
 
 /// A bar's state between frames.
@@ -280,6 +285,9 @@ struct Bar {
     /// A thumb drag: where the pointer and the offset started.
     drag: Option<(f32, f32)>,
     finger: Option<Finger>,
+    /// Whether a finger is down on a touchscreen, and whether one scrolled it last.
+    touching: bool,
+    by_finger: bool,
     /// When the area was last seen to scroll.
     moved: Option<Instant>,
     /// While dragged, Escape lets go of the thumb, where it is: the
@@ -311,6 +319,8 @@ impl Default for Bar {
             hovered: false,
             drag: None,
             finger: None,
+            touching: false,
+            by_finger: false,
             moved: None,
             escape: None,
             glide: None,
@@ -329,7 +339,7 @@ impl Bar {
         // Pulled past its end, it shows, though the offset stays where it is.
         if (last - reported).abs() > 0.01 || scrolled.stretch() != 0. {
             self.offset = Some(reported);
-            self.active_until = Some(now + ACTIVE);
+            self.active_until = Some(now + if self.by_finger { LINGER } else { ACTIVE });
             self.moved = Some(now);
         }
     }
@@ -568,6 +578,11 @@ fn follow_finger<S: Scrolled>(
     let (bar, area) = (state.clone(), scrolled.clone());
     window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
         let mut bar = bar.borrow_mut();
+        match event.touch_phase {
+            TouchPhase::Started => bar.touching = true,
+            TouchPhase::Ended => bar.touching = false,
+            _ => bar.by_finger = bar.touching,
+        }
         if event.touch_phase != TouchPhase::Started {
             // It scrolls what's beneath.
             if !bar.is_held() {
@@ -583,11 +598,19 @@ fn follow_finger<S: Scrolled>(
                     .is_some_and(|geometry| geometry.in_reach(y));
             let now = motion::now();
             let moving = |at: Instant| now.saturating_duration_since(at) < MOVING;
-            bar.finger = on_it.then(|| Finger {
-                stopped: bar.moved.is_some_and(moving),
+            // One that stops the page may be about to scroll it on.
+            let stopped = bar.moved.is_some_and(moving);
+            let edge = reach.bounds.right() - event.position.x;
+            let at_once = on_it && !stopped && edge <= px(TOUCH_AT_ONCE);
+            bar.finger = on_it.then_some(Finger {
+                stopped,
                 holds: false,
                 sets_off: false,
+                at_once,
             });
+            if at_once {
+                window.take_finger();
+            }
         } else if bar.finger.is_some_and(|finger| finger.stopped) {
             // Stopped here, and not by the area, whose finger could do no more.
             cx.stop_propagation();
@@ -605,10 +628,14 @@ fn follow_finger<S: Scrolled>(
         match event.phase {
             // On the bar, it presses nothing under it.
             TouchHold::Touched | TouchHold::Rested | TouchHold::Opened => {
+                if finger.at_once && event.phase == TouchHold::Rested {
+                    finger.holds = true;
+                    window.refresh();
+                }
                 return cx.stop_propagation();
             }
             TouchHold::Held => finger.holds = true,
-            TouchHold::Pulled => finger.sets_off = true,
+            TouchHold::Pulled => (finger.holds, finger.sets_off) = (true, true),
         }
         window.prevent_default();
         cx.stop_propagation();
