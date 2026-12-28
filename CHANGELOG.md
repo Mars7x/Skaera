@@ -3,7 +3,7 @@
 What changed in each release, newest first. A release's number is the day it
 was made: year, month, day.
 
-## Unreleased
+## 2026.12.27
 
 ### Added
 
@@ -24,18 +24,13 @@ was made: year, month, day.
   places. A view switcher's icons rock less. Buttons bounce as they did.
 - `Glide::bouncy` is now `Glide::on`, with a `Spring` in place of its time and damping.
   `motion::bounce`, `BOUNCE_DECAY` and `BOUNCE_FREQUENCY` are gone: use `Spring::after`.
+- The packages in Skaera's own lock file that had known faults are updated. An app has a
+  lock file of its own, so run `cargo update` there for the same.
 
 ### Fixed
 
 - A tab let go while its strip still holds it goes back. It was also dropped on what was
   under the pointer.
-
-## 2026.12.27
-
-### Changed
-
-- The packages in Skaera's own lock file that had known faults are updated. An app has a
-  lock file of its own, so run `cargo update` there for the same.
 
 ## 2026.12.26
 
