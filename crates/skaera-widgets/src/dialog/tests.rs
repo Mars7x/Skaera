@@ -853,3 +853,49 @@ fn a_dialog_and_a_highlight_leave_the_page_alone(cx: &mut TestAppContext) {
         motion::freeze_clock(None);
     }
 }
+
+/// A page, and a sheet over it or not.
+struct Covered(bool);
+
+impl Render for Covered {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .relative()
+            .size_full()
+            .child(div().size_full().debug_selector(|| "page".into()))
+            .children(self.0.then(|| Dialog::new("sheet").title("New event").sheet(true)))
+    }
+}
+
+/// It was fitted to what was left over the keyboard, and a month squashed there.
+#[skaera::test]
+fn the_page_keeps_its_height_behind_a_sheet_with_a_keyboard(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT));
+        cx.set_animations_enabled(false);
+    });
+    let (view, window) = cx.add_window_view(|_, _| Covered(true));
+    let high = |window: &mut VisualTestContext, name| window.debug_bounds(name).unwrap().bottom();
+    let keyboard = |window: &VisualTestContext, kept: f32| {
+        window.simulate_keyboard(px(kept), size(px(390.), px(800. - kept)));
+        window.run_until_parked();
+    };
+    keyboard(window, 34.);
+    assert_eq!(high(window, "page"), px(766.));
+    keyboard(window, 300.);
+    assert_eq!(high(window, "page"), px(766.), "as it was");
+    assert_eq!(high(window, "sheet"), px(500.), "clear of the keyboard");
+    // The sheet has gone, and the keyboard goes after it.
+    view.update(window, |view, cx| {
+        view.0 = false;
+        cx.notify();
+    });
+    window.run_until_parked();
+    keyboard(window, 150.);
+    assert_eq!(high(window, "page"), px(766.));
+    keyboard(window, 34.);
+    assert_eq!(high(window, "page"), px(766.));
+    // One for the page itself takes its room from it.
+    keyboard(window, 300.);
+    assert_eq!(high(window, "page"), px(500.));
+}

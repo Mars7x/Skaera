@@ -232,10 +232,10 @@ final class Taps: XCTestCase {
         place(376, 90, app).tap()
         try changed("41-search-closed", "the search didn't close")
         XCTAssertFalse(keyboard.exists, "the keyboard stayed")
-        // A tap beside the field puts the keyboard away, and with nothing to find the search.
+        // A tap on the heading under the field puts the keyboard away, and with nothing to find the search.
         place(376, 90, app).tap()
         XCTAssertTrue(keyboard.waitForExistence(timeout: 10), "no keyboard for the search")
-        place(200, 170, app).tap()
+        place(200, 188, app).tap()
         _ = try picture("42-search-left", after: 2)
         XCTAssertFalse(keyboard.exists, "the keyboard stayed there")
         // Lying on its side, with the sidebar out.

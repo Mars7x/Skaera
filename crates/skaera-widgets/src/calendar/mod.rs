@@ -655,7 +655,7 @@ fn day_number(
     style: &Style,
 ) -> Div {
     let (fill, ink) = day_colours(today, selected, plain, style);
-    // Its fill and its ink fade as it's chosen.
+    // Its fill pops in as it's chosen, and its ink fades.
     let filled = crate::motion::reveal_still(
         SharedString::from(format!("{id}-chosen")),
         fill.is_some(),
@@ -664,7 +664,8 @@ fn day_number(
             .inset_0()
             .rounded_full()
             .bg(fill.unwrap_or(style.text)),
-    );
+    )
+    .pops();
     div()
         .relative()
         .child(filled)

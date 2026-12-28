@@ -630,7 +630,10 @@ impl RenderOnce for ToastOverlay {
 
 /// How far toasts are from the window's foot: over the tabs, where they float there.
 fn above_foot(window: &Window, cx: &App) -> f32 {
-    crate::navigation::reach(window, cx).map_or(BOTTOM, |bar| bar + space::S)
+    let foot = crate::navigation::reach(window, cx).map_or(BOTTOM, |bar| bar + space::S);
+    // Over a keyboard that the page goes on under.
+    let keyboard = f32::from(window.under_keyboard());
+    if keyboard > 0. { foot.max(keyboard + space::S) } else { foot }
 }
 
 /// Escape in `window` takes away the toast showing, and does nothing else.

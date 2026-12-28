@@ -1457,7 +1457,9 @@ impl Diary {
         // Another view fades in over the last, and so do other days that are listed.
         let listed = self.view == View::Agenda || found;
         let from = (listed && words.is_empty()).then_some(self.cursor.date);
-        let view = motion::crossfade("view-comes", (self.view as u8, found, from), style.main, view);
+        // A month is seen from further off than its days.
+        let near = i32::from(self.view != View::Month || found);
+        let view = motion::crossfade("view-comes", (self.view as u8, found, from), style.main, view).near(near);
         let content = div()
             .size_full()
             .flex()

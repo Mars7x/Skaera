@@ -15,6 +15,8 @@ use std::{
 
 pub(crate) struct TestWindowState {
     pub(crate) bounds: Bounds<Pixels>,
+    /// What the system keeps under it, such as for a keyboard.
+    pub(crate) kept_below: Pixels,
     pub(crate) handle: AnyWindowHandle,
     display: Rc<dyn PlatformDisplay>,
     pub(crate) title: Option<String>,
@@ -77,6 +79,7 @@ impl TestWindow {
     ) -> Self {
         Self(Rc::new(Mutex::new(TestWindowState {
             bounds: params.bounds,
+            kept_below: Pixels::ZERO,
             display,
             platform,
             handle,
@@ -233,6 +236,10 @@ impl PlatformWindow for TestWindow {
 
     fn is_maximized(&self) -> bool {
         false
+    }
+
+    fn kept_below(&self) -> Pixels {
+        self.0.lock().kept_below
     }
 
     fn content_size(&self) -> Size<Pixels> {

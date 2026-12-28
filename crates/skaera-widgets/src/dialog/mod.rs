@@ -921,6 +921,10 @@ impl RenderOnce for Dialog {
         if self.on_enter.is_none() && self.action.as_ref().is_some_and(|a| a.enabled && !a.busy) {
             self.on_enter = self.on_action.clone();
         }
+        // The page behind keeps its height as a keyboard comes up for this, which stays
+        // clear of it.
+        window.hold_page();
+        let keyboard = window.under_keyboard();
         // A swipe down closes a sheet, as its handle says.
         self.close_button &= !sheet;
         let header = self.header(&style, cx);
@@ -1135,6 +1139,7 @@ impl RenderOnce for Dialog {
                 scrim
                     .carried(Rc::new(dim))
                     .build(&style)
+                    .bottom(keyboard)
                     .flex()
                     .justify_center()
                     .items_end()
@@ -1148,6 +1153,7 @@ impl RenderOnce for Dialog {
                 scrim
                     .phase(phase)
                     .build(&style)
+                    .bottom(keyboard)
                     .child(centred(phase.rising(card))),
             )
             .inert(phase.leaving)

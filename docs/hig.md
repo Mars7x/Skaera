@@ -529,7 +529,7 @@ use to the next, and `Spring` can't be made any other way.
 | --- | --- | --- | --- |
 | `Spring::settle` | 1 | Never | What moves because something else did: panels, pages, sheets, tabs making room for a new one |
 | `Spring::lively` | 0.8 | By a sixty-fifth of the way | What the user moves, what makes room for that, and what opens: dragged tabs and rows, highlights, a switch's knob, dialogs, menus |
-| `Spring::bouncy` | 0.5 | By a sixth of the way | Something small: a button let go, an icon that's knocked, a view switcher's highlight popping as it lands |
+| `Spring::bouncy` | 0.5 | By a sixth of the way | Something small: a button let go, an icon that's knocked, the circle on a day that's chosen, a view switcher's highlight popping as it lands |
 
 - What follows a finger or the pointer keeps as close to it as it can: either exactly,
   or on a fast `settle`. A dragged tab does the second, for some weight.
@@ -618,12 +618,13 @@ What a control does under a press depends on what it is.
 - Text and icons that brighten do so with the fill behind them.
 - A press shows for at least 70 ms, however quick the tap. Enter and Space show
   the same press.
-- A finger presses a button in as it lands. A row, a picture and anything in an area
-  that scrolls or can be swiped wait until the finger has rested for 60 ms, so that scrolling doesn't
-  flash what it starts on.
+- A finger presses a button in as it lands. A picture and anything in an area that
+  scrolls or can be swiped wait until the finger has rested for 60 ms, so that scrolling
+  doesn't flash what it starts on. A row waits 150 ms, so that a tap doesn't flash all of it.
   Lifting it clicks, and moving off lets go without a click.
 - The keyboard's focus lights a control as the pointer does.
-- If a click anywhere on a row works, the whole row lights.
+- If a click anywhere on a row works, the whole row lights. A `ComboRow` lights only its
+  button, which its menu opens from.
 - A card or a large picture that opens something lights whole, and stays lit while the
   pointer is on a button on it. Over a picture the light is `Style::picture_light`.
 - A tick fades in and out. A press on its label or its row presses the box too.
@@ -639,7 +640,9 @@ What a control does under a press depends on what it is.
 - A switch's knob can be slid across, as far as the finger goes, and turns over if it's
   let go past the middle. It doesn't stretch: with two places, that would be fussy.
 - What a tab shows fades out as what the next one shows fades in. It doesn't slide: the
-  fill says which way.
+  fill says which way. Between views of the same thing, a nearer one also grows into its
+  place from 96.5% of its size, such as a month's days, and one further off settles back
+  into its own (`Crossfade::near`).
 - Sliders, scroll bars and text fields have no press of their own.
 
 | Use | For |

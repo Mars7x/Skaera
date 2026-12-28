@@ -20,11 +20,17 @@ middle number goes up when an app may have to change, and the last one when it d
   the page's foot in a narrow window. Toasts come up over it.
 - `ViewSwitcherBar::action`, something to do beside the tabs in a pill of its own, such as
   going to today
+- `Reveal::pops`, for a small mark that grows as it comes, such as the circle on the day
+  chosen in a `MonthView`
+- `Crossfade::near`, for a view that looks closer at the same thing: it grows into its
+  place as it fades in, and one further off settles back
 - `MonthView::in_sight`, whether a month is on the page already
 - `Style::menu`, the palette of a menu
 - A `today` icon
 - `ActionBar::pill`, and `room_below` on `WeekView` and `MonthView`
 - `Window::kept_below`, the room a phone keeps for itself under the window
+- `Window::hold_page`: behind a dialog the page keeps its height as a phone's keyboard comes
+  up, where it was squashed into what was left. Dialogs do so by themselves.
 - `Window::types_on_screen`, for a phone, whose keyboard is on the screen. Menus show no
   shortcuts there, and the shortcuts dialog doesn't bring the keyboard up.
 - `Window::with_faded_edges`, inside which text fades out towards the edges it's given
@@ -69,8 +75,8 @@ middle number goes up when an app may have to change, and the last one when it d
   first one.
 - Buttons, tabs, ticks and calendar days press in as a finger lands on them. On a quick tap
   nothing moved until it lifted. In something that scrolls, or a page or sheet that
-  a swipe takes away, they wait until the finger has stayed still for 60 ms. So do rows
-  and pictures, which waited 100 ms.
+  a swipe takes away, they wait until the finger has stayed still for 60 ms. So do
+  pictures, which waited 100 ms. Rows wait 150 ms, so that a tap doesn't flash all of one.
 - A finger held on a control keeps it pressed in, as holding the mouse does. Lifting after a
   long hold clicks, where there's no menu for the hold to open.
 

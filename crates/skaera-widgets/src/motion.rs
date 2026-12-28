@@ -1210,9 +1210,14 @@ pub fn crossfade(
         id: id.into(),
         key: hasher.hash_one(key),
         backing,
+        near: 0,
         child: child.into_any_element(),
     }
 }
+
+/// How much of its size a nearer view comes in at ([`Crossfade::near`]): as much as a page
+/// shrinks behind the picture that opens another.
+const NEARER: f32 = 0.965;
 
 /// See [`crossfade`].
 #[derive(IntoElement)]
@@ -1220,29 +1225,48 @@ pub struct Crossfade {
     id: SharedString,
     key: u64,
     backing: Hsla,
+    near: i32,
     child: AnyElement,
+}
+
+impl Crossfade {
+    /// How closely `child` looks at what's shown, for views of the same thing: one that's
+    /// nearer than the last grows into its place as it fades in, such as a month's days,
+    /// and one further off settles back into its own. As near, it only fades.
+    pub fn near(mut self, near: i32) -> Self {
+        self.near = near;
+        self
+    }
 }
 
 impl RenderOnce for Crossfade {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let animate = animate(cx);
-        let key = self.key;
-        let state = window.use_window_state(self.id.clone(), cx, |_, _| (key, None::<Instant>));
+        let (key, near) = (self.key, self.near);
+        let begun = |_: &mut Window, _: &mut Context<_>| ((key, near), None::<(Instant, f32)>);
+        let state = window.use_window_state(self.id.clone(), cx, begun);
         let since = state.update(cx, |(shown, since), _| {
-            if std::mem::replace(shown, key) != key {
-                *since = Some(now());
+            let was = std::mem::replace(shown, (key, near));
+            if was.0 != key {
+                let from = match near.cmp(&was.1) {
+                    std::cmp::Ordering::Greater => NEARER,
+                    std::cmp::Ordering::Equal => 1.,
+                    std::cmp::Ordering::Less => 2. - NEARER,
+                };
+                *since = Some((now(), from));
             }
-            *since = since.filter(|since| animate && progress(*since, ENTER).1);
+            *since = since.filter(|(since, _)| animate && progress(*since, ENTER).1);
             *since
         });
         let place = || div().absolute().inset_0().flex().flex_col();
         let stack = div().relative().size_full().overflow_hidden();
-        let Some(since) = since else {
+        let Some((since, from)) = since else {
             return stack.child(place().child(skaera::shown(self.id, self.child)));
         };
         let coming = Rc::new(move || {
             let (opacity, moving) = progress(since, ENTER);
             Float {
+                scale: from + (1. - from) * opacity,
                 opacity,
                 moving,
                 ..Float::REST
@@ -1329,6 +1353,7 @@ pub fn reveal(id: impl Into<ElementId>, shown: bool, child: impl IntoElement) ->
         id: id.into(),
         shown,
         rises: true,
+        pops: false,
         reachable: false,
         child: child.into_any_element(),
     }
@@ -1349,6 +1374,7 @@ pub struct Reveal {
     id: ElementId,
     shown: bool,
     rises: bool,
+    pops: bool,
     /// Whether the keyboard and pointer reach it while it's gone.
     reachable: bool,
     child: AnyElement,
@@ -1361,7 +1387,17 @@ impl Reveal {
         self.reachable = true;
         self
     }
+
+    /// Growing from [`SPROUT_FROM`] as it comes, a little past its size and back, and
+    /// shrinking as it goes: only for something small, such as the circle on a chosen day.
+    pub fn pops(mut self) -> Self {
+        self.pops = true;
+        self
+    }
 }
+
+/// What a small mark pops on ([`Reveal::pops`]).
+const POPS: Spring = Spring::bouncy(26.);
 
 impl IntoElement for Reveal {
     type Element = Self;
@@ -1373,8 +1409,8 @@ impl IntoElement for Reveal {
 
 impl Element for Reveal {
     type RequestLayoutState = ();
-    /// Its eased opacity, `None` when fully there.
-    type PrepaintState = Option<f32>;
+    /// Its eased opacity, `None` when fully there, and its scale.
+    type PrepaintState = (Option<f32>, f32);
 
     fn id(&self) -> Option<ElementId> {
         Some(self.id.clone())
@@ -1396,21 +1432,31 @@ impl Element for Reveal {
         _: &mut (),
         window: &mut Window,
         cx: &mut App,
-    ) -> Option<f32> {
+    ) -> (Option<f32>, f32) {
         let (shown, animate) = (self.shown, animate(cx));
         let first = if shown && !self.rises { 1. } else { 0. };
-        let (t, moving) =
-            window.with_element_state(id.expect("it has an id"), |state: Option<Track>, _| {
-                let mut track = state.unwrap_or_else(|| Track::new(RISE_IN, RISE_OUT, first));
+        let pops = self.pops;
+        let ((t, moving), scale) = window.with_element_state(
+            id.expect("it has an id"),
+            |state: Option<(Track, Glide)>, _| {
+                let size = |shown| if shown || !pops { 1. } else { SPROUT_FROM };
+                let (mut track, mut grown) = state.unwrap_or_else(|| {
+                    let grown = Glide::on(size(first > 0.), POPS);
+                    (Track::new(RISE_IN, RISE_OUT, first), grown)
+                });
                 track.set(shown, animate);
-                (track.sample(), track)
-            });
+                grown.head_for(size(shown), animate);
+                let ((t, fading), (scale, growing)) = (track.sample(), grown.sample(now()));
+                // Out of sight, it needn't finish shrinking.
+                (((t, fading || growing && t > 0.), scale), (track, grown))
+            },
+        );
         if moving {
             next_frame(window);
         }
         let eased = ease_out(t);
         if eased <= 0. && !self.reachable {
-            return Some(0.);
+            return (Some(0.), scale);
         }
         let rise = if self.rises { RISE } else { 0. };
         let offset = Point::new(px(0.), px(rise * (1. - eased)));
@@ -1419,15 +1465,15 @@ impl Element for Reveal {
         window.with_element_offset(offset, |window| {
             window.with_element_opacity(faded, |window| child.prepaint(window, cx))
         });
-        faded
+        (faded, scale)
     }
 
     fn paint(
         &mut self,
         _: Option<&GlobalElementId>,
-        _: Bounds<Pixels>,
+        bounds: Bounds<Pixels>,
         _: &mut (),
-        faded: &mut Option<f32>,
+        (faded, scale): &mut (Option<f32>, f32),
         window: &mut Window,
         cx: &mut App,
     ) {
@@ -1435,7 +1481,9 @@ impl Element for Reveal {
             return;
         }
         let child = &mut self.child;
-        window.with_element_opacity(*faded, |window| child.paint(window, cx));
+        window.with_element_opacity(*faded, |window| {
+            window.with_element_zoom(bounds.center(), *scale, |window| child.paint(window, cx))
+        });
     }
 }
 
@@ -1539,13 +1587,103 @@ mod tests {
             _: &mut skaera::Context<Self>,
         ) -> impl IntoElement {
             let page = div().size_full().bg(skaera::rgb(PAGES[self.0]));
-            let fade = crossfade("room", self.0, skaera::black(), page);
+            let fade = crossfade("room", self.0, skaera::black(), page).near(self.0 as i32);
             div()
                 .id(("place", self.0))
                 .w(px(self.1))
                 .h(px(100.))
                 .child(fade)
         }
+    }
+
+    /// A mark that pops, there or not.
+    struct Mark(bool);
+
+    impl skaera::Render for Mark {
+        fn render(
+            &mut self,
+            _: &mut Window,
+            _: &mut skaera::Context<Self>,
+        ) -> impl IntoElement {
+            let mark = div().size(px(20.)).bg(skaera::rgb(PAGES[0]));
+            div().child(reveal_still("mark", self.0, mark).pops())
+        }
+    }
+
+    /// It grows, goes a little past its size and rests at it, and shrinks as it goes.
+    #[skaera::test]
+    fn a_mark_pops_in_and_shrinks_away(cx: &mut skaera::TestAppContext) {
+        cx.disable_accessibility();
+        cx.update(|cx| cx.set_animations_enabled(true));
+        freeze_clock(Some(now()));
+        let (mark, window) = cx.add_window_view(|_, _| Mark(false));
+        window.run_until_parked();
+        let widths = |shown: bool, window: &mut skaera::VisualTestContext| {
+            mark.update(window, |mark, cx| {
+                mark.0 = shown;
+                cx.notify();
+            });
+            let mut widths = Vec::new();
+            for _ in 0..60 {
+                window.run_until_parked();
+                advance(Duration::from_millis(16));
+                window.update(|window, cx| window.run_next_frame(cx));
+                window.run_until_parked();
+                let colour = Hsla::from(skaera::rgb(PAGES[0]));
+                widths.push(window.update(|window, _| {
+                    let scale = window.scale_factor();
+                    let mut fills = window.rendered_scene().fills();
+                    let found = fills.find(|(_, fill)| (fill.h, fill.l) == (colour.h, colour.l));
+                    found.map(|(bounds, _)| bounds.size.width.0 / scale)
+                }));
+            }
+            widths
+        };
+        let coming: Vec<f32> = widths(true, window).into_iter().flatten().collect();
+        let widest = coming.iter().copied().fold(0., f32::max);
+        assert!(coming[0] < 18., "from smaller: {coming:?}");
+        assert!(widest > 20.5 && widest < 22., "a little past it: {widest}");
+        assert_eq!(coming.last(), Some(&20.));
+        let going = widths(false, window);
+        assert!(going.iter().flatten().any(|wide| *wide < 18.), "{going:?}");
+        assert_eq!(going.last(), Some(&None), "and it's gone");
+        freeze_clock(None);
+    }
+
+    /// The nearer one grows into its place, and the other settles back into its own.
+    #[skaera::test]
+    fn a_nearer_view_grows_into_its_place(cx: &mut skaera::TestAppContext) {
+        cx.disable_accessibility();
+        cx.update(|cx| cx.set_animations_enabled(true));
+        freeze_clock(Some(now()));
+        let (room, window) = cx.add_window_view(|_, _| Room(0, 300.));
+        window.run_until_parked();
+        for (page, smaller) in [(1, true), (0, false)] {
+            room.update(window, |room, cx| {
+                room.0 = page;
+                cx.notify();
+            });
+            window.run_until_parked();
+            advance(Duration::from_millis(40));
+            window.update(|window, cx| window.run_next_frame(cx));
+            window.run_until_parked();
+            let wide = |window: &mut skaera::VisualTestContext| {
+                let colour = Hsla::from(skaera::rgb(PAGES[page]));
+                window.update(|window, _| {
+                    let scale = window.scale_factor();
+                    let mut fills = window.rendered_scene().fills();
+                    let found = fills.find(|(_, fill)| (fill.h, fill.l) == (colour.h, colour.l));
+                    found.expect("it's coming").0.size.width.0 / scale
+                })
+            };
+            let coming = wide(window);
+            assert!(if smaller { coming < 299. } else { coming > 301. }, "{coming}");
+            advance(Duration::from_secs(1));
+            window.update(|window, cx| window.run_next_frame(cx));
+            window.run_until_parked();
+            assert_eq!(wide(window), 300.);
+        }
+        freeze_clock(None);
     }
 
     /// It used to be drawn over nothing in a window being resized, and not to

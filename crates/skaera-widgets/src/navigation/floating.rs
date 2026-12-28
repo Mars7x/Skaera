@@ -30,7 +30,8 @@ const FADE: f32 = 42.;
 /// system's already. A keyboard on the screen comes up over the bar, which stays where it
 /// is: that's under the window's foot, and the room less than none.
 fn below(window: &Window) -> f32 {
-    below_with(f32::from(window.kept_below()))
+    // Behind a dialog the page is as if there were no keyboard.
+    below_with(f32::from(window.kept_below() - window.under_keyboard()))
 }
 
 fn below_with(kept: f32) -> f32 {

@@ -615,6 +615,12 @@ impl VisualTestContext {
         self.simulate_window_resize(self.window, size)
     }
 
+    /// A keyboard on the screen that takes `kept` of it, with `size` left for the window.
+    pub fn simulate_keyboard(&self, kept: Pixels, size: Size<Pixels>) {
+        self.cx.test_window(self.window).0.lock().kept_below = kept;
+        self.simulate_resize(size);
+    }
+
     /// The pointer entering (`true`) or leaving the window, as the
     /// compositor would tell it. Only a hovered window sets the cursor.
     pub fn simulate_window_hover(&mut self, hovered: bool) {

@@ -1075,6 +1075,12 @@ pub struct Window {
     /// a given rem size.
     rem_size_override_stack: SmallVec<[Pixels; 8]>,
     pub(crate) viewport_size: Size<Pixels>,
+    /// A dialog was drawn over the page ([`Window::hold_page`]).
+    dialog_over: bool,
+    /// The page keeps its height behind one ([`Window::under_keyboard`]).
+    page_held: bool,
+    /// What the system keeps at the screen's foot with no keyboard up.
+    kept_at_rest: Pixels,
     pub(crate) layout_engine: Option<TaffyLayoutEngine>,
     pub(crate) root: Option<AnyView>,
     pub(crate) element_id_stack: crate::ElementIdStack,
@@ -1638,6 +1644,9 @@ impl Window {
             rem_size: px(16.),
             rem_size_override_stack: SmallVec::new(),
             viewport_size: content_size,
+            dialog_over: false,
+            page_held: false,
+            kept_at_rest: Pixels::ZERO,
             layout_engine: Some(TaffyLayoutEngine::new()),
             root: None,
             element_id_stack: Default::default(),
@@ -2882,6 +2891,38 @@ impl Window {
         self.platform_window.kept_below()
     }
 
+    /// Has the page keep its height while a keyboard comes up, and go on under that, rather
+    /// than be fitted to what's left: for what lies over the page and has the keyboard to
+    /// itself, such as a dialog. Call it each time that's drawn. It keeps clear of the
+    /// keyboard itself, being [`Self::under_keyboard`] short of the page's foot.
+    pub fn hold_page(&mut self) {
+        self.dialog_over = true;
+    }
+
+    /// How far the page goes on under the window's foot, behind a keyboard
+    /// ([`Self::hold_page`]).
+    pub fn under_keyboard(&self) -> Pixels {
+        match self.page_held {
+            true => (self.kept_below() - self.kept_at_rest).max(Pixels::ZERO),
+            false => Pixels::ZERO,
+        }
+    }
+
+    /// Whether the page is held for the frame about to be drawn: under a dialog, and until
+    /// the keyboard has gone after it, or it would shrink then for a moment.
+    fn settle_page(&mut self) {
+        /// The most a phone keeps for its home indicator. More is a keyboard.
+        const HOME: Pixels = px(34.);
+        let kept = self.kept_below();
+        if kept <= HOME {
+            self.kept_at_rest = kept;
+        }
+        let going = self.page_held
+            && kept > self.kept_at_rest
+            && self.rendered_frame.input_handlers.is_empty();
+        self.page_held = std::mem::take(&mut self.dialog_over) || going;
+    }
+
     /// Whether its keyboard is on the screen, as a phone's is: it covers part of the window
     /// while it's up, and has no keys for shortcuts.
     pub fn types_on_screen(&self) -> bool {
@@ -3346,7 +3387,9 @@ impl Window {
             self.refreshing = true;
         }
 
-        let root_size = self.viewport_size;
+        self.settle_page();
+        let mut root_size = self.viewport_size;
+        root_size.height += self.under_keyboard();
 
         // Layout all root elements.
         let mut root_element = self.root.as_ref().unwrap().clone().into_any();
