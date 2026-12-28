@@ -178,7 +178,7 @@ final class Taps: XCTestCase {
         _ = try picture("27-emoji-selected", after: 2)
         // They stay so, however often: iOS put the caret back now and then.
         for again in 1...3 {
-            place(300, 440, app).tap()
+            place(300, 415, app).tap()
             sleep(1)
             place(110, 408, app).doubleTap()
             _ = try picture("28-selected-again-\(again)", after: 1)
@@ -248,10 +248,21 @@ final class Taps: XCTestCase {
         XCTAssertEqual(app.state, .runningForeground)
     }
 
-    /// A place on the page, in points from the screen's corner. What Skaera draws
-    /// has no elements for a test to find until it speaks to VoiceOver.
+    /// A place on the page, in points from the screen's corner, as it would be if Skaera's
+    /// points were iOS's. It draws all of it larger, out from the side that's nearer and from
+    /// under the camera, or up from the home bar at the bottom. What it draws has no
+    /// elements for a test to find until it speaks to VoiceOver.
     func place(_ x: Double, _ y: Double, _ app: XCUIApplication) -> XCUICoordinate {
-        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
+        let screen = app.frame.size
+        let (camera, home) = (62.0, screen.height - 34)
+        let from = (x: x < screen.width / 2 ? 0 : screen.width, y: y < 750 ? camera : home)
+        return app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
+            dx: from.x + (x - from.x) * larger(app), dy: from.y + (y - from.y) * larger(app)))
+    }
+
+    /// As `larger` in crates/skaera-ios/src/window.rs.
+    func larger(_ app: XCUIApplication) -> Double {
+        min(max(min(app.frame.width, app.frame.height) / 360, 1), 1.15)
     }
 
     /// Holds the space bar and drags, with a picture while the finger's down.

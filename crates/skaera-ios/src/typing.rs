@@ -8,7 +8,7 @@
 //! as it asks about the text before it returns.
 
 use crate::uikit::{UIResponder, UITextInput, UITextPosition, UITextRange, UIView};
-use crate::window::WindowInner;
+use crate::window::{WindowInner, from_ios, larger};
 use objc2::rc::{Retained, Weak as WeakObject};
 use objc2::runtime::{AnyObject, NSObject};
 use objc2::{
@@ -114,10 +114,6 @@ fn at(position: Option<&AnyObject>) -> usize {
     position
         .and_then(|position| position.downcast_ref::<Position>())
         .map_or(0, |position| *position.ivars())
-}
-
-fn place(at: CGPoint) -> Point<Pixels> {
-    point(px(at.x as f32), px(at.y as f32))
 }
 
 /// What one of our ranges covers.
@@ -494,7 +490,7 @@ define_class!(
                 handler.bounds_for_range(at..at)
             });
             if let Some(caret) = caret.flatten() {
-                self.ivars().carrying.set(Some(caret.center() - place(finger)));
+                self.ivars().carrying.set(Some(caret.center() - from_ios(finger)));
                 self.carry(finger);
             }
         }
@@ -641,21 +637,16 @@ impl TypingView {
             Some((bounds, window.origin()))
         });
         let (bounds, by) = found.unwrap_or_default();
+        let ios = |length: Pixels| f64::from(f32::from(length)) * larger();
         CGRect::new(
-            CGPoint::new(
-                f32::from(bounds.origin.x + by.x) as f64,
-                f32::from(bounds.origin.y + by.y) as f64,
-            ),
-            CGSize::new(
-                f32::from(bounds.size.width) as f64,
-                f32::from(bounds.size.height) as f64,
-            ),
+            CGPoint::new(ios(bounds.origin.x + by.x), ios(bounds.origin.y + by.y)),
+            CGSize::new(ios(bounds.size.width), ios(bounds.size.height)),
         )
     }
 
     fn carry(&self, finger: CGPoint) {
         if let Some(by) = self.ivars().carrying.get() {
-            self.ask(|handler| handler.carry_caret(Some(place(finger) + by)));
+            self.ask(|handler| handler.carry_caret(Some(from_ios(finger) + by)));
         }
     }
 
@@ -664,7 +655,7 @@ impl TypingView {
     /// the nearest along the closest row, not the text's end.
     fn nearest(&self, to: CGPoint) -> usize {
         let origin = self.window().map(|window| window.origin()).unwrap_or_default();
-        let to = place(to) - origin;
+        let to = from_ios(to) - origin;
         let text = self.text();
         self.ask(|handler| {
             let at = match handler.element_bounds() {

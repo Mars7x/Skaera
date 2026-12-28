@@ -10,13 +10,13 @@ use crate::uikit::{
     UIApplicationDelegate, UIApplicationMain, UIResponder, UIWindowSceneDelegate, appearance_of,
     application,
 };
-use crate::window::{IosWindow, WindowInner};
+use crate::window::{IosWindow, WindowInner, from_ios};
 use anyhow::Result;
 use futures::channel::oneshot;
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
 use objc2::{ClassType, MainThreadOnly, Message, class, define_class, msg_send};
-use objc2_core_foundation::CGRect;
+use objc2_core_foundation::{CGPoint, CGRect};
 use objc2_foundation::NSString;
 use skaera_core::platform::{
     CosmicTextSystem, DummyKeyboardMapper, Platform, PlatformDisplay, PlatformKeyboardLayout,
@@ -24,7 +24,7 @@ use skaera_core::platform::{
 };
 use skaera_core::{
     AnyWindowHandle, BackgroundExecutor, Bounds, ClipboardItem, CursorStyle, DisplayId, FileType,
-    ForegroundExecutor, PathPromptOptions, Pixels, WindowAppearance, WindowKind, point, px, size,
+    ForegroundExecutor, PathPromptOptions, Pixels, WindowAppearance, WindowKind, point, px,
 };
 use skaera_render::BladeContext;
 use std::cell::{OnceCell, RefCell};
@@ -305,7 +305,7 @@ impl Platform for IosPlatform {
         Some(Rc::new(IosDisplay {
             bounds: Bounds {
                 origin: point(px(0.), px(0.)),
-                size: size(px(bounds.size.width as f32), px(bounds.size.height as f32)),
+                size: from_ios(CGPoint::new(bounds.size.width, bounds.size.height)).into(),
             },
             refresh_rate: rate as f32,
         }))

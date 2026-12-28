@@ -48,6 +48,10 @@ Out:
 - HDR, video frames from other programs, blur behind windows, and pointer lock
 - An Apple look. Skaera's [design guidelines](hig.md) hold on iOS too
 
+All of it is drawn a little larger than iOS's points say, about an eighth on most phones, so
+that words and buttons are near the size they are in iOS's own apps. It's as much as leaves
+an app 360 points across, the narrowest the guidelines design for.
+
 The focus ring and hover stay as they are. They show only with a keyboard or pointer.
 
 ## Rules

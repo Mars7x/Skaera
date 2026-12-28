@@ -48,7 +48,7 @@ use skaera_render::{BladeContext, BladeRenderer, BladeSurfaceConfig, gpu};
 use std::cell::{Cell, RefCell};
 use std::ptr::NonNull;
 use std::rc::{Rc, Weak};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 type Callback<F> = RefCell<Option<Box<F>>>;
@@ -443,8 +443,33 @@ unsafe impl Encode for Insets {
     );
 }
 
-/// Where the app goes in the view, how many of the screen's own pixels a point
-/// is, and whether the keyboard is moving.
+/// How many of iOS's points one of the app's is. A phone is held further off than the app's
+/// points are made for: iOS's own words are 17 of its points high, and its buttons 44, where
+/// the app's are 14 and 36. So all of it is drawn larger, in its own proportions, by as much
+/// as leaves the narrowest window an app is made for, whichever way up the phone is.
+pub fn larger() -> f64 {
+    /// The narrowest window an app is made for (docs/hig.md).
+    const NARROWEST: f64 = 360.;
+    const MOST: f64 = 1.15;
+    static LARGER: OnceLock<f64> = OnceLock::new();
+    *LARGER.get_or_init(|| {
+        // SAFETY: the methods' own types.
+        let screen: CGRect = unsafe {
+            let screen: Retained<AnyObject> = msg_send![class!(UIScreen), mainScreen];
+            msg_send![&*screen, bounds]
+        };
+        let narrow = screen.size.width.min(screen.size.height);
+        (narrow / NARROWEST).clamp(1., MOST)
+    })
+}
+
+/// One of iOS's places, in the app's points.
+pub fn from_ios(at: CGPoint) -> Point<Pixels> {
+    point(px((at.x / larger()) as f32), px((at.y / larger()) as f32))
+}
+
+/// Where the app goes in the view, how many of the screen's own pixels one of
+/// its points is, and whether the keyboard is moving.
 fn measure(view: &SkaeraView, keyboard: &Keyboard) -> (Place, f32, bool) {
     // SAFETY: the methods' own types.
     unsafe {
@@ -459,21 +484,28 @@ fn measure(view: &SkaeraView, keyboard: &Keyboard) -> (Place, f32, bool) {
         };
         let insets: Insets = msg_send![view, safeAreaInsets];
         let (width, height) = (bounds.size.width, bounds.size.height);
+        // From here on in the app's points.
+        let larger = larger();
+        let (width, height) = (width / larger, height / larger);
+        let scale = scale * larger;
+        let (inset_top, inset_bottom) = (insets.top / larger, insets.bottom / larger);
+        let (inset_left, inset_right) = (insets.left / larger, insets.right / larger);
         let (said, sliding) = keyboard.top();
+        let said = said / larger;
         let mut shown = keyboard.shown.get();
         let (top, moving) = shown.follow(said as f32, sliding, height as f32, Instant::now());
         keyboard.shown.set(shown);
         let keyboard = f64::from(top);
-        let mut bottom = height - insets.bottom;
+        let mut bottom = height - inset_bottom;
         // Before it's first laid out it's at the top.
-        if keyboard > insets.top {
+        if keyboard > inset_top {
             bottom = bottom.min(keyboard);
         }
         // On whole pixels of the screen, for words to stay sharp.
         let whole = |at: f64| px(((at * scale).round() / scale) as f32);
         let clear = Bounds::from_corners(
-            point(whole(insets.left), whole(insets.top)),
-            point(whole(width - insets.right), whole(bottom.max(insets.top + 1.))),
+            point(whole(inset_left), whole(inset_top)),
+            point(whole(width - inset_right), whole(bottom.max(inset_top + 1.))),
         );
         let place = Place {
             whole: size(px(width as f32), px(height as f32)),
@@ -582,7 +614,7 @@ impl SkaeraView {
 
     fn set_content_scale(&self, scale: f32) {
         // SAFETY: the method's own types.
-        let _: () = unsafe { msg_send![self, setContentScaleFactor: scale as f64] };
+        let _: () = unsafe { msg_send![self, setContentScaleFactor: f64::from(scale) / larger()] };
     }
 
     /// Each of a set of `UITouch`es, where it is, and when that was: the app may have been
@@ -607,7 +639,7 @@ impl SkaeraView {
         for touch in touches.to_vec() {
             // SAFETY: as above.
             let at: CGPoint = unsafe { msg_send![&*touch, locationInView: self] };
-            let at = point(px(at.x as f32), px(at.y as f32)) - origin;
+            let at = from_ios(at) - origin;
             // SAFETY: as above.
             let when: f64 = unsafe { msg_send![&*touch, timestamp] };
             let ago = Duration::try_from_secs_f64(uptime - when).unwrap_or_default();
