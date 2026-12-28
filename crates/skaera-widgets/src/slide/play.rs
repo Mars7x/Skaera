@@ -7,7 +7,7 @@
 //!   it bounces.
 //! - It thins with its speed, and pops a little as it lands.
 //! - An icon it goes over is knocked, and rocks back: less if it's only passed on the
-//!   way to another. Names stay still.
+//!   way to another, and less again while it's held. Names stay still.
 //!
 //! With animations off it's under the pointer while it's held, and nothing
 //! springs.
@@ -48,6 +48,8 @@ const SHIFTS: Spring = Spring::bouncy(24.);
 const SWELLS: Spring = Spring::bouncy(23.);
 /// How much of a knock an icon takes that's only passed, on the way to another.
 const PASSED: f32 = 0.45;
+/// And one that's gone over while the highlight is held, at the ends as between.
+const HANDLED: f32 = 0.3;
 
 /// Where an item is along the track: its left and right.
 pub(super) type Place = Option<(f32, f32)>;
@@ -131,8 +133,9 @@ pub(super) struct Play {
     pub knocks: Vec<Knock>,
     /// On its way to a tab, for it to pop once it's there.
     landing: bool,
-    /// Where its middle was, to tell what it has gone over since.
-    middle: Option<f32>,
+    /// Where its left, middle and right were, to tell what it has gone over
+    /// since.
+    was: Option<[f32; 3]>,
 }
 
 impl Default for Play {
@@ -144,7 +147,7 @@ impl Default for Play {
             grip: Sprung::rest(0.),
             knocks: Vec::new(),
             landing: false,
-            middle: None,
+            was: None,
         }
     }
 }
@@ -330,7 +333,7 @@ impl Play {
             *travel = Travel::rest(left, right);
             self.knocks.fill(Knock::NONE);
             self.grip = Sprung::rest(if gripped { 1. } else { 0. });
-            (self.landing, self.middle) = (false, None);
+            (self.landing, self.was) = (false, None);
             return false;
         }
         let mut left_over = seconds;
@@ -401,18 +404,31 @@ impl Play {
                 knock.swell.speed += 1.8;
             }
         }
-        let middle = (travel.left.at + travel.right.at) / 2.;
-        let was = self.middle.replace(middle).unwrap_or(middle);
+        let now = [travel.left.at, (travel.left.at + travel.right.at) / 2., travel.right.at];
+        let was = self.was.replace(now).unwrap_or(now);
+        // Held, its middle stops at the first and last icons and goes over only
+        // those between: its edge in front goes over them all.
+        let by = match (hand, speed > 0.) {
+            (None, _) => 1,
+            (_, true) => 2,
+            (_, false) => 0,
+        };
+        let (was, now) = (was[by], now[by]);
         let hit = (speed / 900.).clamp(-1., 1.);
         for (index, (knock, place)) in self.knocks.iter_mut().zip(places).enumerate() {
             if let Some((left, right)) = place {
                 let icon = (left + right) / 2.;
-                if (was < icon && middle >= icon) || (was > icon && middle <= icon) {
+                if (was < icon && now >= icon) || (was > icon && now <= icon) {
                     let lands = hand.is_none() && index == chosen;
-                    let hard = if lands { 1. } else { PASSED };
-                    knock.turn.speed += 5.6 * hit * hard;
-                    knock.aside.speed += 63. * hit * hard;
-                    knock.swell.speed += (2.8 * hit.abs() + 0.4) * hard;
+                    let hard = match lands {
+                        true => 1.,
+                        false if hand.is_some() => HANDLED,
+                        false => PASSED,
+                    };
+                    // One that still rocks from the last isn't rocked harder.
+                    knock.turn.speed = 5.6 * hit * hard;
+                    knock.aside.speed = 63. * hit * hard;
+                    knock.swell.speed = (2.8 * hit.abs() + 0.4) * hard;
                 }
             }
             knock.step(dt);
@@ -421,7 +437,7 @@ impl Play {
 
     /// It was laid out anew at rest, and has gone over nothing.
     pub fn laid_out(&mut self) {
-        self.middle = None;
+        self.was = None;
     }
 }
 
@@ -669,6 +685,27 @@ mod tests {
         for knock in &fill.play.knocks {
             assert_eq!((knock.turn.at, knock.aside.at, knock.swell.at), (0., 0., 0.));
         }
+    }
+
+    /// Slid back and forth between the ends, no icon rocks much more than another.
+    #[test]
+    fn slid_back_and_forth_it_knocks_every_icon_alike() {
+        let mut fill = Try::new();
+        fill.press(40.);
+        fill.drag(10.);
+        let mut most = [0f32; 4];
+        for frame in 0..180 {
+            // Over and back in 0.6 seconds, a little past either end.
+            let along = 0.5 - 0.5 * (frame as f32 * 0.016 / 0.6 * std::f32::consts::TAU).cos();
+            fill.drag(along * 220. - 5.);
+            fill.frame();
+            for (most, knock) in most.iter_mut().zip(&fill.play.knocks) {
+                *most = most.max(knock.turn.at.abs());
+            }
+        }
+        let least = most.iter().copied().fold(f32::MAX, f32::min);
+        let highest = most.iter().copied().fold(0., f32::max);
+        assert!(least > 0.02 && highest < least * 1.5 && highest < 0.07, "{most:?}");
     }
 
     #[test]

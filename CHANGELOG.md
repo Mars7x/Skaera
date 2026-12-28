@@ -3,6 +3,14 @@
 What changed in each release, newest first. A release's number is the day it
 was made: year, month, day.
 
+## Unreleased
+
+### Fixed
+
+- A view switcher's highlight that's held and slid back and forth rocks every icon alike,
+  and gently. The ones between the ends rocked, more each time, and those at the ends
+  didn't.
+
 ## 2026.12.27
 
 ### Added

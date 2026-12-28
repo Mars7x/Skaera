@@ -615,8 +615,9 @@ What a control does under a press depends on what it is.
   passes over it.
 - A view switcher's fill, and a toggle group's, can be held and slid along, or thrown.
   Pushed past the last tab, it squashes. The icon it comes to is knocked and rocks back,
-  those it only passes less than half as much, and names stay still. The choice changes
-  only once it's let go, and Escape puts it back.
+  those it only passes less than half as much, and names stay still. While it's held, it
+  knocks every icon alike, the least of all. The choice changes only once it's let go, and
+  Escape puts it back.
 - A switch's knob can be slid across, as far as the finger goes, and turns over if it's
   let go past the middle. It doesn't stretch: with two places, that would be fussy.
 - What a tab shows fades out as what the next one shows fades in. It doesn't slide: the
