@@ -1,13 +1,12 @@
-//! Two `skaera::widgets::TextInput` fields, each in a framed box: a plain one and a
-//! password. The field draws only its line; the box around it, and the
-//! border that shows which one has the keyboard, are the caller's.
+//! Skaera's text fields, an `Entry` and a `PasswordEntry`, each showing a
+//! `TextInput`.
 //!
 //! Tab moves between them. Enter in either, or the button, shows what was
 //! entered; Escape clears the field.
 //!
 //! `cargo run -p skaera-examples --example text_input`
 
-use skaera::widgets::{Button, Style, TextInput, TextInputEvent};
+use skaera::widgets::{Button, Entry, PasswordEntry, Style, TextInput, TextInputEvent};
 use skaera::{
     App, Application, Bounds, Context, Entity, FocusHandle, Focusable, KeyBinding, SharedString,
     Subscription, Window, WindowBounds, WindowOptions, actions, div, prelude::*, px, size,
@@ -25,8 +24,8 @@ struct Form {
 
 impl Form {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let name = cx.new(|cx| TextInput::new("", "Name", cx));
-        let password = cx.new(|cx| TextInput::new("", "Password", cx).secret());
+        let name = cx.new(|cx| TextInput::new("", "", cx));
+        let password = cx.new(|cx| TextInput::new("", "", cx).secret());
         let subscriptions = [&name, &password]
             .into_iter()
             .map(|field| {
@@ -66,23 +65,6 @@ impl Form {
     }
 }
 
-/// A field in a box, its border in the accent colour while it has the keyboard.
-fn framed(field: &Entity<TextInput>, window: &Window, cx: &App) -> impl IntoElement {
-    let focused = field.focus_handle(cx).is_focused(window);
-    let style = cx.global::<Style>();
-    div()
-        .w(px(320.))
-        .h(px(36.))
-        .px_3()
-        .flex()
-        .items_center()
-        .rounded_md()
-        .bg(style.fill)
-        .border_1()
-        .border_color(if focused { style.accent } else { style.border })
-        .child(field.clone())
-}
-
 impl Render for Form {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = cx.global::<Style>().clone();
@@ -102,8 +84,25 @@ impl Render for Form {
             .bg(style.main)
             .text_color(style.text)
             .text_size(px(15.))
-            .child(framed(&self.name, window, cx))
-            .child(framed(&self.password, window, cx))
+            .child(
+                div()
+                    .w_full()
+                    .max_w(px(360.))
+                    .px(px(20.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(14.))
+                    .child(
+                        Entry::new("name", self.name.clone())
+                            .label("Name")
+                            .build(&style, cx),
+                    )
+                    .child(
+                        PasswordEntry::new("password", self.password.clone())
+                            .label("Password")
+                            .build(&style, window, cx),
+                    ),
+            )
             .child(
                 Button::new("submit")
                     .label("Submit")
@@ -132,21 +131,23 @@ impl Focusable for Form {
 fn main() {
     skaera::sandbox::dispatch();
     env_logger::init();
-    Application::new().run(|cx: &mut App| {
-        skaera::widgets::init(cx, skaera::widgets::Desktop::read());
-        cx.bind_keys([
-            KeyBinding::new("tab", FocusNext, None),
-            KeyBinding::new("shift-tab", FocusPrevious, None),
-        ]);
-        let bounds = Bounds::centered(None, size(px(480.), px(260.)), cx);
-        cx.open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                ..Default::default()
-            },
-            |window, cx| cx.new(|cx| Form::new(window, cx)),
-        )
-        .unwrap();
-        cx.activate(true);
-    });
+    Application::new()
+        .with_assets(skaera::widgets::icons::Assets)
+        .run(|cx: &mut App| {
+            skaera::widgets::init(cx, skaera::widgets::Desktop::read());
+            cx.bind_keys([
+                KeyBinding::new("tab", FocusNext, None),
+                KeyBinding::new("shift-tab", FocusPrevious, None),
+            ]);
+            let bounds = Bounds::centered(None, size(px(480.), px(320.)), cx);
+            cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    ..Default::default()
+                },
+                |window, cx| cx.new(|cx| Form::new(window, cx)),
+            )
+            .unwrap();
+            cx.activate(true);
+        });
 }

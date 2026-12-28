@@ -1,3 +1,5 @@
+#[cfg(target_os = "ios")]
+mod apple_emoji;
 pub(crate) mod cosmic;
 
 pub use cosmic::expect_interface_font;

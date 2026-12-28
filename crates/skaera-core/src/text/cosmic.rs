@@ -618,6 +618,15 @@ impl CosmicTextSystemState {
         }
         let loaded = self.loaded_font(params.font_id)?;
         let (id, weight) = (loaded.font.id(), loaded.weight);
+        #[cfg(target_os = "ios")]
+        if loaded.is_colour
+            && let Some(face) = self.font_system.db().face(id)
+            && super::apple_emoji::draws(&face.post_script_name)
+        {
+            let size = f32::from(params.font_size) * params.scale_factor;
+            return super::apple_emoji::image(params.glyph_id.0 as u16, size)
+                .with_context(|| format!("no image for {params:?}"));
+        }
         // Every glyph is drawn on a whole device pixel (its advances are
         // whole device pixels, `layout_line_scaled`), so none is rendered
         // shifted within one.
