@@ -555,6 +555,8 @@ use to the next, and `Spring` can't be made any other way.
 | `progress::GLIDE` | 800 ms | A bar going to each new figure |
 | `progress::FINISH` | 350 ms | A bar going to its end, before what comes next |
 
+- A row that comes in a form or a dialog opens, and one that goes closes, so that what
+  they're in grows and shrinks rather than jumping (`motion::OpeningRows`).
 - An event that moves in a month or a week glides to its new time, and a new one grows in
   about its middle. One that's deleted goes at once, and what was under it closes up.
 - Something fading in may rise 10 points (`RISE`). A dialog grows from 80% of
@@ -644,7 +646,8 @@ What a control does under a press depends on what it is.
 - What a tab shows fades out as what the next one shows fades in. It doesn't slide: the
   fill says which way. Between views of the same thing, a nearer one also grows into its
   place from 96.5% of its size, such as a month's days, and one further off settles back
-  into its own (`Crossfade::near`).
+  into its own (`Crossfade::near`). What's the same in both, such as a month's name and the
+  weekdays, is over them and stays still.
 - Sliders, scroll bars and text fields have no press of their own.
 
 | Use | For |

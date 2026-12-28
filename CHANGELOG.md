@@ -22,8 +22,13 @@ middle number goes up when an app may have to change, and the last one when it d
   going to today
 - An event that moves in a `MonthView` or a `WeekView` glides to its new time, and a new one
   grows in
+- `motion::OpeningRows`, for rows that come and go in a form: each opens and closes, and the
+  dialog round them grows and shrinks with it
 - `Reveal::pops`, for a small mark that grows as it comes, such as the circle on the day
   chosen in a `MonthView`
+- On iOS all of it is drawn larger, about an eighth on most phones, for words and buttons to
+  be the size they are in its other apps
+- `MonthView::weekdays`, to leave them to letters that stay still over more than one view
 - `Crossfade::near`, for a view that looks closer at the same thing: it grows into its
   place as it fades in, and one further off settles back
 - `MonthView::in_sight`, whether a month is on the page already

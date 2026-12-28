@@ -25,7 +25,7 @@ use skaera::widgets::calendar::{Date, DateTime, Time, Weekday};
 use skaera::widgets::dialog::content_palette;
 use skaera::widgets::icons::icon;
 use skaera::widgets::menu::Align;
-use skaera::widgets::motion::{self, Presence};
+use skaera::widgets::motion::{self, OpeningRows, Presence};
 use skaera::widgets::navigation::{breakpoints, floating_room, page_title};
 use skaera::widgets::style::{radius, space, text};
 use skaera::widgets::{
@@ -1126,6 +1126,8 @@ impl Diary {
             }))
             .today(self.today())
             .open_days(phone)
+            // A phone has them over the page.
+            .weekdays(!phone)
             .when(self.floats(), |month| month.room_below(floating_room(window)))
             .focus(&self.page)
             .focus_ring(&self.ring)
@@ -1171,7 +1173,6 @@ impl Diary {
         div()
             .id("days-section")
             .flex_none()
-            .child(Calendar::weekday_letters(Weekday::Monday, style))
             .child(strip.build(window))
             .focus_section()
     }
@@ -1445,13 +1446,24 @@ impl Diary {
                 .child(self.step_button(1, style, cx))
                 .focus_section()
         });
-        let days = (phone && !found && self.view == View::Week)
-            .then(|| self.days(style, window, cx));
+        // What's the same in one view as in the next is over them, and stays still.
+        let lettered = phone && !found && self.view != View::Agenda;
+        let letters = lettered.then(|| Calendar::weekday_letters(Weekday::Monday, style));
+        let over = OpeningRows::new("over-view");
+        let over = match steps {
+            Some(steps) => over.row("steps", steps),
+            None => over,
+        };
+        let over = match letters {
+            Some(letters) => over.row("letters", letters),
+            None => over,
+        };
+        let days =
+            (phone && !found && self.view == View::Week).then(|| self.days(style, window, cx));
         let view = div()
             .size_full()
             .flex()
             .flex_col()
-            .children(steps)
             .children(days)
             .child(div().flex_1().min_h_0().child(page));
         // Another view fades in over the last, and so do other days that are listed.
@@ -1465,6 +1477,7 @@ impl Diary {
             .flex()
             .flex_col()
             .child(div().id("search-section").flex_none().child(bar).focus_section())
+            .child(div().flex_none().child(over))
             .child(div().flex_1().min_h_0().child(view));
         let events = NavigationPage::new("events", self.title(room))
             .header(

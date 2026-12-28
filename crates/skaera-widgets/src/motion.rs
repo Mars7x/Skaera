@@ -29,8 +29,10 @@ use std::time::Instant;
 
 mod joins;
 mod places;
+mod rows;
 pub use joins::{Joined, Joining, Joins, gap};
 pub use places::{Placed, Places};
+pub use rows::OpeningRows;
 
 /// How long a colour or opacity takes to change in place.
 pub const QUICK: f32 = 0.16;

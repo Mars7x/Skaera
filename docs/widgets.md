@@ -1189,6 +1189,8 @@ it is today or has events.
 A month of events, a week to a row. A full day says how many more it has.
 
 - `open_days` makes a click open the day, for a narrow window.
+- `weekdays(false)` leaves out the weekdays, where `Calendar::weekday_letters` are over
+  this view and another, and stay still between them.
 - `scrolling` makes the months go on without end.
 - `MonthView::range` gives the first and last days to load events for.
 
@@ -1449,13 +1451,14 @@ Widgets animate themselves. For an app's own content, use `widgets::motion`. The
 | Call | What it does |
 | --- | --- |
 | `appear(id, key, child)` | Fades something in at first and whenever `key` changes. `rise` lifts it too |
-| `crossfade(id, key, backing, child)` | Fades what a tab shows in over what was there. The header stays |
+| `crossfade(id, key, backing, child)` | Fades what a tab shows in over what was there. The header stays. `near` says how much closer a look the new one is, and it grows or settles in to match |
 | `arrive(id, ready, child)` | Fades in content once it has loaded |
 | `reveal(id, shown, child)` | Eases something in and out, such as a name under the pointer |
 | `Presence`, `Phase` | Keep a closed dialog until it has faded out |
 | `Fade`, `ColourFade` | Ease a number or a colour |
 | `Spring` | The three springs: `settle`, `lively` and `bouncy`, each at any speed. See [Motion](hig.md#motion) |
 | `Glide` | Slides something large, or anything on a `Spring` (`Glide::on`) |
+| `OpeningRows` | A column whose rows open as they come and close as they go, rather than jumping |
 | `SwitchSpring` | Moves something small between two places |
 
 For anything else, check `motion::animate(cx)`, read the time from

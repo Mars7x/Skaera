@@ -40,6 +40,7 @@ pub struct MonthView {
     on_cursor: Option<OnCursor>,
     on_activate: Option<OnOpened>,
     open_days: bool,
+    weekdays: bool,
     scrolling: Option<Scrolling>,
     room_below: f32,
     /// Where what the keyboard is on is drawn.
@@ -188,6 +189,7 @@ impl MonthView {
             on_cursor: None,
             on_activate: None,
             open_days: false,
+            weekdays: true,
             scrolling: None,
             room_below: 0.,
             drawn: Drawn::default(),
@@ -264,6 +266,19 @@ impl MonthView {
     pub fn open_days(mut self, open: bool) -> Self {
         self.open_days = open;
         self
+    }
+
+    /// Whether the weekdays' names are over it: not where the app has
+    /// [`weekday_letters`](super::Calendar::weekday_letters) there, which stay still as it
+    /// goes from this to another view under them.
+    pub fn weekdays(mut self, shown: bool) -> Self {
+        self.weekdays = shown;
+        self
+    }
+
+    /// The room the weekdays take.
+    fn heading(&self) -> f32 {
+        if self.weekdays { line() + space::M } else { 0. }
     }
 
     /// Shows the months from the row starting on `first` (the first of a
@@ -360,11 +375,11 @@ impl MonthView {
         };
         let swipes = self.scrolling.as_ref().map(|scrolling| {
             let (on_turn, state) = (scrolling.on_turn.clone(), scrolling.state.clone());
-            let below = self.room_below;
+            let taken = self.room_below + self.heading();
             let first = Row::of(start, week_starts);
             let least = least_height(window);
             let row = move |bounds: Bounds<Pixels>| {
-                let height = row_height(f32::from(bounds.size.height) - below, WEEKS).max(least);
+                let height = row_height(f32::from(bounds.size.height) - taken, WEEKS).max(least);
                 let at = first.on(state.offset().floor() as i32, week_starts);
                 height + room_after(at, week_starts)
             };
@@ -394,10 +409,10 @@ impl MonthView {
             .children(swipes);
         let style = style.clone();
         grid.child(measured(move |size, window, _| {
-            let heading = headings_height();
+            let heading = self.heading();
             let width = f32::from(size.width) / 7.;
             let scrolls = self.scrolling.is_some();
-            let clear = f32::from(size.height) - self.room_below;
+            let clear = f32::from(size.height) - self.room_below - heading;
             let height = match scrolls {
                 true => row_height(clear, WEEKS).max(least_height(window)),
                 false => row_height(clear, weeks),
@@ -508,11 +523,11 @@ impl MonthView {
                 .overflow_hidden()
                 .flex()
                 .flex_col()
-                .child(
+                .children((heading > 0.).then(|| {
                     page.headings(week_start(start, week_starts))
                         .flex_none()
-                        .h(px(heading)),
-                )
+                        .h(px(heading))
+                }))
                 .child(
                     div()
                         .relative()
@@ -685,9 +700,9 @@ struct MonthPage {
     month: Date,
 }
 
-/// How tall each of `rows` rows is in a view of `height`.
+/// How tall each of `rows` rows is in `height`, under the weekdays.
 fn row_height(height: f32, rows: usize) -> f32 {
-    ((height - headings_height()) / rows as f32).max(0.)
+    (height / rows as f32).max(0.)
 }
 
 /// The least height of a row of months that scroll, on a phone: room for a day's number and
@@ -724,11 +739,6 @@ fn rows_shown(first: Date, week_starts: Weekday) -> usize {
     let first = Row::of(first, week_starts);
     let named = (1..WEEKS as i32).any(|by| first.on(by, week_starts).starts_month());
     if named { WEEKS - 1 } else { WEEKS }
-}
-
-/// The room the weekdays take.
-fn headings_height() -> f32 {
-    line() + space::M
 }
 
 impl MonthPage {
