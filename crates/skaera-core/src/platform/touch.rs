@@ -65,7 +65,8 @@ pub enum Gesture {
     ContextMenu { position: Point<Pixels> },
     /// A finger resting on something, not yet read as anything.
     Rest { position: Point<Pixels> },
-    /// A finger landed, and stopped nothing that was moving.
+    /// A finger landed, and stopped nothing that was moving. If something there
+    /// takes it at once, [`Touch::grab`] it.
     Touch { position: Point<Pixels> },
     /// A finger held still long enough to pick up what's under it. If there's
     /// something to, [`Touch::grab`] it.
@@ -216,7 +217,7 @@ impl Touch {
     /// What came of a gesture ([`give`]).
     pub fn answered(&mut self, gesture: Gesture, taken: bool) {
         match gesture {
-            Gesture::Hold { .. } if taken => self.grab(),
+            Gesture::Hold { .. } | Gesture::Touch { .. } if taken => self.grab(),
             Gesture::Pull { .. } if !taken => self.let_go(),
             Gesture::Pinch {
                 phase: TouchPhase::Started,
@@ -227,7 +228,7 @@ impl Touch {
         }
     }
 
-    /// The finger held still picked up what's under it.
+    /// The finger picked up what's under it, held still or as it landed.
     pub fn grab(&mut self) {
         if let Some(finger) = self.finger.as_mut() {
             finger.grabbed = true;
@@ -504,7 +505,7 @@ pub fn give(
             leave();
         }
         Gesture::Touch { position } => {
-            window(hold(position, TouchHold::Touched));
+            return window(hold(position, TouchHold::Touched));
         }
         Gesture::Rest { position } => {
             window(at(position));

@@ -78,6 +78,20 @@ impl ShapedLine {
         Ok(())
     }
 
+    /// Paints the line with its letters moved along it and sized as `spread`
+    /// says, all still on its baseline: larger where a finger is, say. For the
+    /// moment that lasts: letters are drawn on whole pixels, and lines under or
+    /// through them, and shadows, aren't drawn.
+    pub fn paint_spread(
+        &self,
+        origin: Point<Pixels>,
+        line_height: Pixels,
+        spread: Spread<'_>,
+        window: &mut Window,
+    ) -> Result<()> {
+        paint_line_spread(origin, &self.layout, line_height, &self.decoration_runs, &[], spread, window)
+    }
+
     /// Paint the background of the line to the window.
     pub fn paint_background(
         &self,
@@ -101,6 +115,11 @@ impl ShapedLine {
         Ok(())
     }
 }
+
+/// How [`ShapedLine::paint_spread`] lays out a row's letters: given the row
+/// (0 for a line that doesn't wrap) and a place along it, where that place goes
+/// and how large the letter there is drawn, 1 being its own size.
+pub type Spread<'a> = &'a dyn Fn(usize, Pixels) -> (Pixels, f32);
 
 /// A line of text that has been shaped, decorated, and wrapped by the text layout system.
 #[derive(Clone, Default, Debug)]
@@ -160,6 +179,25 @@ impl WrappedLine {
         )?;
 
         Ok(())
+    }
+
+    /// [`ShapedLine::paint_spread`], over the line's rows, each from the left.
+    pub fn paint_spread(
+        &self,
+        origin: Point<Pixels>,
+        line_height: Pixels,
+        spread: Spread<'_>,
+        window: &mut Window,
+    ) -> Result<()> {
+        paint_line_spread(
+            origin,
+            &self.layout.unwrapped_layout,
+            line_height,
+            &self.decoration_runs,
+            &self.wrap_boundaries,
+            spread,
+            window,
+        )
     }
 
     /// Paint the background of line of text to the window.
@@ -471,6 +509,68 @@ fn paint_line(
             );
         }
 
+        Ok(())
+    })
+}
+
+fn paint_line_spread(
+    origin: Point<Pixels>,
+    layout: &LineLayout,
+    line_height: Pixels,
+    decoration_runs: &[DecorationRun],
+    wrap_boundaries: &[WrapBoundary],
+    spread: Spread<'_>,
+    window: &mut Window,
+) -> Result<()> {
+    let rows = wrap_boundaries.len() as f32 + 1.;
+    let bounds = Bounds::new(origin, size(layout.width, line_height * rows));
+    let baseline = (line_height - layout.ascent - layout.descent) / 2. + layout.ascent;
+    let glyphs: Vec<_> = layout
+        .runs
+        .iter()
+        .enumerate()
+        .flat_map(|(run_ix, run)| {
+            let glyphs = run.glyphs.iter().enumerate();
+            glyphs.map(move |(glyph_ix, glyph)| (WrapBoundary { run_ix, glyph_ix }, run.font_id, glyph))
+        })
+        .collect();
+    let color_at = |index: usize| {
+        let mut end = 0;
+        let run = decoration_runs.iter().find(|run| {
+            end += run.len as usize;
+            index < end
+        });
+        run.or(decoration_runs.last()).map_or(black(), |run| run.color)
+    };
+    window.paint_layer(bounds, |window| {
+        let (mut row, mut row_from) = (0, px(0.));
+        // A letter and its marks go together, about their middle.
+        for letter in glyphs.chunk_by(|(.., a), (.., b)| a.index == b.index) {
+            let (at, _, first) = letter[0];
+            if wrap_boundaries.contains(&at) {
+                row += 1;
+                row_from = first.position.x;
+            }
+            let left = first.position.x;
+            let after = glyphs.partition_point(|(other, ..)| *other <= letter[letter.len() - 1].0);
+            let right = glyphs.get(after).map_or(layout.width, |(.., next)| next.position.x);
+            let middle = (left + right) / 2.;
+            let (to, scale) = spread(row, middle - row_from);
+            // In quarters of a point, to make no more sizes of it than show.
+            let font_size = px((f32::from(layout.font_size) * scale * 4.).round() / 4.);
+            for (_, font_id, glyph) in letter {
+                let place = origin
+                    + point(
+                        to + (glyph.position.x - middle) * scale,
+                        line_height * row as f32 + baseline,
+                    );
+                if glyph.is_emoji {
+                    window.paint_emoji(place, *font_id, glyph.id, font_size)?;
+                } else {
+                    window.paint_glyph(place, *font_id, glyph.id, font_size, color_at(glyph.index))?;
+                }
+            }
+        }
         Ok(())
     })
 }

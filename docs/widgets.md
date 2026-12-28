@@ -534,6 +534,11 @@ let name = cx.new(|cx| TextInput::new("", "Name", cx));
 Keys: the usual ones for moving, selecting, copying, undo and redo. With several
 lines, Enter starts a line and Ctrl+Enter submits.
 
+Touch: hold a word or tap it twice to select it, then pull either end from anywhere
+near it. The caret is pulled the same way. The letters at the edge grow while they're
+held, and Cut, Copy and Paste come up when the finger lifts. Holding an empty field
+offers Paste. A password can only be pasted over.
+
 Screen readers: a text field with its text, caret and selection.
 
 ### Entry and PasswordEntry
@@ -1234,7 +1239,8 @@ toasts.update(cx, |toasts, cx| {
 - A new toast replaces the one showing. The time stops while the pointer is on
   it.
 
-Keys: its buttons can be reached.
+Keys: its buttons can be reached. Escape closes the toast showing, before it does
+anything to the page. A menu or dialog the focus is in closes first.
 
 Screen readers: the message as it appears, at once for a failure.
 

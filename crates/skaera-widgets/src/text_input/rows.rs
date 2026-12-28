@@ -117,6 +117,28 @@ impl Rows {
         }
     }
 
+    /// The row the caret is on at `offset`, and how far along it. For the `end`
+    /// of what's selected, where a line wraps, that's the end of the row
+    /// before.
+    pub fn edge(&self, offset: usize, end: bool) -> (usize, Pixels) {
+        let mut at = self.row_of(offset);
+        let wrapped = |at: usize| {
+            let (row, before) = (self.rows.get(at)?, self.rows.get(at.checked_sub(1)?)?);
+            (row.text.start == offset && before.line == row.line).then_some(at - 1)
+        };
+        if let Some(before) = wrapped(at).filter(|_| end) {
+            at = before;
+        }
+        let x = self.rows.get(at).map_or(px(0.), |row| self.along(row, offset));
+        (at, x)
+    }
+
+    /// How wide `row` is, without the space it wrapped at.
+    pub fn width(&self, row: usize) -> Pixels {
+        let last = self.ends(row).1;
+        self.rows.get(row).map_or(px(0.), |row| self.along(row, last))
+    }
+
     /// The place in the text nearest `x` along `row`.
     pub fn nearest(&self, row: usize, x: Pixels) -> usize {
         let Some(found) = self.rows.get(row) else {
@@ -174,13 +196,13 @@ impl Rows {
         .collect()
     }
 
-    /// The lines to draw, and the top of each.
-    pub fn drawn(&self) -> impl Iterator<Item = (Pixels, &WrappedLine)> {
-        let mut top = px(0.);
+    /// The lines to draw, and the first row of each.
+    pub fn drawn(&self) -> impl Iterator<Item = (usize, &WrappedLine)> {
+        let mut row = 0;
         self.lines.iter().map(move |(_, line)| {
-            let at = top;
-            top += self.height * (line.wrap_boundaries().len() + 1) as f32;
-            (at, line)
+            let first = row;
+            row += line.wrap_boundaries().len() + 1;
+            (first, line)
         })
     }
 }

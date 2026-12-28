@@ -665,7 +665,8 @@ Everything can be reached from the keyboard.
   focus is where it was.
 - What takes a control's place takes its focus. After a row is removed, the
   focus is on the next one.
-- Escape undoes one thing at a time, the last one first.
+- Escape undoes one thing at a time, the last one first. A toast goes before anything
+  on the page does.
 - Shortcuts do nothing to the page behind an open dialog.
 - A page with more than one part marks each as a section (`focus_section`), such as a
   group of cards or a row of tabs, so Tab goes from one to the next.
@@ -692,6 +693,11 @@ Everything can be reached from the keyboard.
 - A finger that holds an item for 300 ms can drag it. At 500 ms the item's menu
   opens, and moving still drags the item and closes the menu. A finger that moves
   sooner scrolls.
+- Text is selected by touch without handles. Holding a word or tapping it twice selects
+  it, and a finger pulls either end from anywhere within 28 points of it, or the caret.
+  A thin accent line marks each end. While it's held, the few letters there grow by up to
+  two fifths, on their own line and without moving any other. Cut, Copy and Paste come up
+  over the text when the finger lifts. This is built in.
 - A finger that holds the scrollbar for 300 ms while it shows takes hold of it, and
   drags through the page quickly. This is built in.
 - What zooms does so with a pinch, on a touchpad or a touchscreen, about the point

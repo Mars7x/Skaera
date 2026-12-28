@@ -1124,6 +1124,8 @@ pub struct Window {
     focus_listeners: SubscriberSet<(), AnyWindowFocusListener>,
     pub(crate) focus_lost_listeners: SubscriberSet<(), AnyObserver>,
     default_prevented: bool,
+    /// Something takes the finger that has just landed ([`Window::take_finger`]).
+    finger_taken: bool,
     scrolled: bool,
     /// Something scrolled, or was pulled past its end, by the precise scroll
     /// event being dispatched: nothing round it is pulled.
@@ -1636,6 +1638,7 @@ impl Window {
             focus_listeners: SubscriberSet::new(),
             focus_lost_listeners: SubscriberSet::new(),
             default_prevented: true,
+            finger_taken: false,
             scrolled: false,
             stretched: false,
             start_still: false,
@@ -2988,6 +2991,15 @@ impl Window {
     /// parent elements from becoming focused on mouse down.
     pub fn prevent_default(&mut self) {
         self.default_prevented = true;
+    }
+
+    /// Takes the finger that has just landed: it drags what's under it from
+    /// here on, where it would have scrolled, without being held first
+    /// ([`crate::TouchHold::Held`]). Lifted where it landed, it still clicks.
+    /// Only while a [`crate::TouchPhase::Started`] wheel event is dispatched.
+    /// For what's small and there to be pulled, such as the end of selected text.
+    pub fn take_finger(&mut self) {
+        self.finger_taken = true;
     }
 
     /// Obtain whether default has been prevented for the event currently being dispatched.
@@ -5192,11 +5204,15 @@ impl Window {
             }
             PlatformInput::ScrollWheel(scroll_wheel) => {
                 self.mouse_position = scroll_wheel.position;
+                self.finger_taken = false;
                 self.modifiers = scroll_wheel.modifiers;
                 PlatformInput::ScrollWheel(scroll_wheel)
             }
             PlatformInput::TouchHold(hold) => {
                 self.mouse_position = hold.position;
+                if hold.phase == crate::TouchHold::Touched {
+                    self.default_prevented = std::mem::take(&mut self.finger_taken);
+                }
                 self.pulled = hold.phase == crate::TouchHold::Pulled;
                 PlatformInput::TouchHold(hold)
             }

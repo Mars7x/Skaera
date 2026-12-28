@@ -5,11 +5,22 @@ middle number goes up when an app may have to change, and the last one when it d
 
 ## Unreleased
 
+### Added
+
+- Text can be selected by touch. Hold a word or tap it twice, then pull either end from
+  anywhere near it: there are no handles, and the letters at the edge grow while you pull.
+  The text cursor is pulled the same way. Cut, Copy and Paste come up when the finger
+  lifts.
+- Escape closes the toast that's showing. An open menu or dialog closes first.
+- `Window::take_finger`, for something small that a finger drags as soon as it lands
+- `paint_spread` on a line of text, which draws its letters at different sizes
+
 ### Fixed
 
 - Buttons, tabs, ticks and calendar days press in as a finger lands on them. On a quick tap
-  nothing moved until it lifted. In something that scrolls they wait until the finger has
-  stayed still for 60 ms, and so do rows and pictures, which waited 100 ms.
+  nothing moved until it lifted. In something that scrolls, or a page or sheet that
+  a swipe takes away, they wait until the finger has stayed still for 60 ms. So do rows
+  and pictures, which waited 100 ms.
 - A finger held on a control keeps it pressed in, as holding the mouse does. Lifting after a
   long hold clicks, where there's no menu for the hold to open.
 

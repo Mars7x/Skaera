@@ -2487,7 +2487,7 @@ impl Dispatch<wl_touch::WlTouch, ()> for WaylandClientStatePtr {
                     if window.handle_input(began) {
                         client.borrow_mut().touch.caught();
                     } else {
-                        touch_gesture(&window, Gesture::Touch { position }, modifiers);
+                        touch_act(&client, &window, Gesture::Touch { position }, modifiers);
                     }
                 }
                 return;
