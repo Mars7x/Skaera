@@ -2483,8 +2483,12 @@ impl Dispatch<wl_touch::WlTouch, ()> for WaylandClientStatePtr {
                     modifiers,
                     touch_phase: TouchPhase::Started,
                 });
-                if window.is_some_and(|window| window.handle_input(began)) {
-                    client.borrow_mut().touch.caught();
+                if let Some(window) = window {
+                    if window.handle_input(began) {
+                        client.borrow_mut().touch.caught();
+                    } else {
+                        touch_gesture(&window, Gesture::Touch { position }, modifiers);
+                    }
                 }
                 return;
             }

@@ -439,14 +439,20 @@ pub(crate) fn drawn_press_fill(
                     press_down(&down, window);
                 }
             });
-            // A finger resting on it presses it too, before it clicks.
+            // A finger presses it too, before it clicks: a button as it lands,
+            // for the press to answer the touch and not its end, and a row once
+            // it rests, as it may be about to scroll. What's about as wide as
+            // it's high (an icon button, a day) is no row.
+            let shape = under.size;
+            let at_once = fill.spring || shape.width <= shape.height * 1.5;
             let (rested, held) = (state.clone(), under);
             window.on_mouse_event(move |event: &TouchHoldEvent, phase, window, cx| {
                 if !phase.bubble() {
                     return;
                 }
                 match event.phase {
-                    TouchHold::Rested if held.is_hovered(window) => {
+                    TouchHold::Touched if !at_once => {}
+                    TouchHold::Touched | TouchHold::Rested if held.is_hovered(window) => {
                         press_down(&rested, window);
                         cx.stop_propagation();
                     }

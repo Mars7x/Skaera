@@ -252,6 +252,8 @@ impl WindowInner {
             // takes the touch for itself, and it's no tap.
             if self.scroll(position, TouchPhase::Started) {
                 self.fingers.borrow_mut().touch.caught();
+            } else {
+                self.act(Some(Gesture::Touch { position }));
             }
             return;
         }
