@@ -112,6 +112,10 @@ fn at(position: Option<&AnyObject>) -> usize {
         .map_or(0, |position| *position.ivars())
 }
 
+fn place(at: CGPoint) -> Point<Pixels> {
+    point(px(at.x as f32), px(at.y as f32))
+}
+
 /// What one of our ranges covers.
 fn of(range: Option<&AnyObject>) -> Option<Range<usize>> {
     range?.downcast_ref::<TextRange>().map(|range| range.ivars().clone())
@@ -167,6 +171,9 @@ pub struct TypingState {
     field: Cell<Option<Bounds<Pixels>>>,
     /// Where a finger tapped since the last frame.
     tapped: Cell<Option<Point<Pixels>>>,
+    /// While a finger held on the space bar carries the caret: how far that is
+    /// from where iOS has the finger.
+    carrying: Cell<Option<Point<Pixels>>>,
     /// Who iOS has hear of changes.
     delegate: RefCell<Option<WeakObject<AnyObject>>>,
     tokenizer: OnceCell<Retained<AnyObject>>,
@@ -458,6 +465,32 @@ define_class!(
             NSArray::new()
         }
 
+        /// A finger held on the space bar picks the caret up.
+        #[unsafe(method(beginFloatingCursorAtPoint:))]
+        fn pick_up(&self, finger: CGPoint) {
+            let caret = self.ask(|handler| {
+                let at = handler.selected_text_range()?.range.end;
+                handler.bounds_for_range(at..at)
+            });
+            if let Some(caret) = caret.flatten() {
+                self.trace(|| "picks the caret up".into());
+                self.ivars().carrying.set(Some(caret.center() - place(finger)));
+                self.carry(finger);
+            }
+        }
+
+        #[unsafe(method(updateFloatingCursorAtPoint:))]
+        fn carry_to(&self, finger: CGPoint) {
+            self.carry(finger);
+        }
+
+        #[unsafe(method(endFloatingCursor))]
+        fn put_down(&self) {
+            self.trace(|| "puts the caret down".into());
+            self.ivars().carrying.set(None);
+            self.ask(|handler| handler.carry_caret(None));
+        }
+
         #[unsafe(method_id(closestPositionToPoint:))]
         fn closest(&self, to: CGPoint) -> Retained<Position> {
             Position::new(self.nearest(to))
@@ -489,6 +522,7 @@ impl TypingView {
             known: RefCell::default(),
             field: Cell::default(),
             tapped: Cell::default(),
+            carrying: Cell::default(),
             delegate: RefCell::default(),
             tokenizer: OnceCell::new(),
         });
@@ -589,9 +623,15 @@ impl TypingView {
         )
     }
 
+    fn carry(&self, finger: CGPoint) {
+        if let Some(by) = self.ivars().carrying.get() {
+            self.ask(|handler| handler.carry_caret(Some(place(finger) + by)));
+        }
+    }
+
     fn nearest(&self, to: CGPoint) -> usize {
         let origin = self.window().map(|window| window.origin()).unwrap_or_default();
-        let to = point(px(to.x as f32), px(to.y as f32)) - origin;
+        let to = place(to) - origin;
         let end = self.text().length();
         self.ask(|handler| {
             handler.character_index_for_point(to).unwrap_or_else(|| {
@@ -645,6 +685,11 @@ impl TypingView {
     /// Follows the focus, and what the app did to the field, after a frame.
     pub fn follow(&self) {
         let state = self.ivars();
+        // Told where the caret is part way, the keyboard would take it for
+        // moved by the app. It's told once it's down.
+        if state.carrying.get().is_some() {
+            return;
+        }
         let read = self.ask(|handler| (Known::read(handler), handler.element_bounds()));
         let (now, field) = read.map_or((None, None), |(known, field)| (Some(known), field));
         let tapped = state.tapped.take();

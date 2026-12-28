@@ -1,5 +1,5 @@
 use crate::{
-    App, Bounds, Context, Entity, InputHandler, Pixels, TextKind, UTF16Selection, Window,
+    App, Bounds, Context, Entity, InputHandler, Pixels, Point, TextKind, UTF16Selection, Window,
 };
 use std::ops::Range;
 
@@ -29,6 +29,9 @@ pub trait EntityInputHandler: 'static + Sized {
 
     /// See [`InputHandler::select_range`] for details
     fn select_range(&mut self, _range: Range<usize>, _window: &mut Window, _cx: &mut Context<Self>) {}
+
+    /// See [`InputHandler::carry_caret`] for details
+    fn carry_caret(&mut self, _to: Option<Point<Pixels>>, _window: &mut Window, _cx: &mut Context<Self>) {}
 
     /// See [`InputHandler::text_kind`] for details
     fn text_kind(&self) -> TextKind {
@@ -116,6 +119,11 @@ impl<V: EntityInputHandler> InputHandler for ElementInputHandler<V> {
     fn select_range(&mut self, range_utf16: Range<usize>, window: &mut Window, cx: &mut App) {
         self.view
             .update(cx, |view, cx| view.select_range(range_utf16, window, cx));
+    }
+
+    fn carry_caret(&mut self, to: Option<Point<Pixels>>, window: &mut Window, cx: &mut App) {
+        self.view
+            .update(cx, |view, cx| view.carry_caret(to, window, cx));
     }
 
     fn text_kind(&mut self, _: &mut Window, cx: &mut App) -> TextKind {

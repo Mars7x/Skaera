@@ -1,5 +1,5 @@
 //! Skaera's text fields, an `Entry` and a `PasswordEntry`, each showing a
-//! `TextInput`.
+//! `TextInput`: one line, a password, and several lines.
 //!
 //! Tab moves between them. Enter in either, or the button, shows what was
 //! entered; Escape clears the field.
@@ -18,6 +18,7 @@ struct Form {
     focus_handle: FocusHandle,
     name: Entity<TextInput>,
     password: Entity<TextInput>,
+    notes: Entity<TextInput>,
     submitted: Option<SharedString>,
     _subscriptions: Vec<Subscription>,
 }
@@ -26,6 +27,7 @@ impl Form {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let name = cx.new(|cx| TextInput::new("", "", cx));
         let password = cx.new(|cx| TextInput::new("", "", cx).secret());
+        let notes = cx.new(|cx| TextInput::new("", "", cx).lines(3..=5));
         let subscriptions = [&name, &password]
             .into_iter()
             .map(|field| {
@@ -43,6 +45,7 @@ impl Form {
             focus_handle: cx.focus_handle(),
             name,
             password,
+            notes,
             submitted: None,
             _subscriptions: subscriptions,
         }
@@ -55,13 +58,11 @@ impl Form {
         cx.notify();
     }
 
-    fn focus_other(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let next = if self.name.focus_handle(cx).is_focused(window) {
-            &self.password
-        } else {
-            &self.name
-        };
-        window.focus(&next.focus_handle(cx));
+    /// The keyboard to the field `by` after the one that has it.
+    fn focus_beside(&self, by: usize, window: &mut Window, cx: &App) {
+        let fields = [&self.name, &self.password, &self.notes].map(|field| field.focus_handle(cx));
+        let at = fields.iter().position(|field| field.is_focused(window));
+        window.focus(&fields[at.map_or(0, |at| (at + by) % fields.len())]);
     }
 }
 
@@ -71,9 +72,11 @@ impl Render for Form {
         div()
             .track_focus(&self.focus_handle)
             .key_context("Form")
-            .on_action(cx.listener(|this, _: &FocusNext, window, cx| this.focus_other(window, cx)))
+            .on_action(cx.listener(|this, _: &FocusNext, window, cx| {
+                this.focus_beside(1, window, cx)
+            }))
             .on_action(cx.listener(|this, _: &FocusPrevious, window, cx| {
-                this.focus_other(window, cx)
+                this.focus_beside(2, window, cx)
             }))
             .size_full()
             .flex()
@@ -101,6 +104,11 @@ impl Render for Form {
                         PasswordEntry::new("password", self.password.clone())
                             .label("Password")
                             .build(&style, window, cx),
+                    )
+                    .child(
+                        Entry::new("notes", self.notes.clone())
+                            .label("Notes")
+                            .build(&style, cx),
                     ),
             )
             .child(
@@ -139,7 +147,7 @@ fn main() {
                 KeyBinding::new("tab", FocusNext, None),
                 KeyBinding::new("shift-tab", FocusPrevious, None),
             ]);
-            let bounds = Bounds::centered(None, size(px(480.), px(320.)), cx);
+            let bounds = Bounds::centered(None, size(px(480.), px(420.)), cx);
             cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),

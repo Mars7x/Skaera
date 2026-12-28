@@ -980,6 +980,14 @@ impl PlatformInputHandler {
             .ok();
     }
 
+    /// A finger carries the caret: where its middle is to be, in the window, or
+    /// nothing once it's let go.
+    pub fn carry_caret(&mut self, to: Option<Point<Pixels>>) {
+        self.cx
+            .update(|window, cx| self.handler.carry_caret(to, window, cx))
+            .ok();
+    }
+
     /// What's typed in it.
     pub fn text_kind(&mut self) -> TextKind {
         self.cx
@@ -1063,6 +1071,10 @@ pub trait InputHandler: 'static {
     /// Selects a range of the text, in UTF-16 characters, or puts the caret
     /// there if it's empty: a keyboard on the screen can move it.
     fn select_range(&mut self, _range_utf16: Range<usize>, _window: &mut Window, _cx: &mut App) {}
+
+    /// A finger carries the caret, as one held on an iPhone's space bar does:
+    /// where its middle is to be, in the window, or nothing once it's let go.
+    fn carry_caret(&mut self, _to: Option<Point<Pixels>>, _window: &mut Window, _cx: &mut App) {}
 
     /// What's typed in it.
     fn text_kind(&mut self, _window: &mut Window, _cx: &mut App) -> TextKind {

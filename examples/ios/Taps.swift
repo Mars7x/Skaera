@@ -114,9 +114,42 @@ final class Taps: XCTestCase {
         // The button is under the fields, a little below the middle of what's
         // clear, and says what was typed.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .withOffset(CGVector(dx: 0, dy: 46)).tap()
+            .withOffset(CGVector(dx: 0, dy: 116)).tap()
         _ = try picture("13-submitted")
         XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    /// A finger held on the space bar takes the caret with it, from row to row.
+    /// Named to come after the others, which leave the app as it's expected.
+    func testZSpaceBarCarriesTheCaret() throws {
+        let app = XCUIApplication(bundleIdentifier: "io.github.Mars7x.Skaera.text-input")
+        app.activate()
+        // The field of several lines, just below the middle.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .withOffset(CGVector(dx: 0, dy: 41)).tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 10), "no keyboard for the notes")
+        for _ in 0..<3 where !(keyboard.keys["q"].exists || keyboard.keys["Q"].exists) {
+            nextKeyboard(app)
+        }
+        type("bread", on: keyboard)
+        keyboard.buttons["Return"].firstMatch.tap()
+        type("apples", on: keyboard)
+        _ = try picture("14-notes")
+
+        // The picture is taken while the finger is still down.
+        let folder = try XCTUnwrap(ProcessInfo.processInfo.environment["PICTURES"])
+        DispatchQueue.global().asyncAfter(deadline: .now() + 4) {
+            let picture = XCUIScreen.main.screenshot().pngRepresentation
+            try? picture.write(to: URL(fileURLWithPath: folder).appendingPathComponent("15-carried.png"))
+        }
+        let space = keyboard.keys["space"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        space.press(
+            forDuration: 1, thenDragTo: space.withOffset(CGVector(dx: -21, dy: -20)),
+            withVelocity: 60, thenHoldForDuration: 4)
+        _ = try picture("16-put-down", after: 2)
+        keyboard.keys["x"].firstMatch.tap()
+        _ = try picture("17-typed-there", after: 1)
     }
 
     func nextKeyboard(_ app: XCUIApplication) {

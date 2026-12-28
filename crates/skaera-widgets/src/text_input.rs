@@ -51,6 +51,7 @@ mod rows;
 
 use rows::Rows;
 use std::ops::{Range, RangeInclusive};
+use crate::motion::Glide;
 use std::time::{Duration, Instant};
 
 use unicode_segmentation::UnicodeSegmentation;
@@ -59,7 +60,7 @@ use skaera::{
     App, AvailableSpace, Bounds, ClipboardItem, Context, CursorStyle, DispatchPhase, ElementId,
     ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable, Global,
     GlobalElementId, Hsla, KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, PaintQuad, ScrollWheelEvent, Pixels, Point, ShapedLine, SharedString, Size, Style, Task, TextAlign, TextRun, TextStyle,
+    MouseUpEvent, PaintQuad, ScrollWheelEvent, Pixels, Point, ShapedLine, SharedString, Size, Spring, Style, Task, TextAlign, TextRun, TextStyle,
     TextKind, UTF16Selection, UnderlineStyle, Window, actions, div, fill, hsla, point, prelude::*, px,
     relative,
 };
@@ -221,6 +222,54 @@ impl CaretFade {
 
 /// How wide the caret is.
 const CARET_WIDTH: f32 = 2.;
+
+/// How much larger the caret is, carried.
+const CARRIED_GROWTH: f32 = 0.2;
+/// How strong the one is that shows where a carried caret will land.
+const LANDING_OPACITY: f32 = 0.35;
+/// How far past the field's edge a carried caret still turns its text.
+const CARRIED_PAST: f32 = 12.;
+
+/// The caret carried by a finger, or on its way down once it's let go: drawn
+/// where the finger has it, and not only between letters. The field's own is
+/// where it will land.
+struct Carried {
+    held: bool,
+    /// Where its middle is, in the window.
+    x: Glide,
+    y: Glide,
+    /// 0 on the text, 1 picked up.
+    lift: Glide,
+}
+
+impl Carried {
+    fn new(at: Point<Pixels>) -> Self {
+        let on = |at| Glide::on(at, Spring::lively(38.));
+        Carried {
+            held: true,
+            x: on(at.x.into()),
+            y: on(at.y.into()),
+            lift: on(0.),
+        }
+    }
+
+    /// `landing` as it is carried, and whether it's still moving by itself.
+    fn sample(&mut self, landing: &PaintQuad, animate: bool) -> (PaintQuad, bool) {
+        let now = crate::motion::now();
+        if !self.held {
+            let to = landing.bounds.center();
+            self.x.head_for(to.x.into(), animate);
+            self.y.head_for(to.y.into(), animate);
+        }
+        self.lift.head_for(if self.held { 1. } else { 0. }, animate);
+        let ((x, across), (y, down)) = (self.x.sample(now), self.y.sample(now));
+        let (lift, growing) = self.lift.sample(now);
+        let mut caret = landing.clone();
+        let size = landing.bounds.size.map(|side| side * (1. + CARRIED_GROWTH * lift));
+        caret.bounds = Bounds::centered_at(point(px(x), px(y)), size);
+        (caret, across || down || growing)
+    }
+}
 /// What a password field shows for each character.
 const DOT: char = '•';
 
@@ -310,6 +359,7 @@ pub struct TextInput {
     blink_timer: Option<Task<()>>,
     /// Whether it had the keyboard when last drawn.
     was_focused: bool,
+    carried: Option<Carried>,
 }
 
 impl EventEmitter<TextInputEvent> for TextInput {}
@@ -444,6 +494,7 @@ impl TextInput {
             blink_wake: None,
             blink_timer: None,
             was_focused: false,
+            carried: None,
         }
     }
 
@@ -1474,6 +1525,38 @@ impl EntityInputHandler for TextInput {
         self.select_to(range.end, cx);
     }
 
+    fn carry_caret(&mut self, to: Option<Point<Pixels>>, _: &mut Window, cx: &mut Context<'_, Self>) {
+        let (Some(to), Some(field)) = (to, self.last_bounds) else {
+            if let Some(carried) = &mut self.carried {
+                carried.held = false;
+            }
+            return cx.notify();
+        };
+        // Past an edge, a little at a time, for the text to follow.
+        let past = px(CARRIED_PAST);
+        let row = match &self.last_rows {
+            Some(rows) => rows.height / 2.,
+            None => field.size.height / 2.,
+        };
+        let down = if self.last_rows.is_some() { past } else { px(0.) };
+        let over = point(
+            to.x.clamp(field.left() - past, field.right() + past),
+            to.y.clamp(field.top() - down, field.bottom() + down),
+        );
+        self.move_to(self.index_for_mouse_position(over), cx);
+        // It's never out of the field itself.
+        let at = point(
+            to.x.clamp(field.left(), field.right() - px(CARET_WIDTH)),
+            to.y.clamp(field.top() + row, (field.bottom() - row).max(field.top() + row)),
+        );
+        let carried = self.carried.get_or_insert_with(|| Carried::new(at));
+        carried.held = true;
+        for (along, at) in [(&mut carried.x, at.x), (&mut carried.y, at.y)] {
+            along.head_for(at.into(), false);
+        }
+        cx.notify();
+    }
+
     fn text_kind(&self) -> TextKind {
         match (self.secret, self.search) {
             (true, _) => TextKind::Secret,
@@ -1959,7 +2042,12 @@ impl Element for TextElement {
             if !focused || !active {
                 input.blink_timer = None;
                 input.blink_wake = None;
+                input.carried = None;
                 return (0., None);
+            }
+            // Carried, it doesn't blink.
+            if input.carried.is_some() {
+                return (1., None);
             }
             input.caret_alpha(cx)
         });
@@ -2114,6 +2202,27 @@ impl Element for TextElement {
             );
         }
         let (line, rows) = (prepaint.line.take(), prepaint.rows.take());
+        let animate = crate::motion::animate(cx);
+        let carried = prepaint.cursor.take().and_then(|landing| {
+            let held = self.input.update(cx, |input, _| {
+                let carried = input.carried.as_mut()?;
+                let (caret, moving) = carried.sample(&landing, animate);
+                let held = carried.held;
+                if !held && !moving {
+                    input.carried = None;
+                }
+                Some((caret, moving, held))
+            });
+            // Once it's let go, only the one on its way there shows.
+            if held.as_ref().is_none_or(|(_, moving, held)| *held || !moving) {
+                let mut landing = landing;
+                if let Some((_, _, true)) = held {
+                    landing.background = landing.background.opacity(LANDING_OPACITY);
+                }
+                prepaint.cursor = Some(landing);
+            }
+            held.filter(|(_, moving, held)| *held || *moving)
+        });
         window.with_content_mask(Some(skaera::ContentMask::new(bounds)), |window| {
             for selection in prepaint.selection.drain(..) {
                 window.paint_quad(selection)
@@ -2150,6 +2259,14 @@ impl Element for TextElement {
                 }
             }
         });
+
+        // Over the field's edge too, as it's larger than its row.
+        if let Some((caret, moving, _)) = carried {
+            window.paint_quad(caret);
+            if moving {
+                crate::motion::next_frame(window);
+            }
+        }
 
         let interactive = self.interactive;
         let animating = self.input.update(cx, |input, cx| {
@@ -2825,6 +2942,44 @@ mod tests {
         assert_eq!(state(&input, cx).1, 5..9);
         press(cx, target, 3);
         assert_eq!(state(&input, cx).1, 0..16);
+    }
+
+    #[skaera::test]
+    fn a_carried_caret_goes_where_the_finger_does_and_lands_between_letters(
+        cx: &mut TestAppContext,
+    ) {
+        let (input, cx) = field("one two three", cx);
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        let start = std::time::Instant::now();
+        crate::motion::freeze_clock(Some(start));
+        let carry = |to, cx: &mut VisualTestContext| {
+            cx.update(|window, cx| input.update(cx, |input, cx| input.carry_caret(to, window, cx)));
+            cx.run_until_parked();
+        };
+        let to = input.read_with(cx, |input, _| {
+            let (bounds, line) = (input.last_bounds.unwrap(), input.last_layout.as_ref().unwrap());
+            // Part way through the "w", nearer its start.
+            let x = line.x_for_index(5) + (line.x_for_index(6) - line.x_for_index(5)) * 0.3;
+            point(bounds.left() + x, bounds.center().y)
+        });
+        carry(Some(to), cx);
+        assert_eq!(state(&input, cx).1, 5..5);
+        let x = |cx: &mut VisualTestContext| {
+            input.read_with(cx, |input, _| input.carried.as_ref().map(|carried| carried.x.target()))
+        };
+        assert_eq!(x(cx), Some(f32::from(to.x)), "not only between letters");
+        // Far past the end, it stays in the field.
+        carry(Some(to + point(px(5000.), px(5000.))), cx);
+        assert_eq!(state(&input, cx).1, 13..13);
+        let right = input.read_with(cx, |input, _| input.last_bounds.unwrap().right());
+        assert!(x(cx).unwrap() < f32::from(right));
+        carry(None, cx);
+        crate::motion::freeze_clock(Some(start + Duration::from_secs(2)));
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        assert_eq!(x(cx), None, "it has landed");
+        crate::motion::freeze_clock(None);
     }
 
     #[skaera::test]
