@@ -26,7 +26,8 @@ use skaera::prelude::*;
 use skaera::{
     AnyElement, App, BorderStyle, Bounds, DispatchPhase, Div, ElementId, FocusHandle, Hitbox,
     HitboxBehavior, Hsla, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, Point, ScrollHandle, SharedString, UniformListScrollHandle, Window,
+    MouseUpEvent, Pixels, Point, ScrollHandle, SharedString, TouchHold, TouchHoldEvent,
+    UniformListScrollHandle, Window,
     canvas, div, point, px, quad, size, transparent_black, uniform_list,
 };
 use std::cell::RefCell;
@@ -1253,6 +1254,26 @@ fn pointer_events(config: &Rc<Config>, state: &Shared) -> Option<AnyElement> {
                         }
                     }
                 });
+                // A finger resting on an item presses it too, before it clicks.
+                let rested = state.clone();
+                window.on_mouse_event(move |event: &TouchHoldEvent, phase, window, cx| {
+                    if !fill || phase != DispatchPhase::Bubble {
+                        return;
+                    }
+                    let mut state = rested.borrow_mut();
+                    match event.phase {
+                        TouchHold::Rested => {
+                            state.pressed = state.item_under_pointer(window);
+                            state.pressed_at = state.pressed.map(|item| (item, motion::now()));
+                            if state.pressed.is_some() {
+                                cx.stop_propagation();
+                                window.refresh();
+                            }
+                        }
+                        TouchHold::Opened if state.pressed.take().is_some() => window.refresh(),
+                        _ => {}
+                    }
+                });
                 if presses || band {
                     let (config, state, area) = (config.clone(), state.clone(), area);
                     window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
@@ -1282,7 +1303,7 @@ fn pointer_events(config: &Rc<Config>, state: &Shared) -> Option<AnyElement> {
                         // takes the release.
                         DispatchPhase::Capture => {
                             let mut state = released.borrow_mut();
-                            if state.pressed.take().is_some() {
+                            if event.button == MouseButton::Left && state.pressed.take().is_some() {
                                 window.refresh();
                             }
                         }

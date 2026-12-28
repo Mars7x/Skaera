@@ -102,6 +102,25 @@ impl Element for PressIn {
                 window.refresh();
             }
         });
+        // A finger resting on it presses it too, before it clicks.
+        let (held, down) = (hitbox.clone(), press.clone());
+        window.on_mouse_event(move |event: &skaera::TouchHoldEvent, phase, window, cx| {
+            if !phase.bubble() {
+                return;
+            }
+            match event.phase {
+                skaera::TouchHold::Rested if held.is_hovered(window) => {
+                    down.set((true, Some(motion::now())));
+                    cx.stop_propagation();
+                    window.refresh();
+                }
+                skaera::TouchHold::Opened if down.get().0 => {
+                    down.set((false, None));
+                    window.refresh();
+                }
+                _ => {}
+            }
+        });
         let let_go = move |window: &mut Window| {
             let (held, down) = press.get();
             if held {
@@ -110,8 +129,8 @@ impl Element for PressIn {
             }
         };
         let up = let_go.clone();
-        window.on_mouse_event(move |_: &skaera::MouseUpEvent, phase, window, _| {
-            if phase.capture() {
+        window.on_mouse_event(move |event: &skaera::MouseUpEvent, phase, window, _| {
+            if phase.capture() && event.button == skaera::MouseButton::Left {
                 up(window);
             }
         });

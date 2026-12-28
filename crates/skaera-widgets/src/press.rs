@@ -18,11 +18,11 @@
 use crate::motion::{self, ColourFade};
 use crate::navigation::PictureSpot;
 use skaera::{
-    BorderStyle, Bounds, Hsla, IntoElement, MouseButton, MouseDownEvent, MouseExitEvent,
-    AnyElement, App, ContentMask, Element, ElementId, GlobalElementId, Hitbox, Inked, KeyDownEvent,
-    LayoutId,
-    MouseMoveEvent, MouseUpEvent, Pixels, Spring, Styled, TextStyleRefinement, UnderlineStyle, Window,
-    canvas, dithered_fill, point, px, quad, size, transparent_black,
+    AnyElement, App, BorderStyle, Bounds, ContentMask, Element, ElementId, GlobalElementId,
+    Hitbox, Hsla, Inked, IntoElement, KeyDownEvent, LayoutId, MouseButton, MouseDownEvent,
+    MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Spring, Styled, TextStyleRefinement,
+    TouchHold, TouchHoldEvent, UnderlineStyle, Window, canvas, dithered_fill, point, px, quad,
+    size, transparent_black,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -229,6 +229,17 @@ impl Press {
     }
 }
 
+/// Presses it in, unless a finger resting on it has already.
+fn press_down(state: &Cell<Option<Press>>, window: &mut Window) {
+    if state.get().is_none_or(|press| press.release.is_some()) {
+        state.set(Some(Press {
+            down: motion::now(),
+            release: None,
+        }));
+        window.refresh();
+    }
+}
+
 /// A corner radius making a fill a pill, whatever its height.
 pub const ROUND: f32 = f32::MAX;
 
@@ -421,19 +432,38 @@ pub(crate) fn drawn_press_fill(
             });
             // Pressed while it holds the pointer, released when it's let go
             // anywhere.
+            let under = hitbox.clone();
             let (down, held) = (state.clone(), hitbox);
             window.on_mouse_event(move |event: &MouseDownEvent, phase, window, _| {
                 if phase.bubble() && event.button == MouseButton::Left && held.is_hovered(window) {
-                    down.set(Some(Press {
-                        down: motion::now(),
-                        release: None,
-                    }));
-                    window.refresh();
+                    press_down(&down, window);
+                }
+            });
+            // A finger resting on it presses it too, before it clicks.
+            let (rested, held) = (state.clone(), under);
+            window.on_mouse_event(move |event: &TouchHoldEvent, phase, window, cx| {
+                if !phase.bubble() {
+                    return;
+                }
+                match event.phase {
+                    TouchHold::Rested if held.is_hovered(window) => {
+                        press_down(&rested, window);
+                        cx.stop_propagation();
+                    }
+                    TouchHold::Opened => {
+                        if let Some(mut press) = rested.get() {
+                            press.release(motion::now());
+                            rested.set(Some(press));
+                            window.refresh();
+                        }
+                    }
+                    _ => {}
                 }
             });
             let up = state.clone();
-            window.on_mouse_event(move |_: &MouseUpEvent, phase, window, _| {
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, window, _| {
                 if phase.bubble()
+                    && event.button == MouseButton::Left
                     && let Some(mut press) = up.get()
                     && press.release.is_none()
                 {

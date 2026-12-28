@@ -603,6 +603,8 @@ fn follow_finger<S: Scrolled>(
             return;
         };
         match event.phase {
+            // On the bar, it presses nothing under it.
+            TouchHold::Rested | TouchHold::Opened => return cx.stop_propagation(),
             TouchHold::Held => finger.holds = true,
             TouchHold::Pulled => finger.sets_off = true,
         }

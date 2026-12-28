@@ -302,6 +302,7 @@ impl Element for Lift {
                     return;
                 }
                 match event.phase {
+                    TouchHold::Rested | TouchHold::Opened => {}
                     TouchHold::Held => {
                         if held.finger.get() && !held.up() && hitbox.is_hovered(window) {
                             held.raised.set(true);

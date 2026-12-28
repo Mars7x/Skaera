@@ -2411,13 +2411,13 @@ fn touch_act(
 }
 
 /// A touch gesture, given to `window` as the pointer input it means. Whether
-/// something was there to pick up, or came with the finger.
+/// something was there to pick up, came with the finger, or opened.
 pub(super) fn touch_gesture(
     window: &WaylandWindowStatePtr,
     gesture: Gesture,
     modifiers: Modifiers,
 ) -> bool {
-    touch::give(gesture, modifiers, |input| window.handle_input(input))
+    touch::give(gesture, modifiers, |input| window.give_input(input))
 }
 
 impl Dispatch<wl_touch::WlTouch, ()> for WaylandClientStatePtr {
