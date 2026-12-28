@@ -15,6 +15,8 @@ was made: year, month, day.
   where it was 26. The tab follows the pointer further while it's held.
 - A dragged tab has the fill of the tab that's shown from the start, so it stands out from
   its strip. That fill, and the shadow it has off the strip, fade in and out.
+- Tabs moved into another order are calmer. They go barely past their places, and the one
+  that's dragged stretches less, with no wobble.
 
 ### Fixed
 

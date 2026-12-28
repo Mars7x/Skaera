@@ -14,13 +14,15 @@ use std::time::Instant;
 
 /// The tabs' spring, and the strip's: how fast, and damped with no bounce.
 const SPRING: (f32, f32) = (24., 1.);
-/// The same as they step aside for one that's dragged: with a small bounce.
-const ASIDE: (f32, f32) = (21., 0.58);
+/// The same as they step aside for one that's dragged, and as that goes home:
+/// barely past their places, as a few tabs that swing at once are too much.
+const ASIDE: (f32, f32) = (24., 0.8);
 /// The dragged one's to the pointer, along the strip and down it.
 const FOLLOWS: ((f32, f32), (f32, f32)) = ((46., 0.9), (46., 0.8));
-/// How it takes its stretch, and the most of that, at how many points a second.
-const STRETCHES: (f32, f32) = (34., 0.55);
-const STRETCH: f32 = 0.1;
+/// How it takes its stretch, with no bounce, or it would wobble as the pointer
+/// changes pace; and the most of that, at how many points a second.
+const STRETCHES: (f32, f32) = (34., 1.);
+const STRETCH: f32 = 0.04;
 const STRETCHED_AT: f32 = 900.;
 /// How far it gives as it's pulled up or down, or past the strip's end.
 const GIVES: f32 = 26.;
@@ -532,7 +534,7 @@ mod tests {
     }
 
     #[test]
-    fn a_dragged_tab_follows_on_a_spring_as_the_others_bounce_aside() {
+    fn a_dragged_tab_follows_on_a_spring_as_the_others_step_aside() {
         let mut strip = Strip::new(&["a", "b", "c"]);
         let (home, _) = strip.at("a");
         let wide = hold(&mut strip);
@@ -547,8 +549,9 @@ mod tests {
             stretched = stretched.max(strip.0.lifted.as_ref().unwrap().stretch.at);
             least = least.min(strip.at("b").0);
         }
-        assert!(stretched > 0.02, "{stretched}");
-        assert!(least < home - 1., "it goes a little past, and back: {least}");
+        assert!(stretched > 0.01 && stretched <= STRETCH, "{stretched}");
+        let past = home - least;
+        assert!(past > 0.5 && past < 3., "it goes only a little past, and back: {past}");
         assert_eq!(strip.0.lifted.as_ref().unwrap().left.at, 150.);
         // Its own place in the strip is where it is.
         assert_eq!(strip.at("a").0, 140.);
