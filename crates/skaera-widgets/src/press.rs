@@ -58,7 +58,8 @@ impl Fill {
     /// How long it takes to fade to `target` from where `fade` was heading,
     /// having rested at `rested`. A press and its release fade, as does a
     /// choice made or unmade; hover eases on quickly and off a little
-    /// slower. What the `keyboard` lights comes with the focus ring. A fill
+    /// slower. So does a finger's press, with no hover before it to have lit it:
+    /// any slower, and a tap was over before it had shown. What the `keyboard` lights comes with the focus ring. A fill
     /// that's only a hover (pressed as it's hovered) has no press of its own.
     pub(crate) fn seconds(
         &self,
@@ -69,7 +70,10 @@ impl Fill {
     ) -> f32 {
         let pressing = self.pressed != self.hover
             && (target == self.pressed || fade.target() == self.pressed);
-        if pressing || rested != self.rest {
+        let unlit = fade.target() == self.rest && self.rest != self.hover;
+        if pressing && target == self.pressed && unlit && rested == self.rest {
+            motion::HOVER_IN
+        } else if pressing || rested != self.rest {
             motion::QUICK
         } else if target == self.hover && keyboard {
             motion::FOCUS_IN
@@ -889,8 +893,10 @@ mod tests {
         let fade = ColourFade::new(rest);
         assert_eq!(fill.seconds(hover, &fade, rest, true), motion::FOCUS_IN);
         assert_eq!(fill.seconds(hover, &fade, rest, false), motion::HOVER_IN);
-        // A press is as quick either way.
-        assert_eq!(fill.seconds(pressed, &fade, rest, true), motion::QUICK);
+        // A finger's press comes on what nothing has lit; the pointer's on what it lit.
+        assert_eq!(fill.seconds(pressed, &fade, rest, false), motion::HOVER_IN);
+        assert_eq!(fill.seconds(pressed, &ColourFade::new(hover), rest, false), motion::QUICK);
+        assert_eq!(fill.seconds(rest, &ColourFade::new(pressed), rest, false), motion::QUICK);
     }
 
     #[skaera::test]

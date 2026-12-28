@@ -450,7 +450,8 @@ impl MonthView {
             if let Some(scrolling) = &self.scrolling {
                 scrolling.state.set_clear(clear, height);
             }
-            let rows = ((height - NUMBER_ROOM + GAP) / (line_height() + GAP)).floor();
+            let (over, line) = lines(height);
+            let rows = ((height - over + GAP) / (line + GAP)).floor();
             let rows = rows.max(0.) as usize;
             // Letters the app has over it are in the middle of their days.
             let narrow = width < NAME_WIDTH * text::scale() || !self.weekdays;
@@ -460,6 +461,8 @@ impl MonthView {
                 lit,
                 width,
                 rows,
+                over,
+                line,
                 narrow,
                 month: month.first_of_month(),
             };
@@ -682,9 +685,11 @@ impl MonthView {
 const NUMBER_ROOM: f32 = 38.;
 /// Between one event and the next under it.
 const GAP: f32 = 2.;
-/// How many lines a day has at least in months that scroll on a phone, the last for how many
-/// more there are.
-const EVENTS: usize = 4;
+/// The same in a row with no height to spare: the number's own, and no more.
+const TIGHT_ROOM: f32 = 34.;
+/// How many lines a day has room for if they can be made low enough: of more events than
+/// that, the last says how many more.
+const EVENTS: f32 = 3.;
 /// How wide a day is before its timed events say when they are: enough that
 /// titles don't pay for it.
 const TIME_WIDTH: f32 = 180.;
@@ -706,8 +711,9 @@ fn row_id(first: Date) -> SharedString {
 #[derive(PartialEq)]
 struct Shown {
     row: Row,
-    /// How many events fit a day.
+    /// How many events fit a day, and how tall each is.
     rows: usize,
+    line: f32,
     month: Date,
     scrolls: bool,
     clock: CalendarClock,
@@ -732,6 +738,9 @@ struct MonthPage {
     width: f32,
     /// How many events fit a day: none in a low window, where a day with any has a dot.
     rows: usize,
+    /// The room over them, and how tall each is.
+    over: f32,
+    line: f32,
     /// Whether a day has room for a title and no more.
     narrow: bool,
     /// The first of the month being shown.
@@ -743,13 +752,24 @@ fn row_height(height: f32, rows: usize) -> f32 {
     (height / rows as f32).max(0.)
 }
 
+/// The room over a day's events, and how tall each is, in a row this tall. A month is seen
+/// whole and has three of a day's events: where they'd not fit at their full height they're
+/// lower, down to their words' own.
+fn lines(height: f32) -> (f32, f32) {
+    let low = ((height - 1. - TIGHT_ROOM) / EVENTS - GAP).floor();
+    let full = NUMBER_ROOM + EVENTS * (line_height() + GAP) - GAP <= height;
+    match !full && low >= line() {
+        true => (TIGHT_ROOM, low.min(line_height())),
+        false => (NUMBER_ROOM, line_height()),
+    }
+}
+
 /// The least height of a row of months that scroll, on a phone: room for a day's number and
-/// four lines under it, three events and how many more. That's fewer weeks than a month has,
-/// and fewer still lying on its side. A keyboard goes by the weeks there are in sight, so
-/// elsewhere there's always a month.
+/// three lines under it. Upright that's all of a month; lying on its side it's fewer weeks. A
+/// keyboard goes by the weeks there are in sight, so elsewhere there's always a month.
 fn least_height(window: &Window) -> f32 {
     match window.types_on_screen() {
-        true => NUMBER_ROOM + EVENTS as f32 * (line_height() + GAP),
+        true => 1. + TIGHT_ROOM + EVENTS * (line() + GAP),
         false => 0.,
     }
 }
@@ -794,6 +814,7 @@ impl MonthPage {
         Shown {
             row,
             rows: self.rows,
+            line: self.line,
             month: self.month,
             scrolls: view.scrolling.is_some(),
             clock: view.clock,
@@ -1113,8 +1134,8 @@ impl MonthPage {
         let element = element
             .debug_selector(move || selector.to_string())
             .absolute()
-            .top(px(NUMBER_ROOM + row as f32 * (line_height() + GAP)))
-            .h(px(line_height()))
+            .top(px(self.over + row as f32 * (self.line + GAP)))
+            .h(px(self.line))
             .when_some(view.ring.clone().filter(|_| on_it), |element, marker| {
                 element.child(marker.marker(ring.into(), radius::CONTROL, view.focus.clone()))
             });

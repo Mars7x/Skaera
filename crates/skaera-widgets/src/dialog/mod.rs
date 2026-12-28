@@ -40,7 +40,7 @@ pub use shortcuts::{ShortcutsDialog, ShortcutsItem, ShortcutsSection};
 use crate::button::{Button, ButtonSize};
 use crate::collections::{ScrollBar, ScrolledWindow};
 use crate::focus::Ring;
-use crate::motion::{self, Phase};
+use crate::motion::{self, Glide, Phase};
 use crate::navigation::breakpoints;
 use crate::scrim::{Scrim, keep_presses};
 use crate::style::{Style, radius, size, space, text};
@@ -52,7 +52,7 @@ use skaera::{
     Float, FocusHandle, FontWeight, GlobalElementId, LayoutId, Pixels, Position, ScrollHandle,
     SharedString, StyleRefinement, Window, canvas, div, point, px, relative,
 };
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 /// The key context round a dialog's card: keys an app binds in it act
@@ -395,7 +395,14 @@ struct Kept {
     swipe: SheetSwipe,
     /// How far it has come or gone, as a sheet.
     rise: Rc<Cell<Rise>>,
+    /// How tall it is, as a sheet.
+    tall: Rc<Cell<f32>>,
+    /// How tall the sheet it took the place of was, and how much of the difference is left.
+    grows: Rc<Cell<Option<(f32, Glide)>>>,
 }
+
+/// The sheet last drawn, and how tall it is.
+type LastSheet = Rc<RefCell<Option<(SharedString, f32)>>>;
 
 /// The action in a form dialog's header: its label, how it looks, and
 /// whether it can be taken yet.
@@ -888,14 +895,31 @@ impl RenderOnce for Dialog {
             bar: ScrollBar::default(),
             swipe: SheetSwipe::default(),
             rise: Rc::default(),
+            tall: Rc::default(),
+            grows: Rc::default(),
         });
         let swipe = kept.read(cx).swipe.clone();
         let rise = kept.read(cx).rise.clone();
+        let (tall, grows) = (kept.read(cx).tall.clone(), kept.read(cx).grows.clone());
+        let last = sheet.then(|| {
+            let last = window.use_keyed_state("last-sheet", cx, |_, _| LastSheet::default());
+            last.read(cx).clone()
+        });
         let (focus, focused, scroll, bar) = {
             let kept = kept.read(cx);
             let (scroll, bar) = (kept.scroll.clone(), kept.bar.clone());
             (kept.focus.clone(), kept.focused, scroll, bar)
         };
+        // One that's there at once, where another was, takes its place: it grows or shrinks
+        // from that one's height, and what's in it fades in.
+        if !focused && !phase.leaving && !phase.moving() && motion::animate(cx) {
+            let last = last.as_ref().and_then(|last| last.borrow().clone());
+            if let Some((_, was)) = last.filter(|(last, _)| *last != self.id) {
+                let mut left = Glide::new(1.);
+                left.head_for(0., true);
+                grows.set(Some((was, left)));
+            }
+        }
         // Closed, it gives the focus back to what opened it.
         if !phase.leaving {
             window.return_focus_after(&focus);
@@ -1002,6 +1026,15 @@ impl RenderOnce for Dialog {
                 .when_some(self.on_close.clone().filter(|_| !phase.leaving), |card, close| {
                     card.child(swipe.listen(0., close))
                 })
+                .children(last.map(|last| {
+                    let (tall, id) = (tall.clone(), self.id.clone());
+                    let measure = move |bounds: Bounds<Pixels>, _: &mut Window, _: &mut App| {
+                        let height = f32::from(bounds.size.height);
+                        tall.set(height);
+                        *last.borrow_mut() = Some((id, height));
+                    };
+                    canvas(measure, |_, _, _, _| {}).absolute().inset_0()
+                }))
                 .child(sheet_backing(
                     window_radius,
                     style.main,
@@ -1062,6 +1095,30 @@ impl RenderOnce for Dialog {
                 _ => window.keep_arrows_within(&own),
             }
         });
+        let left = move || {
+            let Some((was, mut left)) = grows.get() else {
+                return (0., 0., false);
+            };
+            let (at, moving) = left.sample(motion::now());
+            grows.set(moving.then_some((was, left)));
+            (was, at, moving)
+        };
+        let fresh = left().2;
+        let fades = left.clone();
+        let fades: Rc<dyn Fn() -> Float> = Rc::new(move || {
+            let (_, left, moving) = fades();
+            Float {
+                opacity: (1. - left).clamp(0., 1.),
+                moving,
+                ..Float::REST
+            }
+        });
+        // What's in it, coming in as it takes another's place.
+        let comes = move |child: AnyElement| match fresh {
+            true => motion::layer(child).carried(fades.clone()).into_any_element(),
+            false => child,
+        };
+        let header = header.map(|header| comes(header.into_any_element()));
         let card = match header {
             // The content under the header, with room round it, filling
             // what's left of the card's height and holding it in.
@@ -1076,7 +1133,7 @@ impl RenderOnce for Dialog {
                     .px(px(PADDING))
                     .pb(px(PADDING))
                     .children(self.children);
-                card.child(header).child(
+                card.child(header).child(comes(
                     div()
                         .flex_1()
                         .min_h_0()
@@ -1089,10 +1146,11 @@ impl RenderOnce for Dialog {
                             ScrolledWindow::new(format!("{}-content", self.id), &scroll, &bar)
                                 .child(content)
                                 .build(&style),
-                        ),
-                )
+                        )
+                        .into_any_element(),
+                ))
             }
-            Some(header) => card.child(header).child(
+            Some(header) => card.child(header).child(comes(
                 div()
                     .flex_1()
                     .min_h_0()
@@ -1101,9 +1159,10 @@ impl RenderOnce for Dialog {
                     .when(!self.flush, |body| {
                         body.gap(px(space::L)).px(px(PADDING)).pb(px(PADDING))
                     })
-                    .children(self.children),
-            ),
-            None => card.children(self.children),
+                    .children(self.children)
+                    .into_any_element(),
+            )),
+            None => card.children(self.children.into_iter().map(comes)),
         };
         // Over what's in it, or a page sliding in would hide it on its way. It's also what
         // a screen reader closes the sheet by, which has no close button.
@@ -1154,11 +1213,20 @@ impl RenderOnce for Dialog {
                 }
             };
             let room = (height - SHEET_GAP - down).max(0.);
+            // A keyboard on its way takes the sheet with it, as far as there's room over it:
+            // what's under that then is behind the keyboard, until it's laid out again.
+            let slide = window.slide_over_keyboard(scroll.offset_now().y != px(0.));
+            let kept = f32::from(window.kept_below());
             let up = move || {
                 let (sunk, moving) = sunk();
+                let slid = slide.get().map(|now| {
+                    (kept - f32::from(now)).max((SHEET_GAP + tall.get() - height).min(0.))
+                });
+                let (was, left, grows) = left();
+                let grown = if grows { (tall.get() - was) * left } else { 0. };
                 Float {
-                    offset: skaera::point(px(0.), px(sunk * room)),
-                    moving,
+                    offset: skaera::point(px(0.), px(sunk * room + slid.unwrap_or(0.) + grown)),
+                    moving: moving || slid.is_some() || grows,
                     ..Float::REST
                 }
             };

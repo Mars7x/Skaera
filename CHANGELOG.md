@@ -48,9 +48,18 @@ middle number goes up when an app may have to change, and the last one when it d
   shortcuts there, and the shortcuts dialog doesn't bring the keyboard up.
 - `Window::with_faded_edges`, inside which text fades out towards the edges it's given
 
+- A swipe turns the month in a `Calendar` a day is picked from
+- `MenuButton::pill`, for one beside other round buttons
+- `Window::slide_over_keyboard`, for what's at the window's foot to go with a phone's
+  keyboard without the window being drawn. A sheet does.
+- `Window::hold_keyboard`, which keeps a phone's keyboard up while something over the page is
+  used, such as a menu. Menus and popovers do.
+
 ### Changed
 
-- On a phone a month that scrolls has room for three events a day and how many more there are
+- On a phone a month is seen whole, with room for three events a day
+- A sheet that takes another's place grows or shrinks to its own height from there
+- `ViewSwitcherBar::action` lights the whole of its pill, and no longer springs inside it
 - On a phone a dialog's first field takes the focus once the sheet is up, for the keyboard
   not to hold it up on the way
 - Text that runs past a field's edge fades out there. It was cut off, through the middle of
@@ -80,6 +89,13 @@ middle number goes up when an app may have to change, and the last one when it d
 
 ### Fixed
 
+- A sheet slides up with a phone's keyboard smoothly. The window was laid out again for every
+  frame of it.
+- Pages, days and months go with a finger from the first. They stayed behind for six points
+  and then jumped.
+- Several things that leave together fade out as they were, such as a page's title and its
+  view as a search opens. All but one were gone at once.
+- A quick tap shows on icon buttons, whose highlight was over before it had come
 - In a window too low for events, a month's busy days have a dot. Slivers of events showed
 - Text that wraps is centred or aligned right by its words: the space it broke at was counted
 - A button that opens a menu gives way where there's no room, its words cut short. A long

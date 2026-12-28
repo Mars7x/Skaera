@@ -71,9 +71,109 @@ impl KeyboardTop {
     }
 }
 
+/// Where the system's slide will be as a frame is shown. Asked for, it says where it is at that
+/// moment, which is sooner by a little, and by a little more or less each time: a sheet that
+/// followed that shook on its way, and trailed behind.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Ahead(Option<(Instant, f32)>);
+
+impl Ahead {
+    /// The furthest ahead it's guessed.
+    const MOST: Duration = Duration::from_millis(25);
+
+    /// Where it is `ahead` of `now`, on its way to `to`, where it's at `at` now.
+    pub fn at(&mut self, at: f32, to: f32, now: Instant, ahead: Duration) -> f32 {
+        let before = self.0.replace((now, at));
+        let Some((then, before)) = before else {
+            return at;
+        };
+        let past = now.saturating_duration_since(then).as_secs_f32();
+        if !(0.002..0.05).contains(&past) {
+            return at;
+        }
+        let on = at + (at - before) / past * ahead.min(Self::MOST).as_secs_f32();
+        on.clamp(at.min(to), at.max(to))
+    }
+
+    /// It's at rest.
+    pub fn rest(&mut self) {
+        self.0 = None;
+    }
+}
+
+/// Where the keyboard's top is taken to be as the window's laid out, for an app that has that
+/// done once for all of a slide ([`crate::Window::slide_over_keyboard`]).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LaidOut {
+    /// Where, for the slide it's on; and at the last frame, with the screen's height.
+    slide: Option<f32>,
+    last: (f32, f32),
+    moving: bool,
+}
+
+impl LaidOut {
+    /// Where to have it with the keyboard's top at `at`, in a screen `screen` high, and
+    /// `moving` on its way to `to`. Whether what's drawn moves with it, too. `once` counts
+    /// from when it sets off.
+    pub fn follow(&mut self, at: f32, to: f32, moving: bool, once: bool, screen: f32) -> (f32, bool) {
+        let begins = moving && !self.moving;
+        let turned = self.last.1 != screen;
+        self.moving = moving;
+        self.slide = match self.slide {
+            _ if !moving || turned => None,
+            Some(laid) => Some(laid.max(to)),
+            None if begins && once => Some(self.last.0.max(to)),
+            None => None,
+        };
+        let laid = self.slide.unwrap_or(at);
+        self.last = (laid, screen);
+        (laid, self.slide.is_some())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slide_is_laid_out_for_the_most_room_on_its_way() {
+        let mut laid = LaidOut::default();
+        let mut at = |at, to, moving| laid.follow(at, to, moving, true, SCREEN);
+        assert_eq!(at(866., 866., false), (866., false));
+        // Up: as it was, until it's there.
+        assert_eq!(at(860., 560., true), (866., true));
+        assert_eq!(at(600., 560., true), (866., true));
+        assert_eq!(at(560., 560., false), (560., false));
+        // Down: all of the room at once.
+        assert_eq!(at(570., 866., true), (866., true));
+        // It turns back on the way.
+        assert_eq!(at(700., 560., true), (866., true));
+        assert_eq!(at(560., 560., false), (560., false));
+    }
+
+    #[test]
+    fn a_slide_that_is_not_asked_for_is_laid_out_at_each_step() {
+        let mut laid = LaidOut::default();
+        laid.follow(866., 866., false, false, SCREEN);
+        assert_eq!(laid.follow(800., 560., true, false, SCREEN), (800., false));
+        // Asked for on its way, it's for the next one.
+        assert_eq!(laid.follow(700., 560., true, true, SCREEN), (700., false));
+        // Nor does one go on through a turn of the phone.
+        laid.follow(560., 560., false, true, SCREEN);
+        assert_eq!(laid.follow(300., 420., true, true, 420.), (300., false));
+    }
+
+    #[test]
+    fn a_slide_is_met_where_it_will_be() {
+        let (mut ahead, start) = (Ahead::default(), Instant::now());
+        let ms = Duration::from_millis;
+        assert_eq!(ahead.at(800., 500., start, ms(8)), 800.);
+        assert_eq!(ahead.at(780., 500., start + ms(10), ms(5)).round(), 770.);
+        // Never past where it's going.
+        assert_eq!(ahead.at(505., 500., start + ms(20), ms(8)), 500.);
+        ahead.rest();
+        assert_eq!(ahead.at(500., 800., start + ms(30), ms(8)), 500.);
+    }
 
     const SCREEN: f32 = 900.;
 

@@ -1390,3 +1390,61 @@ fn a_finger_that_scrolls_lifts_nothing(cx: &mut TestAppContext) {
     window.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
     view.read_with(window, |held, _| assert_eq!(held.from, None));
 }
+
+/// A menu longer than the window.
+struct Long {
+    open: bool,
+    drawn: usize,
+}
+
+impl Render for Long {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        self.drawn += 1;
+        let items = (0..40).map(|at| {
+            MenuItem::radio(format!("zone-{at}"), format!("Zone {at}"), at == 0)
+        });
+        div().size_full().child(
+            PopoverMenu::new("zones", Menu::new().items(items))
+                .anchor(Bounds::new(point(px(20.), px(20.)), size(px(80.), px(30.))))
+                .open(self.open),
+        )
+    }
+}
+
+/// All of it was drawn again for each step, and the page behind it.
+#[skaera::test]
+fn a_long_menu_scrolls_without_the_window_being_drawn(cx: &mut TestAppContext) {
+    cx.disable_accessibility();
+    let (view, window) = open(cx, 360., 700., |_, _| Long { open: true, drawn: 0 });
+    window.update(|_, cx| cx.set_animations_enabled(true));
+    let at = window.debug_bounds("zones").unwrap().center();
+    let scroll = |window: &mut VisualTestContext| {
+        window.simulate_event(ScrollWheelEvent {
+            position: at,
+            delta: skaera::ScrollDelta::Pixels(point(px(0.), px(-7.))),
+            ..Default::default()
+        });
+        window.update(|window, cx| window.run_next_frame(cx));
+        window.run_until_parked();
+    };
+    (0..3).for_each(|_| scroll(window));
+    let before = view.read_with(window, |view, _| view.drawn);
+    (0..12).for_each(|_| scroll(window));
+    let drawn = view.read_with(window, |view, _| view.drawn) - before;
+    assert_eq!(drawn, 0);
+}
+
+/// The keyboard went as a menu opened, and the sheet under the menu with it.
+#[skaera::test]
+fn the_keyboard_stays_for_a_menu(cx: &mut TestAppContext) {
+    let (view, window) = open(cx, 360., 700., |_, _| Long { open: false, drawn: 0 });
+    assert!(!window.keyboard_is_held());
+    for open in [true, false] {
+        view.update(window, |view, cx| {
+            view.open = open;
+            cx.notify();
+        });
+        window.run_until_parked();
+        assert_eq!(window.keyboard_is_held(), open);
+    }
+}

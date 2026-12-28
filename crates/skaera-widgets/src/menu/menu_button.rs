@@ -70,6 +70,7 @@ pub struct MenuButton {
     wrap: Option<Wrap>,
     ring: Option<crate::focus::Ring>,
     circular: Option<ButtonSize>,
+    pill: bool,
     indicator: Option<skaera::Hsla>,
 }
 
@@ -95,6 +96,7 @@ impl MenuButton {
             wrap: None,
             ring: None,
             circular: None,
+            pill: false,
             indicator: None,
         }
     }
@@ -103,6 +105,12 @@ impl MenuButton {
     /// other such buttons (a game's More beside its favourite).
     pub fn circular(mut self, size: ButtonSize) -> Self {
         self.circular = Some(size);
+        self
+    }
+
+    /// Round at its ends, as [`Button::pill`]: a circle with an icon alone.
+    pub fn pill(mut self) -> Self {
+        self.pill = true;
         self
     }
 
@@ -272,6 +280,9 @@ impl MenuButton {
             .popup(popup, open);
         if let Some(size) = self.circular {
             button = button.circular().size(size);
+        }
+        if self.pill {
+            button = button.pill();
         }
         if let Some(icon) = self.icon.clone() {
             button = button.icon(icon);

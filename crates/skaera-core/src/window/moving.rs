@@ -735,18 +735,30 @@ impl Window {
         }
     }
 
+    /// Paints `picture`, which was painted whole, `by` further on and as faded as what
+    /// it's now in.
+    pub(super) fn paint_whole(&mut self, picture: &Picture, by: Point<ScaledPixels>) {
+        let opacity = self.element_opacity();
+        self.paint_thing(What::Kept(picture.clone(), by), opacity);
+    }
+
     pub(super) fn paint_moving_thing(&mut self, what: What) -> bool {
+        let opacity = match what {
+            // A recording was painted as faded as it is.
+            What::Kept(..) => 1.,
+            _ => self.element_opacity(),
+        };
+        self.paint_thing(what, opacity)
+    }
+
+    fn paint_thing(&mut self, what: What, opacity: f32) -> bool {
         let shapes = matches!(what, What::Shapes(_) | What::Live(_) | What::Follows(..));
         let start = self.next_frame.scene.len();
         let mut thing = Moving {
             range: start..start,
             slide: self.slides_with,
             zoom: self.element_zoom,
-            // A recording was painted as faded as it is.
-            opacity: match what {
-                What::Kept(..) => 1.,
-                _ => self.element_opacity(),
-            },
+            opacity,
             what,
             mask: self.content_mask().scale(self.scale_factor()),
             scale_factor: self.scale_factor(),

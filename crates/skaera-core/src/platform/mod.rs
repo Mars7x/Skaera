@@ -401,6 +401,10 @@ pub struct BlurShape {
     pub corner_radii: crate::Corners<Pixels>,
 }
 
+/// What a keyboard on its way keeps of the screen at this moment, or `None` at rest: shared, for
+/// what moves with it to read as each frame is made.
+pub type KeyboardSlide = Rc<std::cell::Cell<Option<Pixels>>>;
+
 /// One window: its size and state, the input it receives, text input
 /// through a [`PlatformInputHandler`], and its frames, drawn from the
 /// [`Scene`] the core paints ([`PlatformWindow::draw`]) with the sprites
@@ -599,6 +603,16 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn kept_below(&self) -> Pixels {
         Pixels::ZERO
     }
+    /// What it keeps under the window at this moment, while a keyboard slides that the window
+    /// is laid out for once ([`Self::slide_keyboard`]).
+    fn keyboard_slide(&self) -> KeyboardSlide {
+        KeyboardSlide::default()
+    }
+    /// Whether, from the next time its keyboard slides, the window is laid out for the most
+    /// room there is on the way, and again once the keyboard's there, rather than at each step.
+    fn slide_keyboard(&self, _once: bool) {}
+    /// Whether its keyboard stays as it is with nothing to type in, as a menu is open.
+    fn hold_keyboard(&self, _held: bool) {}
     /// Whether its keys are on the screen, under a finger: pressing one doesn't show
     /// where the focus is.
     fn types_on_screen(&self) -> bool {

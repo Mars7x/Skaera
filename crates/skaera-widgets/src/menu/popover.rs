@@ -233,6 +233,8 @@ impl RenderOnce for Popover {
         if t == 0. && !open {
             return div().into_any_element();
         }
+        // A phone's keyboard going down would take what this is over with it.
+        window.hold_keyboard();
 
         let (focus, measured) = {
             let state = state.read(cx);

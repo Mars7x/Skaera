@@ -159,9 +159,7 @@ impl Window {
         let scale = self.scale_factor;
         let frame = &mut self.rendered_frame;
         let at = frame.shown.iter().position(|noted| noted.name == *name)?;
-        // What moves in it is taken along, so only one can be.
         let noted = frame.shown.swap_remove(at);
-        frame.shown.clear();
         let mask = ContentMask::new(noted.bounds).scale(scale);
         let mut scene = Scene::default();
         let mut moving = Vec::new();
@@ -170,19 +168,41 @@ impl Window {
             moving: things,
         } = noted.place;
         let inside = |place: &Place| all.start <= place.scene.start && place.scene.end <= all.end;
-        let loose = mem::take(&mut frame.loose);
-        let without: Vec<_> = loose
-            .into_iter()
-            .filter(|(which, place)| self.without.contains(which) && inside(place))
-            .collect();
+        // What moves in it is taken along. What's elsewhere in the frame may be taken too, as
+        // when several rows go at once, but nothing it's in or that's in it.
+        let taken = things.len();
+        let stays = |place: &mut Place| {
+            let after = place.scene.start >= all.end && place.moving.start >= things.end;
+            if after {
+                place.moving.start -= taken;
+                place.moving.end -= taken;
+            }
+            after || place.scene.end <= all.start && place.moving.end <= things.start
+        };
+        let mut without = Vec::new();
+        for (which, mut place) in mem::take(&mut frame.loose) {
+            if self.without.contains(&which) && inside(&place) {
+                without.push((which, place));
+            } else if stays(&mut place) {
+                frame.loose.push((which, place));
+            }
+        }
         let found = |which: &Loose| without.iter().any(|(one, _)| one == which);
         if !self.without.iter().all(found) {
             return None;
         }
         // Nor does what stays with the window go with it.
-        let staying = mem::take(&mut frame.staying).into_iter().filter(inside);
+        let mut staying = Vec::new();
+        for mut place in mem::take(&mut frame.staying) {
+            if inside(&place) {
+                staying.push(place);
+            } else if stays(&mut place) {
+                frame.staying.push(place);
+            }
+        }
+        frame.shown.retain_mut(|noted| stays(&mut noted.place));
         let away = without.into_iter().map(|(_, place)| place);
-        let mut without: Vec<_> = staying.chain(away).collect();
+        let mut without: Vec<_> = staying.into_iter().chain(away).collect();
         without.sort_by_key(|place| (place.scene.start, Reverse(place.scene.end)));
         // One in another goes with that.
         let mut end = 0;
@@ -230,7 +250,7 @@ impl Window {
     pub(crate) fn paint_shown(&mut self, shown: &Shown, origin: Point<Pixels>) {
         let scale = self.scale_factor;
         let by = (origin - shown.bounds.origin).map(|by| ScaledPixels((by.0 * scale).round()));
-        self.paint_kept(&shown.picture, by, None);
+        self.paint_whole(&shown.picture, by);
     }
 }
 
@@ -358,5 +378,68 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(made.get(), before + 1);
         assert_eq!(wide(0xff0000, cx), Some(20.));
+    }
+
+    /// Three squares, each noted, and one that moves in each: or two of them leaving, the
+    /// last half faded.
+    struct Rows(Option<Instant>);
+
+    impl Render for Rows {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let row = |name: &'static str, colour: u32| {
+                let moves = canvas(
+                    |_, _, _| {},
+                    move |bounds, _, window, _| {
+                        window.paint_moving(move |shapes| {
+                            shapes.paint_quad(fill(bounds, rgb(colour)));
+                            true
+                        });
+                    },
+                );
+                let row = div().size(px(20.)).child(moves.size(px(10.)));
+                match self.0.filter(|_| name != "middle") {
+                    None => shown(name, row).into_any_element(),
+                    Some(since) => div()
+                        .size(px(20.))
+                        .opacity(if name == "last" { 0.5 } else { 1. })
+                        .child(last_shown(name, since, div()))
+                        .into_any_element(),
+                }
+            };
+            div()
+                .child(row("first", 0xff0000))
+                .child(row("middle", 0x00ff00))
+                .child(row("last", 0x0000ff))
+        }
+    }
+
+    /// Only the first was, and the others were gone at once.
+    #[skaera::test]
+    fn several_leave_together_as_they_were_shown(cx: &mut TestAppContext) {
+        cx.disable_accessibility();
+        let (rows, cx) = cx.add_window_view(|_, _| Rows(None));
+        frame(cx);
+        rows.update(cx, |rows, cx| {
+            rows.0 = Some(Instant::now());
+            cx.notify();
+        });
+        cx.run_until_parked();
+        for _ in 0..3 {
+            let faded = |colour: u32, cx: &mut VisualTestContext| {
+                cx.update(|window, _| {
+                    let quads = window.rendered_frame.scene.quads.iter();
+                    let colour = Hsla::from(rgb(colour));
+                    let hue = |quad: &&crate::Quad| {
+                        let solid = quad.background.solid;
+                        (solid.h, solid.s, solid.l) == (colour.h, colour.s, colour.l)
+                    };
+                    quads.filter(hue).map(|quad| quad.background.solid.a).collect::<Vec<_>>()
+                })
+            };
+            assert_eq!(faded(0xff0000, cx), [1.]);
+            assert_eq!(faded(0x00ff00, cx), [1.]);
+            assert_eq!(faded(0x0000ff, cx), [0.5]);
+            frame(cx);
+        }
     }
 }

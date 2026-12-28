@@ -1176,6 +1176,7 @@ A month of days to choose one from.
 - `showing` puts a band behind the days that a `WeekView` beside it shows.
 - `wheels` makes the month's name a button that turns the days into wheels for the month
   and the year, and back. Use it wherever the day may be years off, such as a birthday.
+- A swipe turns the month, unless it's a strip of one week.
 - `one_week` shows one week as a strip. In a `Pager` of weeks, put
   `weekday_letters` once above it and use `weekdays(false)` on each. `going`
   moves the fill along with a swipe elsewhere.
@@ -1219,7 +1220,7 @@ window too low for any, a day with events has a dot.
 - `weekdays(false)` leaves out the weekdays, where `Calendar::weekday_letters` are over
   this view and another, and stay still between them.
 - `scrolling` makes the months go on without end.
-  On a phone a week is tall enough for three events and a count. Go to a day with
+  On a phone six weeks fit, each with room for three events. Go to a day with
   `MonthView::first_with`, for its week to be in sight.
 - `MonthView::range` gives the first and last days to load events for.
 

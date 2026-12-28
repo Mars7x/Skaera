@@ -1075,6 +1075,8 @@ pub struct Window {
     /// a given rem size.
     rem_size_override_stack: SmallVec<[Pixels; 8]>,
     pub(crate) viewport_size: Size<Pixels>,
+    /// A menu was drawn that the keyboard stays for ([`Window::hold_keyboard`]).
+    keyboard_held: bool,
     /// A dialog was drawn over the page ([`Window::hold_page`]).
     dialog_over: bool,
     /// The page keeps its height behind one ([`Window::under_keyboard`]).
@@ -1644,6 +1646,7 @@ impl Window {
             rem_size: px(16.),
             rem_size_override_stack: SmallVec::new(),
             viewport_size: content_size,
+            keyboard_held: false,
             dialog_over: false,
             page_held: false,
             kept_at_rest: Pixels::ZERO,
@@ -2899,6 +2902,23 @@ impl Window {
         self.dialog_over = true;
     }
 
+    /// Has the window laid out once as a keyboard slides, for the most room there is on its
+    /// way, and again when it's there, for what [holds the page](Self::hold_page) and moves
+    /// with the keyboard itself: by what this gives, each time it's asked. Laid out at every
+    /// step, a sheet over a full page went up in jerks. Not for what is `scrolled`, which the
+    /// room would pull down at once as the keyboard goes.
+    pub fn slide_over_keyboard(&self, scrolled: bool) -> crate::KeyboardSlide {
+        let up = self.under_keyboard() > Pixels::ZERO;
+        self.platform_window.slide_keyboard(!(scrolled && up));
+        self.platform_window.keyboard_slide()
+    }
+
+    /// Has a phone's keyboard stay as it is, though a field no longer has the focus: for a
+    /// menu, which gives it back. Call it each time that's drawn.
+    pub fn hold_keyboard(&mut self) {
+        self.keyboard_held = true;
+    }
+
     /// How far the page goes on under the window's foot, behind a keyboard
     /// ([`Self::hold_page`]).
     pub fn under_keyboard(&self) -> Pixels {
@@ -2921,6 +2941,9 @@ impl Window {
             && kept > self.kept_at_rest
             && self.rendered_frame.input_handlers.is_empty();
         self.page_held = std::mem::take(&mut self.dialog_over) || going;
+        if !self.page_held {
+            self.platform_window.slide_keyboard(false);
+        }
     }
 
     /// Whether its keyboard is on the screen, as a phone's is: it covers part of the window
@@ -3260,6 +3283,7 @@ impl Window {
         self.draw_roots(cx);
         crate::mark_startup("laid out");
         slide::end_drawing();
+        self.platform_window.hold_keyboard(std::mem::take(&mut self.keyboard_held));
         self.drawn_as = drawing;
         // The image loader cancels what this frame didn't ask for and
         // evicts over its budget.

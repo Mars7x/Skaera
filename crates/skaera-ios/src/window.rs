@@ -27,16 +27,18 @@ use objc2::runtime::{AnyClass, AnyObject, NSObject, Sel};
 use objc2::{ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, class, define_class, msg_send, sel};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSRunLoop, NSRunLoopCommonModes};
-use objc2_quartz_core::{CADisplayLink, CAFrameRateRange, CALayer, CAMetalLayer};
+use objc2_quartz_core::{
+    CACurrentMediaTime, CADisplayLink, CAFrameRateRange, CALayer, CAMetalLayer,
+};
 use raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawWindowHandle, UiKitWindowHandle,
     WindowHandle,
 };
 use skaera_core::clock::{self, Beat};
-use skaera_core::platform::keyboard_top::KeyboardTop;
+use skaera_core::platform::keyboard_top::{Ahead, KeyboardTop, LaidOut};
 use skaera_core::platform::touch::{self, Gesture, Touch};
 use skaera_core::platform::{
-    DispatchEventResult, Platform as _, PlatformAtlas, PlatformDisplay, PlatformInputHandler,
+    DispatchEventResult, KeyboardSlide, Platform as _, PlatformAtlas, PlatformDisplay, PlatformInputHandler,
     PlatformWindow, RequestFrameOptions, Scene,
 };
 use skaera_core::{
@@ -200,14 +202,19 @@ impl WindowInner {
     /// Takes a new size or appearance, if there is one. Whether the keyboard is
     /// on its way in or out, for the next frame to look again.
     fn look_again(&self) -> bool {
-        let (place, scale, moving) = measure(&self.view, &self.keyboard);
+        let slid = self.keyboard.slide.get().is_some();
+        let ahead = self.link.targetTimestamp() - CACurrentMediaTime();
+        let ahead = Duration::try_from_secs_f64(ahead).unwrap_or_default();
+        let (place, scale, moving) = measure(&self.view, &self.keyboard, ahead);
         let (before, scale_before) = (self.place.replace(place), self.scale.replace(scale));
         if (place.whole, scale) != (before.whole, scale_before) {
             self.view.set_content_scale(scale);
             let pixels = place.whole.to_device_pixels(scale);
             self.renderer.borrow_mut().update_drawable_size(pixels);
         }
-        if (place, scale) != (before, scale_before) {
+        // As a slide begins or ends it's drawn again, for what moves with it.
+        let slides = self.keyboard.slide.get().is_some();
+        if (place, scale, slides) != (before, scale_before, slid) {
             self.present.set(true);
             call(&self.callbacks.resize, |callback| callback(place.clear.size, scale));
         }
@@ -378,6 +385,12 @@ struct Keyboard {
     moving: Cell<bool>,
     /// Where the app has it.
     shown: Cell<KeyboardTop>,
+    ahead: Cell<Ahead>,
+    laid_out: Cell<LaidOut>,
+    /// Whether the window's to be laid out once for a whole slide, and what the keyboard
+    /// keeps on its way then.
+    once: Cell<bool>,
+    slide: KeyboardSlide,
 }
 
 impl Keyboard {
@@ -408,11 +421,30 @@ impl Keyboard {
             marker,
             moving: Cell::new(false),
             shown: Cell::default(),
+            ahead: Cell::default(),
+            laid_out: Cell::default(),
+            once: Cell::new(false),
+            slide: Rc::default(),
         }
     }
 
-    /// Where its top is on the screen now, and whether it's moving.
-    fn top(&self) -> (f64, bool) {
+    /// Where its top is on the screen `ahead` of now, where it's to end up, and whether it's
+    /// moving.
+    fn top(&self, ahead: Duration) -> (f64, f64, bool) {
+        let (at, to, moving) = self.top_now();
+        let mut guess = self.ahead.get();
+        let at = match moving {
+            true => guess.at(at as f32, to as f32, Instant::now(), ahead).into(),
+            false => {
+                guess.rest();
+                at
+            }
+        };
+        self.ahead.set(guess);
+        (at, to, moving)
+    }
+
+    fn top_now(&self) -> (f64, f64, bool) {
         // SAFETY: the methods' own types.
         unsafe {
             let layer: Retained<CALayer> = msg_send![&*self.marker, layer];
@@ -423,9 +455,9 @@ impl Keyboard {
             match (moving, shown) {
                 (Some(keys), Some(shown)) if !keys.is_empty() => {
                     let shown: CGRect = msg_send![&*shown, frame];
-                    (shown.origin.y, true)
+                    (shown.origin.y, settled.origin.y, true)
                 }
-                _ => (settled.origin.y, false),
+                _ => (settled.origin.y, settled.origin.y, false),
             }
         }
     }
@@ -476,8 +508,8 @@ pub fn from_ios(at: CGPoint) -> Point<Pixels> {
 }
 
 /// Where the app goes in the view, how many of the screen's own pixels one of
-/// its points is, and whether the keyboard is moving.
-fn measure(view: &SkaeraView, keyboard: &Keyboard) -> (Place, f32, bool) {
+/// its points is, and whether the keyboard is moving, for a frame shown `ahead` of now.
+fn measure(view: &SkaeraView, keyboard: &Keyboard, ahead: Duration) -> (Place, f32, bool) {
     // SAFETY: the methods' own types.
     unsafe {
         let bounds: CGRect = msg_send![view, bounds];
@@ -498,13 +530,20 @@ fn measure(view: &SkaeraView, keyboard: &Keyboard) -> (Place, f32, bool) {
         let scale = scale * larger;
         let (inset_top, inset_bottom) = (insets.top / larger, insets.bottom / larger);
         let (inset_left, inset_right) = (insets.left / larger, insets.right / larger);
-        let (said, sliding) = keyboard.top();
-        let said = said / larger;
+        let (said, to, sliding) = keyboard.top(ahead);
+        let (said, to) = (said / larger, to / larger);
         let mut shown = keyboard.shown.get();
         let (top, moving) = shown.follow(said as f32, sliding, height as f32, Instant::now());
         keyboard.shown.set(shown);
-        let keyboard = f64::from(top);
-        let mut bottom = height - inset_bottom;
+        let foot = height - inset_bottom;
+        let mut laid_out = keyboard.laid_out.get();
+        let (laid, slides) =
+            laid_out.follow(top, to as f32, moving, keyboard.once.get(), height as f32);
+        keyboard.laid_out.set(laid_out);
+        let kept = height - f64::from(top).min(foot);
+        keyboard.slide.set(slides.then(|| px(kept as f32)));
+        let keyboard = f64::from(laid);
+        let mut bottom = foot;
         // Before it's first laid out it's at the top.
         if keyboard > inset_top {
             bottom = bottom.min(keyboard);
@@ -681,7 +720,7 @@ impl IosWindow {
             let _: () = msg_send![&*view, layoutIfNeeded];
             (window, view, typing, keyboard)
         };
-        let (place, scale, _) = measure(&view, &keyboard);
+        let (place, scale, _) = measure(&view, &keyboard, Duration::ZERO);
         view.set_content_scale(scale);
         let pixels = place.whole.to_device_pixels(scale);
         let renderer = BladeRenderer::new(
@@ -802,6 +841,18 @@ impl PlatformWindow for IosWindow {
     fn kept_below(&self) -> Pixels {
         let Place { whole, clear } = self.0.place.get();
         whole.height - clear.bottom()
+    }
+
+    fn keyboard_slide(&self) -> KeyboardSlide {
+        self.0.keyboard.slide.clone()
+    }
+
+    fn slide_keyboard(&self, once: bool) {
+        self.0.keyboard.once.set(once);
+    }
+
+    fn hold_keyboard(&self, held: bool) {
+        self.0.typing.hold(held);
     }
 
     fn types_on_screen(&self) -> bool {

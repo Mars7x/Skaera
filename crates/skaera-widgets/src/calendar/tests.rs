@@ -501,44 +501,41 @@ fn a_low_months_busy_days_have_a_dot(cx: &mut TestAppContext) {
     assert!(dot.top() > ground.top() && dot.bottom() <= ground.bottom(), "{dot:?} {ground:?}");
 }
 
-/// On a phone, months that scroll have room for three of a day's events and how many more
-/// there are, whatever its height.
+/// On a phone, a month is seen whole with three of a day's events: as many weeks as it has,
+/// and three events or two and how many more there are. Lying on its side it's fewer weeks.
 #[skaera::test]
-fn a_phones_day_shows_three_events(cx: &mut TestAppContext) {
+fn a_phones_month_is_seen_whole_with_three_events_a_day(cx: &mut TestAppContext) {
     let (diary, window) = open(cx, Shown::Endless);
-    diary.update(window, |diary, cx| {
-        let day = |id| timed(id, 22, (9, 0), (10, 0));
-        diary.top = date(12, 21);
-        diary.events = Rc::new(["a", "b", "c", "d", "e"].map(day));
-        cx.notify();
-    });
     window.simulate_typing_on_screen();
-    for tall in [360., 600.] {
-        window.simulate_resize(size(px(360.), px(tall)));
-        window.run_until_parked();
-        let shown = ["a", "b", "c", "d"].map(|id| {
+    let shown = |window: &mut VisualTestContext| {
+        ["a", "b", "c", "d"].map(|id| {
             let id: &'static str = format!("{id}-2026-12-22").leak();
             window.debug_bounds(id).is_some()
-        });
-        assert_eq!(shown, [true, true, true, false], "{tall}");
-        // The month's last week is gone on to where all of the month doesn't fit, and is in
-        // sight then.
-        let (from, rows) = diary.read_with(window, |diary, _| (date(12, 1), diary.rows.clone()));
-        let first = MonthView::first_with(from, &rows, date(12, 31), Weekday::Monday);
-        assert!(first > from && first <= date(12, 28), "{tall}: {first}");
-        assert_eq!(MonthView::first_with(from, &rows, date(12, 1), Weekday::Monday), from);
+        })
+    };
+    let show = |window: &mut VisualTestContext, top: Date, events: &[&'static str]| {
+        let day = |id: &&'static str| timed(id, 22, (9, 0), (10, 0));
+        let events: Rc<[CalendarEvent]> = events.iter().map(day).collect();
         diary.update(window, |diary, cx| {
-            diary.top = first;
+            (diary.top, diary.events) = (top, events);
             cx.notify();
         });
         window.run_until_parked();
+    };
+    for (tall, whole) in [(360., false), (560., true)] {
+        window.simulate_resize(size(px(360.), px(tall)));
+        show(window, date(12, 21), &["a", "b", "c"]);
+        assert_eq!(shown(window), [true, true, true, false], "{tall}");
+        show(window, date(12, 21), &["a", "b", "c", "d"]);
+        assert_eq!(shown(window), [true, true, false, false], "{tall}");
+        assert!(window.debug_bounds("more-2026-12-22").is_some());
+        let (from, rows) = diary.read_with(window, |diary, _| (date(12, 1), diary.rows.clone()));
+        let first = MonthView::first_with(from, &rows, date(12, 31), Weekday::Monday);
+        assert_eq!(first == from, whole, "{tall}: {first}");
+        show(window, first, &["a"]);
         let page = window.debug_bounds("calendar").unwrap();
         let last = window.debug_bounds("ground-2026-12-31").unwrap();
         assert!(last.bottom() <= page.bottom() + px(1.), "{tall}: {last:?} {page:?}");
-        diary.update(window, |diary, cx| {
-            diary.top = date(12, 21);
-            cx.notify();
-        });
     }
 }
 
@@ -781,4 +778,29 @@ fn an_event_being_added_is_drawn_at_its_time(cx: &mut TestAppContext) {
     let thursday = CalendarCursor::day(date(12, 24));
     assert_eq!(press(&diary, window, "right right right"), thursday);
     assert_eq!(press(&diary, window, "down"), thursday);
+}
+
+/// Only its arrows turned it, which on a phone are small and far from the thumb.
+#[skaera::test]
+fn a_swipe_turns_a_pickers_month(cx: &mut TestAppContext) {
+    let (diary, window) = open(cx, Shown::Picker);
+    let at = drawn(window, "calendar").center();
+    let swipe = |window: &mut VisualTestContext, by: f32, phase: TouchPhase| {
+        window.simulate_event(ScrollWheelEvent {
+            position: at,
+            delta: ScrollDelta::Pixels(skaera::point(px(by), px(0.))),
+            touch_phase: phase,
+            ..Default::default()
+        });
+        window.run_until_parked();
+    };
+    let wide = f32::from(drawn(window, "calendar").size.width);
+    for (way, month) in [(-1., 1), (1., 12), (1., 11)] {
+        (0..4).for_each(|_| swipe(window, way * wide * 0.2, TouchPhase::Moved));
+        crate::motion::advance(std::time::Duration::from_secs(1));
+        swipe(window, 0., TouchPhase::Ended);
+        diary.read_with(window, |diary, _| assert_eq!(diary.cursor.date.month(), month));
+    }
+    // Only looked through: no day was chosen.
+    diary.read_with(window, |diary, _| assert!(diary.opened.is_empty()));
 }

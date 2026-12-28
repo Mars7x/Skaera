@@ -17,6 +17,10 @@ pub(crate) struct TestWindowState {
     pub(crate) bounds: Bounds<Pixels>,
     /// What the system keeps under it, such as for a keyboard.
     pub(crate) kept_below: Pixels,
+    pub(crate) keyboard_slide: crate::platform::KeyboardSlide,
+    /// As the window last asked for them.
+    pub(crate) slides_keyboard: bool,
+    pub(crate) holds_keyboard: bool,
     /// How many of the screen's pixels a point is.
     pub(crate) scale: f32,
     pub(crate) types_on_screen: bool,
@@ -83,6 +87,9 @@ impl TestWindow {
         Self(Rc::new(Mutex::new(TestWindowState {
             bounds: params.bounds,
             kept_below: Pixels::ZERO,
+            keyboard_slide: Rc::default(),
+            slides_keyboard: false,
+            holds_keyboard: false,
             scale: 2.,
             types_on_screen: false,
             display,
@@ -249,6 +256,18 @@ impl PlatformWindow for TestWindow {
 
     fn kept_below(&self) -> Pixels {
         self.0.lock().kept_below
+    }
+
+    fn keyboard_slide(&self) -> crate::platform::KeyboardSlide {
+        self.0.lock().keyboard_slide.clone()
+    }
+
+    fn slide_keyboard(&self, once: bool) {
+        self.0.lock().slides_keyboard = once;
+    }
+
+    fn hold_keyboard(&self, held: bool) {
+        self.0.lock().holds_keyboard = held;
     }
 
     fn content_size(&self) -> Size<Pixels> {

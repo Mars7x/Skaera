@@ -620,6 +620,7 @@ What a control does under a press depends on what it is.
 - A highlight has round corners and covers the whole row or button. On a card it
   stays 6 points clear of the sides, and the focus ring goes round it.
 - Text and icons that brighten do so with the fill behind them.
+- A finger's press comes in over 40 ms, as nothing was lit before it.
 - A press shows for at least 70 ms, however quick the tap. Enter and Space show
   the same press.
 - A finger presses a button in as it lands. A picture and anything in an area that

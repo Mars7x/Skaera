@@ -6,7 +6,7 @@ use super::*;
 use crate::button::{Button, ButtonSize};
 use crate::focus::Ring;
 use crate::navigation::PagerState;
-use skaera::{FocusHandle, Role, relative};
+use skaera::{AnyElement, FocusHandle, Role, relative};
 
 type OnDate = Rc<dyn Fn(&Date, &mut Window, &mut App)>;
 type HasEvents = Rc<dyn Fn(Date) -> bool>;
@@ -66,7 +66,9 @@ fn turned(date: Date, months: i32, years: i32) -> Date {
 /// End to the week's ends, Page Up and Page Down by month (by year with
 /// Shift), and Enter or Space chooses. Screen readers hear a grid named by its
 /// month, weekdays heading its columns.
-#[derive(IntoElement)]
+///
+/// A swipe turns it a month on or back, as the arrows do.
+#[derive(Clone, IntoElement)]
 pub struct Calendar {
     id: SharedString,
     cursor: Date,
@@ -259,7 +261,7 @@ impl Calendar {
     pub fn build(self, style: &Style, window: &Window, cx: &App) -> Div {
         let header = self.heading.then(|| self.header(style, cx));
         let Some(wheels) = self.wheels.clone() else {
-            let days = self.days(style, window);
+            let days = self.month(style, window);
             return div().w_full().flex().flex_col().children(header).child(days);
         };
         // As tall either way, so the card they're in stays as it is.
@@ -269,11 +271,20 @@ impl Calendar {
         let (id, open) = (format!("{}-turns", self.id), wheels.open.get());
         let days = match open {
             true => self.turning(&wheels, style, cx).into_any_element(),
-            false => self.days(style, window).into_any_element(),
+            false => self.month(style, window),
         };
         let days = crate::motion::crossfade(id, open, style.main, days);
         let days = div().relative().w_full().h(px(tall)).child(days);
         div().w_full().flex().flex_col().children(header).child(days)
+    }
+
+    /// The days, which a swipe turns to another month's where they can be.
+    fn month(self, style: &Style, window: &Window) -> AnyElement {
+        if self.one_week || self.on_cursor.is_none() {
+            return self.days(style, window).into_any_element();
+        }
+        let style = style.clone();
+        Months { calendar: self, style }.into_any_element()
     }
 
     /// The wheels for the month and the year.
@@ -696,6 +707,71 @@ impl Calendar {
                         })
                     }),
             )
+    }
+}
+
+/// A calendar's days, with the months before and after a swipe away.
+#[derive(IntoElement)]
+struct Months {
+    calendar: Calendar,
+    style: Style,
+}
+
+/// Where its months are, and the one last drawn.
+#[derive(Default)]
+struct Turning {
+    pages: PagerState,
+    month: Rc<Cell<Option<Date>>>,
+}
+
+impl RenderOnce for Months {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Months { calendar, style } = self;
+        let id = SharedString::from(format!("{}-months", calendar.id));
+        let turning = window.use_keyed_state(id.clone(), cx, |_, _| Turning::default());
+        let (pages, month) = {
+            let turning = turning.read(cx);
+            (turning.pages.clone(), turning.month.clone())
+        };
+        let now = calendar.cursor.first_of_month();
+        // The arrows and keys turn it as a swipe does.
+        if let Some(before) = month.replace(Some(now)).filter(|before| *before != now)
+            && crate::motion::animate(cx)
+        {
+            pages.slide(if now > before { 1 } else { -1 });
+        }
+        let start = week_start(calendar.cursor, calendar.week_starts);
+        let headings = calendar.weekdays.then(|| {
+            let dates = (0..7).map(|column| add_days(start, column));
+            // Each day says its own to a screen reader.
+            letters(dates, &style)
+                .id(SharedString::from(format!("{}-weekdays", calendar.id)))
+                .aria_hidden(true)
+                .when(calendar.week_numbers, |row| row.pl(relative(1. / 8.)))
+        });
+        /// Room over the first week for the focus ring round a day of it.
+        const ROOM: f32 = crate::focus::REACH + 1.;
+        let tall = calendar.row_height() * 6. + ROOM;
+        let turns = calendar.on_cursor.clone();
+        let cursor = calendar.cursor;
+        let mut pager = crate::navigation::Pager::new(id, &pages).on_turn(move |by, window, cx| {
+            let to = add_months(cursor, *by);
+            month.set(Some(to.first_of_month()));
+            if let Some(turns) = &turns {
+                turns(&to, window, cx);
+            }
+        });
+        for at in pages.in_sight(1) {
+            let mut days = calendar.clone().weekdays(false);
+            if at != 0 {
+                // Only the one that's staying has the keyboard.
+                days.cursor = add_months(now, at);
+                (days.focus, days.ring) = (None, None);
+            }
+            pager = pager.page(at, div().pt(px(ROOM)).child(days.days(&style, window)));
+        }
+        let pager = div().w_full().h(px(tall)).mt(px(-ROOM)).child(pager.build(window));
+        div().w_full().flex().flex_col().children(headings).child(pager)
     }
 }
 

@@ -317,7 +317,11 @@ impl Motion {
                     total.y += before.y;
                 }
                 let (ours, theirs) = along(total);
-                if ours.abs().max(theirs.abs()) < DECIDED {
+                // A finger on the screen has gone far enough before it's heard of
+                // (`skaera::platform::touch`), and that way: any longer to be sure, and the
+                // pages stayed behind and then jumped to it.
+                let decided = if self.held { 0. } else { DECIDED };
+                if ours.abs().max(theirs.abs()) <= decided {
                     self.swipe = Swipe::Undecided(total);
                     return (ours.abs() > theirs.abs(), 0);
                 }
@@ -830,6 +834,22 @@ mod tests {
             motion.offset + turned as f32 - from
         };
         (0..frames).map(|_| step()).collect()
+    }
+
+    /// They stayed behind for the first six points, and then jumped.
+    #[test]
+    fn pages_go_with_a_finger_from_the_first() {
+        for rows in [false, true] {
+            let (mut motion, now) = motion(rows);
+            motion.touched(now);
+            assert_eq!(motion.swiped(point(-1., 0.), Axis::Horizontal, now), (true, 0));
+            assert!((motion.offset - 1. / WIDTH).abs() < 0.0001, "{}", motion.offset);
+            motion.touched(now);
+            assert_eq!(motion.swiped(point(0.5, 1.), Axis::Horizontal, now), (false, 0));
+        }
+        let (mut motion, now) = motion(false);
+        motion.swiped(point(-1., 0.), Axis::Horizontal, now);
+        assert_eq!(motion.offset, 0., "a touchpad's may yet go the other way");
     }
 
     #[test]

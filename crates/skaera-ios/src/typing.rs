@@ -171,6 +171,10 @@ pub struct TypingState {
     field: Cell<Option<Bounds<Pixels>>>,
     /// Where a finger tapped since the last frame.
     tapped: Cell<Option<Point<Pixels>>>,
+    /// Whether the keyboard stays with nothing to type in ([`TypingView::hold`]), and did at
+    /// the last frame.
+    held: Cell<bool>,
+    was_held: Cell<bool>,
     /// While a finger held on the space bar carries the caret: how far that is
     /// from where iOS has the finger.
     carrying: Cell<Option<Point<Pixels>>>,
@@ -537,6 +541,8 @@ impl TypingView {
             known: RefCell::default(),
             field: Cell::default(),
             tapped: Cell::default(),
+            held: Cell::default(),
+            was_held: Cell::default(),
             carrying: Cell::default(),
             chose: Cell::default(),
             delegate: RefCell::default(),
@@ -728,9 +734,23 @@ impl TypingView {
         }
     }
 
+    /// Whether the keyboard stays as it is with nothing to type in, as a menu's open.
+    pub fn hold(&self, held: bool) {
+        self.ivars().held.set(held);
+    }
+
     /// Follows the focus, and what the app did to the field, after a frame.
     pub fn follow(&self) {
         let state = self.ivars();
+        // A menu is open, or was at the last frame: the tap was on it.
+        let held = state.held.get();
+        if state.was_held.replace(held) || held {
+            state.tapped.set(None);
+        }
+        // The keyboard stays, for the field that has the focus back once it's closed.
+        if held && self.ask(|_| ()).is_none() {
+            return;
+        }
         // Told where the caret is part way, the keyboard would take it for
         // moved by the app. It's told once it's down.
         if state.carrying.get().is_some() {

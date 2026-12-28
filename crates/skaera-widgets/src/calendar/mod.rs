@@ -597,16 +597,18 @@ fn more_box(date: Date, hidden: usize, narrow: bool, lit: bool, style: &Style) -
         .child(
             div()
                 .relative()
+                .h_full()
                 .px(px(6.))
-                .py(px(3.))
-                .truncate()
+                .flex()
+                .flex_col()
+                .justify_center()
                 .text_size(text::CAPTION.px())
                 .line_height(text::CAPTION.line_px())
                 .text_color(style.muted)
-                .map(|more| match narrow {
+                .child(div().truncate().map(|more| match narrow {
                     true => more.text_center().child(format!("+{hidden}")),
                     false => more.child(format!("{hidden} more")),
-                }),
+                })),
         )
 }
 

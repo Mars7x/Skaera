@@ -632,6 +632,20 @@ impl VisualTestContext {
         self.simulate_resize(size);
     }
 
+    /// A keyboard on its way that takes `kept` of the screen at this moment, or at rest. Whether
+    /// the window asked to be laid out once for all of its way.
+    pub fn simulate_keyboard_slide(&self, kept: Option<Pixels>) -> bool {
+        let window = self.cx.test_window(self.window);
+        let state = window.0.lock();
+        state.keyboard_slide.set(kept);
+        state.slides_keyboard
+    }
+
+    /// Whether the keyboard stays up with nothing to type in, as a menu is open.
+    pub fn keyboard_is_held(&self) -> bool {
+        self.cx.test_window(self.window).0.lock().holds_keyboard
+    }
+
     /// The pointer entering (`true`) or leaving the window, as the
     /// compositor would tell it. Only a hovered window sets the cursor.
     pub fn simulate_window_hover(&mut self, hovered: bool) {

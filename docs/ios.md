@@ -131,6 +131,12 @@ An unseen view over the window is what iOS types into (`UITextInput`, in
   moment, and a quick second tap was taken for a hold.
 - The keyboard comes up over a bar that floats at the page's foot, which stays where it is.
 - Keys on the screen don't show where the focus is, and menus list no shortcuts.
+- As the keyboard slides, a page that's held (`Window::hold_page`) is laid out once, for the
+  most room there is on the way. A sheet over it goes with the keyboard by itself
+  (`Window::slide_over_keyboard`). iOS says where the keyboard is, not where it will be once
+  the frame shows, so that is worked out (`keyboard_top.rs`).
+- A tap outside the field puts the keyboard away, but not while a menu is open
+  (`Window::hold_keyboard`).
 - iOS says a wrong height for a few frames as it swaps one keyboard for another. The page
   waits for one that stands (`keyboard_top.rs`).
 

@@ -976,3 +976,93 @@ fn the_page_keeps_its_height_behind_a_sheet_with_a_keyboard(cx: &mut TestAppCont
     keyboard(window, 300.);
     assert_eq!(high(window, "page"), px(500.));
 }
+
+/// Laid out at each step of a keyboard's way, a sheet over a full page went up in jerks: it's
+/// laid out as it sets off and once it's there, and only moved on the way.
+#[skaera::test]
+fn a_sheet_goes_with_the_keyboard_without_being_drawn(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT));
+    });
+    let (_, window) = cx.add_window_view(|_, _| Covered(true));
+    window.simulate_keyboard(px(34.), size(px(390.), px(766.)));
+    window.run_until_parked();
+    assert!(window.simulate_keyboard_slide(None), "it asks to be laid out once");
+    let foot = |window: &mut VisualTestContext| window.debug_bounds("sheet").unwrap().bottom();
+    // It sets off: laid out where it was.
+    window.simulate_keyboard_slide(Some(px(100.)));
+    window.simulate_keyboard(px(34.), size(px(390.), px(766.)));
+    window.run_until_parked();
+    assert_eq!(foot(window), px(766.));
+    let shown = |window: &mut VisualTestContext, kept: f32| {
+        window.simulate_keyboard_slide(Some(px(kept)));
+        window.update(|window, cx| {
+            window.run_next_frame(cx);
+            let quads = &window.rendered_scene().quads();
+            // The sheet's own: what's lowest at its top.
+            let tops = quads.iter().filter(|quad| quad.corner_radii.top_left.0 > 10.);
+            tops.map(|quad| quad.bounds.top().0).fold(0., f32::max)
+        })
+    };
+    let before = crate::motion::frames_requested();
+    let (first, second) = (shown(window, 134.), shown(window, 234.));
+    assert_eq!(first - second, 100. * window.update(|window, _| window.scale_factor()));
+    assert_eq!(crate::motion::frames_requested(), before, "the window isn't drawn");
+    // There: laid out over it.
+    window.simulate_keyboard_slide(None);
+    window.simulate_keyboard(px(300.), size(px(390.), px(500.)));
+    window.run_until_parked();
+    assert_eq!(foot(window), px(500.));
+}
+
+/// One sheet, and then a taller one in its place.
+struct Swaps(bool);
+
+impl Render for Swaps {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let sheet = |id: &'static str, tall: f32| {
+            let words = div().flex_none().h(px(tall)).child(id);
+            Dialog::new(id).title("Event").sheet(true).child(words)
+        };
+        div().relative().size_full().child(match self.0 {
+            false => sheet("read", 100.),
+            true => sheet("edited", 300.),
+        })
+    }
+}
+
+/// It was there in one frame, and the other gone.
+#[skaera::test]
+fn a_sheet_grows_from_the_one_it_takes_the_place_of(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT));
+    });
+    let (view, window) = cx.add_window_view(|_, _| Swaps(false));
+    window.simulate_resize(size(px(390.), px(766.)));
+    window.run_until_parked();
+    let top = |window: &mut VisualTestContext| {
+        window.update(|window, _| {
+            let quads = &window.rendered_scene().quads();
+            let tops = quads.iter().filter(|quad| quad.corner_radii.top_left.0 > 10.);
+            tops.map(|quad| quad.bounds.top().0).fold(0., f32::max) / window.scale_factor()
+        })
+    };
+    let read = top(window);
+    crate::motion::freeze_clock(Some(std::time::Instant::now()));
+    view.update(window, |view, cx| {
+        view.0 = true;
+        cx.notify();
+    });
+    window.run_until_parked();
+    assert_eq!(top(window), read, "from where it was");
+    let mut tops = Vec::new();
+    for _ in 0..90 {
+        crate::motion::advance(std::time::Duration::from_millis(16));
+        window.update(|window, cx| window.run_next_frame(cx));
+        window.run_until_parked();
+        tops.push(top(window));
+    }
+    crate::motion::freeze_clock(None);
+    assert!(tops[3] < read && tops[3] > read - 199., "on its way: {tops:?}");
+    assert_eq!(tops.last(), Some(&(read - 200.)));
+}

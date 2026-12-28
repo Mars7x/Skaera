@@ -345,7 +345,7 @@ impl Switcher {
                 let Some((item, act)) = action else {
                     return list.flex_none().w_full();
                 };
-                let button = beside_tabs(item, act, height, style);
+                let button = beside_tabs(item, act, bar - 2., style);
                 let name = SharedString::from(format!("{row}-row"));
                 let holder = div()
                     .id(SharedString::from(format!("{row}-action")))
@@ -357,7 +357,7 @@ impl Switcher {
                     .w_full()
                     .flex()
                     .gap(px(space::S))
-                    .child(floating::pill(holder, bar, page).flex_none().child(each(count, button)))
+                    .child(floating::pill(holder, bar, page).px_0().flex_none().child(each(count, button)))
                     .child(list.flex_1())
             }
         }
@@ -365,7 +365,8 @@ impl Switcher {
 }
 
 /// The action in a pill of its own beside a bar's tabs, laid out as they are: its icon
-/// over its label.
+/// over its label. It is all of its pill, so all of that lights under a press: a smaller
+/// highlight shrinking and springing in the middle of it belonged to neither.
 fn beside_tabs(
     item: ViewSwitcherItem,
     act: ActionHandler,
@@ -384,7 +385,7 @@ fn beside_tabs(
         .relative()
         .h(px(height))
         .min_w(px(height))
-        .px(px(14.))
+        .px(px(14. + floating::PADDING))
         .flex()
         .flex_col()
         .items_center()
@@ -401,7 +402,7 @@ fn beside_tabs(
                 hover: style.hover,
                 pressed: style.pressed,
                 radius: corners,
-                spring: true,
+                spring: false,
             },
         ))
         .children(symbol.map(|symbol| icon(symbol, 16.).relative().text_color(style.muted)))
