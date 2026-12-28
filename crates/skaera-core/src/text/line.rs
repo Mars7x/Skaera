@@ -55,6 +55,7 @@ impl ShapedLine {
             paint_line_shadow(
                 origin,
                 &self.layout,
+                "",
                 line_height,
                 TextAlign::default(),
                 None,
@@ -66,6 +67,7 @@ impl ShapedLine {
         paint_line(
             origin,
             &self.layout,
+            "",
             line_height,
             TextAlign::default(),
             None,
@@ -103,6 +105,7 @@ impl ShapedLine {
         paint_line_background(
             origin,
             &self.layout,
+            "",
             line_height,
             TextAlign::default(),
             None,
@@ -158,6 +161,7 @@ impl WrappedLine {
             paint_line_shadow(
                 origin,
                 &self.layout.unwrapped_layout,
+                &self.text,
                 line_height,
                 align,
                 align_width,
@@ -169,6 +173,7 @@ impl WrappedLine {
         paint_line(
             origin,
             &self.layout.unwrapped_layout,
+            &self.text,
             line_height,
             align,
             align_width,
@@ -218,6 +223,7 @@ impl WrappedLine {
         paint_line_background(
             origin,
             &self.layout.unwrapped_layout,
+            &self.text,
             line_height,
             align,
             align_width,
@@ -238,6 +244,7 @@ impl WrappedLine {
 fn paint_line_shadow(
     origin: Point<Pixels>,
     layout: &LineLayout,
+    text: &str,
     line_height: Pixels,
     align: TextAlign,
     align_width: Option<Pixels>,
@@ -250,7 +257,7 @@ fn paint_line_shadow(
     let mut wraps = wrap_boundaries.iter().peekable();
     let width = align_width.unwrap_or(layout.width);
     let mut glyph_origin = point(
-        aligned_origin_x(origin, width, px(0.0), &align, layout, wraps.peek()),
+        aligned_origin_x(origin, width, px(0.0), &align, layout, text, wraps.peek()),
         origin.y,
     );
     let mut prev_glyph_position = Point::default();
@@ -260,7 +267,7 @@ fn paint_line_shadow(
             if wraps.peek() == Some(&&WrapBoundary { run_ix, glyph_ix }) {
                 wraps.next();
                 glyph_origin.x =
-                    aligned_origin_x(origin, width, glyph.position.x, &align, layout, wraps.peek());
+                    aligned_origin_x(origin, width, glyph.position.x, &align, layout, text, wraps.peek());
                 glyph_origin.y += line_height;
             }
             prev_glyph_position = glyph.position;
@@ -281,6 +288,7 @@ fn paint_line_shadow(
 fn paint_line(
     origin: Point<Pixels>,
     layout: &LineLayout,
+    text: &str,
     line_height: Pixels,
     align: TextAlign,
     align_width: Option<Pixels>,
@@ -312,6 +320,7 @@ fn paint_line(
                 px(0.0),
                 &align,
                 layout,
+                text,
                 wraps.peek(),
             ),
             origin.y,
@@ -354,6 +363,7 @@ fn paint_line(
                         glyph.position.x,
                         &align,
                         layout,
+                        text,
                         wraps.peek(),
                     );
                     glyph_origin.y += line_height;
@@ -578,6 +588,7 @@ fn paint_line_spread(
 fn paint_line_background(
     origin: Point<Pixels>,
     layout: &LineLayout,
+    text: &str,
     line_height: Pixels,
     align: TextAlign,
     align_width: Option<Pixels>,
@@ -605,6 +616,7 @@ fn paint_line_background(
                 px(0.0),
                 &align,
                 layout,
+                text,
                 wraps.peek(),
             ),
             origin.y,
@@ -639,6 +651,7 @@ fn paint_line_background(
                         glyph.position.x,
                         &align,
                         layout,
+                        text,
                         wraps.peek(),
                     );
                     glyph_origin.y += line_height;
@@ -743,10 +756,23 @@ fn aligned_origin_x(
     last_glyph_x: Pixels,
     align: &TextAlign,
     layout: &LineLayout,
+    text: &str,
     wrap_boundary: Option<&&WrapBoundary>,
 ) -> Pixels {
     let end_of_line = if let Some(WrapBoundary { run_ix, glyph_ix }) = wrap_boundary {
-        layout.runs[*run_ix].glyphs[*glyph_ix].position.x
+        // The spaces a line breaks at hang past its end: counted, they'd hold
+        // its words off the right by their width, and off the middle by half.
+        let mut end = &layout.runs[*run_ix].glyphs[*glyph_ix];
+        let before = layout.runs[..*run_ix].iter().flat_map(|run| &run.glyphs);
+        let before = before.chain(&layout.runs[*run_ix].glyphs[..*glyph_ix]);
+        for glyph in before.rev() {
+            let letter = text.get(glyph.index..).and_then(|rest| rest.chars().next());
+            if glyph.position.x <= last_glyph_x || !letter.is_some_and(char::is_whitespace) {
+                break;
+            }
+            end = glyph;
+        }
+        end.position.x
     } else {
         layout.width
     };
@@ -763,6 +789,7 @@ fn aligned_origin_x(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{FontId, GlyphId, ShapedGlyph, ShapedRun};
 
     /// A line's paint bounds hold its glyphs wherever they're aligned: in
     /// the room it's aligned in, and past its left when it's wider than
@@ -778,14 +805,39 @@ mod tests {
         assert_eq!(within.left(), px(100.));
         assert_eq!(within.right(), px(300.));
         // Aligned right in 200, the glyphs are at 260 to 300, inside.
-        let right = aligned_origin_x(origin, px(200.), px(0.), &TextAlign::Right, &layout, None);
+        let right = aligned_origin_x(origin, px(200.), px(0.), &TextAlign::Right, &layout, "", None);
         assert!(right >= within.left() && right + layout.width <= within.right());
 
         let narrow = aligned_line_bounds(origin, &layout, px(20.), Some(px(10.)));
-        let right = aligned_origin_x(origin, px(10.), px(0.), &TextAlign::Right, &layout, None);
-        let centre = aligned_origin_x(origin, px(10.), px(0.), &TextAlign::Center, &layout, None);
+        let right = aligned_origin_x(origin, px(10.), px(0.), &TextAlign::Right, &layout, "", None);
+        let centre = aligned_origin_x(origin, px(10.), px(0.), &TextAlign::Center, &layout, "", None);
         for start in [origin.x, right, centre] {
             assert!(start >= narrow.left() && start + layout.width <= narrow.right());
         }
+    }
+
+    /// A line that wraps ends at its last word, not the space after it.
+    #[test]
+    fn the_space_a_line_breaks_at_hangs_past_its_end() {
+        let text = "ab cd";
+        let glyph = |at: usize| ShapedGlyph {
+            id: GlyphId(1),
+            position: point(px(at as f32 * 10.), px(0.)),
+            index: at,
+            is_emoji: false,
+        };
+        let layout = LineLayout {
+            width: px(50.),
+            runs: vec![ShapedRun { font_id: FontId(0), glyphs: (0..5).map(glyph).collect() }],
+            ..LineLayout::default()
+        };
+        let boundary = &WrapBoundary { run_ix: 0, glyph_ix: 3 };
+        let start = |align| {
+            let origin = point(px(100.), px(0.));
+            aligned_origin_x(origin, px(60.), px(0.), &align, &layout, text, Some(&boundary))
+        };
+        assert_eq!(start(TextAlign::Left), px(100.));
+        assert_eq!(start(TextAlign::Center), px(120.));
+        assert_eq!(start(TextAlign::Right), px(140.));
     }
 }
