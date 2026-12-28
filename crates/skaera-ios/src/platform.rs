@@ -362,22 +362,20 @@ impl Platform for IosPlatform {
 
     fn prompt_for_paths(
         &self,
-        _options: PathPromptOptions,
-        _types: Vec<FileType>,
+        options: PathPromptOptions,
+        types: Vec<FileType>,
     ) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>> {
-        let (answer, receiver) = oneshot::channel();
-        answer.send(Err(anyhow::anyhow!("files can't be chosen on iOS yet"))).ok();
-        receiver
+        let window = self.windows().first().map(|window| window.ui_window());
+        crate::files::open(window.as_deref(), &options, &types)
     }
 
     fn prompt_for_new_path(
         &self,
         _directory: &Path,
-        _suggested_name: Option<&str>,
+        suggested_name: Option<&str>,
     ) -> oneshot::Receiver<Result<Option<PathBuf>>> {
-        let (answer, receiver) = oneshot::channel();
-        answer.send(Err(anyhow::anyhow!("files can't be saved elsewhere on iOS yet"))).ok();
-        receiver
+        let window = self.windows().first().map(|window| window.ui_window());
+        crate::files::save(window.as_deref(), suggested_name.unwrap_or("Untitled"))
     }
 
     fn reveal_path(&self, _path: &Path) {}

@@ -104,6 +104,16 @@ This is the largest change to code that Linux uses.
 - The system's time zones can be read, in `/usr/share/zoneinfo`, as on Linux.
 - Syncing in the background is left out at first. It syncs when it's opened.
 
+### Files
+
+`cx.prompt_for_paths` and `cx.prompt_for_new_path` show the picker of iOS's own Files app
+(`crates/skaera-ios/src/files.rs`).
+
+- A file that's opened is a copy, and the original is left alone.
+- To save, a folder is picked, as an app is told where to write before it does. A name
+  that's taken gets a number.
+- Opening an app's own kind of file from Files or Mail isn't here yet.
+
 ### Typing
 
 An unseen view over the window is what iOS types into (`UITextInput`, in

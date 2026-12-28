@@ -189,6 +189,40 @@ final class Taps: XCTestCase {
         XCTAssertTrue(keyboard.exists, "Copy put the keyboard away")
     }
 
+    /// The notes go to a file and come back from it, by iOS's own picker. Last of all.
+    func testZZFiles() throws {
+        continueAfterFailure = true
+        let app = XCUIApplication(bundleIdentifier: "io.github.Mars7x.Skaera.text-input")
+        app.activate()
+        XCUIDevice.shared.orientation = .portrait
+        // Beside the fields, for the keyboard to go.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        var last = try picture("50-before-files", after: 2)
+        for number in 1...2 {
+            place(322, 578, app).tap()
+            sleep(4)
+            _ = try picture("51-folder-\(number)", after: 1)
+            try note(app.debugDescription, "picker-folder-\(number)")
+            let here = app.cells.matching(NSPredicate(format: "label BEGINSWITH 'On My iPhone'")).firstMatch
+            let open = app.buttons["Open"].firstMatch
+            if !(open.exists && open.isEnabled), here.exists { here.tap() }
+            XCTAssertTrue(open.waitForExistence(timeout: 10), "no way to pick a folder")
+            if open.exists { open.tap() }
+            let saved = try picture("52-saved-\(number)", after: 3)
+            XCTAssertNotEqual(last, saved, "nothing says it's saved")
+            last = saved
+        }
+        place(322, 638, app).tap()
+        sleep(4)
+        _ = try picture("53-files", after: 1)
+        try note(app.debugDescription, "picker-files")
+        let file = app.cells.matching(NSPredicate(format: "label BEGINSWITH 'Notes 2'")).firstMatch
+        XCTAssertTrue(file.waitForExistence(timeout: 10), "what was saved isn't there")
+        if file.exists { file.tap() }
+        XCTAssertNotEqual(last, try picture("54-opened", after: 3), "nothing says it's opened")
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
     /// A whole app: its pages, a swipe, a sheet, a menu and a new event.
     func testCalendar() throws {
         continueAfterFailure = true

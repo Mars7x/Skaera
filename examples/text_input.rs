@@ -1,7 +1,8 @@
 //! A page of text fields: a line, a password, and several lines.
 //!
 //! Tab moves between them. Enter in the first two, or the button, shows what
-//! was entered; Escape clears the field.
+//! was entered; Escape clears the field. The notes are saved to a file and opened
+//! from one.
 //!
 //! `cargo run -p skaera-examples --example text_input`
 
@@ -11,7 +12,8 @@ use skaera::widgets::{
     Style, TextInput, TextInputEvent,
 };
 use skaera::{
-    App, Application, Bounds, Context, Entity, Focusable, KeyDownEvent, SharedString, Subscription,
+    App, Application, Bounds, Context, Entity, Focusable, KeyDownEvent, PathPromptOptions, SharedString,
+    Subscription,
     Window, WindowBounds, WindowOptions, div, prelude::*, px, size,
 };
 
@@ -60,6 +62,55 @@ impl Form {
         self.entered = Some(format!("Name {name:?}, a password of {length} characters").into());
         cx.notify();
     }
+
+    fn save(&mut self, cx: &mut Context<Self>) {
+        let notes = self.notes.read(cx).text().to_string();
+        let chosen = cx.prompt_for_new_path(&std::env::home_dir().unwrap_or_default(), Some("Notes.txt"));
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(path))) = chosen.await else {
+                return;
+            };
+            let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let said = match std::fs::write(&path, notes) {
+                Ok(()) => format!("Saved as {name}"),
+                Err(error) => format!("Couldn't save {name}: {error}"),
+            };
+            this.update(cx, |this, cx| this.say(said, cx)).ok();
+        })
+        .detach();
+    }
+
+    fn open(&mut self, cx: &mut Context<Self>) {
+        let chosen = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Open".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = chosen.await else {
+                return;
+            };
+            for path in paths {
+                let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                let read = std::fs::read_to_string(&path);
+                this.update(cx, |this, cx| match read {
+                    Ok(notes) => {
+                        this.notes.update(cx, |field, cx| field.set_text(notes, cx));
+                        this.say(format!("Opened {name}"), cx);
+                    }
+                    Err(error) => this.say(format!("Couldn't open {name}: {error}"), cx),
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
+    fn say(&mut self, words: String, cx: &mut Context<Self>) {
+        self.entered = Some(words.into());
+        cx.notify();
+    }
 }
 
 impl Render for Form {
@@ -89,6 +140,16 @@ impl Render for Form {
             .row(
                 ButtonRow::new("show", "What was entered", "Show")
                     .on_click(cx.listener(|this, _, _, cx| this.show(cx)))
+                    .build(&style),
+            )
+            .row(
+                ButtonRow::new("save", "Notes to a file", "Save")
+                    .on_click(cx.listener(|this, _, _, cx| this.save(cx)))
+                    .build(&style),
+            )
+            .row(
+                ButtonRow::new("open", "Notes from a file", "Open")
+                    .on_click(cx.listener(|this, _, _, cx| this.open(cx)))
                     .build(&style),
             );
         let mut page = PreferencesPage::new("fields", width).group(fields);

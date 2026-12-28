@@ -110,6 +110,11 @@ pub struct WindowInner {
 }
 
 impl WindowInner {
+    /// UIKit's own window, for what iOS shows over it.
+    pub fn ui_window(&self) -> Retained<AnyObject> {
+        self.window.clone()
+    }
+
     pub fn handle(&self) -> AnyWindowHandle {
         self.handle
     }

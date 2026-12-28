@@ -9,6 +9,7 @@
 #![cfg(target_os = "ios")]
 
 mod dispatcher;
+mod files;
 pub mod keychain;
 pub mod notices;
 mod platform;
