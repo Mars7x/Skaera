@@ -60,15 +60,8 @@ jobs:
           phone=$(xcrun simctl list devices available | grep -m1 'iPhone' | grep -oE '[0-9A-F-]{36}')
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl bootstatus "$phone" -b
-          # English, Japanese typed by its sounds, and emoji, one after another,
-          # without the introduction to swiping. Written with the phone off, which
-          # would write over them as it stops.
-          xcrun simctl shutdown "$phone"
-          kept=~/Library/Developer/CoreSimulator/Devices/$phone/data/Library/Preferences
-          defaults write "$kept/.GlobalPreferences.plist" AppleKeyboards -array "en_US@sw=QWERTY;hw=Automatic" "ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic" "emoji@sw=Emoji"
-          defaults write "$kept/.GlobalPreferences.plist" AppleKeyboardsExpanded -int 1
-          defaults write "$kept/com.apple.keyboard.preferences.plist" DidShowContinuousPathIntroduction -bool true
-          xcrun simctl bootstatus "$phone" -b
+          # Without the keyboard's introduction to swiping.
+          xcrun simctl spawn "$phone" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
           xcrun simctl status_bar "$phone" override --time 9:41
           xcrun simctl install "$phone" out/hello.app
           xcrun simctl install "$phone" out/text_input.app

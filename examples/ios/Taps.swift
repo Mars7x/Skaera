@@ -4,6 +4,49 @@
 import XCTest
 
 final class Taps: XCTestCase {
+    /// Adds a Japanese keyboard, as a person would.
+    func testAddJapaneseKeyboard() throws {
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        settings.launch()
+        for name in ["General", "Keyboard", "Keyboards", "Add New Keyboard…", "Japanese", "Romaji", "Done"] {
+            let row = settings.descendants(matching: .any)
+                .matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", name, name + ","))
+                .firstMatch
+            for _ in 0..<6 where !(row.exists && row.isHittable) {
+                settings.swipeUp()
+                sleep(1)
+            }
+            guard row.exists, row.isHittable else {
+                try note(settings.debugDescription, "settings-\(name)")
+                _ = try picture("settings", after: 1)
+                return XCTFail("no \(name) in Settings")
+            }
+            row.tap()
+            sleep(1)
+        }
+        _ = try picture("settings", after: 2)
+    }
+
+    /// What Apple's own field makes of the same letters, to compare.
+    func testTypingInReminders() throws {
+        let app = XCUIApplication(bundleIdentifier: "com.apple.reminders")
+        app.launch()
+        for name in ["Continue", "Not Now", "New Reminder"] {
+            let button = app.buttons[name].firstMatch
+            if button.waitForExistence(timeout: 5) { button.tap() }
+        }
+        let keyboard = app.keyboards.firstMatch
+        guard keyboard.waitForExistence(timeout: 10) else {
+            try note(app.debugDescription, "reminders")
+            _ = try picture("reminders", after: 1)
+            return
+        }
+        type("teh", on: keyboard)
+        _ = try picture("reminders-teh", after: 1)
+        keyboard.keys["space"].tap()
+        _ = try picture("reminders", after: 1)
+    }
+
     func testButtonCountsAndTheAppComesBack() throws {
         let app = XCUIApplication(bundleIdentifier: "io.github.Mars7x.Skaera.hello")
         app.launch()
@@ -81,9 +124,11 @@ final class Taps: XCTestCase {
     }
 
     func nextKeyboard(_ app: XCUIApplication) {
+        // With only two, it's called what it goes to.
         let next = app.buttons["Next keyboard"].firstMatch
-        XCTAssertTrue(next.exists, "no key for the next keyboard")
-        if next.exists { next.tap() }
+        let key = next.exists ? next : app.buttons["Emoji"].firstMatch
+        XCTAssertTrue(key.exists, "no key for the next keyboard")
+        if key.exists { key.tap() }
         sleep(2)
     }
 
