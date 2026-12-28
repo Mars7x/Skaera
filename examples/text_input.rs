@@ -121,6 +121,7 @@ fn main() {
     skaera::sandbox::dispatch();
     env_logger::init();
     Application::new().run(|cx: &mut App| {
+        skaera::widgets::init(cx, skaera::widgets::Desktop::read());
         cx.bind_keys([
             KeyBinding::new("tab", FocusNext, None),
             KeyBinding::new("shift-tab", FocusPrevious, None),
