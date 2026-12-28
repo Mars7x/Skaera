@@ -26,11 +26,14 @@ frozen-clock = ["skaera-core/frozen-clock"]
 
 [dependencies]
 skaera-core = { path = "../skaera-core" }
-skaera-portal = { path = "../skaera-portal" }
-futures-lite = "2"
 unicode-segmentation = "1.10"
 # The calendar widgets' dates: civil dates and times only, no time zones.
 jiff = { version = "1", default-features = false, features = ["std"] }
+
+# The desktop's settings (`desktop/portal.rs`).
+[target.'cfg(target_os = "linux")'.dependencies]
+skaera-portal = { path = "../skaera-portal" }
+futures-lite = "2"
 
 [dev-dependencies]
 skaera-core = { path = "../skaera-core", features = ["test-support"] }

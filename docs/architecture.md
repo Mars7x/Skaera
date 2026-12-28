@@ -102,7 +102,8 @@ named until the app is moved.
 | `skaera-core` | App state, windows, elements, layout, text, input and accessibility |
 | `skaera-widgets` | The widgets, at `skaera::widgets` ([Widgets](widgets.md)) |
 | `skaera-wayland` | The platform: Wayland windows and input, and the desktop's portals |
-| `skaera-render` | The renderer, which draws with Vulkan |
+| `skaera-ios` | The platform on iOS, an experiment so far ([iOS](ios.md)) |
+| `skaera-render` | The renderer, which draws with Vulkan, or Metal on iOS |
 | `skaera-decode` | Picture decoding, and the workers it runs in ([Sandboxing](sandboxing.md)) |
 | `skaera-portal` | The desktop's portals: files, links, settings, the camera and notifications |
 | `skaera-macros` | Macros such as `#[derive(IntoElement)]` and `#[skaera::test]` |

@@ -11,15 +11,15 @@
   `git diff upstream/gpui-0.2.2 -M -- blade-graphics vendor/blade-graphics`
   shows everything below.
 
-`README.md` is upstream's, unchanged; its links into `etc/` and its Metal
-and GLES sections no longer apply here.
+`README.md` is upstream's, unchanged; its links into `etc/` and its GLES
+section no longer apply here.
 
 ## Changes
 
 **Vulkan on Linux only** (commit `fb610ee`, "Linux Wayland only"). Skaera
-runs only on Wayland, so only the Vulkan backend is built.
-- The Metal backend (`src/metal/`) and WebGL (`src/gles/web.rs`,
-  `CANVAS_ID`) are gone.
+then ran only on Wayland, so only the Vulkan backend was built.
+- The Metal backend (`src/metal/`; back since, for iOS, below) and WebGL
+  (`src/gles/web.rs`, `CANVAS_ID`) are gone.
 - Every Windows, macOS, wasm and FreeBSD `cfg` is gone, the Linux side kept:
   `ExternalMemorySource::Win32` and `Win32KMT`, the Win32 external memory
   extension, and the Windows-only Intel descriptor pool workaround
@@ -137,3 +137,22 @@ each for its GPUs: 24 ms of an app's start with Mesa's seven, and 25 MB. With on
 GPU, whose kernel driver is known here, the loader is handed its Vulkan driver alone
 (`VK_LUNARG_direct_driver_loading`). With more GPUs, a setting that says which driver
 or GPU to use, or anything amiss, Vulkan starts as it did.
+
+**Metal, on iOS only** (`src/metal/`, `src/lib.rs`, `src/shader.rs`,
+`Cargo.toml`). Upstream's backend from the tag above, chosen by `target_os` when
+building, so Linux has none of it. What differs from upstream's:
+- Shaders are compiled ahead of time here too: `Shader` holds Metal's own
+  language, with each entry point's name there and the slot each of its resources
+  has. The phone's driver compiles a shader's code once, and the context keeps it.
+  Slot 30 (`SIZES_SLOT`) takes the lengths `naga` wants for arrays without one;
+  Skaera's shaders never ask for a length, so they're zeros.
+- `surface.rs` draws to a view whose own layer is a `CAMetalLayer`, rather than
+  adding a layer to it, and `acquire_frame` gives None when the display lends no
+  image. macOS's parts are gone.
+- `wait_for` tells a lost device from a timeout, as the Vulkan backend does, and a
+  frame iOS refused because the app was in the background from both.
+- `bind_kept` binds again each time, as Metal has no sets of bindings to keep.
+- `sharing.rs` stands in for what's Linux's alone: images and buffers of other
+  programs are never there. It also has `wait_for_queue`, for the app going to the
+  background.
+- The features of the `objc2` crates it needs are named, rather than all of them.

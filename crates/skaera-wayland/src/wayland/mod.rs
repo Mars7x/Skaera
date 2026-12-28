@@ -6,7 +6,6 @@ mod display;
 mod pacing;
 mod pointer_lock;
 mod serial;
-mod touch;
 mod window;
 mod window_drag;
 

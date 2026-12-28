@@ -3,6 +3,7 @@ members = [
     "crates/skaera",
     "crates/skaera-core",
     "crates/skaera-decode",
+    "crates/skaera-ios",
     "crates/skaera-macros",
     "crates/skaera-portal",
     "crates/skaera-render",

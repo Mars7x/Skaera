@@ -456,7 +456,7 @@ impl Frames {
     }
 
     /// Records copying an shm frame out to memory, after it's drawn.
-    pub fn record_readback(&self, encoder: &mut gpu::CommandEncoder, index: usize) {
+    fn record_readback(&self, encoder: &mut gpu::CommandEncoder, index: usize) {
         let frame = self.frame(index);
         let Some(buffer) = frame.readback else {
             return;
@@ -473,6 +473,28 @@ impl Frames {
             size.width * self.format.bytes_per_pixel(),
             size,
         );
+    }
+
+    /// Has the GPU draw the frame, copying an shm frame out to memory after.
+    /// A dma-buf frame's drawing also comes back as a sync file.
+    pub fn submit(
+        &mut self,
+        encoder: &mut gpu::CommandEncoder,
+        index: usize,
+    ) -> (gpu::SyncPoint, Option<std::os::fd::OwnedFd>) {
+        self.record_readback(encoder, index);
+        if self.sharing == Sharing::DmaBuf {
+            self.gpu.submit_with_sync_file(encoder)
+        } else {
+            (self.gpu.submit(encoder), None)
+        }
+    }
+
+    /// Whether the compositor can have the frame before the GPU is done with
+    /// it: with the drawing's sync file attached to the dma-buf, it waits for
+    /// that itself.
+    pub fn hand_over(&self, index: usize, fence: Option<std::os::fd::OwnedFd>) -> bool {
+        fence.is_some_and(|fence| self.attach_fence(index, fence))
     }
 
     /// Notes that `index` is drawn, the GPU done with it.
@@ -542,7 +564,7 @@ impl Frames {
     /// image's dma-buf, so whoever reads it waits for the GPU to finish,
     /// as a Vulkan swapchain image's reader would. False where the kernel
     /// can't (before Linux 6.0), when the CPU has to wait instead.
-    pub fn attach_fence(&self, index: usize, fence: std::os::fd::OwnedFd) -> bool {
+    fn attach_fence(&self, index: usize, fence: std::os::fd::OwnedFd) -> bool {
         use std::os::fd::AsRawFd;
         let Some((dma_buf, ..)) = self.dma_buf(index) else {
             return false;

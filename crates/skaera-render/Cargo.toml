@@ -26,8 +26,12 @@ log = "0.4.16"
 parking_lot = "0.12.1"
 skaera-core = { path = "../skaera-core" }
 
+# The window an iOS frame is drawn to.
+[target.'cfg(target_os = "ios")'.dependencies]
+raw-window-handle = "0.6"
+
 [build-dependencies]
-naga = { version = "25.0", features = ["wgsl-in", "spv-out"] }
+naga = { version = "25.0", features = ["wgsl-in", "spv-out", "msl-out"] }
 
 [dev-dependencies]
 # The HDR output pass's mirror tests against the decoder's colour maths.

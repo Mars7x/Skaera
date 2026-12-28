@@ -27,6 +27,7 @@ fn system_fonts() -> Arc<Database> {
 /// worker about to lose access to files: fontdb otherwise opens a font's
 /// file again each time it draws with it.
 #[cfg(feature = "svg-text")]
+#[cfg(target_os = "linux")]
 pub(crate) fn preload_fonts() {
     let mut db = Database::new();
     db.load_system_fonts();

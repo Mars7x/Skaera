@@ -26,6 +26,8 @@ mod pool;
 mod protocol;
 mod worker;
 
+pub use crate::limits::Limits;
+
 use crate::{DecodeError, DecodeTarget, DecodedImage, ImageInfo};
 use parking_lot::Mutex;
 use pool::Pool;
@@ -35,7 +37,6 @@ use std::{
         OnceLock,
         atomic::{AtomicBool, Ordering},
     },
-    time::Duration,
 };
 
 /// The argument a worker is started with. It's versioned, though a worker
@@ -45,8 +46,6 @@ pub(crate) const WORKER_ARG: &str = "--skaera-decode-worker-v1";
 static DISPATCHED: AtomicBool = AtomicBool::new(false);
 static LIMITS: Mutex<Option<Limits>> = Mutex::new(None);
 static POOL: OnceLock<Mode> = OnceLock::new();
-/// [`Limits::memory`] by default.
-pub(crate) const DEFAULT_MEMORY: u64 = 2 << 30;
 
 /// Runs this process as a decode worker if it was started as one, and
 /// otherwise returns at once, letting [`decode_image`] start workers.
@@ -60,36 +59,6 @@ pub fn dispatch() {
         std::process::exit(worker::run(args));
     }
     DISPATCHED.store(true, Ordering::Release);
-}
-
-/// How many workers, and what each may take.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Limits {
-    /// The most workers at once. By default one fewer than the CPU's cores,
-    /// at most four.
-    pub workers: usize,
-    /// The bytes each worker's decoders may map (`RLIMIT_AS`, on top of the
-    /// program and fonts already mapped), and the most a picture's pixels
-    /// may take. 2 GiB by default: a 100-megapixel photo decodes in about
-    /// 1.2 GiB.
-    pub memory: u64,
-    /// How long a worker has for one picture before it's killed. 10 s by
-    /// default.
-    pub timeout: Duration,
-    /// The biggest encoded picture sent to a worker. 256 MiB by default.
-    pub max_input: u64,
-}
-
-impl Default for Limits {
-    fn default() -> Self {
-        let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
-        Self {
-            workers: cores.saturating_sub(1).clamp(1, 4),
-            memory: DEFAULT_MEMORY,
-            timeout: Duration::from_secs(10),
-            max_input: 256 << 20,
-        }
-    }
 }
 
 /// Sets the workers' limits. Only before the first picture is decoded:

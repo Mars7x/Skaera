@@ -7,13 +7,15 @@
 //!
 //! This crate also wires the core to the platform it runs on: an app starts
 //! with [`Application::new`], which runs on `skaera-wayland`'s Wayland
-//! platform (drawing with `skaera-render`). The seam between them is
-//! [`skaera::platform`](platform).
+//! platform (drawing with `skaera-render`), or on `skaera-ios`'s on iOS. The seam
+//! between them is [`skaera::platform`](platform).
 
 use std::sync::Arc;
 
 pub use skaera_core::*;
+#[cfg(target_os = "linux")]
 pub use skaera_portal as portal;
+#[cfg(target_os = "linux")]
 pub use skaera_wayland::guess_compositor;
 pub use skaera_widgets as widgets;
 
@@ -29,12 +31,16 @@ impl Application {
     pub fn new() -> Self {
         sandbox::warn_unless_dispatched();
         skaera_core::mark_startup("making the app");
+        #[cfg(target_os = "linux")]
         let platform = skaera_wayland::current_platform(false);
+        #[cfg(target_os = "ios")]
+        let platform = skaera_ios::current_platform();
         skaera_core::mark_startup("platform ready");
         Self(skaera_core::Application::with_platform(platform))
     }
 
     /// An app that opens no windows, to run where there's no desktop.
+    #[cfg(target_os = "linux")]
     pub fn headless() -> Self {
         sandbox::warn_unless_dispatched();
         Self(skaera_core::Application::with_platform(

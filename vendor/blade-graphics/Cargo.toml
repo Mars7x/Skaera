@@ -70,6 +70,75 @@ version = "0.8"
 [target.'cfg(target_os = "linux")'.dependencies.slab]
 version = "0.4"
 
+# Metal, on iOS. No defaults: they'd bring in every other Apple framework.
+[target.'cfg(target_os = "ios")'.dependencies.objc2]
+version = "0.6"
+
+[target.'cfg(target_os = "ios")'.dependencies.objc2-core-foundation]
+version = "0.3"
+features = ["CFCGTypes"]
+default-features = false
+
+[target.'cfg(target_os = "ios")'.dependencies.objc2-foundation]
+version = "0.3"
+features = [
+    "std",
+    "NSArray",
+    "NSData",
+    "NSEnumerator",
+    "NSError",
+    "NSRange",
+    "NSString",
+]
+default-features = false
+
+[target.'cfg(target_os = "ios")'.dependencies.objc2-metal]
+version = "0.3"
+features = [
+    "std",
+    "MTLTypes",
+    "MTLPixelFormat",
+    "MTLResource",
+    "MTLBuffer",
+    "MTLTexture",
+    "MTLSampler",
+    "MTLDrawable",
+    "MTLAccelerationStructure",
+    "MTLAccelerationStructureTypes",
+    "MTLCounters",
+    "MTLLibrary",
+    "MTLStageInputOutputDescriptor",
+    "MTLVertexDescriptor",
+    "MTLDepthStencil",
+    "MTLComputePipeline",
+    "MTLRenderPipeline",
+    "MTLCommandBuffer",
+    "MTLCommandEncoder",
+    "MTLAccelerationStructureCommandEncoder",
+    "MTLBlitCommandEncoder",
+    "MTLComputeCommandEncoder",
+    "MTLRenderCommandEncoder",
+    "MTLBlitPass",
+    "MTLComputePass",
+    "MTLRenderPass",
+    "MTLCommandQueue",
+    "MTLDevice",
+    "MTLCaptureManager",
+    "MTLCaptureScope",
+]
+default-features = false
+
+[target.'cfg(target_os = "ios")'.dependencies.objc2-quartz-core]
+version = "0.3"
+features = [
+    "std",
+    "objc2-metal",
+    "objc2-core-foundation",
+    "CALayer",
+    "CAMetalLayer",
+]
+default-features = false
+
 # Third-party code carried as is: its upstream lints aren't ours to fix.
 [lints.rust]
 warnings = "allow"

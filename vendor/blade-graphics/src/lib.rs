@@ -48,7 +48,8 @@ pub const IDENTITY_TRANSFORM: Transform = mint::RowMatrix3x4 {
 };
 
 pub mod derive;
-#[path = "vulkan/mod.rs"]
+#[cfg_attr(target_os = "linux", path = "vulkan/mod.rs")]
+#[cfg_attr(target_os = "ios", path = "metal/mod.rs")]
 mod hal;
 mod shader;
 pub mod traits;

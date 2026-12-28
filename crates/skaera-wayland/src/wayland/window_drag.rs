@@ -5,8 +5,8 @@
 
 use super::client::{WaylandClientState, WaylandClientStatePtr, touch_gesture};
 use super::serial::SerialKind;
-use super::touch::Gesture;
 use super::window::WaylandWindowStatePtr;
+use skaera_core::platform::touch::Gesture;
 use skaera_core::{
     Modifiers, MouseButton, MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, WindowDrag,
 };

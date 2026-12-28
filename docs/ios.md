@@ -1,6 +1,6 @@
 # iOS: a plan
 
-Stage 1 is done: a blank app in Rust, `experiments/ios-blank`, runs on a phone with
+Stage 1 is done: a blank app in Rust ran on a phone with
 iOS 27.2. Nothing of Skaera runs on iOS yet. Points marked *not verified* are expected from reading, not tried.
 
 - [Goal](#goal)

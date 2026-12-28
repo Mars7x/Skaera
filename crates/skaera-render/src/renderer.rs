@@ -754,11 +754,38 @@ impl Drop for BladeRenderer {
 impl BladeRenderer {
     /// A renderer drawing into images for the compositor, shared as
     /// `sharing` says.
+    #[cfg(target_os = "linux")]
     pub fn new(
         context: &BladeContext,
         sharing: super::Sharing,
         layouts: super::Layouts,
         config: BladeSurfaceConfig,
+    ) -> anyhow::Result<Self> {
+        Self::drawing_into(context, config, |gpu, config| {
+            Ok(super::frames::Frames::new(gpu, config, sharing, layouts))
+        })
+    }
+
+    /// A renderer drawing to `window`, a view whose layer is a
+    /// `CAMetalLayer`.
+    #[cfg(target_os = "ios")]
+    pub fn new(
+        context: &BladeContext,
+        window: &impl raw_window_handle::HasWindowHandle,
+        config: BladeSurfaceConfig,
+    ) -> anyhow::Result<Self> {
+        Self::drawing_into(context, config, |gpu, config| {
+            super::frames::Frames::new(gpu, config, window)
+        })
+    }
+
+    fn drawing_into(
+        context: &BladeContext,
+        config: BladeSurfaceConfig,
+        frames: impl FnOnce(
+            &Arc<gpu::Context>,
+            gpu::SurfaceConfig,
+        ) -> anyhow::Result<super::frames::Frames>,
     ) -> anyhow::Result<Self> {
         let surface_config = Self::surface_config(&config);
         // The driver makes one thing at a time, on whichever thread. So first
@@ -768,7 +795,7 @@ impl BladeRenderer {
             buffer_count: 2,
         });
         context.atlas.get_ready();
-        let surface = super::frames::Frames::new(&context.gpu, surface_config, sharing, layouts);
+        let surface = frames(&context.gpu, surface_config)?;
         let rendering_parameters = RenderingParameters::from_env(&context.gpu);
         let instance_belt = BufferBelt::new(BufferBeltDescriptor {
             memory: gpu::Memory::Shared,
@@ -938,6 +965,12 @@ impl BladeRenderer {
         self.mapped_images.retire();
     }
 
+    /// Waits until the GPU has done all it was given.
+    #[cfg(target_os = "ios")]
+    pub fn finish(&self) {
+        self.gpu.wait_for_queue();
+    }
+
     /// Whether the GPU was lost, or hung for longer than ten seconds:
     /// from then on `draw` draws nothing (there's no frame to take), and
     /// the window needs a renderer on a new [`BladeContext`] to draw
@@ -980,6 +1013,7 @@ impl BladeRenderer {
 
     /// The frame drawn last, to attach; the compositor holds it from
     /// here until `release`.
+    #[cfg(target_os = "linux")]
     pub fn take_drawn(&mut self) -> Option<super::Drawn> {
         self.surface.take_drawn()
     }
@@ -992,6 +1026,7 @@ impl BladeRenderer {
     /// transparency or output); empty when nothing changed. Every frame
     /// is still drawn whole: this only tells the compositor what it needs
     /// to repaint.
+    #[cfg(target_os = "linux")]
     pub fn take_damage(&mut self) -> Vec<Bounds<DevicePixels>> {
         let (width, height) = self.surface.size();
         self.damage.take(width, height)
@@ -999,11 +1034,13 @@ impl BladeRenderer {
 
     /// The compositor let go of a frame; true when a skipped frame
     /// should be drawn now.
+    #[cfg(target_os = "linux")]
     pub fn release(&mut self, drawn: super::Drawn) -> bool {
         self.surface.release(drawn.index, drawn.generation)
     }
 
     /// The frames, to make the compositor's buffers from.
+    #[cfg(target_os = "linux")]
     pub fn frames(&self) -> &super::frames::Frames {
         &self.surface
     }
@@ -1867,13 +1904,7 @@ impl BladeRenderer {
         }
 
         self.shared_images.release(&mut self.command_encoder);
-        self.surface.record_readback(&mut self.command_encoder, index);
-        // A dma-buf frame's drawing also comes back as a sync file.
-        let (sync_point, fence) = if self.surface.sharing() == super::Sharing::DmaBuf {
-            self.gpu.submit_with_sync_file(&mut self.command_encoder)
-        } else {
-            (self.gpu.submit(&mut self.command_encoder), None)
-        };
+        let (sync_point, fence) = self.surface.submit(&mut self.command_encoder, index);
 
         self.instance_belt.flush(&sync_point);
         self.instance_belt.trim(&self.gpu);
@@ -1892,10 +1923,9 @@ impl BladeRenderer {
             unused.destroy(&self.gpu);
         }
         // The compositor gets the image once the GPU has finished it.
-        // With the drawing's sync file attached to the dma-buf, the
-        // compositor waits for that itself; otherwise (shm frames, older
-        // kernels) the CPU waits here.
-        if fence.is_some_and(|fence| self.surface.attach_fence(index, fence))
+        // Where nothing else waits for that (shm frames, older kernels),
+        // the CPU does here.
+        if self.surface.hand_over(index, fence)
             || super::context::wait_for_gpu(&self.gpu, &sync_point, &self.lost)
         {
             self.surface.finish(index);

@@ -17,18 +17,22 @@
 //! one left when the other lifts goes on scrolling. Anywhere else, and past
 //! two, more fingers are ignored until the first lifts.
 
-use skaera_core::{Pixels, Point, TouchPhase, point, px};
+use crate::{
+    Modifiers, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, PinchEvent,
+    Pixels, PlatformInput, Point, ScrollDelta, ScrollWheelEvent, TouchHold, TouchHoldEvent,
+    TouchPhase, point, px,
+};
 use std::time::{Duration, Instant};
 
 /// How far a finger may move and still tap, in logical pixels.
-pub(crate) const SLOP: f32 = 8.;
+pub const SLOP: f32 = 8.;
 /// How long a finger rests before what's under it lights: one that's about to
 /// pan has moved by then.
-pub(crate) const REST: Duration = Duration::from_millis(100);
+pub const REST: Duration = Duration::from_millis(100);
 /// How long a finger held still picks up what's under it.
-pub(crate) const HOLD: Duration = Duration::from_millis(300);
+pub const HOLD: Duration = Duration::from_millis(300);
 /// How long a finger held still opens the context menu.
-pub(crate) const LONG_PRESS: Duration = Duration::from_millis(500);
+pub const LONG_PRESS: Duration = Duration::from_millis(500);
 /// How soon a second tap makes a double click.
 const DOUBLE_TAP: Duration = Duration::from_millis(400);
 /// How near a second tap must land for a double click.
@@ -38,9 +42,11 @@ const DOUBLE_TAP_DISTANCE: f32 = 24.;
 /// movement would zoom a long way.
 const CLOSEST: f32 = 24.;
 
-/// What a gesture means, as pointer input.
+/// What a gesture means, as pointer input ([`give`]).
+// Each variant's comment covers its fields.
+#[allow(missing_docs)]
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Gesture {
+pub enum Gesture {
     /// A left click at a point; `count` 2 for a double tap.
     Click { position: Point<Pixels>, count: usize },
     /// Scroll the content under `position` by `delta` (positive moves it
@@ -132,7 +138,7 @@ impl Pinch {
 
 /// The finger being followed, and the last tap, for double taps.
 #[derive(Debug, Default)]
-pub(crate) struct Touch {
+pub struct Touch {
     finger: Option<Finger>,
     pinch: Option<Pinch>,
     last_tap: Option<(Instant, Point<Pixels>)>,
@@ -145,7 +151,7 @@ fn distance(a: Point<Pixels>, b: Point<Pixels>) -> f32 {
 
 impl Touch {
     /// A finger touched down. True when it's the one followed.
-    pub(crate) fn down(&mut self, id: i32, position: Point<Pixels>, now: Instant) -> bool {
+    pub fn down(&mut self, id: i32, position: Point<Pixels>, now: Instant) -> bool {
         if self.finger.is_some() {
             return false;
         }
@@ -165,7 +171,7 @@ impl Touch {
 
     /// A second finger touched down beside the one followed: they may pinch,
     /// unless that one has something in hand.
-    pub(crate) fn second(&mut self, id: i32, position: Point<Pixels>) -> Option<Gesture> {
+    pub fn second(&mut self, id: i32, position: Point<Pixels>) -> Option<Gesture> {
         let finger = self.finger.as_ref()?;
         if self.pinch.is_some() || finger.done || finger.grabbed || finger.dragging {
             return None;
@@ -181,33 +187,46 @@ impl Touch {
     }
 
     /// Nothing under the two fingers zooms: the first goes on alone.
-    pub(crate) fn unpinch(&mut self) {
+    pub fn unpinch(&mut self) {
         self.pinch = None;
     }
 
     /// Where the finger that was scrolling went down, once it pinches.
-    pub(crate) fn scrolled_from(&self) -> Option<Point<Pixels>> {
+    pub fn scrolled_from(&self) -> Option<Point<Pixels>> {
         self.pinch.as_ref()?;
         let finger = self.finger.as_ref()?;
         finger.panning.then_some(finger.start)
     }
 
     /// The finger that just went down stopped something moving.
-    pub(crate) fn caught(&mut self) {
+    pub fn caught(&mut self) {
         if let Some(finger) = self.finger.as_mut() {
             finger.caught = true;
         }
     }
 
+    /// What came of a gesture ([`give`]).
+    pub fn answered(&mut self, gesture: Gesture, taken: bool) {
+        match gesture {
+            Gesture::Hold { .. } if taken => self.grab(),
+            Gesture::Pull { .. } if !taken => self.let_go(),
+            Gesture::Pinch {
+                phase: TouchPhase::Started,
+                ..
+            } if !taken => self.unpinch(),
+            _ => {}
+        }
+    }
+
     /// The finger held still picked up what's under it.
-    pub(crate) fn grab(&mut self) {
+    pub fn grab(&mut self) {
         if let Some(finger) = self.finger.as_mut() {
             finger.grabbed = true;
         }
     }
 
     /// What the finger picked up didn't come: it does nothing more.
-    pub(crate) fn let_go(&mut self) {
+    pub fn let_go(&mut self) {
         if let Some(finger) = self.finger.as_mut() {
             finger.grabbed = false;
             finger.dragging = false;
@@ -216,23 +235,23 @@ impl Touch {
     }
 
     /// Whether a finger is down and followed.
-    pub(crate) fn following(&self) -> bool {
+    pub fn following(&self) -> bool {
         self.finger.is_some()
     }
 
     /// Whether the finger is dragging something.
-    pub(crate) fn dragging(&self) -> bool {
+    pub fn dragging(&self) -> bool {
         self.finger.as_ref().is_some_and(|finger| finger.dragging)
     }
 
     /// The compositor carries on the drag: the finger is its own now.
-    pub(crate) fn hand_over(&mut self) {
+    pub fn hand_over(&mut self) {
         self.finger = None;
         self.last_tap = None;
     }
 
     /// A finger moved.
-    pub(crate) fn motion(&mut self, id: i32, position: Point<Pixels>) -> Option<Gesture> {
+    pub fn motion(&mut self, id: i32, position: Point<Pixels>) -> Option<Gesture> {
         if let (Some(pinch), Some(finger)) = (self.pinch.as_mut(), self.finger.as_ref()) {
             let (middle, apart) = (pinch.middle(), pinch.apart());
             if id == finger.id {
@@ -277,7 +296,7 @@ impl Touch {
     }
 
     /// A finger lifted.
-    pub(crate) fn up(&mut self, id: i32, now: Instant) -> Option<Gesture> {
+    pub fn up(&mut self, id: i32, now: Instant) -> Option<Gesture> {
         if let (Some(pinch), Some(finger)) = (self.pinch.as_ref(), self.finger.as_mut()) {
             if id != finger.id && id != pinch.id {
                 return None;
@@ -323,7 +342,7 @@ impl Touch {
 
     /// Checked once `REST` after a finger went down: one still there, and not
     /// panning, is resting on something.
-    pub(crate) fn rest(&mut self, now: Instant) -> Option<Gesture> {
+    pub fn rest(&mut self, now: Instant) -> Option<Gesture> {
         let finger = self.finger.as_ref()?;
         let resting = !finger.panning
             && self.pinch.is_none()
@@ -337,7 +356,7 @@ impl Touch {
 
     /// Checked once `HOLD` after a finger went down: a finger still down and
     /// still picks up what's under it.
-    pub(crate) fn hold(&mut self, now: Instant) -> Option<Gesture> {
+    pub fn hold(&mut self, now: Instant) -> Option<Gesture> {
         let finger = self.finger.as_ref()?;
         let held = !finger.panning
             && self.pinch.is_none()
@@ -351,7 +370,7 @@ impl Touch {
 
     /// Checked once `LONG_PRESS` after a finger went down: a finger still
     /// down and still is a long press.
-    pub(crate) fn long_press(&mut self, now: Instant) -> Option<Gesture> {
+    pub fn long_press(&mut self, now: Instant) -> Option<Gesture> {
         let finger = self.finger.as_mut()?;
         if finger.panning
             || finger.done
@@ -371,7 +390,7 @@ impl Touch {
 
     /// The compositor took the touch over, or the touchscreen went: nothing is
     /// clicked, and what was scrolling is let go.
-    pub(crate) fn cancel(&mut self) -> Option<Gesture> {
+    pub fn cancel(&mut self) -> Option<Gesture> {
         let finger = self.finger.take()?;
         self.last_tap = None;
         if let Some(pinch) = self.pinch.take() {
@@ -389,10 +408,156 @@ impl Touch {
     }
 }
 
+/// Gives a window `gesture`, as the pointer input it means. `window` takes
+/// each input and says whether its default was prevented. Whether something
+/// was there to pick up, or came with the finger: tell [`Touch::answered`].
+pub fn give(
+    gesture: Gesture,
+    modifiers: Modifiers,
+    window: impl Fn(PlatformInput) -> bool,
+) -> bool {
+    let at = |position| {
+        PlatformInput::MouseMove(MouseMoveEvent {
+            position,
+            pressed_button: None,
+            modifiers,
+        })
+    };
+    let drag = |position| {
+        PlatformInput::MouseMove(MouseMoveEvent {
+            position,
+            pressed_button: Some(MouseButton::Left),
+            modifiers,
+        })
+    };
+    let hold = |position, phase| PlatformInput::TouchHold(TouchHoldEvent { position, phase });
+    let press = |position, button, click_count| {
+        [
+            PlatformInput::MouseDown(MouseDownEvent {
+                button,
+                position,
+                modifiers,
+                click_count,
+                first_mouse: false,
+            }),
+            PlatformInput::MouseUp(MouseUpEvent {
+                button,
+                position,
+                modifiers,
+                click_count,
+            }),
+        ]
+    };
+    let scroll = |position, delta, touch_phase| {
+        PlatformInput::ScrollWheel(ScrollWheelEvent {
+            position,
+            delta: ScrollDelta::Pixels(delta),
+            modifiers,
+            touch_phase,
+        })
+    };
+    // A finger leaves nothing hovered: the pointer Skaera follows is taken off
+    // the window.
+    let away = point(px(-10000.), px(-10000.));
+    let leave = || {
+        window(at(away));
+        window(PlatformInput::MouseExited(MouseExitEvent {
+            position: away,
+            pressed_button: None,
+            modifiers,
+        }));
+    };
+    match gesture {
+        Gesture::Click { position, count } => {
+            window(at(position));
+            for input in press(position, MouseButton::Left, count) {
+                window(input);
+            }
+            leave();
+        }
+        Gesture::Scroll { position, delta } => {
+            window(scroll(position, delta, TouchPhase::Moved));
+            // What goes by under the finger doesn't light.
+            window(PlatformInput::MouseExited(MouseExitEvent {
+                position,
+                pressed_button: None,
+                modifiers,
+            }));
+        }
+        Gesture::Lift { position } => {
+            window(scroll(position, Point::default(), TouchPhase::Ended));
+            leave();
+        }
+        Gesture::Rest { position } => {
+            window(at(position));
+        }
+        Gesture::Leave => leave(),
+        Gesture::Pinch {
+            position,
+            delta,
+            scale,
+            phase,
+        } => {
+            let taken = window(PlatformInput::Pinch(PinchEvent {
+                position,
+                scale,
+                delta,
+                phase,
+                modifiers,
+            }));
+            // Nor does what's under a pinch.
+            window(PlatformInput::MouseExited(MouseExitEvent {
+                position,
+                pressed_button: None,
+                modifiers,
+            }));
+            return taken;
+        }
+        Gesture::Hold { position } => {
+            return window(hold(position, TouchHold::Held));
+        }
+        Gesture::Pull { start, position } => {
+            window(hold(start, TouchHold::Pulled));
+            window(at(start));
+            let [down, _] = press(start, MouseButton::Left, 1);
+            window(down);
+            if window(drag(position)) {
+                return true;
+            }
+            // Nothing came: let go where there's nothing to click.
+            let [_, up] = press(away, MouseButton::Left, 1);
+            window(drag(away));
+            window(up);
+            leave();
+        }
+        Gesture::Drag { position } => {
+            window(drag(position));
+        }
+        Gesture::Drop { position } => {
+            let [_, up] = press(position, MouseButton::Left, 1);
+            window(up);
+            leave();
+        }
+        Gesture::Abandon => {
+            let [_, up] = press(away, MouseButton::Left, 1);
+            window(drag(away));
+            window(up);
+            leave();
+        }
+        Gesture::ContextMenu { position } => {
+            window(at(position));
+            for input in press(position, MouseButton::Right, 1) {
+                window(input);
+            }
+        }
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Gesture, HOLD, LONG_PRESS, REST, Touch};
-    use skaera_core::{TouchPhase, point, px};
+    use crate::{TouchPhase, point, px};
     use std::time::{Duration, Instant};
 
     #[test]

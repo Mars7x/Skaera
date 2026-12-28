@@ -22,7 +22,12 @@ mod jpeg_xl;
 #[cfg(not(feature = "jpeg-xl"))]
 #[path = "jpeg_xl_left_out.rs"]
 mod jpeg_xl;
+mod limits;
 mod resize;
+#[cfg(target_os = "linux")]
+pub mod sandbox;
+#[cfg(not(target_os = "linux"))]
+#[path = "sandbox_left_out.rs"]
 pub mod sandbox;
 mod svg;
 
@@ -70,6 +75,7 @@ impl ImageColorSpace {
     }
 
     /// The number the sandbox protocol sends it as.
+    #[cfg(target_os = "linux")]
     pub(crate) fn to_u8(self) -> u8 {
         match self {
             Self::Srgb => 0,
@@ -79,6 +85,7 @@ impl ImageColorSpace {
         }
     }
 
+    #[cfg(target_os = "linux")]
     pub(crate) fn from_u8(value: u8) -> Option<Self> {
         Some(match value {
             0 => Self::Srgb,
@@ -96,7 +103,7 @@ impl ImageColorSpace {
 /// stops a decoder that goes over anyway; in-process (a trusted picture,
 /// or `SKAERA_NO_SANDBOX=1`) this is all that does.
 static MEMORY_LIMIT: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(sandbox::DEFAULT_MEMORY);
+    std::sync::atomic::AtomicU64::new(limits::DEFAULT_MEMORY);
 
 pub(crate) fn set_memory_limit(bytes: u64) {
     MEMORY_LIMIT.store(bytes, std::sync::atomic::Ordering::Relaxed);

@@ -82,7 +82,6 @@ use super::{
     cursor_shape,
     display::WaylandDisplay,
     serial::{SerialKind, SerialTracker},
-    touch::{self, Gesture, Touch},
     window_drag,
     window::{ImeInput, WaylandWindow, WaylandWindowStatePtr},
 };
@@ -2407,15 +2406,7 @@ fn touch_act(
     modifiers: Modifiers,
 ) {
     let taken = touch_gesture(window, gesture, modifiers);
-    match gesture {
-        Gesture::Hold { .. } if taken => client.borrow_mut().touch.grab(),
-        Gesture::Pull { .. } if !taken => client.borrow_mut().touch.let_go(),
-        Gesture::Pinch {
-            phase: TouchPhase::Started,
-            ..
-        } if !taken => client.borrow_mut().touch.unpinch(),
-        _ => {}
-    }
+    client.borrow_mut().touch.answered(gesture, taken);
 }
 
 /// A touch gesture, given to `window` as the pointer input it means. Whether
@@ -2425,142 +2416,7 @@ pub(super) fn touch_gesture(
     gesture: Gesture,
     modifiers: Modifiers,
 ) -> bool {
-    let at = |position| {
-        PlatformInput::MouseMove(MouseMoveEvent {
-            position,
-            pressed_button: None,
-            modifiers,
-        })
-    };
-    let drag = |position| {
-        PlatformInput::MouseMove(MouseMoveEvent {
-            position,
-            pressed_button: Some(MouseButton::Left),
-            modifiers,
-        })
-    };
-    let hold = |position, phase| PlatformInput::TouchHold(TouchHoldEvent { position, phase });
-    let press = |position, button, click_count| {
-        [
-            PlatformInput::MouseDown(MouseDownEvent {
-                button,
-                position,
-                modifiers,
-                click_count,
-                first_mouse: false,
-            }),
-            PlatformInput::MouseUp(MouseUpEvent {
-                button,
-                position,
-                modifiers,
-                click_count,
-            }),
-        ]
-    };
-    let scroll = |position, delta, touch_phase| {
-        PlatformInput::ScrollWheel(ScrollWheelEvent {
-            position,
-            delta: ScrollDelta::Pixels(delta),
-            modifiers,
-            touch_phase,
-        })
-    };
-    // A finger leaves nothing hovered: the pointer Skaera follows is taken off
-    // the window.
-    let away = point(px(-10000.), px(-10000.));
-    let leave = || {
-        window.handle_input(at(away));
-        window.handle_input(PlatformInput::MouseExited(MouseExitEvent {
-            position: away,
-            pressed_button: None,
-            modifiers,
-        }));
-    };
-    match gesture {
-        Gesture::Click { position, count } => {
-            window.handle_input(at(position));
-            for input in press(position, MouseButton::Left, count) {
-                window.handle_input(input);
-            }
-            leave();
-        }
-        Gesture::Scroll { position, delta } => {
-            window.handle_input(scroll(position, delta, TouchPhase::Moved));
-            // What goes by under the finger doesn't light.
-            window.handle_input(PlatformInput::MouseExited(MouseExitEvent {
-                position,
-                pressed_button: None,
-                modifiers,
-            }));
-        }
-        Gesture::Lift { position } => {
-            window.handle_input(scroll(position, Point::default(), TouchPhase::Ended));
-            leave();
-        }
-        Gesture::Rest { position } => {
-            window.handle_input(at(position));
-        }
-        Gesture::Leave => leave(),
-        Gesture::Pinch {
-            position,
-            delta,
-            scale,
-            phase,
-        } => {
-            let taken = window.handle_input(PlatformInput::Pinch(PinchEvent {
-                position,
-                scale,
-                delta,
-                phase,
-                modifiers,
-            }));
-            // Nor does what's under a pinch.
-            window.handle_input(PlatformInput::MouseExited(MouseExitEvent {
-                position,
-                pressed_button: None,
-                modifiers,
-            }));
-            return taken;
-        }
-        Gesture::Hold { position } => {
-            return window.handle_input(hold(position, TouchHold::Held));
-        }
-        Gesture::Pull { start, position } => {
-            window.handle_input(hold(start, TouchHold::Pulled));
-            window.handle_input(at(start));
-            let [down, _] = press(start, MouseButton::Left, 1);
-            window.handle_input(down);
-            if window.handle_input(drag(position)) {
-                return true;
-            }
-            // Nothing came: let go where there's nothing to click.
-            let [_, up] = press(away, MouseButton::Left, 1);
-            window.handle_input(drag(away));
-            window.handle_input(up);
-            leave();
-        }
-        Gesture::Drag { position } => {
-            window.handle_input(drag(position));
-        }
-        Gesture::Drop { position } => {
-            let [_, up] = press(position, MouseButton::Left, 1);
-            window.handle_input(up);
-            leave();
-        }
-        Gesture::Abandon => {
-            let [_, up] = press(away, MouseButton::Left, 1);
-            window.handle_input(drag(away));
-            window.handle_input(up);
-            leave();
-        }
-        Gesture::ContextMenu { position } => {
-            window.handle_input(at(position));
-            for input in press(position, MouseButton::Right, 1) {
-                window.handle_input(input);
-            }
-        }
-    }
-    false
+    touch::give(gesture, modifiers, |input| window.handle_input(input))
 }
 
 impl Dispatch<wl_touch::WlTouch, ()> for WaylandClientStatePtr {

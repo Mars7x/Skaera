@@ -1,0 +1,685 @@
+//! A window: a `UIWindow` over the whole screen, whose view's own layer is a
+//! `CAMetalLayer` for `skaera-render` to draw in.
+//!
+//! Frames come from a `CADisplayLink`, which stands still while there's nothing
+//! to draw. UIKit lays views out in the middle of calls into it, when the app
+//! may be busy, so a new size or appearance only starts the link, and is seen
+//! to at its next frame.
+//!
+//! In the background the GPU may not be used at all: nothing is drawn there,
+//! and the frame that comes with the app's return is drawn whether anything
+//! changed or not.
+
+use crate::platform::{IosPlatform, keep_screen_on};
+use crate::uikit::{UIResponder, UIView, appearance_of};
+use anyhow::Result;
+use objc2::rc::{Allocated, Retained};
+use objc2::runtime::{AnyClass, AnyObject, NSObject};
+use objc2::{ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, class, define_class, msg_send, sel};
+use objc2_core_foundation::{CGPoint, CGRect};
+use objc2_foundation::{NSArray, NSRunLoop, NSRunLoopCommonModes};
+use objc2_quartz_core::{CADisplayLink, CAFrameRateRange, CAMetalLayer};
+use raw_window_handle::{
+    DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawWindowHandle, UiKitWindowHandle,
+    WindowHandle,
+};
+use skaera_core::platform::touch::{self, Gesture, Touch};
+use skaera_core::platform::{
+    DispatchEventResult, Platform as _, PlatformAtlas, PlatformDisplay, PlatformInputHandler,
+    PlatformWindow, RequestFrameOptions, Scene,
+};
+use skaera_core::{
+    AnyWindowHandle, Bounds, Capslock, GpuSpecs, Modifiers, Pixels, PlatformInput,
+    Point, ScrollDelta, ScrollWheelEvent, Size, TouchPhase, WindowAppearance,
+    WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowControls, point, px, size,
+};
+use skaera_render::{BladeContext, BladeRenderer, BladeSurfaceConfig, gpu};
+use std::cell::{Cell, RefCell};
+use std::ptr::NonNull;
+use std::rc::{Rc, Weak};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+type Callback<F> = RefCell<Option<Box<F>>>;
+
+#[derive(Default)]
+struct Callbacks {
+    request_frame: Callback<dyn FnMut(RequestFrameOptions)>,
+    input: Callback<dyn FnMut(PlatformInput) -> DispatchEventResult>,
+    active: Callback<dyn FnMut(bool)>,
+    resize: Callback<dyn FnMut(Size<Pixels>, f32)>,
+    appearance: Callback<dyn FnMut()>,
+}
+
+/// Calls what the app gave for something, if it's there and isn't what's
+/// calling.
+fn call<F: ?Sized, R>(callback: &Callback<F>, with: impl FnOnce(&mut F) -> R) -> Option<R> {
+    let mut taken = callback.borrow_mut().take()?;
+    let result = with(&mut taken);
+    *callback.borrow_mut() = Some(taken);
+    Some(result)
+}
+
+/// The fingers on the screen.
+#[derive(Default)]
+struct Fingers {
+    touch: Touch,
+    /// Each one's `UITouch`, the same object until it lifts, with the number
+    /// `touch` knows it by.
+    down: Vec<(*const AnyObject, i32)>,
+    next: i32,
+}
+
+pub struct WindowInner {
+    handle: AnyWindowHandle,
+    platform: Rc<IosPlatform>,
+    window: Retained<AnyObject>,
+    view: Retained<SkaeraView>,
+    link: Retained<CADisplayLink>,
+    renderer: RefCell<BladeRenderer>,
+    callbacks: Callbacks,
+    input_handler: RefCell<Option<PlatformInputHandler>>,
+    size: Cell<Size<Pixels>>,
+    scale: Cell<f32>,
+    appearance: Cell<WindowAppearance>,
+    active: Cell<bool>,
+    background: Cell<bool>,
+    /// The next frame is shown even if nothing in it changed.
+    present: Cell<bool>,
+    pointer: Cell<Point<Pixels>>,
+    fingers: RefCell<Fingers>,
+}
+
+impl WindowInner {
+    pub fn handle(&self) -> AnyWindowHandle {
+        self.handle
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.active.get()
+    }
+
+    /// Puts the window in `scene`, in front.
+    pub fn show_in(&self, scene: &AnyObject) {
+        // SAFETY: the methods' own types.
+        unsafe {
+            let _: () = msg_send![&*self.window, setWindowScene: scene];
+            let _: () = msg_send![&*self.window, makeKeyAndVisible];
+        }
+        self.wake();
+    }
+
+    pub fn set_active(&self, active: bool) {
+        if self.active.replace(active) != active {
+            call(&self.callbacks.active, |callback| callback(active));
+        }
+    }
+
+    pub fn set_background(&self, background: bool) {
+        self.background.set(background);
+        if background {
+            self.link.setPaused(true);
+            // iOS ends an app whose GPU still works for it in the background.
+            self.renderer.borrow().finish();
+        } else {
+            self.present.set(true);
+            self.wake();
+        }
+    }
+
+    /// Has the next frame drawn.
+    fn wake(&self) {
+        if !self.background.get() {
+            self.link.setPaused(false);
+        }
+    }
+
+    /// The display is ready for a frame.
+    fn frame(&self) {
+        if self.background.get() {
+            return;
+        }
+        self.look_again();
+        let options = RequestFrameOptions {
+            require_presentation: self.present.take(),
+        };
+        call(&self.callbacks.request_frame, |callback| callback(options));
+    }
+
+    /// Takes a new size or appearance, if there is one.
+    fn look_again(&self) {
+        let (size, scale) = measure(&self.view);
+        if (size, scale) != (self.size.get(), self.scale.get()) {
+            self.size.set(size);
+            self.scale.set(scale);
+            self.view.set_content_scale(scale);
+            self.renderer.borrow_mut().update_drawable_size(size.to_device_pixels(scale));
+            self.present.set(true);
+            call(&self.callbacks.resize, |callback| callback(size, scale));
+        }
+        let appearance = appearance_of(&self.view);
+        if self.appearance.replace(appearance) != appearance {
+            call(&self.callbacks.appearance, |callback| callback());
+        }
+    }
+
+    /// Gives the app `input`. Whether its default was prevented.
+    fn input(&self, input: PlatformInput) -> bool {
+        if let PlatformInput::MouseMove(event) = &input {
+            self.pointer.set(event.position);
+        }
+        call(&self.callbacks.input, |callback| callback(input))
+            .is_some_and(|result| result.default_prevented)
+    }
+
+    /// Gives the app what a finger did, and tells the finger what came of it.
+    fn act(&self, gesture: Option<Gesture>) {
+        if let Some(gesture) = gesture {
+            let taken = touch::give(gesture, Modifiers::default(), |input| self.input(input));
+            self.fingers.borrow_mut().touch.answered(gesture, taken);
+        }
+    }
+
+    /// Where a finger is scrolling from, with nothing scrolled.
+    fn scroll(&self, position: Point<Pixels>, touch_phase: TouchPhase) -> bool {
+        self.input(PlatformInput::ScrollWheel(ScrollWheelEvent {
+            position,
+            delta: ScrollDelta::Pixels(Point::default()),
+            modifiers: Modifiers::default(),
+            touch_phase,
+        }))
+    }
+
+    /// Reads the finger again in a while, if it's still there.
+    fn act_after(self: &Rc<Self>, wait: Duration, read: fn(&mut Touch, Instant) -> Option<Gesture>) {
+        let this = Rc::downgrade(self);
+        let timer = self.platform.background().timer(wait);
+        self.platform
+            .foreground()
+            .spawn(async move {
+                timer.await;
+                if let Some(this) = this.upgrade() {
+                    let gesture = read(&mut this.fingers.borrow_mut().touch, Instant::now());
+                    this.act(gesture);
+                }
+            })
+            .detach();
+    }
+
+    fn finger_down(self: &Rc<Self>, finger: *const AnyObject, position: Point<Pixels>) {
+        let mut fingers = self.fingers.borrow_mut();
+        let id = fingers.next;
+        fingers.next = id.wrapping_add(1);
+        fingers.down.push((finger, id));
+        if fingers.touch.down(id, position, Instant::now()) {
+            drop(fingers);
+            self.act_after(touch::REST, Touch::rest);
+            self.act_after(touch::HOLD, Touch::hold);
+            self.act_after(touch::LONG_PRESS, Touch::long_press);
+            // Said first, so what's still moving stops under it; what stopped
+            // takes the touch for itself, and it's no tap.
+            if self.scroll(position, TouchPhase::Started) {
+                self.fingers.borrow_mut().touch.caught();
+            }
+            return;
+        }
+        let gesture = fingers.touch.second(id, position);
+        drop(fingers);
+        if gesture.is_none() {
+            return;
+        }
+        self.act(gesture);
+        // What the first was scrolling is let go, and stops.
+        let from = self.fingers.borrow().touch.scrolled_from();
+        if let Some(position) = from {
+            self.scroll(position, TouchPhase::Ended);
+            self.scroll(position, TouchPhase::Started);
+        }
+    }
+
+    fn finger_moved(&self, finger: *const AnyObject, position: Point<Pixels>) {
+        let mut fingers = self.fingers.borrow_mut();
+        let known = fingers.down.iter().find(|(down, _)| *down == finger);
+        let gesture = known.copied().and_then(|(_, id)| fingers.touch.motion(id, position));
+        drop(fingers);
+        self.act(gesture);
+    }
+
+    fn finger_up(&self, finger: *const AnyObject) {
+        let mut fingers = self.fingers.borrow_mut();
+        let Some(at) = fingers.down.iter().position(|(down, _)| *down == finger) else {
+            return;
+        };
+        let (_, id) = fingers.down.swap_remove(at);
+        let gesture = fingers.touch.up(id, Instant::now());
+        drop(fingers);
+        self.act(gesture);
+    }
+
+    /// iOS took the touches for itself: a swipe up to leave, a call.
+    fn fingers_taken(&self) {
+        let mut fingers = self.fingers.borrow_mut();
+        fingers.down.clear();
+        let gesture = fingers.touch.cancel();
+        drop(fingers);
+        self.act(gesture);
+    }
+}
+
+/// The view's size, and how many of the screen's own pixels a point is.
+fn measure(view: &SkaeraView) -> (Size<Pixels>, f32) {
+    // SAFETY: the methods' own types.
+    unsafe {
+        let bounds: CGRect = msg_send![view, bounds];
+        let window: Option<Retained<AnyObject>> = msg_send![view, window];
+        let scale: f64 = match window {
+            Some(window) => {
+                let screen: Retained<AnyObject> = msg_send![&*window, screen];
+                msg_send![&*screen, nativeScale]
+            }
+            None => msg_send![view, contentScaleFactor],
+        };
+        let size = size(px(bounds.size.width as f32), px(bounds.size.height as f32));
+        (size, scale as f32)
+    }
+}
+
+pub struct ViewState {
+    /// Set once the window around it is made.
+    window: RefCell<Weak<WindowInner>>,
+}
+
+define_class!(
+    // SAFETY: what's overridden calls `super` where UIKit asks for it, and
+    // there's no `Drop`.
+    #[unsafe(super(UIView, UIResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "SkaeraView"]
+    #[ivars = ViewState]
+    pub struct SkaeraView;
+
+    impl SkaeraView {
+        #[unsafe(method(layerClass))]
+        fn layer_class() -> &'static AnyClass {
+            CAMetalLayer::class()
+        }
+
+        #[unsafe(method(layoutSubviews))]
+        fn layout_subviews(&self) {
+            // SAFETY: what's overridden.
+            let _: () = unsafe { msg_send![super(self), layoutSubviews] };
+            self.look_again();
+        }
+
+        // Replaced in iOS 17 by a way that needs a block; it's still called.
+        #[unsafe(method(traitCollectionDidChange:))]
+        fn traits_changed(&self, before: Option<&AnyObject>) {
+            // SAFETY: what's overridden.
+            let _: () = unsafe { msg_send![super(self), traitCollectionDidChange: before] };
+            self.look_again();
+        }
+
+        #[unsafe(method(frame:))]
+        fn frame(&self, _link: &AnyObject) {
+            if let Some(window) = self.window() {
+                window.frame();
+            }
+        }
+
+        #[unsafe(method(touchesBegan:withEvent:))]
+        fn touches_began(&self, touches: &AnyObject, _event: Option<&AnyObject>) {
+            self.each_touch(touches, |window, finger, at| window.finger_down(finger, at));
+        }
+
+        #[unsafe(method(touchesMoved:withEvent:))]
+        fn touches_moved(&self, touches: &AnyObject, _event: Option<&AnyObject>) {
+            self.each_touch(touches, |window, finger, at| window.finger_moved(finger, at));
+        }
+
+        #[unsafe(method(touchesEnded:withEvent:))]
+        fn touches_ended(&self, touches: &AnyObject, _event: Option<&AnyObject>) {
+            self.each_touch(touches, |window, finger, _| window.finger_up(finger));
+        }
+
+        #[unsafe(method(touchesCancelled:withEvent:))]
+        fn touches_cancelled(&self, _touches: &AnyObject, _event: Option<&AnyObject>) {
+            if let Some(window) = self.window() {
+                window.fingers_taken();
+            }
+        }
+    }
+);
+
+impl SkaeraView {
+    fn new(main_thread: MainThreadMarker, frame: CGRect) -> Retained<Self> {
+        let view = Self::alloc(main_thread).set_ivars(ViewState {
+            window: RefCell::default(),
+        });
+        // SAFETY: the methods' own types.
+        unsafe {
+            let view: Retained<Self> = msg_send![super(view), initWithFrame: frame];
+            let _: () = msg_send![&*view, setMultipleTouchEnabled: true];
+            view
+        }
+    }
+
+    fn window(&self) -> Option<Rc<WindowInner>> {
+        self.ivars().window.borrow().upgrade()
+    }
+
+    /// Something may have changed, for the next frame to see to.
+    fn look_again(&self) {
+        if let Some(window) = self.window() {
+            window.wake();
+        }
+    }
+
+    fn set_content_scale(&self, scale: f32) {
+        // SAFETY: the method's own types.
+        let _: () = unsafe { msg_send![self, setContentScaleFactor: scale as f64] };
+    }
+
+    /// Each of a set of `UITouch`es, and where it is.
+    fn each_touch(
+        &self,
+        touches: &AnyObject,
+        act: impl Fn(&Rc<WindowInner>, *const AnyObject, Point<Pixels>),
+    ) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        // SAFETY: the methods' own types.
+        let touches: Retained<NSArray<AnyObject>> = unsafe { msg_send![touches, allObjects] };
+        for touch in touches.to_vec() {
+            // SAFETY: as above.
+            let at: CGPoint = unsafe { msg_send![&*touch, locationInView: self] };
+            act(&window, &raw const *touch, point(px(at.x as f32), px(at.y as f32)));
+        }
+    }
+}
+
+pub struct IosWindow(Rc<WindowInner>);
+
+impl IosWindow {
+    pub fn open(
+        handle: AnyWindowHandle,
+        platform: Rc<IosPlatform>,
+        gpu: &BladeContext,
+        scene: &AnyObject,
+    ) -> Result<Self> {
+        let main_thread = MainThreadMarker::new().expect("windows open on the main thread");
+        // SAFETY: the methods' own types.
+        let (window, view) = unsafe {
+            let window: Allocated<AnyObject> = msg_send![class!(UIWindow), alloc];
+            let window: Retained<AnyObject> = msg_send![window, initWithWindowScene: scene];
+            let bounds: CGRect = msg_send![&*window, bounds];
+            let view = SkaeraView::new(main_thread, bounds);
+            let controller: Retained<AnyObject> = msg_send![class!(UIViewController), new];
+            let _: () = msg_send![&*controller, setView: &*view];
+            let _: () = msg_send![&*window, setRootViewController: &*controller];
+            let _: () = msg_send![&*window, makeKeyAndVisible];
+            (window, view)
+        };
+        let (size, scale) = measure(&view);
+        view.set_content_scale(scale);
+        let pixels = size.to_device_pixels(scale);
+        let renderer = BladeRenderer::new(
+            gpu,
+            &ViewHandle(&view),
+            BladeSurfaceConfig {
+                size: gpu::Extent {
+                    width: pixels.width.0.max(1) as u32,
+                    height: pixels.height.0.max(1) as u32,
+                    depth: 1,
+                },
+                transparent: false,
+            },
+        )?;
+        let rate = platform
+            .primary_display()
+            .and_then(|display| display.refresh_rate())
+            .unwrap_or(60.);
+        // SAFETY: the view has `frame:`, and takes what the link gives it.
+        let link = unsafe {
+            let link = CADisplayLink::displayLinkWithTarget_selector(&view, sel!(frame:));
+            // Every refresh, where iOS would give an app 60 a second.
+            link.setPreferredFrameRateRange(CAFrameRateRange {
+                minimum: rate.min(80.),
+                maximum: rate,
+                preferred: rate,
+            });
+            link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes);
+            link
+        };
+        let appearance = appearance_of(&view);
+        let inner = Rc::new(WindowInner {
+            handle,
+            platform,
+            window,
+            view,
+            link,
+            renderer: RefCell::new(renderer),
+            callbacks: Callbacks::default(),
+            input_handler: RefCell::default(),
+            size: Cell::new(size),
+            scale: Cell::new(scale),
+            appearance: Cell::new(appearance),
+            active: Cell::new(false),
+            background: Cell::new(false),
+            present: Cell::new(true),
+            pointer: Cell::default(),
+            fingers: RefCell::default(),
+        });
+        *inner.view.ivars().window.borrow_mut() = Rc::downgrade(&inner);
+        Ok(Self(inner))
+    }
+
+    pub fn inner(&self) -> &Rc<WindowInner> {
+        &self.0
+    }
+}
+
+impl Drop for IosWindow {
+    fn drop(&mut self) {
+        self.hide();
+        // The link holds the view until then.
+        self.0.link.invalidate();
+        self.0.renderer.borrow_mut().destroy();
+    }
+}
+
+struct ViewHandle<'a>(&'a SkaeraView);
+
+impl HasWindowHandle for ViewHandle<'_> {
+    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+        let handle = UiKitWindowHandle::new(NonNull::from(self.0).cast());
+        // SAFETY: the view lives as long as what borrows it.
+        Ok(unsafe { WindowHandle::borrow_raw(RawWindowHandle::UiKit(handle)) })
+    }
+}
+
+impl HasWindowHandle for IosWindow {
+    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+        let handle = UiKitWindowHandle::new(NonNull::from(&*self.0.view).cast());
+        // SAFETY: the window has the view for as long as it lives.
+        Ok(unsafe { WindowHandle::borrow_raw(RawWindowHandle::UiKit(handle)) })
+    }
+}
+
+impl HasDisplayHandle for IosWindow {
+    fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
+        Ok(DisplayHandle::uikit())
+    }
+}
+
+impl PlatformWindow for IosWindow {
+    fn bounds(&self) -> Bounds<Pixels> {
+        Bounds {
+            origin: Point::default(),
+            size: self.0.size.get(),
+        }
+    }
+
+    fn is_maximized(&self) -> bool {
+        false
+    }
+
+    fn window_bounds(&self) -> WindowBounds {
+        WindowBounds::Fullscreen(self.bounds())
+    }
+
+    fn content_size(&self) -> Size<Pixels> {
+        self.0.size.get()
+    }
+
+    /// The window is the screen's size.
+    fn resize(&mut self, _size: Size<Pixels>) {}
+
+    fn scale_factor(&self) -> f32 {
+        self.0.scale.get()
+    }
+
+    fn appearance(&self) -> WindowAppearance {
+        self.0.appearance.get()
+    }
+
+    fn display(&self) -> Option<Rc<dyn PlatformDisplay>> {
+        self.0.platform.primary_display()
+    }
+
+    fn mouse_position(&self) -> Point<Pixels> {
+        self.0.pointer.get()
+    }
+
+    fn modifiers(&self) -> Modifiers {
+        Modifiers::default()
+    }
+
+    fn capslock(&self) -> Capslock {
+        Capslock::default()
+    }
+
+    fn set_input_handler(&mut self, input_handler: PlatformInputHandler) {
+        *self.0.input_handler.borrow_mut() = Some(input_handler);
+    }
+
+    fn take_input_handler(&mut self) -> Option<PlatformInputHandler> {
+        self.0.input_handler.borrow_mut().take()
+    }
+
+    fn activate(&self) {
+        // SAFETY: the method's own types.
+        let _: () = unsafe { msg_send![&*self.0.window, makeKeyAndVisible] };
+    }
+
+    fn hide(&self) {
+        self.0.link.setPaused(true);
+        // SAFETY: the method's own types.
+        let _: () = unsafe { msg_send![&*self.0.window, setHidden: true] };
+    }
+
+    fn is_active(&self) -> bool {
+        self.0.is_active()
+    }
+
+    fn is_hovered(&self) -> bool {
+        false
+    }
+
+    fn set_title(&mut self, _title: &str) {}
+
+    fn set_background_appearance(&self, _background_appearance: WindowBackgroundAppearance) {}
+
+    fn minimize(&self) {}
+
+    fn zoom(&self) {}
+
+    fn toggle_fullscreen(&self) {}
+
+    /// It always is, so there's nothing to offer.
+    fn is_fullscreen(&self) -> bool {
+        true
+    }
+
+    fn window_controls(&self) -> WindowControls {
+        WindowControls {
+            fullscreen: false,
+            maximize: false,
+            minimize: false,
+            window_menu: false,
+        }
+    }
+
+    fn on_request_frame(&self, callback: Box<dyn FnMut(RequestFrameOptions)>) {
+        *self.0.callbacks.request_frame.borrow_mut() = Some(callback);
+    }
+
+    fn on_input(&self, callback: Box<dyn FnMut(PlatformInput) -> DispatchEventResult>) {
+        *self.0.callbacks.input.borrow_mut() = Some(callback);
+    }
+
+    fn on_active_status_change(&self, callback: Box<dyn FnMut(bool)>) {
+        *self.0.callbacks.active.borrow_mut() = Some(callback);
+    }
+
+    fn on_hover_status_change(&self, _callback: Box<dyn FnMut(bool)>) {}
+
+    fn keep_screen_on(&self, on: bool) -> bool {
+        keep_screen_on(on)
+    }
+
+    fn on_resize(&self, callback: Box<dyn FnMut(Size<Pixels>, f32)>) {
+        *self.0.callbacks.resize.borrow_mut() = Some(callback);
+    }
+
+    fn on_moved(&self, _callback: Box<dyn FnMut()>) {}
+
+    /// Nobody closes a window on iOS: they leave the app.
+    fn on_should_close(&self, _callback: Box<dyn FnMut() -> bool>) {}
+
+    fn on_hit_test_window_control(&self, _callback: Box<dyn FnMut() -> Option<WindowControlArea>>) {}
+
+    fn on_close(&self, _callback: Box<dyn FnOnce()>) {}
+
+    fn on_appearance_changed(&self, callback: Box<dyn FnMut()>) {
+        *self.0.callbacks.appearance.borrow_mut() = Some(callback);
+    }
+
+    fn draw(&self, scene: &Scene) {
+        if self.0.background.get() {
+            return;
+        }
+        let mut renderer = self.0.renderer.borrow_mut();
+        renderer.draw(scene);
+        if renderer.device_lost() {
+            // Nothing can be drawn again, and a window that stops drawing
+            // looks hung: say why and stop, as when there's no GPU at startup.
+            log::error!("the GPU was lost; Skaera can't draw any more and stops");
+            eprintln!("error: the GPU was lost; the app can't draw any more");
+            std::process::exit(1);
+        }
+    }
+
+    fn completed_frame(&self, wants_another: bool) {
+        self.0.link.setPaused(!wants_another || self.0.background.get());
+    }
+
+    fn redraw_waker(&self) -> Option<Rc<dyn Fn()>> {
+        let window = Rc::downgrade(&self.0);
+        Some(Rc::new(move || {
+            if let Some(window) = window.upgrade() {
+                window.wake();
+            }
+        }))
+    }
+
+    fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
+        self.0.renderer.borrow().sprite_atlas().clone()
+    }
+
+    fn gpu_specs(&self) -> Option<GpuSpecs> {
+        Some(self.0.renderer.borrow().gpu_specs())
+    }
+
+    fn update_ime_position(&self, _bounds: Bounds<Pixels>) {}
+}

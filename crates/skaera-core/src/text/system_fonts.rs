@@ -1,22 +1,28 @@
 //! The system's fonts, found through fontconfig's configuration as `fontdb`
 //! finds them, but looked into on several threads: with 450 of them, one after
-//! another took an app's start longer than anything else.
+//! another took an app's start longer than anything else. On iOS, those in the
+//! folder iOS keeps them in.
 
 use cosmic_text::{
     WeightAxis,
     fontdb::{Database, FaceInfo, ID, Source},
     weight_axis,
 };
-use fontconfig_parser::{Alias, FontConfig};
 use std::{
     collections::HashSet,
-    env,
     fs::{self, File},
     io,
     path::{Path, PathBuf},
     sync::Arc,
     thread,
 };
+
+#[cfg(target_os = "linux")]
+#[path = "system_fonts/fontconfig.rs"]
+mod configured;
+#[cfg(target_os = "ios")]
+#[path = "system_fonts/ios.rs"]
+mod configured;
 
 /// How many threads look into them. More only wait for each other: each maps
 /// its files into the one address space.
@@ -28,67 +34,10 @@ type WeightAxes = Vec<(ID, Option<WeightAxis>)>;
 /// A database of the system's fonts, with the families its configuration
 /// names for serif, sans-serif and the rest.
 pub(crate) fn load() -> (Database, WeightAxes) {
-    let home = env::var_os("HOME").map(PathBuf::from);
-    let config = configuration(home.as_deref());
     let mut db = Database::new();
-    name_families(&mut db, config.aliases);
-    let mut folders: Vec<PathBuf> = config
-        .dirs
-        .into_iter()
-        .filter_map(|dir| match dir.path.strip_prefix("~") {
-            Ok(rest) => Some(home.as_ref()?.join(rest)),
-            Err(_) => Some(dir.path),
-        })
-        .collect();
-    if folders.is_empty() {
-        log::warn!("fontconfig names no folders of fonts: looking in the usual ones");
-        folders = ["/usr/share/fonts", "/usr/local/share/fonts"]
-            .map(PathBuf::from)
-            .to_vec();
-        let own = [".fonts", ".local/share/fonts"];
-        folders.extend(own.iter().filter_map(|own| Some(home.as_ref()?.join(own))));
-    }
+    let folders = configured::folders(&mut db);
     let axes = look_into(&mut db, &files(&folders), THREADS);
     (db, axes)
-}
-
-/// The person's own configuration, then the system's.
-fn configuration(home: Option<&Path>) -> FontConfig {
-    let mut config = FontConfig::default();
-    if let Some(file) = env::var_os("FONTCONFIG_FILE") {
-        let _ = config.merge_config(&PathBuf::from(file));
-        return config;
-    }
-    let own = env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| Some(home?.join(".config")));
-    let own = own.map(|own| own.join("fontconfig/fonts.conf"));
-    let read = own.is_some_and(|own| config.merge_config(&own).is_ok());
-    if !read {
-        let _ = config.merge_config(Path::new("/etc/fonts/local.conf"));
-    }
-    let _ = config.merge_config(Path::new("/etc/fonts/fonts.conf"));
-    config
-}
-
-/// Sets the families the generic names stand for.
-fn name_families(db: &mut Database, aliases: Vec<Alias>) {
-    for alias in aliases {
-        let family = [alias.prefer, alias.accept, alias.default]
-            .into_iter()
-            .find_map(|families| families.into_iter().next());
-        let Some(family) = family else {
-            continue;
-        };
-        match alias.alias.to_lowercase().as_str() {
-            "serif" => db.set_serif_family(family),
-            "sans-serif" | "sans serif" => db.set_sans_serif_family(family),
-            "monospace" => db.set_monospace_family(family),
-            "cursive" => db.set_cursive_family(family),
-            "fantasy" => db.set_fantasy_family(family),
-            _ => {}
-        }
-    }
 }
 
 /// The font files in `folders` and the folders in those, each once, however
@@ -203,6 +152,7 @@ fn look_into(db: &mut Database, files: &[PathBuf], threads: usize) -> WeightAxes
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::env;
 
     fn places(db: &Database) -> Vec<(PathBuf, u32)> {
         let place = |face: &FaceInfo| match &face.source {

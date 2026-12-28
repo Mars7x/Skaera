@@ -1,11 +1,11 @@
 name: iOS
 
-# Builds the blank iOS app on a Mac, as Apple's SDK is only for those
+# Builds `hello` as an iOS app on a Mac, as Apple's SDK is only for those
 # (docs/ios.md). The .ipa isn't signed: whoever installs it signs it.
 on:
   push:
     branches: [ios-support]
-    paths: [experiments/ios-blank/**, .github/workflows/ios.yml]
+    paths-ignore: ["**.md"]
 
 permissions:
   contents: read
@@ -14,54 +14,62 @@ concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+
 jobs:
-  blank:
-    name: Blank app
+  phone:
+    name: For a phone
     runs-on: macos-26
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: experiments/ios-blank
-    env:
-      IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
-      - name: Tools
+      - name: Build
         run: |
-          xcodebuild -version
-          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
-          rustc --version
-      - name: Build for a phone
-        run: |
-          cargo build --release --target aarch64-apple-ios
-          ./package.sh aarch64-apple-ios iPhoneOS out/Payload
-          (cd out && zip -qr SkaeraBlank.ipa Payload && unzip -l SkaeraBlank.ipa)
-          xcrun vtool -show-build out/Payload/SkaeraBlank.app/skaera-blank
+          rustup target add aarch64-apple-ios
+          cargo build --locked --release --target aarch64-apple-ios -p skaera-examples --example hello
+          examples/ios/package.sh hello aarch64-apple-ios iPhoneOS out/Payload
+          (cd out && zip -qr SkaeraHello.ipa Payload && unzip -l SkaeraHello.ipa)
+          xcrun vtool -show-build out/Payload/hello.app/hello
       - uses: actions/upload-artifact@v4
         with:
-          name: SkaeraBlank
-          path: experiments/ios-blank/out/SkaeraBlank.ipa
+          name: SkaeraHello
+          path: out/SkaeraHello.ipa
           if-no-files-found: error
-      # The simulator shows that it opens, before anyone installs it.
-      - name: Open it in the simulator
+
+  # Used in the simulator, before anyone installs it.
+  simulator:
+    name: In the simulator
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
         run: |
-          cargo build --release --target aarch64-apple-ios-sim
-          ./package.sh aarch64-apple-ios-sim iPhoneSimulator out/sim
-          codesign --force --sign - out/sim/SkaeraBlank.app
+          rustup target add aarch64-apple-ios-sim
+          cargo build --locked --release --target aarch64-apple-ios-sim -p skaera-examples --example hello
+          examples/ios/package.sh hello aarch64-apple-ios-sim iPhoneSimulator out
+          codesign --force --sign - out/hello.app
+      - name: Tap, leave and come back
+        run: |
+          mkdir -p out/pictures
           phone=$(xcrun simctl list devices available | grep -m1 'iPhone' | grep -oE '[0-9A-F-]{36}')
           xcrun simctl bootstatus "$phone" -b
-          xcrun simctl install "$phone" out/sim/SkaeraBlank.app
-          xcrun simctl launch --stdout="$PWD/out/said.txt" --stderr="$PWD/out/errors.txt" "$phone" io.github.Mars7x.SkaeraBlank
-          sleep 15
-          xcrun simctl io "$phone" screenshot out/screenshot.png
+          xcrun simctl status_bar "$phone" override --time 9:41
+          xcrun simctl install "$phone" out/hello.app
+          # Once by itself, for what it says as it starts.
+          SIMCTL_CHILD_SKAERA_MEASUREMENTS=1 xcrun simctl launch --stdout="$PWD/out/said.txt" --stderr="$PWD/out/errors.txt" "$phone" io.github.Mars7x.Skaera.hello
+          sleep 10
+          xcrun simctl io "$phone" screenshot out/pictures/0-launched.png
           cat out/said.txt out/errors.txt
-          # Still open, and it got as far as making its window.
-          xcrun simctl spawn "$phone" launchctl list | grep SkaeraBlank
-          grep -q 'built without a Mac' out/said.txt
+          TEST_RUNNER_PICTURES="$PWD/out/pictures" xcodebuild test -project examples/ios/Taps.xcodeproj -scheme Taps -destination "id=$phone" -derivedDataPath out/xcode
+      - name: Crashes
+        if: failure()
+        run: cp ~/Library/Logs/DiagnosticReports/hello* out/pictures/ || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: simulator
           path: |
-            experiments/ios-blank/out/screenshot.png
-            experiments/ios-blank/out/*.txt
+            out/pictures
+            out/*.txt

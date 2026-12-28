@@ -1,5 +1,5 @@
-//! Shaders compiled ahead of time: SPIR-V, and what a pipeline needs to know
-//! of it. An app's build script writes them (`skaera-render/build.rs`).
+//! Shaders compiled ahead of time: SPIR-V (for Metal, its own language), and
+//! what a pipeline needs to know of it. An app's build script writes them (`skaera-render/build.rs`).
 
 bitflags::bitflags! {
     /// What a shader does with a storage resource.
@@ -34,14 +34,21 @@ pub struct Shader {
     pub entry_points: &'static [EntryPoint],
     /// Its structs, and how many bytes each takes.
     pub structs: &'static [(&'static str, u32)],
+    /// Every entry point, in Metal's shading language.
+    #[cfg(target_os = "ios")]
+    pub code: &'static str,
 }
 
-/// One of its entry points, a SPIR-V module of its own.
+/// One of its entry points: a SPIR-V module of its own, or a function.
 pub struct EntryPoint {
     pub name: &'static str,
     pub stage: ShaderStage,
     pub workgroup_size: [u32; 3],
+    #[cfg(target_os = "linux")]
     pub code: &'static [u32],
+    /// What it's called in the shader's code.
+    #[cfg(target_os = "ios")]
+    pub function: &'static str,
     /// The resources it uses.
     pub globals: &'static [ShaderGlobal],
 }
@@ -53,9 +60,19 @@ pub struct ShaderGlobal {
     pub access: StorageAccess,
     /// Which word of the code is its descriptor set, and which its binding:
     /// a pipeline writes its own there, by the resource's name.
+    #[cfg(target_os = "linux")]
     pub set_word: usize,
+    #[cfg(target_os = "linux")]
     pub binding_word: usize,
+    /// Its place among the entry point's buffers, textures or samplers.
+    #[cfg(target_os = "ios")]
+    pub slot: usize,
 }
+
+/// The slot of the buffer that tells a Metal function how long its arrays
+/// are: the last there is.
+#[cfg(target_os = "ios")]
+pub(crate) const SIZES_SLOT: usize = 30;
 
 impl Shader {
     pub fn at<'a>(&'a self, entry_point: &'a str) -> super::ShaderFunction<'a> {
@@ -84,6 +101,7 @@ impl Shader {
     }
 }
 
+#[cfg(target_os = "linux")]
 impl EntryPoint {
     /// Its code with each resource where `group_layouts` have it, and what it
     /// does with them noted in `group_infos`.

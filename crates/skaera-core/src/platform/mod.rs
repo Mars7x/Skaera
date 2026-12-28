@@ -35,6 +35,7 @@ mod display_colour;
 mod keyboard;
 #[cfg(any(test, feature = "test-support"))]
 mod test;
+pub mod touch;
 
 use crate::{
     AnyWindowHandle, App, AsyncWindowContext, BackgroundExecutor, Bounds, Capslock,
