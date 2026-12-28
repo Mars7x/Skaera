@@ -532,7 +532,11 @@ impl Button {
             .id(id.clone())
             .relative()
             .flex()
-            .flex_none()
+            .map(|button| match self.chevron {
+                // What's chosen can be any words: they're cut short where there's no room.
+                true => button.flex_initial().min_w_0(),
+                false => button.flex_none(),
+            })
             .items_center()
             .justify_center()
             .gap(px(8.))
@@ -656,11 +660,15 @@ impl Button {
                 button.children(
                     self.label
                         .clone()
-                        .map(|label| div().relative().whitespace_nowrap().child(label)),
+                        .map(|label| div().relative().whitespace_nowrap().child(label))
+                        .map(|label| match self.chevron {
+                            true => label.min_w_0().truncate(),
+                            false => label,
+                        }),
                 )
             })
             .when(self.chevron, |button| {
-                button.child(icon("pan-down", 14.).text_color(ink))
+                button.child(icon("pan-down", 14.).flex_none().text_color(ink))
             });
         let button = match self.on_click {
             Some(handler) if !self.disabled => button.on_click(handler),

@@ -844,6 +844,7 @@ impl Render for LongValue {
             PreferencesGroup::new()
                 .row(ActionRow::new("Repeat").value(value).build(&style))
                 .row(ActionRow::new("Next").build(&style))
+                .row(ComboRow::new("into", "Calendar", value).build(&style))
                 .build(&style),
         )
     }
@@ -865,4 +866,9 @@ fn a_long_value_wraps_and_leaves_the_title_its_room(cx: &mut TestAppContext) {
     assert!(value.size.height >= px(40.) && value.size.height < px(140.), "{value:?}");
     assert!(row.size.height >= value.size.height, "{row:?} {value:?}");
     assert!(window.debug_bounds("Next").unwrap().top() >= row.bottom());
+    // A chooser is one line, its words cut short.
+    let row = window.debug_bounds("into").unwrap();
+    let chooser = window.debug_bounds("into-button").unwrap();
+    assert!((row.right() - chooser.right()).abs() <= px(1.), "{row:?} {chooser:?}");
+    assert!(chooser.left() - row.left() >= row.size.width * 0.35, "{row:?} {chooser:?}");
 }

@@ -149,8 +149,8 @@ pub fn row_value(value: impl Into<SharedString>, style: &Style) -> Div {
         .child(value.into())
 }
 
-/// How much of a row its value has before it wraps, so that the title is
-/// never squeezed.
+/// How much of a row its value has before it wraps, or a chooser's is cut
+/// short, so that the title is never squeezed.
 const VALUE_SHARE: f32 = 0.6;
 
 /// An [`ActionRow`]'s value: a long one wraps, and nothing of it is cut.
@@ -669,7 +669,14 @@ impl ComboRow {
             .child(place)
             .children(on_open.is_some().then(|| lit_place().child(ring_fills())))
             .child(title_block(title, subtitle, style.muted).relative())
-            .child(end().relative().child(chooser));
+            .child(
+                end()
+                    .relative()
+                    .flex_initial()
+                    .min_w_0()
+                    .max_w(relative(VALUE_SHARE))
+                    .child(chooser),
+            );
         match on_open {
             None => row,
             Some(open_menu) => {
