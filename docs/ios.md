@@ -50,7 +50,8 @@ Out:
 
 All of it is drawn a little larger than iOS's points say, about an eighth on most phones, so
 that words and buttons are near the size they are in iOS's own apps. It's as much as leaves
-an app 360 points across, the narrowest the guidelines design for.
+an app 360 points across, the narrowest the guidelines design for. On its side a phone has
+little height, so there it's drawn at iOS's points.
 
 The focus ring and hover stay as they are. They show only with a keyboard or pointer.
 

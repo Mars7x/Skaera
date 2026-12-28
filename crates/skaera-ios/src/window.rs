@@ -25,7 +25,7 @@ use objc2::rc::{Allocated, Retained};
 use objc2::encode::{Encode, Encoding};
 use objc2::runtime::{AnyClass, AnyObject, NSObject, Sel};
 use objc2::{ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, class, define_class, msg_send, sel};
-use objc2_core_foundation::{CGPoint, CGRect};
+use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSRunLoop, NSRunLoopCommonModes};
 use objc2_quartz_core::{CADisplayLink, CAFrameRateRange, CALayer, CAMetalLayer};
 use raw_window_handle::{
@@ -48,7 +48,7 @@ use skaera_render::{BladeContext, BladeRenderer, BladeSurfaceConfig, gpu};
 use std::cell::{Cell, RefCell};
 use std::ptr::NonNull;
 use std::rc::{Rc, Weak};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 type Callback<F> = RefCell<Option<Box<F>>>;
@@ -443,24 +443,26 @@ unsafe impl Encode for Insets {
     );
 }
 
+thread_local! {
+    /// As [`measure`] last found it. UIKit is all on one thread.
+    static LARGER: Cell<f64> = const { Cell::new(1.) };
+}
+
 /// How many of iOS's points one of the app's is. A phone is held further off than the app's
 /// points are made for: iOS's own words are 17 of its points high, and its buttons 44, where
-/// the app's are 14 and 36. So all of it is drawn larger, in its own proportions, by as much
-/// as leaves the narrowest window an app is made for, whichever way up the phone is.
+/// the app's are 14 and 36. So all of it is drawn larger, in its own proportions.
 pub fn larger() -> f64 {
+    LARGER.get()
+}
+
+/// The same for a view of `size`: by as much as leaves the narrowest window an app is made
+/// for. Lying on its side a phone has little height, and none to give up.
+fn larger_in(size: CGSize) -> f64 {
     /// The narrowest window an app is made for (docs/hig.md).
     const NARROWEST: f64 = 360.;
+    const LOWEST: f64 = 480.;
     const MOST: f64 = 1.15;
-    static LARGER: OnceLock<f64> = OnceLock::new();
-    *LARGER.get_or_init(|| {
-        // SAFETY: the methods' own types.
-        let screen: CGRect = unsafe {
-            let screen: Retained<AnyObject> = msg_send![class!(UIScreen), mainScreen];
-            msg_send![&*screen, bounds]
-        };
-        let narrow = screen.size.width.min(screen.size.height);
-        (narrow / NARROWEST).clamp(1., MOST)
-    })
+    (size.width / NARROWEST).min(size.height / LOWEST).clamp(1., MOST)
 }
 
 /// One of iOS's places, in the app's points.
@@ -485,7 +487,8 @@ fn measure(view: &SkaeraView, keyboard: &Keyboard) -> (Place, f32, bool) {
         let insets: Insets = msg_send![view, safeAreaInsets];
         let (width, height) = (bounds.size.width, bounds.size.height);
         // From here on in the app's points.
-        let larger = larger();
+        let larger = larger_in(bounds.size);
+        LARGER.set(larger);
         let (width, height) = (width / larger, height / larger);
         let scale = scale * larger;
         let (inset_top, inset_bottom) = (insets.top / larger, insets.bottom / larger);

@@ -419,13 +419,15 @@ impl MonthView {
             };
             let rows = ((height - NUMBER_ROOM - line_height()) / (line_height() + GAP)).floor();
             let rows = rows.max(0.) as usize + 1;
+            // Letters the app has over it are in the middle of their days.
+            let narrow = width < NAME_WIDTH * text::scale() || !self.weekdays;
             let page = MonthPage {
                 view: Rc::new(self),
                 style: Rc::new(style),
                 lit,
                 width,
                 rows,
-                narrow: width < NAME_WIDTH * text::scale(),
+                narrow,
                 month: month.first_of_month(),
             };
             // On whole pixels, so words and lines move together.

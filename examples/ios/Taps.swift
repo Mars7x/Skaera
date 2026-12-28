@@ -260,9 +260,9 @@ final class Taps: XCTestCase {
             dx: from.x + (x - from.x) * larger(app), dy: from.y + (y - from.y) * larger(app)))
     }
 
-    /// As `larger` in crates/skaera-ios/src/window.rs.
+    /// As `larger_in` in crates/skaera-ios/src/window.rs.
     func larger(_ app: XCUIApplication) -> Double {
-        min(max(min(app.frame.width, app.frame.height) / 360, 1), 1.15)
+        min(max(min(app.frame.width / 360, app.frame.height / 480), 1), 1.15)
     }
 
     /// Holds the space bar and drags, with a picture while the finger's down.
