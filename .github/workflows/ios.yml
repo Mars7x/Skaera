@@ -1,6 +1,6 @@
 name: iOS
 
-# Builds `hello` and `text_input` as iOS apps on a Mac, as Apple's SDK is only for those
+# Builds `hello`, `text_input` and `calendar` as iOS apps on a Mac, as Apple's SDK is only for those
 # (docs/ios.md). The .ipa files aren't signed: whoever installs one signs it.
 on:
   push:
@@ -27,8 +27,8 @@ jobs:
       - name: Build
         run: |
           rustup target add aarch64-apple-ios
-          cargo build --locked --release --target aarch64-apple-ios -p skaera-examples --example hello --example text_input
-          for example in hello text_input; do
+          cargo build --locked --release --target aarch64-apple-ios -p skaera-examples --example hello --example text_input --example calendar
+          for example in hello text_input calendar; do
             examples/ios/package.sh $example aarch64-apple-ios iPhoneOS out/$example/Payload
             (cd out/$example && zip -qr ../$example.ipa Payload && unzip -l ../$example.ipa)
             xcrun vtool -show-build out/$example/Payload/$example.app/$example
@@ -49,8 +49,8 @@ jobs:
       - name: Build
         run: |
           rustup target add aarch64-apple-ios-sim
-          cargo build --locked --release --target aarch64-apple-ios-sim -p skaera-examples --example hello --example text_input
-          for example in hello text_input; do
+          cargo build --locked --release --target aarch64-apple-ios-sim -p skaera-examples --example hello --example text_input --example calendar
+          for example in hello text_input calendar; do
             examples/ios/package.sh $example aarch64-apple-ios-sim iPhoneSimulator out
             codesign --force --sign - out/$example.app
           done
@@ -65,6 +65,7 @@ jobs:
           xcrun simctl status_bar "$phone" override --time 9:41
           xcrun simctl install "$phone" out/hello.app
           xcrun simctl install "$phone" out/text_input.app
+          xcrun simctl install "$phone" out/calendar.app
           # Once by itself, for what it says as it starts.
           SIMCTL_CHILD_SKAERA_MEASUREMENTS=1 xcrun simctl launch --stdout="$PWD/out/said.txt" --stderr="$PWD/out/errors.txt" "$phone" io.github.Mars7x.Skaera.hello
           sleep 10
@@ -74,7 +75,7 @@ jobs:
           TEST_RUNNER_PICTURES="$PWD/out/pictures" xcodebuild test -project examples/ios/Taps.xcodeproj -scheme Taps -destination "id=$phone" -derivedDataPath out/xcode
       - name: Crashes
         if: failure()
-        run: cp ~/Library/Logs/DiagnosticReports/{hello,text_input}* out/pictures/ || true
+        run: cp ~/Library/Logs/DiagnosticReports/{hello,text_input,calendar}* out/pictures/ || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

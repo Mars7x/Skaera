@@ -158,6 +158,46 @@ final class Taps: XCTestCase {
         _ = try picture("23-back-in-name", after: 2)
     }
 
+    /// A whole app: its pages, a swipe, a sheet, a menu and a new event.
+    func testCalendar() throws {
+        continueAfterFailure = true
+        let app = XCUIApplication(bundleIdentifier: "io.github.Mars7x.Skaera.calendar")
+        app.launch()
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
+        var last = try picture("30-days", after: 2)
+        func changed(_ name: String, _ what: String) throws {
+            let now = try picture(name, after: 2)
+            XCTAssertNotEqual(last, now, what)
+            last = now
+        }
+        // The hours up, then two days on.
+        place(250, 600, app).press(forDuration: 0.05, thenDragTo: place(250, 300, app))
+        try changed("31-scrolled", "the hours didn't scroll")
+        place(350, 500, app).press(forDuration: 0.05, thenDragTo: place(60, 500, app))
+        try changed("32-swiped", "a swipe didn't turn the days")
+        // The tabs in the pill, from the end back.
+        place(337, 815, app).tap()
+        try changed("33-agenda", "Agenda didn't show")
+        place(200, 700, app).press(forDuration: 0.05, thenDragTo: place(200, 200, app))
+        try changed("34-agenda-scrolled", "the agenda didn't scroll")
+        place(200, 400, app).tap()
+        try changed("35-event", "an event didn't open")
+        app.terminate()
+        app.launch()
+        _ = try picture("36-again", after: 2)
+        place(184, 815, app).tap()
+        try changed("37-month", "Month didn't show")
+        place(30, 90, app).tap()
+        try changed("38-calendars", "the calendars didn't open")
+        // The sheet goes with a swipe down from its top.
+        place(200, 200, app).press(forDuration: 0.05, thenDragTo: place(200, 800, app))
+        try changed("39-sheet-gone", "the sheet didn't close")
+        place(376, 90, app).tap()
+        try changed("40-menu", "the menu didn't open")
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
     /// A place on the page, in points from the screen's corner. What Skaera draws
     /// has no elements for a test to find until it speaks to VoiceOver.
     func place(_ x: Double, _ y: Double, _ app: XCUIApplication) -> XCUICoordinate {
