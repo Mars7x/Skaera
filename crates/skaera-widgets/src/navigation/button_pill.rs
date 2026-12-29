@@ -1,8 +1,8 @@
 //! Icon buttons that share a pill at the top of a phone's page, drawn as the bar along its
 //! foot is.
 
-use super::floating;
-use crate::style::Style;
+use super::{Give, floating};
+use crate::style::{Style, radius};
 use skaera::prelude::*;
 use skaera::{AnyElement, App, Div, SharedString, Stateful, Window, div, px};
 
@@ -10,11 +10,14 @@ use skaera::{AnyElement, App, Div, SharedString, Stateful, Window, div, px};
 /// a header is less high.
 const PADDING: f32 = 2.;
 const GAP: f32 = 2.;
+/// That and its edge.
+pub(crate) const INSET: f32 = PADDING + 1.;
 
-/// Icon buttons in one pill, or one alone in a circle: for a narrow window's header, over a page with a
+/// Icon buttons in one pill: for a narrow window's header, over a page with a
 /// [`crate::ViewSwitcherBar`] along its foot. Give it buttons built with
 /// [`in_pill`](crate::Button::in_pill), in [`floating_palette`](super::floating_palette). They spring under a press as
-/// the tabs do.
+/// the tabs do. One by itself is a [`Button::floating`](crate::Button::floating) instead, which
+/// needs no pill round it.
 #[derive(IntoElement)]
 pub struct ButtonPill {
     id: SharedString,
@@ -38,6 +41,7 @@ impl ButtonPill {
     /// Drawn in the page's `style`.
     pub fn build(self, style: &Style) -> Stateful<Div> {
         let selector = self.id.clone();
+        let surface = floating::surface(self.id.to_string(), style, Give::default());
         let row = div()
             .id(self.id)
             .debug_selector(move || selector.to_string())
@@ -46,7 +50,10 @@ impl ButtonPill {
             .flex()
             .items_center()
             .gap(px(GAP));
-        floating::surface(row, style).p(px(PADDING)).children(self.buttons)
+        row.p(px(INSET))
+            .rounded(px(radius::PILL))
+            .child(surface)
+            .children(self.buttons)
     }
 }
 
@@ -73,7 +80,9 @@ mod tests {
                 button.build(&style).debug_selector(move || id.into())
             };
             let pill = ButtonPill::new("pill").button(button("find")).button(button("add"));
-            div().flex().items_start().child(pill)
+            let alone = Button::new("alone").floating().size(ButtonSize::Icon).icon("list-add").label("alone");
+            let alone = alone.build(cx.global::<Style>()).debug_selector(|| "alone".into());
+            div().flex().items_start().child(pill).child(alone)
         }
     }
 
@@ -87,7 +96,9 @@ mod tests {
         window.run_until_parked();
         let mut place = |id| window.debug_bounds(id).unwrap();
         let (pill, find, add) = (place("pill"), place("find"), place("add"));
-        let room = px(PADDING + 1.);
+        let alone = place("alone");
+        assert_eq!((alone.size.width, alone.size.height), (pill.size.height, pill.size.height));
+        let room = px(INSET);
         assert_eq!(find.size.width, find.size.height);
         assert_eq!(find.origin, pill.origin + point(room, room));
         assert_eq!(add.bottom_right() + point(room, room), pill.bottom_right());

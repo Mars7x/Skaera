@@ -16,9 +16,9 @@
 //! settle without one: a button is a solid shape, with no picture to wobble.
 
 use crate::motion::{self, ColourFade};
-use crate::navigation::PictureSpot;
+use crate::navigation::{Give, PictureSpot};
 use skaera::{
-    AnyElement, App, BorderStyle, Bounds, ContentMask, Element, ElementId, GlobalElementId,
+    AnyElement, App, BorderStyle, Bounds, BoxShadow, ContentMask, Corners, Element, ElementId, GlobalElementId,
     Hitbox, Hsla, Inked, IntoElement, KeyDownEvent, LayoutId, MouseButton, MouseDownEvent,
     MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Spring, Styled,
     TextStyleRefinement, TouchHold, TouchHoldEvent, UnderlineStyle, Window, canvas,
@@ -165,6 +165,10 @@ pub(crate) fn within(place: Within) -> impl IntoElement {
 pub(crate) struct Drawn {
     /// A hairline round it.
     pub rim: Option<Hsla>,
+    /// Cast by it, and pressed in with it: a button that floats over the page.
+    pub shadow: Option<BoxShadow>,
+    /// It gives as it's pushed past an edge: a pill of its own.
+    pub give: Option<Give>,
     /// Lit when this says so, not by the pointer: a menu's rows.
     pub lit: Option<bool>,
     /// Lit and pressed from anywhere in here.
@@ -410,6 +414,8 @@ pub(crate) fn drawn_press_fill(
 ) -> impl IntoElement {
     let Drawn {
         rim,
+        shadow,
+        give,
         lit,
         within,
         large,
@@ -464,6 +470,9 @@ pub(crate) fn drawn_press_fill(
                         window.refresh();
                     }
                 });
+            }
+            if let Some(give) = &give {
+                give.listen(&id, hitbox.clone(), window);
             }
             let watched = hitbox.clone();
             window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, _| {
@@ -597,7 +606,11 @@ pub(crate) fn drawn_press_fill(
                 }
                 let colour = fill_fade.colour.sample().0;
                 lights.set((hovered || held) && !quiet);
-                let moving = springing || fading || waits;
+                let (edges, giving) = match &give {
+                    Some(give) => give.run(animate),
+                    None => Default::default(),
+                };
+                let moving = springing || fading || waits || giving;
                 // The rim shows as much as the fill does: all of a button's,
                 // which is always filled; a row's only as its fill fades in.
                 let fullest = fill.rest.a.max(fill.hover.a).max(fill.pressed.a);
@@ -628,10 +641,14 @@ pub(crate) fn drawn_press_fill(
                 } else {
                     origin
                 };
+                let shape = edges.moved(Bounds::new(origin, size(px(width), px(height))));
                 // No rounder than its shape: [`ROUND`] makes a pill.
-                let radius = (fill.radius * scale).min(width.min(height) / 2.);
+                let radius = (fill.radius * scale).min(f32::from(shape.size.width.min(shape.size.height)) / 2.);
+                if let Some(shadow) = &shadow {
+                    shapes.paint_shadows(shape, Corners::all(px(radius)), std::slice::from_ref(shadow));
+                }
                 shapes.paint_quad(quad(
-                    Bounds::new(origin, size(px(width), px(height))),
+                    shape,
                     px(radius),
                     match follows {
                         Some(page) => dithered_fill(colour, page),

@@ -392,6 +392,10 @@ Icon buttons in one pill, such as Search, Add and the menu in a phone's header. 
 as the floating bar along the foot is. Build its buttons with `in_pill`, in
 `floating_palette`. They spring under a press as the tabs do.
 
+One by itself, such as the calendars at the other end of that header, is a
+`Button::floating`, built in the page's style. It is the pill, so a press lights and
+shrinks all of it.
+
 Screen readers: its buttons.
 
 ### Clamp

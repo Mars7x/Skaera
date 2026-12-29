@@ -199,7 +199,9 @@ view.
 
 A toast is a rounded rectangle at every size: it grows wider or taller, and its corners
 stay the same. At phone width, what sits in the bottom bar's place is a pill, such as
-floating tabs. That goes by the window's width, never by the system.
+floating tabs. That goes by the window's width, never by the system. A pill with one
+button in it is the button: all of it lights and shrinks under a press. Held and pushed
+past an edge, a floating pill stretches that way and springs back. What's in it stays put.
 
 ## Buttons and choices
 

@@ -14,6 +14,7 @@ pub mod breakpoints;
 pub mod button_pill;
 pub mod clamp;
 pub mod floating;
+mod give;
 pub mod grow;
 pub mod navigation_view;
 pub mod pager;
@@ -32,7 +33,10 @@ mod tests;
 
 pub use action_bar::ActionBar;
 pub use breakpoints::Layout;
+pub(crate) use give::{Edges, Give};
 pub use button_pill::ButtonPill;
+pub(crate) use button_pill::INSET as BUTTON_PILL_INSET;
+pub(crate) use floating::shadow;
 pub use clamp::Clamp;
 pub(crate) use floating::reach;
 pub use floating::{FloatingRoom, floating_palette, floating_room};

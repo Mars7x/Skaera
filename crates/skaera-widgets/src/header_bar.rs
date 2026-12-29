@@ -414,6 +414,39 @@ mod tests {
         window.run_until_parked();
     }
 
+    /// A phone's header, with what floats over the page in it.
+    struct Floats;
+
+    impl Render for Floats {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            use crate::{Button, ButtonPill, ButtonSize};
+            let style = cx.global::<Style>().clone();
+            let button = |id: &'static str| Button::new(id).size(ButtonSize::Icon).icon("list-add").label(id);
+            let alone = button("alone").floating().build(&style).debug_selector(|| "alone".into());
+            let shared = ButtonPill::new("shared").button(button("add").in_pill().build(&style));
+            div().size_full().child(
+                HeaderBar::new("header").start(alone).title(div()).end(shared.build(&style)),
+            )
+        }
+    }
+
+    /// Pushed, a floating pill stretches: the window stays where it is.
+    #[skaera::test]
+    fn pushing_a_floating_pill_moves_no_window(cx: &mut TestAppContext) {
+        open(cx, "appmenu:close");
+        let (_, window) = cx.add_window_view(|_, _| Floats);
+        window.run_until_parked();
+        for pill in ["alone", "shared"] {
+            let at = window.debug_bounds(pill).unwrap().center();
+            drag(window, at);
+            assert!(actions(window).is_empty(), "{pill}");
+        }
+        // Between the two.
+        let at = window.debug_bounds("header").unwrap().center();
+        drag(window, at);
+        assert_eq!(actions(window), [WindowAction::Move]);
+    }
+
     /// The header's empty space, right of its title.
     fn empty(window: &mut VisualTestContext) -> Point<Pixels> {
         let header = window.debug_bounds("header").unwrap();

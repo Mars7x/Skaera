@@ -4,11 +4,14 @@
 //! It is a pill, as nothing else sits beside it. In a wide window what floats keeps the
 //! corners of the controls in it.
 
+use super::Give;
+use crate::motion;
 use crate::style::{Style, radius, space};
 use skaera::prelude::*;
 use skaera::{
-    AnyElement, App, Bounds, BoxShadow, Div, Element, ElementId, Global, GlobalElementId,
-    LayoutId, Pixels, SharedString, Stateful, WeakEntity, Window, WindowId, div, point, px,
+    AnyElement, App, BorderStyle, Bounds, BoxShadow, Corners, Div, Element, ElementId, Global,
+    GlobalElementId, HitboxBehavior, LayoutId, Pixels, SharedString, Stateful, WeakEntity, Window,
+    WindowId, canvas, div, point, px, quad,
 };
 
 /// How high a floating bar is, its edge included.
@@ -54,18 +57,36 @@ pub fn floating_palette(style: &Style) -> Style {
     style.on(style.menu_over_dialog)
 }
 
-/// The pill itself, `height` high, round what `bar` holds.
-pub(crate) fn pill(bar: Stateful<Div>, height: f32, style: &Style) -> Stateful<Div> {
-    surface(bar.h(px(height)).px(px(PADDING)), style)
+/// The pill itself, `height` high, for `bar` to begin with its [`surface`].
+pub(crate) fn pill(bar: Stateful<Div>, height: f32) -> Stateful<Div> {
+    bar.relative()
+        .h(px(height))
+        // Its edge is drawn, and takes no room.
+        .px(px(PADDING + 1.))
+        .rounded(px(radius::PILL))
 }
 
-/// What it's made of.
-pub(super) fn surface(bar: Stateful<Div>, style: &Style) -> Stateful<Div> {
-    bar.rounded(px(radius::PILL))
-        .bg(style.menu_over_dialog)
-        .border_1()
-        .border_color(floating_palette(style).border)
-        .shadow(vec![shadow(style)])
+/// What the pill called `id` is made of: first in it, for the rest to lie on. It gives as
+/// it's pushed.
+pub(crate) fn surface(id: String, style: &Style, give: Give) -> impl IntoElement + use<> {
+    let (colour, edge, shadow) = (style.menu_over_dialog, floating_palette(style).border, shadow(style));
+    canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |bounds, reach, window, cx| {
+            give.listen(&id, reach, window);
+            let animate = motion::animate(cx);
+            motion::paint_moving(window, move |shapes| {
+                let (edges, moving) = give.run(animate);
+                let shape = edges.moved(bounds);
+                let radius = shape.size.width.min(shape.size.height) / 2.;
+                shapes.paint_shadows(shape, Corners::all(radius), std::slice::from_ref(&shadow));
+                shapes.paint_quad(quad(shape, radius, colour, px(1.), edge, BorderStyle::default()));
+                moving
+            });
+        },
+    )
+    .absolute()
+    .inset_0()
 }
 
 /// The soft shadow a floating bar casts, a little above the page.

@@ -40,6 +40,7 @@
 //!   "Online". The label says the same in words; the dot isn't heard.
 
 use crate::icons::icon;
+use crate::navigation::{BUTTON_PILL_INSET, Give, floating_palette, shadow};
 use crate::press::{Drawn, Fill, ROUND, Within, drawn_press_fill};
 use crate::progress::{Spinner, progress_fill, sweep_fill};
 use crate::style::{Style, radius, size, text};
@@ -148,6 +149,8 @@ pub struct Button {
     circular: bool,
     /// It springs under a press though it's flat ([`Button::in_pill`]).
     springs: bool,
+    /// It's a pill over the page by itself ([`Button::floating`]).
+    floats: bool,
     tooltip: Option<crate::feedback::Tooltip>,
     shortcut: Option<SharedString>,
     /// How far its work has got (`Some(None)`: not known), drawn as its
@@ -183,6 +186,7 @@ impl Button {
             tab_stop: true,
             circular: false,
             springs: false,
+            floats: false,
             tooltip: None,
             shortcut: None,
             progress: None,
@@ -360,6 +364,15 @@ impl Button {
         self
     }
 
+    /// One floating over a phone's page by itself, a circle beside a [`crate::ButtonPill`]
+    /// and as high. The whole of it lights and springs under a press, edge and shadow too:
+    /// in a pill of its own it was a button inside a button. Build it in the page's style.
+    pub fn floating(mut self) -> Self {
+        self = self.in_pill();
+        self.floats = true;
+        self
+    }
+
     /// The keys that do the same ("ctrl-f"), said after its words in its
     /// tooltip. Give it every icon-only button that has any.
     pub fn shortcut(mut self, keys: impl Into<SharedString>) -> Self {
@@ -495,6 +508,8 @@ impl Button {
                 let lit = self.lit();
                 let rest = if lit {
                     style.selected
+                } else if self.floats {
+                    style.menu_over_dialog
                 } else {
                     style.hover.opacity(0.)
                 };
@@ -531,8 +546,13 @@ impl Button {
 
     /// The button drawn in `style`, as a `Stateful<Div>` to go on with.
     pub fn build(self, style: &Style) -> Stateful<Div> {
+        let floating = self.floats.then(|| floating_palette(style));
+        let style = floating.as_ref().unwrap_or(style);
         let (fill, ink) = self.colours(style);
-        let (height, padding) = self.size.metrics(self.touch);
+        let (mut height, padding) = self.size.metrics(self.touch);
+        if self.floats {
+            height += 2. * BUTTON_PILL_INSET;
+        }
         let icon_only = self.size == ButtonSize::Icon || self.circular;
         let icon_size = if self.circular && self.size == ButtonSize::Large {
             18.
@@ -591,10 +611,12 @@ impl Button {
         }
         let glass = (self.role == ButtonRole::Glass).then(|| skaera::white().opacity(0.14));
         let rim = style.rim.or(glass).and_then(|rim| match self.role {
+            ButtonRole::Flat if self.floats => None,
             ButtonRole::Flat if !icon_only && self.lit() => Some(rim),
             ButtonRole::Flat => None,
             _ => Some(rim),
         });
+        let rim = rim.or(self.floats.then_some(style.border));
         if !self.spoken_for {
             // Its label is drawn as plain text, which screen readers don't
             // hear, so the button carries it.
@@ -661,6 +683,8 @@ impl Button {
                 fill,
                 Drawn {
                     rim,
+                    shadow: self.floats.then(|| shadow(style)),
+                    give: self.floats.then(Give::default),
                     within: self.within,
                     ..Drawn::default()
                 },
@@ -761,6 +785,18 @@ mod tests {
         let style = Style::for_scheme("Inter".into(), true, 0x3584e4);
         let (fill, _) = Button::new("x").in_pill().size(ButtonSize::Icon).colours(&style);
         assert!(fill.spring && fill.rest.a == 0. && fill.radius == ROUND);
+    }
+
+    /// By itself it is the pill: filled at rest, for a press to darken and shrink all of it.
+    #[test]
+    fn a_floating_one_is_the_pill() {
+        for light in [true, false] {
+            let style = floating_palette(&Style::for_scheme("Inter".into(), light, 0x3584e4));
+            let (fill, _) = Button::new("x").floating().size(ButtonSize::Icon).colours(&style);
+            assert!(fill.spring && fill.radius == ROUND);
+            assert_eq!(fill.rest, style.menu_over_dialog);
+            assert!(fill.pressed.a == 1. && fill.pressed != fill.rest);
+        }
     }
 
     struct Buttons {

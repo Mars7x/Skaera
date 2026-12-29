@@ -13,6 +13,7 @@
 //! [`Slide::ink`].
 
 use crate::motion;
+use crate::navigation::{Edges, Give};
 use crate::press::{Covers, Drawn, Fill, Ink, Over, drawn_press_fill, ink};
 use play::{Followed, Play};
 use skaera::{
@@ -39,6 +40,8 @@ const FULL_SPEED: f32 = 520.;
 /// Its height's spring, thinning and filling back out.
 const THINNING: Spring = Spring::lively(50.);
 const FILLING: Spring = Spring::lively(30.);
+/// How near the pill's end the highlight is for that edge to take it along.
+const NEAR_END: f32 = 14.;
 /// The springs' step, short enough to be the same at any frame rate.
 const STEP: f32 = 1. / 480.;
 
@@ -414,6 +417,7 @@ impl Slide {
             rim,
             held: colour,
             on_slide: None,
+            give: None,
         }
     }
 
@@ -545,9 +549,18 @@ pub(crate) struct SlidingFill {
     /// Its colour while it's held.
     held: Hsla,
     on_slide: Option<Choose>,
+    /// How the pill it's in gives.
+    give: Option<Give>,
 }
 
 impl SlidingFill {
+    /// It's in a pill that gives as `give` says: at an end, it goes with that edge rather than
+    /// squash against it.
+    pub fn gives(mut self, give: Give) -> Self {
+        self.give = Some(give);
+        self
+    }
+
     /// Lets it be slid along its tabs ([`Slide::tabs`]), `held` its colour
     /// meanwhile. Let go on another tab, it calls `choose` with that one.
     pub fn on_slide(mut self, held: Hsla, choose: Option<Choose>) -> Self {
@@ -643,9 +656,14 @@ impl Element for SlidingFill {
                 };
                 row.listen(reach, choose, window);
             }
-            let held = self.held;
+            let (held, give) = (self.held, self.give.clone());
+            let ends = places.iter().flatten().fold(None, |ends: Option<(f32, f32)>, place| {
+                Some(ends.map_or(*place, |ends| (ends.0, place.1)))
+            });
             motion::paint_moving(window, move |shapes| {
                 let mut kept = kept.borrow_mut();
+                kept.play.gives = give.is_some();
+                let (edges, giving) = give.as_ref().map_or_else(Default::default, Give::now);
                 kept.run_tabs((&places, &enabled), (chosen, &key), motion::now(), animate);
                 (kept.shown, kept.begins) = (None, track.left());
                 if let (Some((middle, full)), Some(travel)) = (height, kept.travel) {
@@ -654,12 +672,26 @@ impl Element for SlidingFill {
                     let height = full * tall * (1. - 0.03 * grip);
                     let left = travel.left.at + 1.2 * grip;
                     let right = (travel.right.at - 1.2 * grip).max(left + 1.);
-                    let bounds = Bounds::from_corners(
+                    // An edge of the pill takes it along as far as it's at that end.
+                    let (first, last) = ends.unwrap_or((left, right));
+                    let at = |gap: f32| (1. - gap.abs() / NEAR_END).clamp(0., 1.);
+                    let edges = Edges {
+                        left: edges.left * at(travel.left.at - first),
+                        right: edges.right * at(travel.right.at - last),
+                        ..edges
+                    };
+                    let bounds = edges.moved(Bounds::from_corners(
                         point(track.left() + px(left), middle - px(height / 2.)),
                         point(track.left() + px(right), middle + px(height / 2.)),
+                    ));
+                    let (height, left, right) = (
+                        f32::from(bounds.size.height),
+                        f32::from(bounds.left()),
+                        f32::from(bounds.right()),
                     );
                     // Squashed, it keeps its shape: it's never a pill.
-                    let corners = radius * tall.min(1.);
+                    // In a pill that gives it stays as round as that.
+                    let corners = if give.is_some() { height } else { radius * tall.min(1.) };
                     let corners = px(corners.min(height / 2.).min((right - left) / 2.));
                     kept.shown = Some((bounds, corners));
                     shapes.paint_quad(quad(
@@ -671,7 +703,7 @@ impl Element for SlidingFill {
                         BorderStyle::default(),
                     ));
                 }
-                kept.moving
+                kept.moving || giving
             });
             return;
         }

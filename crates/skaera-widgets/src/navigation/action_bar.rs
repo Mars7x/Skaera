@@ -8,7 +8,8 @@
 //! Screen readers hear a toolbar named by its `label`, holding its
 //! buttons. It takes no keys of its own: each button is a Tab stop.
 
-use super::floating::{HEIGHT, pill, shadow};
+use super::Give;
+use super::floating::{HEIGHT, pill, shadow, surface};
 use crate::style::Style;
 use skaera::prelude::*;
 use skaera::{AnyElement, Div, SharedString, Stateful, div, px};
@@ -77,7 +78,8 @@ impl ActionBar {
             .items_center()
             .gap(px(GAP));
         if self.pill {
-            return pill(bar, HEIGHT, style).w_full().children(self.children);
+            let surface = surface("pill".into(), style, Give::default());
+            return pill(bar, HEIGHT).w_full().child(surface).children(self.children);
         }
         bar
             .p(px(PADDING))

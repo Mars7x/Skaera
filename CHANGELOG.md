@@ -5,6 +5,17 @@ middle number goes up when an app may have to change, and the last one when it d
 
 ## Unreleased
 
+### Added
+
+- `Button::floating`, a round button over a phone's page by itself, beside a `ButtonPill`
+
+### Changed
+
+- A floating pill stretches as it's pushed past an edge, and springs back: `ViewSwitcherBar`,
+  `ButtonPill`, `ActionBar::pill` and `Button::floating`
+- `ViewSwitcherBar::action` is its pill: a press darkens and shrinks all of it, edge and shadow
+  too. It moved a highlight inside a pill that stayed still.
+
 ### Fixed
 
 - A tap on a `GridView`'s item sinks it as a click does, and so does a finger that has rested

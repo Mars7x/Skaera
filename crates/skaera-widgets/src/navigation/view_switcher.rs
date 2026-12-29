@@ -24,12 +24,13 @@
 //! what's beside the tabs, as every arrow that's not taken), Home and End
 //! to the first and last; only Enter and Space show the focused tab. Disabled tabs are passed over.
 
+use super::Give;
 use super::floating::{self, HEIGHT, HEIGHT_WITH_ICONS, PADDING, floating_palette};
 use crate::feedback::Badge;
 use crate::fitting::Tuck;
 use crate::icons::icon;
 use crate::motion;
-use crate::press::{Fill, press_fill};
+use crate::press::{Drawn, Fill, drawn_press_fill};
 use crate::slide::Slide;
 use crate::style::{Style, radius, size, space, text};
 use skaera::prelude::*;
@@ -167,6 +168,11 @@ impl Switcher {
         let filled = slide
             .fill(format!("{id}-slide"), style.selected, corners, style.rim)
             .on_slide(slid_colour(style), on_activate.clone());
+        let give = Give::default();
+        let filled = match look {
+            Look::Bar => filled.gives(give.clone()),
+            _ => filled,
+        };
         let tabs = items.into_iter().enumerate().map(|(index, item)| {
             let ViewSwitcherItem {
                 name,
@@ -331,6 +337,7 @@ impl Switcher {
             .flex()
             .items_center()
             .min_w_0()
+            .when(look == Look::Bar, |list| list.child(floating::surface("pill".into(), page, give)))
             .child(filled);
         match look {
             Look::Header => list.gap(px(4.)).children(tabs.collect::<Vec<_>>()),
@@ -339,25 +346,21 @@ impl Switcher {
                 .gap(px(4.))
                 .children(tabs.collect::<Vec<_>>()),
             Look::Bar => {
-                let list = floating::pill(list, bar, page)
+                let list = floating::pill(list, bar)
                     .gap(px(2.))
                     .children(tabs.collect::<Vec<_>>());
                 let Some((item, act)) = action else {
                     return list.flex_none().w_full();
                 };
-                let button = beside_tabs(item, act, bar - 2., style);
+                let button = beside_tabs(item, act, bar, style);
                 let name = SharedString::from(format!("{row}-row"));
-                let holder = div()
-                    .id(SharedString::from(format!("{row}-action")))
-                    .flex()
-                    .items_center();
                 div()
                     .id(name)
                     .flex_none()
                     .w_full()
                     .flex()
                     .gap(px(space::S))
-                    .child(floating::pill(holder, bar, page).px_0().flex_none().child(each(count, button)))
+                    .child(each(count, button.flex_none()))
                     .child(list.flex_1())
             }
         }
@@ -365,8 +368,8 @@ impl Switcher {
 }
 
 /// The action in a pill of its own beside a bar's tabs, laid out as they are: its icon
-/// over its label. It is all of its pill, so all of that lights under a press, and springs as
-/// the tabs do: a smaller highlight in the middle of it belonged to neither.
+/// over its label. It is the pill, so a press lights and shrinks all of it, edge and shadow too:
+/// a highlight that moved inside a pill which stayed still was a button inside a button.
 fn beside_tabs(
     item: ViewSwitcherItem,
     act: ActionHandler,
@@ -385,7 +388,7 @@ fn beside_tabs(
         .relative()
         .h(px(height))
         .min_w(px(height))
-        .px(px(14. + floating::PADDING))
+        .px(px(15. + floating::PADDING))
         .flex()
         .flex_col()
         .items_center()
@@ -395,14 +398,20 @@ fn beside_tabs(
         .text_size(if stacked { text::CAPTION.px() } else { text::BODY.px() })
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(style.muted)
-        .child(press_fill(
+        .child(drawn_press_fill(
             format!("{name}-press"),
             Fill {
-                rest: style.hover.opacity(0.),
+                rest: style.menu_over_dialog,
                 hover: style.hover,
                 pressed: style.pressed,
                 radius: corners,
                 spring: true,
+            },
+            Drawn {
+                rim: Some(style.border),
+                shadow: Some(floating::shadow(style)),
+                give: Some(Give::default()),
+                ..Drawn::default()
             },
         ))
         .children(symbol.map(|symbol| icon(symbol, 16.).relative().text_color(style.muted)))

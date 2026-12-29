@@ -136,6 +136,8 @@ pub(super) struct Play {
     /// How far a press has gone in, 0 to 1.
     pub grip: Sprung,
     pub knocks: Vec<Knock>,
+    /// What it's in gives at its ends, so it doesn't squash against them.
+    pub gives: bool,
     /// On its way to a tab, for it to pop once it's there.
     landing: bool,
     /// The fastest it has gone on its way there, 0 to 1.
@@ -152,6 +154,7 @@ impl Default for Play {
             spent: false,
             grip: Sprung::rest(0.),
             knocks: Vec::new(),
+            gives: false,
             landing: false,
             came: 0.,
             icons: Vec::new(),
@@ -325,6 +328,7 @@ impl Play {
         };
         let sliding = self.grab.as_ref().filter(|grab| grab.sliding);
         let hand = sliding.and_then(|grab| held(places, enabled, grab.at));
+        let hand = hand.map(|(middle, width, over)| (middle, width, if self.gives { 0. } else { over }));
         let gripped = self.grab.as_ref().is_some_and(|grab| grab.sliding || grab.on_it);
         if !animate {
             let (left, right) = hand.map_or(home, |(middle, width, _)| {
