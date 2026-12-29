@@ -166,11 +166,12 @@ impl Give {
 
         let (held, over) = (state.clone(), reach.clone());
         window.on_mouse_event(move |event: &MouseDownEvent, phase, window, _| {
-            if phase.capture() {
+            // A right press may be a finger's that's still held on it.
+            if phase.capture() && event.button == MouseButton::Left {
                 let mut state = held.borrow_mut();
                 // A finger that's held on isn't heard to lift.
                 state.let_go(window);
-                if event.button == MouseButton::Left && over.is_hovered(window) {
+                if over.is_hovered(window) {
                     state.hold = Some(Hold::Pointer);
                 }
             }

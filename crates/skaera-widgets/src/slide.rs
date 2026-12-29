@@ -909,11 +909,13 @@ impl Row {
             if !phase.capture() {
                 return;
             }
-            // A finger that's held on, or taken away, isn't heard to lift.
-            row.forget_finger(window);
+            // A finger held on it asks for a menu with a right press, and has hold of it still
+            // if there's none.
             if event.button != MouseButton::Left {
                 return;
             }
+            // A finger that's held on, or taken away, isn't heard to lift.
+            row.forget_finger(window);
             row.kept.borrow_mut().play.spent = false;
             if over.is_hovered(window) && row.press(event.position, false) {
                 window.refresh();
@@ -969,7 +971,7 @@ impl Row {
         });
         // A finger scrolls until it's held a moment, so its slide comes as
         // that. Only a touchscreen says a scroll has started.
-        let (row, over) = (self, reach.clone());
+        let (row, over, held) = (self.clone(), reach.clone(), self);
         window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
             if !phase.capture() {
                 return;
@@ -1001,8 +1003,11 @@ impl Row {
                 _ => {}
             }
         });
-        // Held a moment, it can still slide.
+        // Held a moment, it can still slide, until a menu opens.
         window.on_mouse_event(move |event: &TouchHoldEvent, phase, window, cx| {
+            if phase.capture() && event.phase == TouchHold::Opened {
+                held.forget_finger(window);
+            }
             if phase.capture()
                 && event.phase == TouchHold::Held
                 && reach.is_hovered(window)

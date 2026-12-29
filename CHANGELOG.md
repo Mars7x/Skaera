@@ -3,6 +3,13 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## Unreleased
+
+### Fixed
+
+- The highlight of tabs, a toggle group or a switch stays pressed for as long as a finger holds
+  it. It sprang back after half a second, as if the finger had lifted.
+
 ## 0.2.3
 
 ### Added

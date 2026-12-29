@@ -958,6 +958,65 @@ mod tests {
         assert_eq!(fill.seconds(rest, &ColourFade::new(pressed), rest, false), motion::QUICK);
     }
 
+    /// The half second after which it asks for a menu makes no difference where there's none.
+    #[skaera::test]
+    fn a_finger_holds_a_button_in_until_it_lifts(cx: &mut skaera::TestAppContext) {
+        use skaera::platform::touch::{Gesture, give};
+        use skaera::{div, prelude::*};
+        struct Held(Rc<Cell<f32>>);
+        impl Render for Held {
+            fn render(&mut self, _: &mut Window, _: &mut skaera::Context<Self>) -> impl IntoElement {
+                let told = self.0.clone();
+                let grey = |l| skaera::hsla(0., 0., l, 1.);
+                let fill = Fill {
+                    rest: grey(0.1),
+                    hover: grey(0.2),
+                    pressed: grey(0.3),
+                    radius: 6.,
+                    spring: true,
+                };
+                let drawn = Drawn {
+                    scale: Some(Rc::new(move |scale| {
+                        told.set(scale);
+                        false
+                    })),
+                    ..Drawn::default()
+                };
+                let press = drawn_press_fill("press", fill, drawn);
+                let button = div().id("button").relative().size(px(60.)).child(press);
+                div().size_full().child(button.on_click(|_, _, _| {}))
+            }
+        }
+        motion::freeze_clock(Some(Instant::now()));
+        cx.update(|cx| cx.set_animations_enabled(true));
+        let scale = Rc::new(Cell::new(1.));
+        let (_, cx) = cx.add_window_view(|_, _| Held(scale.clone()));
+        let position = point(px(30.), px(30.));
+        let act = |cx: &mut skaera::VisualTestContext, gesture| {
+            cx.update(|window, cx| {
+                let (window, cx) = (RefCell::new(window), RefCell::new(cx));
+                give(gesture, Default::default(), |input| {
+                    window.borrow_mut().dispatch_event(input, *cx.borrow_mut())
+                })
+            });
+            motion::advance(Duration::from_millis(600));
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+        };
+        for gesture in [
+            Gesture::Touch { position },
+            Gesture::Rest { position },
+            Gesture::Hold { position },
+            Gesture::ContextMenu { position },
+        ] {
+            act(cx, gesture);
+            assert!((scale.get() - (1. - DEPTH)).abs() < 0.002, "{gesture:?}: {}", scale.get());
+        }
+        act(cx, Gesture::Click { position, count: 1 });
+        assert_eq!(scale.get(), 1.);
+        motion::freeze_clock(None);
+    }
+
     #[skaera::test]
     fn a_fields_fill_lights_for_the_pointer_and_not_a_finger(cx: &mut skaera::TestAppContext) {
         use skaera::{div, prelude::*};

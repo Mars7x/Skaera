@@ -1147,6 +1147,53 @@ fn a_finger_held_on_a_tab_lets_go_of_it(cx: &mut TestAppContext) {
     assert!(!crate::slide::has_finger(first));
 }
 
+/// However long it's held: a finger still for half a second asks for a menu, and the highlight
+/// sprang back as if it had lifted, though there was none.
+#[skaera::test]
+fn a_finger_holds_a_tab_until_it_lifts(cx: &mut TestAppContext) {
+    use skaera::platform::touch::{Gesture, give};
+    use skaera::{ScrollWheelEvent, TouchHold, TouchHoldEvent, TouchPhase};
+    use std::cell::RefCell;
+    let (view, window) = open(cx, 380., |_, _| Tabs {
+        active: 0,
+        width: 380.,
+    });
+    let first = middle(window, "bar-0");
+    window.simulate_event(ScrollWheelEvent {
+        position: first,
+        touch_phase: TouchPhase::Started,
+        ..ScrollWheelEvent::default()
+    });
+    let act = |window: &mut VisualTestContext, gesture| {
+        let taken = window.update(|window, cx| {
+            let (window, cx) = (RefCell::new(window), RefCell::new(cx));
+            give(gesture, Modifiers::default(), |input| {
+                window.borrow_mut().dispatch_event(input, *cx.borrow_mut())
+            })
+        });
+        window.run_until_parked();
+        taken
+    };
+    act(window, Gesture::Touch { position: first });
+    act(window, Gesture::Rest { position: first });
+    assert!(act(window, Gesture::Hold { position: first }));
+    assert!(!act(window, Gesture::ContextMenu { position: first }), "there's no menu");
+    assert!(crate::slide::has_finger(first), "it's still held");
+    // Lifted, it's a click, and has hold of nothing.
+    act(window, Gesture::Click { position: first, count: 1 });
+    assert!(!crate::slide::has_finger(first));
+    assert_eq!(view.read_with(window, |tabs, _| tabs.active), 0);
+    // A menu that does open takes the finger.
+    window.simulate_event(ScrollWheelEvent {
+        position: first,
+        touch_phase: TouchPhase::Started,
+        ..ScrollWheelEvent::default()
+    });
+    assert!(crate::slide::has_finger(first));
+    window.simulate_event(TouchHoldEvent { position: first, phase: TouchHold::Opened });
+    assert!(!crate::slide::has_finger(first));
+}
+
 struct Headed;
 
 impl Render for Headed {
