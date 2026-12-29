@@ -21,7 +21,8 @@ middle number goes up when an app may have to change, and the last one when it d
 - A press on a tab or toggle lights its words, and only the highlight that slides is a fill.
   Tapped fast, each tab had a fading one of its own as well.
 - A search, a row, a banner or an expander that opens no longer has the rest of the window made
-  again for each frame: what's `kept` in it is painted as it was.
+  again for each frame: what's `kept` in it is painted as it was. So is what's kept in a page
+  that fades in.
 - iOS: less for the GPU to do in each frame, and the first frame of a movement that follows
   another isn't late. An app also starts without making its shaders twice.
 

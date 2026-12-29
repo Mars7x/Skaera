@@ -979,7 +979,9 @@ impl Element for Layer {
         if carried {
             self.offset = Point::default();
         }
-        let faded = self.faded();
+        // Carried, it's painted whole and faded after. Told that it's faded, what's kept in it
+        // would be made again for each frame.
+        let faded = self.faded().filter(|_| !carried);
         let offset = self.moved(window);
         window.with_inert(self.inert, |window| {
             window.with_element_offset(offset, |window| {
@@ -1631,6 +1633,50 @@ mod tests {
         assert!(shown(1, window) && !shown(0, window));
         let drawn = tabs.update(window, |tabs, _| tabs.1);
         assert!(drawn <= 4, "not made for each frame: {drawn}");
+        freeze_clock(None);
+    }
+
+    /// A page with something kept in it, and how often that's been made.
+    #[derive(Default)]
+    struct Keeps(usize, Rc<Cell<usize>>);
+
+    impl skaera::Render for Keeps {
+        fn render(
+            &mut self,
+            window: &mut Window,
+            _: &mut skaera::Context<Self>,
+        ) -> impl IntoElement {
+            // As when a search makes room beside it.
+            moving_frame(window);
+            let made = self.1.clone();
+            let part = skaera::kept("part", self.0, move |_, _| {
+                made.set(made.get() + 1);
+                div().size_full().bg(skaera::rgb(PAGES[0])).into_any_element()
+            });
+            let page = div().size_full().child(part.size_full());
+            div().size_full().child(crossfade("page", self.0, skaera::black(), page))
+        }
+    }
+
+    #[skaera::test]
+    fn whats_kept_in_a_page_isnt_made_again_as_that_fades_in(cx: &mut skaera::TestAppContext) {
+        cx.disable_accessibility();
+        cx.update(|cx| cx.set_animations_enabled(true));
+        freeze_clock(Some(now()));
+        let (page, window) = cx.add_window_view(|_, _| Keeps::default());
+        window.run_until_parked();
+        let made = page.update(window, |page, cx| {
+            page.0 = 1;
+            cx.notify();
+            page.1.clone()
+        });
+        let before = made.get();
+        for _ in 0..8 {
+            window.run_until_parked();
+            advance(Duration::from_millis(16));
+            window.update(|window, cx| window.run_next_frame(cx));
+        }
+        assert!(made.get() - before <= 2, "{}", made.get() - before);
         freeze_clock(None);
     }
 
