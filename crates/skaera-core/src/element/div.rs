@@ -2946,12 +2946,18 @@ impl Interactivity {
                     let mut scroll_offset = scroll_offset.borrow_mut();
                     let old_scroll_offset = *scroll_offset;
                     let delta = event.delta.pixel_delta(line_height);
+                    // A mouse wheel scrolls whichever way there is. Fingers say which way
+                    // they mean: a page isn't scrolled down by a swipe along it, and a
+                    // strip in it doesn't take the swipe that scrolls the page.
+                    let sideways_goes_down = !restrict_scroll_to_axis && !event.delta.precise();
+                    let down_goes_sideways =
+                        !restrict_scroll_to_axis && !(event.delta.precise() && window.touched());
 
                     let mut delta_x = Pixels::ZERO;
                     if overflow.x == Overflow::Scroll {
                         if !delta.x.is_zero() {
                             delta_x = delta.x;
-                        } else if !restrict_scroll_to_axis && overflow.y != Overflow::Scroll {
+                        } else if down_goes_sideways && overflow.y != Overflow::Scroll {
                             delta_x = delta.y;
                         }
                     }
@@ -2959,7 +2965,7 @@ impl Interactivity {
                     if overflow.y == Overflow::Scroll {
                         if !delta.y.is_zero() {
                             delta_y = delta.y;
-                        } else if !restrict_scroll_to_axis && overflow.x != Overflow::Scroll {
+                        } else if sideways_goes_down && overflow.x != Overflow::Scroll {
                             delta_y = delta.x;
                         }
                     }

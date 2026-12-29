@@ -86,8 +86,11 @@ impl<F: Fn(Pixels, &mut Window, &mut App) + 'static> Held<F> {
             }
         });
         let gone = held.clone();
-        window.on_mouse_event(move |_: &MouseExitEvent, phase, window, _| {
-            if phase.capture() {
+        window.on_mouse_event(move |event: &MouseExitEvent, phase, window, _| {
+            // Each step of a finger's scroll ends with one where the finger went down, so
+            // that nothing it passes lights. One anywhere else took the finger away.
+            let going = gone.finger.get().is_some_and(|it| it.from == event.position);
+            if phase.capture() && !going {
                 gone.let_go(window);
             }
         });

@@ -1182,8 +1182,8 @@ impl LinuxClient for WaylandClient {
             state.common.appearance,
             parent,
             // A popup a finger opened takes no grab. Mutter 51 crashes
-            // granting one for a touch (an assertion in its grab code), and
-            // Jellyfiche closes its menus on presses in its own window anyway.
+            // granting one for a touch (an assertion in its grab code), so a
+            // press in the window closes it instead ([`press_closes_popups`]).
             (!state.touch_pressed).then_some(popup_serial),
         )?;
         state.windows.insert(surface_id, window.0.clone());
@@ -1614,18 +1614,27 @@ impl Dispatch<zwp_pointer_gesture_swipe_v1::ZwpPointerGestureSwipeV1, ()>
         if fingers < 3 {
             return;
         }
-        let client = this.get_client();
-        let popups: Vec<_> = client
-            .borrow()
-            .windows
-            .values()
-            .filter(|window| window.is_popup())
-            .cloned()
-            .collect();
-        for popup in popups {
-            popup.close();
-        }
+        close_popups(&this.get_client(), WaylandWindowStatePtr::is_popup);
     }
+}
+
+/// Closes the popups that `which` picks. Whether there were any.
+fn close_popups(
+    client: &Rc<RefCell<WaylandClientState>>,
+    which: impl Fn(&WaylandWindowStatePtr) -> bool,
+) -> bool {
+    let windows = client.borrow().windows.values().cloned().collect::<Vec<_>>();
+    let popups = windows.into_iter().filter(|window| which(window));
+    popups.map(|popup| popup.close()).count() > 0
+}
+
+/// `window` was pressed: closes any menu the compositor doesn't close for it, as it does
+/// one with a grab. The press only does that.
+fn press_closes_popups(
+    client: &Rc<RefCell<WaylandClientState>>,
+    window: &WaylandWindowStatePtr,
+) -> bool {
+    !window.is_popup() && close_popups(client, WaylandWindowStatePtr::is_ungrabbed_popup)
 }
 
 /// A pinch on the touchpad, over whatever the pointer was on as it began. That
@@ -2484,7 +2493,8 @@ impl Dispatch<wl_touch::WlTouch, ()> for WaylandClientStatePtr {
                     touch_phase: TouchPhase::Started,
                 });
                 if let Some(window) = window {
-                    if window.handle_input(began) {
+                    let closed = press_closes_popups(&client, &window);
+                    if window.handle_input(began) || closed {
                         client.borrow_mut().touch.caught();
                     } else {
                         touch_act(&client, &window, Gesture::Touch { position }, modifiers);
@@ -2678,7 +2688,9 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                                 first_mouse: state.enter_token.take().is_some(),
                             });
                             drop(state);
-                            window.handle_input(input);
+                            if !press_closes_popups(&client, &window) {
+                                window.handle_input(input);
+                            }
                         }
                     }
                     wl_pointer::ButtonState::Released => {

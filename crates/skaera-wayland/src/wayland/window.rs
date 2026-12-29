@@ -114,6 +114,8 @@ pub struct WaylandWindowState {
     /// Where a popup is placed against its parent, to place it again at a
     /// new size ([`PopupPlacement`]).
     popup_placement: Option<PopupPlacement>,
+    /// It's a popup without the grab that has the compositor close it on a press elsewhere.
+    ungrabbed: bool,
     viewport: Option<wp_viewport::WpViewport>,
     /// What the compositor sends the window's preferred fractional scale on.
     fractional_scale: Option<wp_fractional_scale_v1::WpFractionalScaleV1>,
@@ -417,6 +419,7 @@ impl WaylandWindowState {
 
         Ok(Self {
             popup_placement: None,
+            ungrabbed: false,
             foreign_parent: None,
             xdg_surface,
             acknowledged_first_configure: false,
@@ -724,6 +727,7 @@ impl WaylandWindow {
 
         {
             let mut state = this.borrow_mut();
+            state.ungrabbed = popup_placement.is_some() && popup_serial.is_none();
             state.popup_placement = popup_placement;
             state.foreign_parent = foreign_parent;
             state.fractional_scale = fractional_scale;
@@ -1436,6 +1440,11 @@ impl WaylandWindowStatePtr {
     /// Whether this window is a popup: a menu or popover over its parent.
     pub fn is_popup(&self) -> bool {
         self.state.borrow().popup.is_some()
+    }
+
+    /// Whether it's a popup that a press elsewhere closes only if Skaera does it.
+    pub fn is_ungrabbed_popup(&self) -> bool {
+        self.state.borrow().ungrabbed
     }
 
     pub fn close(&self) {

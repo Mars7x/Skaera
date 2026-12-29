@@ -822,6 +822,14 @@ fn a_finger_slides_a_scale(cx: &mut TestAppContext) {
             modifiers: Modifiers::default(),
             touch_phase,
         });
+        // As a touchscreen's scroll does, so that what goes by under it doesn't light.
+        if touch_phase == TouchPhase::Moved {
+            window.simulate_event(skaera::MouseExitEvent {
+                position: from,
+                pressed_button: None,
+                modifiers: Modifiers::default(),
+            });
+        }
         window.run_until_parked();
     };
     window.simulate_mouse_move(from, None, Modifiers::default());

@@ -96,6 +96,11 @@ middle number goes up when an app may have to change, and the last one when it d
 
 - A sheet slides up with a phone's keyboard smoothly. The window was laid out again for every
   frame of it.
+- A finger slides a `Scale`. It scrolled the page instead.
+- A finger's sideways swipe no longer scrolls a page up or down, and a strip that scrolls
+  sideways no longer takes the swipe meant for the page it's in. On a touchpad, a sideways
+  swipe leaves the page still too.
+- A tap elsewhere closes a menu that a finger opened with `PopoverMenu::open_popup`
 - Pages, days and months go with a finger from the first. They stayed behind for six points
   and then jumped.
 - Several things that leave together fade out as they were, such as a page's title and its

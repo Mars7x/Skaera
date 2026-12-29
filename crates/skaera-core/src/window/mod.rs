@@ -6961,6 +6961,56 @@ mod pointer_tests {
         assert_eq!(*heard.borrow(), [(1, true), (1, false)], "past the last");
     }
 
+    struct Scrolls([crate::ScrollHandle; 2]);
+
+    impl skaera::Render for Scrolls {
+        fn render(
+            &mut self,
+            _: &mut skaera::Window,
+            _: &mut skaera::Context<Self>,
+        ) -> impl skaera::IntoElement {
+            let [page, strip] = &self.0;
+            let page = div().id("page").size(px(100.)).overflow_y_scroll().track_scroll(page);
+            let strip = div().id("strip").size(px(100.)).overflow_x_scroll().track_scroll(strip);
+            div()
+                .child(page.child(div().size(px(400.))))
+                .child(strip.child(div().size(px(400.))))
+        }
+    }
+
+    /// Only a mouse's wheel, which has one way to go, scrolls the other way.
+    #[skaera::test]
+    fn a_swipe_scrolls_only_the_way_it_goes(cx: &mut TestAppContext) {
+        use crate::{ScrollDelta, ScrollWheelEvent, TouchHold, TouchHoldEvent, TouchPhase};
+        let handles = [crate::ScrollHandle::new(), crate::ScrollHandle::new()];
+        let [page, strip] = handles.clone();
+        let (_, cx) = cx.add_window_view(|_, _| Scrolls(handles));
+        cx.run_until_parked();
+        let swipe = |cx: &mut skaera::VisualTestContext, y, x_by, y_by| {
+            cx.simulate_event(ScrollWheelEvent {
+                position: point(px(50.), px(y)),
+                delta: ScrollDelta::Pixels(point(px(x_by), px(y_by))),
+                modifiers: Modifiers::default(),
+                touch_phase: TouchPhase::Moved,
+            });
+        };
+        swipe(cx, 50., -20., 0.);
+        assert_eq!(page.offset(), point(px(0.), px(0.)));
+        swipe(cx, 50., 0., -20.);
+        assert_eq!(page.offset(), point(px(0.), px(-20.)));
+        // A touchpad has always scrolled a strip either way.
+        swipe(cx, 150., 0., -20.);
+        assert_eq!(strip.offset(), point(px(-20.), px(0.)));
+        cx.simulate_event(TouchHoldEvent {
+            position: point(px(50.), px(150.)),
+            phase: TouchHold::Touched,
+        });
+        swipe(cx, 150., 0., -20.);
+        assert_eq!(strip.offset(), point(px(-20.), px(0.)));
+        swipe(cx, 150., -20., 0.);
+        assert_eq!(strip.offset(), point(px(-40.), px(0.)));
+    }
+
     /// From when a finger lands, through its scrolling and lifting, until a mouse moves.
     #[skaera::test]
     fn a_finger_is_what_was_used_last_until_a_mouse_moves(cx: &mut TestAppContext) {
