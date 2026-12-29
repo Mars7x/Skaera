@@ -1,8 +1,7 @@
 # iOS: a plan
 
 Skaera's `hello`, `text_input` and `calendar` run on a phone with iOS 27.2, drawn with
-Metal, and text is typed with iOS's own keyboard. Henday builds for one too, and opens in
-the simulator. Points marked *not verified*
+Metal, and text is typed with iOS's own keyboard. So does Henday, the calendar app. Points marked *not verified*
 are expected from reading, not tried.
 
 - [Goal](#goal)
