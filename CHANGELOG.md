@@ -3,6 +3,20 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## Unreleased
+
+### Changed
+
+- A press on a tab or toggle lights its words, and only the highlight that slides is a fill.
+  Tapped fast, each tab had a fading one of its own as well.
+
+### Fixed
+
+- A tab's page goes before the next one comes, and that one's groups come further apart. The
+  two showed over each other, and the groups looked to come together.
+- iOS: what opens along with the keyboard, such as a search or a sheet, moves without a stop.
+  Its first step showed, and then nothing until the keyboard was ready.
+
 ## 0.2.2
 
 ### Added

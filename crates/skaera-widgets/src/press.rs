@@ -190,7 +190,7 @@ pub(crate) struct Drawn {
     /// Neither lit nor pressed while this says so: a tab that the highlight
     /// is being slid over. Asked as it's painted.
     pub quiet: Option<Rc<dyn Fn() -> bool>>,
-    /// Lit by the pointer over it, and never by a press or a finger.
+    /// Lit by the pointer over it, and never by a press or a finger, which still light its words.
     pub pointer_only: bool,
 }
 
@@ -564,11 +564,10 @@ pub(crate) fn drawn_press_fill(
                     let letting_go = state.get().is_some_and(|press| press.release.is_some());
                     (1., letting_go)
                 };
-                let held = held && !pointer_only;
                 if let Some(told) = &told {
                     begins.set(told(scale));
                 }
-                let target = if held {
+                let target = if held && !pointer_only {
                     fill.pressed
                 } else if hovered {
                     fill.hover

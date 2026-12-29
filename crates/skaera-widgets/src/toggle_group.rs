@@ -194,7 +194,6 @@ impl ToggleGroup {
                     index,
                     name.to_string(),
                     style.hover,
-                    style.pressed,
                     inner,
                 ))
                 .child(slide.ink(

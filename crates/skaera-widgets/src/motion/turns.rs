@@ -11,14 +11,19 @@ use std::time::Instant;
 
 /// How far a part comes from, in points.
 const FAR: f32 = 28.;
-/// How long each takes, and how long after the last one it starts, in seconds.
-const EACH: f32 = 0.24;
-const AFTER: f32 = 0.03;
+/// How long what was there takes to go, and when the first part sets off, in seconds: hardly any
+/// of the last page is left by then. Both at once were words over words.
+const GO: f32 = 0.1;
+const FIRST: f32 = 0.05;
+/// How long each part takes, and how long after the last one it starts. Any closer, they look
+/// like one.
+const EACH: f32 = 0.26;
+const AFTER: f32 = 0.05;
 /// How many start one after another. The rest come with the last of them, so that a long page
 /// is there as soon as a short one.
 const MOST: usize = 4;
-/// From the first's start to the last's end.
-pub(super) const LASTS: f32 = EACH + AFTER * (MOST - 1) as f32;
+/// Until the last is in its place.
+pub(super) const LASTS: f32 = FIRST + AFTER * (MOST - 1) as f32 + EACH;
 
 thread_local! {
     /// The page that's being laid out as it comes in.
@@ -50,7 +55,7 @@ impl Turn {
 
     /// The part `at` in line, as it comes.
     fn part(&self, at: usize) -> Float {
-        let begun = AFTER * at.min(MOST - 1) as f32;
+        let begun = FIRST + AFTER * at.min(MOST - 1) as f32;
         let since = elapsed(self.since).as_secs_f32() - begun;
         let left = 1. - ease_out((since / EACH).clamp(0., 1.));
         Float {
@@ -65,7 +70,7 @@ impl Turn {
     pub fn going(&self) -> Rc<dyn Fn() -> Float> {
         let (since, from) = (self.since, self.from);
         Rc::new(move || {
-            let (gone, moving) = progress(since, ENTER);
+            let (gone, moving) = progress(since, GO);
             Float {
                 opacity: 1. - gone,
                 offset: from.map(|far| far * -gone),
@@ -262,7 +267,7 @@ mod tests {
             let place = |colour| {
                 let colour = Hsla::from(skaera::rgb(colour));
                 // The page that comes is painted over the one that goes.
-                let part = fills.iter().rfind(|(_, fill)| fill.l == colour.l && fill.s == colour.s);
+                let part = fills.iter().rfind(|(_, fill)| fill.l == colour.l && fill.s == colour.s && fill.a > 0.);
                 part.map_or(f32::NAN, |(bounds, _)| bounds.left().0 / scale)
             };
             PARTS.map(place).to_vec()
@@ -284,8 +289,11 @@ mod tests {
             });
             window.run_until_parked();
             let side = if tab == 1 { 1. } else { -1. };
+            // The last page is gone before the fourth part sets off.
+            let gone = places(window, 100);
+            assert!(!parts || gone[3].is_nan(), "one page at a time: {gone:?}");
             // Past where the fourth has set off: until then it isn't painted.
-            let far: Vec<f32> = places(window, 120).iter().map(|x| x * side).collect();
+            let far: Vec<f32> = places(window, 130).iter().map(|x| x * side).collect();
             assert!(far[0] > 0. && far[0] < FAR, "on its way: {far:?}");
             if parts {
                 assert!(far.windows(2).take(MOST - 1).all(|two| two[0] < two[1]), "{far:?}");

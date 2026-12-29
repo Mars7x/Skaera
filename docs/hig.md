@@ -675,7 +675,7 @@ What a control does under a press depends on what it is.
 - A tick fades in and out. A press on its label or its row presses the box too.
 - In a toggle group and in tabs, the chosen fill slides to the next one. The edge in
   front goes ahead, the fill thins as it goes, and each label brightens as the fill
-  passes over it.
+  passes over it. It's the only one: a press on another lights that one's words.
 - A view switcher's fill, and a toggle group's, can be held and slid along, or thrown.
   Pushed past the last tab, it squashes. An icon rocks only as the fill runs into it, and
   as hard as that was going: one that's already under it, left or gone over slowly stays
@@ -684,9 +684,9 @@ What a control does under a press depends on what it is.
   Escape puts it back.
 - A switch's knob can be slid across, as far as the finger goes, and turns over if it's
   let go past the middle. It doesn't stretch: with two places, that would be fussy.
-- What a tab shows comes in from the side the tab is on, 28 points, as what was there goes
-  the other way and fades (`Crossfade::along`). The groups of a page of settings come one
-  after another, 30 ms apart. After the fourth, the rest come together, so that a long page
+- What a tab shows comes in from the side the tab is on, 28 points. What was there goes the
+  other way first and is gone in 100 ms, so that two pages are never read over each other
+  (`Crossfade::along`). The groups of a page of settings come one after another, 50 ms apart. After the fourth, the rest come together, so that a long page
   is there as soon as a short one. A page that's one thing, such as a grid of pictures, comes
   whole.
 - Views of the same thing have no side. They fade, and a nearer one also grows into its

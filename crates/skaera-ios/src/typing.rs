@@ -723,6 +723,11 @@ impl TypingView {
         };
     }
 
+    /// Whether a field that has the focus now, where none had, brings the keyboard up.
+    pub fn brings_keyboard(&self) -> bool {
+        self.ivars().known.borrow().is_none() && !self.is_typing()
+    }
+
     /// A finger tapped: on a field brings the keyboard back, and beside it leaves the
     /// field, which puts the keyboard away. Seen to after the next frame, which has the focus
     /// where the tap put it. Told before the app is, whose menu goes with the tap.

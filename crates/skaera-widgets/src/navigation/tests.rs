@@ -1626,6 +1626,37 @@ fn five_tabs_words_fit_a_phones_foot_whole(cx: &mut TestAppContext) {
     assert!(squeezed >= px(80.), "Achievements is {squeezed:?} wide");
 }
 
+/// Tapped one after another, tabs have one highlight between them: the one that slides. A
+/// tab under a finger had a fill of its own, still there as the highlight set off.
+#[skaera::test]
+fn a_finger_on_a_tab_gives_it_no_highlight_of_its_own(cx: &mut TestAppContext) {
+    use skaera::{Bounds, ScaledPixels, ScrollWheelEvent, TouchHold, TouchHoldEvent, TouchPhase};
+    let (_, window) = open(cx, 400., |_, _| FiveTabs);
+    let tab = window.debug_bounds("five-2").unwrap();
+    let on_it = |window: &mut VisualTestContext| {
+        window.update(|window, _| window.refresh());
+        window.run_until_parked();
+        window.update(|window, _| {
+            let tab = tab.scale(window.scale_factor());
+            let fills = window.rendered_scene().fills();
+            let within = |at: &Bounds<ScaledPixels>| {
+                tab.contains(&at.center()) && at.size.width <= tab.size.width + ScaledPixels(1.)
+            };
+            fills.filter(|(at, colour)| within(at) && colour.a > 0.).count()
+        })
+    };
+    let before = on_it(window);
+    let position = tab.center();
+    window.simulate_event(ScrollWheelEvent {
+        position,
+        touch_phase: TouchPhase::Started,
+        ..Default::default()
+    });
+    window.simulate_event(TouchHoldEvent { position, phase: TouchHold::Touched });
+    window.simulate_mouse_move(position, None, Modifiers::default());
+    assert_eq!(on_it(window), before);
+}
+
 /// A view with no bottom bar, asked for a shadow along its foot anyway.
 struct NoFootBar {
     bar: bool,

@@ -436,14 +436,15 @@ impl Slide {
         .inset_0()
     }
 
-    /// Item `index`'s own fill, `hover` under the pointer and `pressed` on
-    /// a press. The chosen one's is the sliding fill, which a press springs.
+    /// Item `index`'s own fill, `hover` under the pointer. A press lights only its words: a
+    /// fill of its own, still fading as the sliding one leaves, looked like a second
+    /// highlight when tabs were tapped fast. The chosen one's is the sliding fill, which a press
+    /// springs.
     pub fn item(
         &self,
         index: usize,
         id: String,
         hover: Hsla,
-        pressed: Hsla,
         radius: f32,
     ) -> impl IntoElement + use<> {
         let chosen = index == self.0.chosen;
@@ -454,11 +455,12 @@ impl Slide {
             Fill {
                 rest: clear(hover.opacity(0.)),
                 hover: clear(hover),
-                pressed: clear(pressed),
+                pressed: clear(hover),
                 radius,
                 spring: true,
             },
             Drawn {
+                pointer_only: true,
                 scale: (chosen && !tabs).then(|| {
                     let frame = self.0.clone();
                     let told: Rc<dyn Fn(f32) -> bool> = Rc::new(move |scale| {

@@ -255,7 +255,7 @@ impl Switcher {
                 })
                 .child(slide.place(index))
                 // Tabs spring on a press, as a toggle group's do.
-                .child(slide.item(index, name.to_string(), style.hover, style.pressed, corners))
+                .child(slide.item(index, name.to_string(), style.hover, corners))
                 .children(beside)
                 .children(symbol.filter(|_| look == Look::Bar).map(|symbol| {
                     let symbol = icon(symbol, 16.).relative();

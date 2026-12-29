@@ -102,6 +102,8 @@ pub struct WindowInner {
     background: Cell<bool>,
     /// The next frame is shown even if nothing in it changed.
     present: Cell<bool>,
+    /// The last frame was kept off the screen ([`WindowInner::keeps_off`]).
+    kept_off: Cell<bool>,
     /// How long the display shows a frame for, and the times they were drawn for.
     refresh: Duration,
     beat: Cell<Beat>,
@@ -197,6 +199,24 @@ impl WindowInner {
             call(&self.callbacks.request_frame, |callback| callback(options))
         });
         self.typing.follow();
+        // Now with the keyboard on its way.
+        if self.kept_off.get() {
+            self.present.set(true);
+            self.wake();
+        }
+    }
+
+    /// Whether the frame just drawn stays off the screen: a field in it has the focus, for which
+    /// the keyboard is asked as soon as it's over. That takes iOS a few frames, in which
+    /// nothing else is done. What opens along with the field, such as a search or a sheet, would
+    /// show its first step and stand still. It sets off once the keyboard does instead, as
+    /// motion's time is held meanwhile ([`clock::frame_time`]). Never two frames in a row.
+    fn keeps_off(&self) -> bool {
+        let keeps = !self.kept_off.get()
+            && self.input_handler.borrow().is_some()
+            && self.typing.brings_keyboard();
+        self.kept_off.set(keeps);
+        keeps
     }
 
     /// Takes a new size or appearance, if there is one. Whether the keyboard is
@@ -769,6 +789,7 @@ impl IosWindow {
             active: Cell::new(false),
             background: Cell::new(false),
             present: Cell::new(true),
+            kept_off: Cell::new(false),
             refresh: Duration::from_secs_f32(1. / rate),
             beat: Cell::default(),
             following: Cell::new(false),
@@ -973,7 +994,7 @@ impl PlatformWindow for IosWindow {
     }
 
     fn draw(&self, scene: &Scene) {
-        if self.0.background.get() {
+        if self.0.background.get() || self.0.keeps_off() {
             return;
         }
         let mut renderer = self.0.renderer.borrow_mut();

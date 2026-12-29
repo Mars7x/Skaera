@@ -672,7 +672,6 @@ impl TabBar {
                     place,
                     name.to_string(),
                     on_track.hover,
-                    on_track.pressed,
                     corners,
                 ))
                 .child(words(place, close))
