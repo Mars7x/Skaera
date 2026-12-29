@@ -856,6 +856,7 @@ fn what_scrolls_in_a_sheet_does_before_the_sheet_is_pulled(cx: &mut TestAppConte
 /// A page that counts how often it's drawn, a row of it that lights, and a
 /// dialog over it.
 struct Counted {
+    opener: skaera::FocusHandle,
     drawn: usize,
     open: bool,
     shown: motion::Presence<()>,
@@ -869,7 +870,7 @@ impl Render for Counted {
         let dialog = self.shown.shown().map(|(_, phase)| {
             Dialog::new("counted").phase(phase).on_close(|_, _| {}).child("Words").into_any_element()
         });
-        let row = div().relative().w_full().h(px(40.));
+        let row = div().track_focus(&self.opener).relative().w_full().h(px(40.));
         let lit = crate::press::hover_fill("row", style.hover, 8.);
         div().relative().size_full().child(row.child(lit)).children(dialog)
     }
@@ -885,7 +886,8 @@ fn a_dialog_and_a_highlight_leave_the_page_alone(cx: &mut TestAppContext) {
             cx.set_animations_enabled(true);
         });
         motion::freeze_clock(Some(std::time::Instant::now()));
-        let (view, window) = cx.add_window_view(|_, _| Counted {
+        let (view, window) = cx.add_window_view(|_, cx| Counted {
+            opener: cx.focus_handle(),
             drawn: 0,
             open: false,
             shown: motion::Presence::new(),
@@ -1124,14 +1126,17 @@ fn a_dialog_shown_again_as_it_goes_takes_the_keyboard(cx: &mut TestAppContext) {
         cx.set_animations_enabled(true);
     });
     motion::freeze_clock(Some(std::time::Instant::now()));
-    let (view, window) = cx.add_window_view(|_, _| Counted {
+    let (view, window) = cx.add_window_view(|_, cx| Counted {
+        opener: cx.focus_handle(),
         drawn: 0,
-        open: true,
+        open: false,
         shown: motion::Presence::new(),
     });
     window.run_until_parked();
     let role = |window: &mut VisualTestContext| focused(window).map(|(role, _)| role);
-    assert_eq!(role(window), Some(Role::Dialog));
+    let opener = view.read_with(window, |view, _| view.opener.clone());
+    window.update(|window, _| window.focus(&opener));
+    window.run_until_parked();
     let show = |open: bool, window: &mut VisualTestContext| {
         view.update(window, |view, cx| {
             view.open = open;
@@ -1142,6 +1147,8 @@ fn a_dialog_shown_again_as_it_goes_takes_the_keyboard(cx: &mut TestAppContext) {
         window.update(|window, cx| window.run_next_frame(cx));
         window.run_until_parked();
     };
+    show(true, window);
+    assert_eq!(role(window), Some(Role::Dialog));
     // Finish opening before reversing the animation. At the first instant
     // there's nothing on screen yet to fade away.
     motion::advance(std::time::Duration::from_secs(1));
@@ -1149,7 +1156,7 @@ fn a_dialog_shown_again_as_it_goes_takes_the_keyboard(cx: &mut TestAppContext) {
     window.run_until_parked();
     show(false, window);
     view.read_with(window, |view, _| assert!(view.shown.shown().is_some(), "still going"));
-    assert_ne!(role(window), Some(Role::Dialog));
+    window.update(|window, _| assert!(opener.is_focused(window)));
     show(true, window);
     assert_eq!(role(window), Some(Role::Dialog));
     motion::freeze_clock(None);
