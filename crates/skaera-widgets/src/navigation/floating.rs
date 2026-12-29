@@ -57,6 +57,23 @@ pub fn floating_palette(style: &Style) -> Style {
     style.on(style.menu_over_dialog)
 }
 
+/// Keep the ink legible even over a black picture in the light scheme
+/// or a white page in the dark scheme.
+pub(crate) fn tab_palette(style: &Style) -> Style {
+    let mut tabs = floating_palette(style);
+    if !style.high_contrast {
+        let light = style.light;
+        let tint: skaera::Hsla = skaera::rgb(if light { 0xfafafc } else { 0x26272a }).into();
+        tabs.menu_over_dialog = tint.opacity(if light { 0.76 } else { 0.80 });
+        tabs.border = if light { skaera::black() } else { skaera::white() }.opacity(0.08);
+        tabs.text = skaera::rgb(if light { 0x151515 } else { 0xffffff }).into();
+        tabs.muted = skaera::rgb(if light { 0x48484e } else { 0xccccd0 }).into();
+        tabs.selected = skaera::white().opacity(if light { 0.48 } else { 0.15 });
+        tabs.rim = Some(if light { skaera::black().opacity(0.047) } else { skaera::white().opacity(0.07) });
+    }
+    tabs
+}
+
 /// The pill itself, `height` high, for `bar` to begin with its [`surface`].
 pub(crate) fn pill(bar: Stateful<Div>, height: f32) -> Stateful<Div> {
     bar.relative()
@@ -69,17 +86,22 @@ pub(crate) fn pill(bar: Stateful<Div>, height: f32) -> Stateful<Div> {
 /// What the pill called `id` is made of: first in it, for the rest to lie on. It gives as
 /// it's pushed.
 pub(crate) fn surface(id: String, style: &Style, give: Give) -> impl IntoElement + use<> {
-    let (colour, edge, shadow) = (style.menu_over_dialog, floating_palette(style).border, shadow(style));
+    let (colour, edge, shadow) = (style.menu_over_dialog, style.border, shadow(style));
     canvas(
         |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
         move |bounds, reach, window, cx| {
             give.listen(&id, reach, window);
+            let glass = colour.a < 1. && window.allows_backdrop();
+            let colour = if glass { colour } else { skaera::Hsla { a: 1., ..colour } };
             let animate = motion::animate(cx);
             motion::paint_moving(window, move |shapes| {
                 let (edges, moving) = give.run(animate);
                 let shape = edges.moved(bounds);
                 let radius = shape.size.width.min(shape.size.height) / 2.;
                 shapes.paint_shadows(shape, Corners::all(radius), std::slice::from_ref(&shadow));
+                if glass {
+                    shapes.paint_backdrop_blur(shape, Corners::all(radius), px(crate::style::FROST_BLUR), colour.a, crate::style::FROST_SATURATION);
+                }
                 shapes.paint_quad(quad(shape, radius, colour, px(1.), edge, BorderStyle::default()));
                 moving
             });
@@ -124,6 +146,7 @@ pub(super) struct Floating {
     pub(super) bar: AnyElement,
     /// The page's colour, which it fades to.
     pub(super) page: skaera::Hsla,
+    pub(super) high_contrast: bool,
 }
 
 impl RenderOnce for Floating {
@@ -144,6 +167,8 @@ impl RenderOnce for Floating {
         let selector = self.id.clone();
         // None of it's left to fade under with the bar behind a keyboard.
         let whole = reach + FADE.min(reach);
+        // A solid fade behind the glass would hide the entire page at its foot.
+        let fade = if !self.high_contrast && window.allows_backdrop() { 0.18 } else { 1. };
         div()
             .absolute()
             .left_0()
@@ -153,7 +178,7 @@ impl RenderOnce for Floating {
             .bg(skaera::linear_gradient(
                 180.,
                 skaera::linear_color_stop(self.page.opacity(0.), 0.),
-                skaera::linear_color_stop(self.page, 0.72),
+                skaera::linear_color_stop(self.page.opacity(fade), 0.72),
             ))
             .child(
                 div()

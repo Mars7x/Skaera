@@ -2314,3 +2314,104 @@ fn what_scrolls_under_a_floating_bar_ends_clear_of_it(cx: &mut TestAppContext) {
     assert_eq!(top(window), inset);
     crate::motion::freeze_clock(None);
 }
+
+/// A two-tab file browser and a calendar with an independent Today button.
+struct FloatingTabs(bool);
+
+impl Render for FloatingTabs {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>();
+        let item = |name: &'static str, icon: &'static str| ViewSwitcherItem::new(name, name).icon(icon);
+        let tabs = ViewSwitcherBar::new("bottom");
+        let tabs = if self.0 {
+            tabs.item(item("Month", "view-month"))
+                .item(item("Days", "view-week"))
+                .item(item("Agenda", "view-agenda"))
+                .action(item("Today", "today"), |_, _| {})
+        } else {
+            tabs.item(item("Recent", "clock")).item(item("Browse", "folder"))
+        };
+        let bar = tabs.build_with(style, |i, tab| tab.debug_selector(move || format!("target-{i}")));
+        ToolbarView::new("page").content(div().size_full()).floating_bar(bar).build(style)
+    }
+}
+
+#[skaera::test]
+fn floating_tabs_share_one_blur_and_keep_the_action_separate(cx: &mut TestAppContext) {
+    for calendar in [false, true] {
+        let (_, window) = open(cx, 360., |_, _| FloatingTabs(calendar));
+        for (light, contrast) in [(true, false), (false, false), (false, true), (true, true)] {
+            window.update(|window, cx| {
+                let style = Style::for_scheme("Inter".into(), light, crate::style::DEFAULT_ACCENT);
+                cx.set_global(style.with_high_contrast(contrast));
+                window.refresh();
+            });
+            window.run_until_parked();
+            let first = window.debug_bounds("target-0").unwrap();
+            assert_eq!(first.size.height, px(44.));
+            if calendar {
+                let today = window.debug_bounds("target-3").unwrap();
+                assert!(today.right() < first.left());
+                assert!(window.debug_bounds("target-2").unwrap().right() <= px(360.));
+            }
+            window.update(|window, _| {
+                let scene = window.rendered_scene();
+                let glass: Vec<_> = scene.batches().filter_map(|batch| match batch {
+                    skaera::platform::PrimitiveBatch::Backdrops(items) => Some(items),
+                    _ => None,
+                }).flatten().collect();
+                assert_eq!(glass.len(), if contrast { 0 } else { 1 + usize::from(calendar) });
+                for blur in glass {
+                    assert_eq!(blur.blur_radius.0, 16. * window.scale_factor());
+                    assert_eq!(blur.saturation, 0.7);
+                }
+                if !contrast {
+                    let first = first.scale(window.scale_factor());
+                    assert!(scene.fills().any(|(bounds, fill)| {
+                        bounds.contains(&first.center()) && fill == skaera::white().opacity(if light { 0.48 } else { 0.15 })
+                    }));
+                }
+            });
+        }
+    }
+}
+
+struct GlassControls;
+
+impl Render for GlassControls {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>();
+        let panel = crate::menu::on_surface(div().size(px(48.)), style, true);
+        let button = crate::Button::new("play").label("Play").glass().build(style);
+        ToolbarView::new("glass")
+            .top_bar(div().h(px(56.)).w_full())
+            .frosted(true)
+            .content(div().flex().gap(px(8.)).pt(px(80.)).child(panel).child(button))
+            .build(style)
+    }
+}
+
+#[skaera::test]
+fn buttons_panels_and_toolbars_use_the_same_frost_as_tabs(cx: &mut TestAppContext) {
+    let (_, window) = open(cx, 390., |_, _| GlassControls);
+    for contrast in [false, true] {
+        window.update(|window, cx| {
+            cx.set_global(cx.global::<Style>().with_high_contrast(contrast));
+            window.refresh();
+        });
+        window.run_until_parked();
+        window.update(|window, _| {
+            let mut count = 0;
+            for batch in window.rendered_scene().batches() {
+                if let skaera::platform::PrimitiveBatch::Backdrops(items) = batch {
+                    for blur in items {
+                        assert_eq!(blur.blur_radius.0, 16. * window.scale_factor());
+                        assert_eq!(blur.saturation, 0.7);
+                        count += 1;
+                    }
+                }
+            }
+            assert_eq!(count, if contrast { 0 } else { 3 });
+        });
+    }
+}

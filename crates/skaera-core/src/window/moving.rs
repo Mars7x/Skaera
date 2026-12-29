@@ -461,6 +461,32 @@ impl Shapes<'_> {
         self.insert(Primitive::Quad(quad), mask);
     }
 
+    /// Blur behind a moving shape, following its current bounds and corners.
+    /// A saturation of one preserves all the colour under the tint.
+    pub fn paint_backdrop_blur(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        corners: Corners<Pixels>,
+        radius: Pixels,
+        tint: f32,
+        saturation: f32,
+    ) {
+        if radius <= crate::px(0.) {
+            return;
+        }
+        let backdrop = crate::Backdrop {
+            order: 0,
+            bounds: bounds.scale(self.scale_factor),
+            content_mask: self.mask.clone(),
+            corner_radii: corners.scale(self.scale_factor),
+            blur_radius: radius.scale(self.scale_factor),
+            opacity: self.opacity,
+            dither: crate::Backdrop::dither_under(tint * self.opacity),
+            saturation: saturation.clamp(0., 1.),
+        };
+        self.insert(Primitive::Backdrop(backdrop), self.mask.clone());
+    }
+
     /// As [`Window::paint_shadows`].
     pub fn paint_shadows(
         &mut self,

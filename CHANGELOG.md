@@ -3,6 +3,16 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.9
+
+### Changed
+
+- Floating tabs pick up a little colour from the page behind them. A pale
+  highlight with a fine edge and soft shadow follows the chosen tab. The
+  bar stays solid in high contrast or with reduced transparency on iOS.
+- Frosted bars, glass buttons and the panels they open blur the page by the
+  same amount as floating tabs.
+
 ## 0.2.8
 
 ### Fixed

@@ -17,6 +17,19 @@
 use skaera::{App, Global, Hsla, Rgba, SharedString, WindowAppearance, rgb};
 use std::cell::RefCell;
 
+/// Shared by moving and stationary glass, in points.
+pub const FROST_BLUR: f32 = 16.;
+pub(crate) const FROST_SATURATION: f32 = 0.7;
+
+/// Frost behind a tinted surface. As the tint fades, ease the blur and
+/// colour away too. Without backdrop support the tint alone is solid.
+pub fn frost<E: skaera::Styled>(element: E, shown: f32) -> E {
+    let shown = shown.clamp(0., 1.);
+    let mut element = element.backdrop_blur(skaera::px(FROST_BLUR * shown));
+    element.style().backdrop_filter = Some((1. - (1. - FROST_SATURATION) * shown, shown));
+    element
+}
+
 /// The default blue, used until (or unless) the desktop gives an accent.
 pub const DEFAULT_ACCENT: u32 = 0x3584e4;
 
@@ -1461,6 +1474,19 @@ mod tests {
         };
         let (x, y) = (luminance(a), luminance(b));
         (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    #[test]
+    fn floating_tab_labels_read_over_extreme_backdrops() {
+        for light in [false, true] {
+            let style = Style::for_scheme("Inter".into(), light, DEFAULT_ACCENT);
+            let tabs = crate::navigation::floating::tab_palette(&style);
+            for colour in [0, 0xffffff, 0xff0000, 0x00ff00, 0x0000ff] {
+                let bar = hsla(colour).blend(tabs.menu_over_dialog);
+                assert!(contrast(bar, tabs.muted) >= 4.5);
+                assert!(contrast(bar.blend(tabs.selected), tabs.text) >= 4.5);
+            }
+        }
     }
 
     #[test]

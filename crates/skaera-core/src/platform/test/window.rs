@@ -193,6 +193,10 @@ impl TestWindow {
 }
 
 impl PlatformWindow for TestWindow {
+    fn allows_backdrop(&self) -> bool {
+        true
+    }
+
     fn start_window_drag(&self, heard: Box<dyn Fn(crate::WindowDrag)>) -> bool {
         let mut state = self.0.lock();
         let starts = state.carries_windows && state.window_drag.is_none();

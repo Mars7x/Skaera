@@ -1495,6 +1495,8 @@ impl BladeRenderer {
                     region_size: [to.w as f32, to.h as f32],
                     opacity: backdrop.opacity,
                     dither: backdrop.dither,
+                    saturation: backdrop.saturation,
+                    pad: 0.,
                 }
             })
             .collect();

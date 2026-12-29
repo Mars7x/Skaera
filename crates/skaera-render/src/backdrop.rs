@@ -88,6 +88,8 @@ pub(crate) struct BackdropInstance {
     pub region_size: [f32; 2],
     pub opacity: f32,
     pub dither: f32,
+    pub saturation: f32,
+    pub pad: f32,
 }
 
 /// An integer rectangle in frame or atlas pixels.
@@ -482,6 +484,7 @@ mod tests {
             },
             corner_radii: Corners::default(),
             opacity: 1.,
+            saturation: 1.,
             dither: 1.,
         }
     }

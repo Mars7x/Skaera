@@ -4488,6 +4488,17 @@ impl Window {
         blur_radius: Pixels,
         tint: f32,
     ) {
+        self.paint_filtered_backdrop(bounds, corner_radii, blur_radius, tint, 1.);
+    }
+
+    pub(crate) fn paint_filtered_backdrop(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        blur_radius: Pixels,
+        tint: f32,
+        saturation: f32,
+    ) {
         self.invalidator.debug_assert_paint();
 
         if blur_radius <= px(0.) {
@@ -4503,8 +4514,14 @@ impl Window {
             content_mask: content_mask.scale(scale_factor),
             corner_radii: corner_radii.scale(scale_factor),
             opacity,
+            saturation,
             dither: Backdrop::dither_under(tint * opacity),
         });
+    }
+
+    /// Whether translucent controls can blur what's underneath them.
+    pub fn allows_backdrop(&self) -> bool {
+        self.platform_window.allows_backdrop()
     }
 
     /// Paint one or more quads into the scene for the next frame at the current stacking context.

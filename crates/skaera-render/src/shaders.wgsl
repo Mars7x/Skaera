@@ -1838,6 +1838,8 @@ struct BackdropInstance {
     region_size: vec2<f32>,
     opacity: f32,
     dither: f32,
+    saturation: f32,
+    pad: f32,
 }
 var<storage, read> b_backdrops: array<BackdropInstance>;
 
@@ -1894,7 +1896,9 @@ fn fs_backdrop(input: BackdropVarying) -> @location(0) vec4<f32> {
     let lo = backdrop.atlas_origin * scale;
     let hi = (backdrop.atlas_origin + backdrop.region_size) * scale;
     let position = clamp(atlas_position * scale, min(lo + 0.5, (lo + hi) * 0.5), max(hi - 0.5, (lo + hi) * 0.5));
-    let blurred = textureSampleLevel(t_blur, s_blur, position / backdrop_params.texture_size, 0.0);
+    let sample_color = textureSampleLevel(t_blur, s_blur, position / backdrop_params.texture_size, 0.0);
+    let grey = vec3<f32>(dot(sample_color.rgb, GRAYSCALE_FACTORS));
+    let blurred = vec4<f32>(mix(grey, sample_color.rgb, backdrop.saturation), sample_color.a);
 
     // The blur is worked in half floats; writing it to the 8-bit frame
     // rounds a soft gradient into bands, which a level of noise from pixel to

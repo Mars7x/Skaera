@@ -25,7 +25,7 @@
 //! to the first and last; only Enter and Space show the focused tab. Disabled tabs are passed over.
 
 use super::Give;
-use super::floating::{self, HEIGHT, HEIGHT_WITH_ICONS, PADDING, floating_palette};
+use super::floating::{self, HEIGHT, HEIGHT_WITH_ICONS, PADDING};
 use crate::feedback::Badge;
 use crate::fitting::Tuck;
 use crate::icons::icon;
@@ -134,9 +134,8 @@ impl Switcher {
             touch,
             action,
         } = self;
-        let floating = floating_palette(style);
-        let page = style;
-        let style = if look == Look::Bar { &floating } else { style };
+        let floating = (look == Look::Bar).then(|| floating::tab_palette(style));
+        let style = floating.as_ref().unwrap_or(style);
         let count = items.len();
         // Where each tab is among those that take the focus, for the arrows.
         let enabled: Vec<usize> = (0..count).filter(|&i| !items[i].disabled).collect();
@@ -145,7 +144,7 @@ impl Switcher {
             false => HEIGHT,
         };
         // The room round tabs in a floating bar, and its edge.
-        let inset = 2. * (PADDING + 1.);
+        let inset = 2. * PADDING;
         let height = match look {
             Look::Inline => {
                 if touch {
@@ -155,7 +154,7 @@ impl Switcher {
                 }
             }
             // All of the bar but the room round them and its edge.
-            Look::Bar => bar - inset,
+            Look::Bar => (bar - inset).max(44.),
             Look::Header => size::control_height(touch),
         };
         let corners = match look == Look::Bar {
@@ -170,7 +169,12 @@ impl Switcher {
             .on_slide(slid_colour(style), on_activate.clone());
         let give = Give::default();
         let filled = match look {
-            Look::Bar => filled.gives(give.clone()),
+            Look::Bar => filled.gives(give.clone(), (!style.high_contrast).then(|| skaera::BoxShadow {
+                color: skaera::black().opacity(0.13),
+                offset: skaera::point(px(0.), px(1.)),
+                blur_radius: px(if style.light { 4. } else { 3. }),
+                spread_radius: px(0.),
+            })),
             _ => filled,
         };
         let tabs = items.into_iter().enumerate().map(|(index, item)| {
@@ -258,6 +262,17 @@ impl Switcher {
                 .child(slide.item(index, name.to_string(), style.hover, corners))
                 .children(beside)
                 .children(symbol.filter(|_| look == Look::Bar).map(|symbol| {
+                    let symbol = if chosen {
+                        match symbol.as_ref() {
+                            "clock" | "document-open-recent" => "document-open-recent-filled".into(),
+                            "folder" => "folder-filled".into(),
+                            "view-month" => "view-month-filled".into(),
+                            "view-week" => "view-week-filled".into(),
+                            _ => symbol,
+                        }
+                    } else {
+                        symbol
+                    };
                     let symbol = icon(symbol, 16.).relative();
                     let symbol =
                         slide.icon_ink(index, name.to_string(), style.muted, style.text, symbol);
@@ -340,7 +355,7 @@ impl Switcher {
             .flex()
             .items_center()
             .min_w_0()
-            .when(look == Look::Bar, |list| list.child(floating::surface("pill".into(), page, give)))
+            .when(look == Look::Bar, |list| list.child(floating::surface("pill".into(), style, give)))
             .child(filled);
         match look {
             Look::Header => list.gap(px(4.)).children(tabs.collect::<Vec<_>>()),
@@ -413,6 +428,7 @@ fn beside_tabs(
             Drawn {
                 rim: Some(style.border),
                 shadow: Some(floating::shadow(style)),
+                frosted: !style.high_contrast,
                 give: Some(Give::default()),
                 ..Drawn::default()
             },

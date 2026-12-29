@@ -420,6 +420,7 @@ impl Slide {
             colour,
             radius,
             rim,
+            shadow: None,
             held: colour,
             on_slide: None,
             give: None,
@@ -553,6 +554,7 @@ pub(crate) struct SlidingFill {
     colour: Hsla,
     radius: f32,
     rim: Option<Hsla>,
+    shadow: Option<skaera::BoxShadow>,
     /// Its colour while it's held.
     held: Hsla,
     on_slide: Option<Choose>,
@@ -563,7 +565,8 @@ pub(crate) struct SlidingFill {
 impl SlidingFill {
     /// It's in a pill that gives as `give` says: at an end, it goes with that edge rather than
     /// squash against it.
-    pub fn gives(mut self, give: Give) -> Self {
+    pub fn gives(mut self, give: Give, shadow: Option<skaera::BoxShadow>) -> Self {
+        self.shadow = shadow;
         self.give = Some(give);
         self
     }
@@ -663,6 +666,7 @@ impl Element for SlidingFill {
                 };
                 row.listen(reach, choose, window);
             }
+            let shadow = self.shadow.clone();
             let (held, give) = (self.held, self.give.clone());
             let ends = places.iter().flatten().fold(None, |ends: Option<(f32, f32)>, place| {
                 Some(ends.map_or(*place, |ends| (ends.0, place.1)))
@@ -701,6 +705,9 @@ impl Element for SlidingFill {
                     let corners = if give.is_some() { height } else { radius * tall.min(1.) };
                     let corners = px(corners.min(height / 2.).min((right - left) / 2.));
                     kept.shown = Some((bounds, corners));
+                    if let Some(shadow) = &shadow {
+                        shapes.paint_shadows(bounds, Corners::all(corners), std::slice::from_ref(shadow));
+                    }
                     shapes.paint_quad(quad(
                         bounds,
                         corners,

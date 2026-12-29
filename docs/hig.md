@@ -84,7 +84,7 @@ All sizes are in points, which the desktop's scale turns into pixels.
   appears when content scrolls under a header or footer.
 - Beside a sidebar, the window buttons are shared: those at the start go in the
   sidebar's header, those at the end in the page's.
-- A header is solid, never frosted.
+- A header is solid unless it lies over artwork.
 - At phone width the buttons in a page's header float over it. One alone at its side, such
   as Back, is a circle (`Button::floating`), and those side by side share a pill
   (`ButtonPill`). The window's own buttons, and those in a sheet, stay as they are.
@@ -205,6 +205,13 @@ stay the same. At phone width, what sits in the bottom bar's place is a pill, su
 floating tabs. That goes by the window's width, never by the system. A pill with one
 button in it is the button: all of it lights and shrinks under a press. Held and pushed
 past an edge, a floating pill stretches that way and springs back. What's in it stays put.
+
+Floating view tabs share one neutral surface. Blur the page behind it by 16 points
+and keep 70% of its colour. Tint it #fafafc at 76% in light mode or #26272a at
+80% in dark mode. The chosen tab has a fine edge, a soft shadow and a white fill
+at 48% or 15% respectively. Keep the targets 44 points tall. An action beside
+the tabs has its own matching surface. Use a solid bar in high contrast, with
+reduced transparency or where the renderer cannot blur.
 
 ## Buttons and choices
 
@@ -510,11 +517,11 @@ least 4.5:1.
 
 ### Surfaces
 
-- Everything that floats is solid: menus, popovers, dialogs, toasts, tooltips,
-  `ItemStatus` and `ActionBar`. Only what lies on a picture or a video blurs what's
-  under it: a button (`Button::glass`), and the popover or menu it opens
-  (`Popover::glass`, `PopoverMenu::glass`), whose content uses `Style::on_glass`. High
-  contrast keeps them solid.
+- Keep floating surfaces solid except for floating view tabs and controls over
+  pictures or video, including the menus and popovers those controls open.
+  Use the same 16-point blur and 70% saturation throughout (`style::frost`).
+  Give controls over artwork enough tint to read over any picture. Use
+  `Style::on_glass` for the content. High contrast keeps the surfaces solid.
 - In the dark style they are a step lighter than the page (`Style::raised`).
 - Only floating things have a shadow. In the dark style menus and tooltips have none: they
   are lighter than a dialog instead (`Style::menu`).
@@ -881,7 +888,6 @@ Look and words:
 
 - [ ] Light, dark, high contrast and large text all work.
 - [ ] Motion stops when the desktop's animations are off.
-- [ ] Everything that floats is solid. Only a button on a picture, and what it opens, has
-      blur.
+- [ ] Frosted surfaces use the shared blur and stay legible over busy content.
 - [ ] Text is in sentence case and plain words, with no middle dots.
 - [ ] About has release notes, system details and credits.

@@ -1552,6 +1552,8 @@ pub struct Backdrop {
     /// How much the blurred copy varies from pixel to pixel, in 8-bit levels,
     /// so its soft gradients don't show their steps ([`Backdrop::dither_under`]).
     pub dither: f32,
+    /// Amount of colour retained by the blur, from grey (0) to unchanged (1).
+    pub saturation: f32,
 }
 
 impl Backdrop {
@@ -1823,6 +1825,7 @@ mod tests {
             content_mask: mask(),
             corner_radii: Corners::default(),
             opacity: 1.,
+            saturation: 1.,
             dither: 1.,
         }
     }

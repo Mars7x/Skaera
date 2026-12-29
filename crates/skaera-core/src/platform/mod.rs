@@ -414,6 +414,12 @@ pub type KeyboardSlide = Rc<std::cell::Cell<Option<Pixels>>>;
 /// [`Scene`] the core paints ([`PlatformWindow::draw`]) with the sprites
 /// rasterized into its [`PlatformAtlas`].
 pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
+    /// Whether a moving surface can use a blurred backdrop. Respect reduced
+    /// transparency here so an opaque surface can be used instead.
+    fn allows_backdrop(&self) -> bool {
+        false
+    }
+
     /// Where the window is, in logical pixels (its origin is 0 where
     /// the compositor doesn't say).
     fn bounds(&self) -> Bounds<Pixels>;

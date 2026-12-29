@@ -872,6 +872,11 @@ impl HasDisplayHandle for IosWindow {
 }
 
 impl PlatformWindow for IosWindow {
+    fn allows_backdrop(&self) -> bool {
+        // SAFETY: UIKit on its main thread. The system setting can change.
+        unsafe { !crate::uikit::UIAccessibilityIsReduceTransparencyEnabled().as_bool() }
+    }
+
     fn bounds(&self) -> Bounds<Pixels> {
         Bounds {
             origin: Point::default(),

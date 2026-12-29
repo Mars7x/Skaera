@@ -30,7 +30,7 @@ use skaera::{
 };
 
 /// How far a frosted top bar blurs what's under it.
-pub const FROST_BLUR: f32 = 18.;
+pub use crate::style::FROST_BLUR;
 /// How much of the bar's colour a frosted bar keeps over the blur.
 const FROST_TINT: f32 = 0.62;
 /// How tall the shadows under the top bars and over the bottom ones are.
@@ -244,7 +244,7 @@ impl ToolbarView {
                 .right_0()
                 .map(|bar| match style.high_contrast {
                     true => bar.bg(style.main),
-                    false => bar.backdrop_blur(px(FROST_BLUR)).bg(style.main.opacity(FROST_TINT)),
+                    false => crate::style::frost(bar, 1.).bg(style.main.opacity(FROST_TINT)),
                 });
             (Some(bar), None)
         } else {
@@ -316,6 +316,7 @@ impl ToolbarView {
             id: part("floating"),
             bar,
             page: background.unwrap_or(style.main),
+            high_contrast: style.high_contrast,
         }));
         let selector = id.clone();
         div()

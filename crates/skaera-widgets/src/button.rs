@@ -112,9 +112,6 @@ impl ButtonSize {
 const PICTURE: f32 = 22.;
 const PICTURE_RADIUS: f32 = 6.;
 
-/// How much of a picture's detail a glass button on it blurs away.
-const GLASS_BLUR: f32 = 22.;
-
 type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
 /// A button: give it a label or an icon (or both), a role and a size, and
@@ -607,7 +604,7 @@ impl Button {
             let solid = style.high_contrast;
             let glass: Hsla = skaera::rgb(0x1c1c1e).into();
             button = button
-                .when(!solid, |button| button.backdrop_blur(px(GLASS_BLUR)))
+                .when(!solid, |button| crate::style::frost(button, 1.))
                 .bg(glass.opacity(if solid { 1. } else { 0.45 }));
         }
         let glass = (self.role == ButtonRole::Glass).then(|| skaera::white().opacity(0.14));

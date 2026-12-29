@@ -77,6 +77,7 @@ impl Assets {
             "disc",
             "disk-image",
             "document-open-recent",
+            "document-open-recent-filled",
             "download",
             "drive",
             "edit-clear",
@@ -90,6 +91,7 @@ impl Assets {
             "file-text",
             "flatpak",
             "folder",
+            "folder-filled",
             "gauge",
             "globe",
             "go-next",
@@ -153,11 +155,13 @@ impl Assets {
             "view-conceal",
             "view-fullscreen",
             "view-month",
+            "view-month-filled",
             "view-more",
             "view-refresh",
             "view-restore",
             "view-reveal",
             "view-week",
+            "view-week-filled",
             "volume",
             "volume-off",
             "window-close",
@@ -222,7 +226,7 @@ mod tests {
                 checked += 1;
             }
         }
-        assert_eq!(checked, 105);
+        assert_eq!(checked, 109);
         assert!(Assets.load("no-such-icon").unwrap().is_none());
     }
 

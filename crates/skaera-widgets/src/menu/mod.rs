@@ -108,10 +108,7 @@ impl Anchor {
     }
 }
 
-/// How much of what's behind a glass card or menu blurs away, and how much of
-/// its own colour is over that: enough to read on, whatever the picture is
-/// ([`Style::on_glass`]).
-const GLASS_BLUR: f32 = 22.;
+/// Enough tint to read on whatever the picture is ([`Style::on_glass`]).
 pub(crate) const GLASS_COLOUR: f32 = 0.77;
 
 /// `panel` on `style`'s surface with its edge and its shadow, or on glass:
@@ -120,9 +117,7 @@ pub(crate) fn on_surface<E: Styled>(panel: E, style: &Style, glass: bool) -> E {
     let panel = panel.border_1().border_color(style.edge);
     match glass && !style.high_contrast {
         // A shadow would show through it.
-        true => panel
-            .backdrop_blur(px(GLASS_BLUR))
-            .bg(style.surface.opacity(GLASS_COLOUR)),
+        true => crate::style::frost(panel, 1.).bg(style.surface.opacity(GLASS_COLOUR)),
         false => panel.bg(style.surface).shadow(shadows(style)),
     }
 }

@@ -252,6 +252,10 @@ pub struct Style {
     /// clip it. Zero or `None` is no blur.
     pub backdrop_blur: Option<Pixels>,
 
+    /// Colour retained by a frosted surface and the opacity of its solid
+    /// fallback. Plain backdrop blurs leave both to the caller.
+    pub backdrop_filter: Option<(f32, f32)>,
+
     /// The text style of this element
     pub text: TextStyleRefinement,
 
@@ -629,13 +633,23 @@ impl Style {
 
         window.paint_shadows(bounds, corner_radii, &self.box_shadow);
 
-        let background_color = self.background.as_ref().and_then(Fill::color);
-        if let Some(blur_radius) = self.backdrop_blur {
+        let mut background_color = self.background.as_ref().and_then(Fill::color);
+        if let Some(blur_radius) = self.backdrop_blur && blur_radius > Pixels::ZERO {
             let tint = match background_color {
                 Some(color) if color.tag == BackgroundTag::Solid => color.solid.a,
                 _ => 0.,
             };
-            window.paint_backdrop_blur(bounds, corner_radii, blur_radius, tint);
+            match self.backdrop_filter {
+                Some((_, opacity)) if !window.allows_backdrop() => {
+                    if let Some(bg) = &mut background_color && bg.tag == BackgroundTag::Solid {
+                        bg.solid.a = opacity;
+                    }
+                }
+                Some((saturation, _)) => window.paint_filtered_backdrop(
+                    bounds, corner_radii, blur_radius, tint, saturation.clamp(0., 1.),
+                ),
+                None => window.paint_backdrop_blur(bounds, corner_radii, blur_radius, tint),
+            }
         }
 
         if background_color.is_some_and(|color| !color.is_transparent()) {
@@ -767,6 +781,7 @@ impl Default for Style {
             corner_radii: Corners::default(),
             box_shadow: Default::default(),
             backdrop_blur: None,
+            backdrop_filter: None,
             text: TextStyleRefinement::default(),
             mouse_cursor: None,
             opacity: None,

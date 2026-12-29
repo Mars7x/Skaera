@@ -167,6 +167,8 @@ pub(crate) struct Drawn {
     pub rim: Option<Hsla>,
     /// Cast by it, and pressed in with it: a button that floats over the page.
     pub shadow: Option<BoxShadow>,
+    /// Match the surface of the floating tabs beside this button.
+    pub frosted: bool,
     /// It gives as it's pushed past an edge: a pill of its own.
     pub give: Option<Give>,
     /// Lit when this says so, not by the pointer: a menu's rows.
@@ -432,6 +434,7 @@ pub(crate) fn drawn_press_fill(
     drawn: Drawn,
 ) -> impl IntoElement {
     let Drawn {
+        frosted,
         rim,
         shadow,
         give,
@@ -559,6 +562,7 @@ pub(crate) fn drawn_press_fill(
             let device = window.scale_factor();
             let lights = Rc::new(Cell::new(false));
             let begun = Rc::new(Cell::new(false));
+            let glass = frosted && window.allows_backdrop();
             let (lit_now, begins) = (lights.clone(), begun.clone());
             motion::paint_moving(window, move |shapes| {
                 let now = motion::now();
@@ -670,6 +674,10 @@ pub(crate) fn drawn_press_fill(
                 if let Some(shadow) = &shadow {
                     shapes.paint_shadows(shape, Corners::all(px(radius)), std::slice::from_ref(shadow));
                 }
+                if glass {
+                    shapes.paint_backdrop_blur(shape, Corners::all(px(radius)), px(crate::style::FROST_BLUR), colour.a, crate::style::FROST_SATURATION);
+                }
+                let colour = if frosted && !glass { Hsla { a: 1., ..colour } } else { colour };
                 shapes.paint_quad(quad(
                     shape,
                     px(radius),

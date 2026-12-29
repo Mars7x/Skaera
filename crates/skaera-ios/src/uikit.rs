@@ -52,6 +52,7 @@ extern_protocol!(
 
 #[link(name = "UIKit", kind = "framework")]
 unsafe extern "C" {
+    pub fn UIAccessibilityIsReduceTransparencyEnabled() -> objc2::runtime::Bool;
     /// Runs the app, and never returns.
     pub fn UIApplicationMain(
         argc: c_int,

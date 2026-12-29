@@ -398,6 +398,8 @@ fn backdrop_hash(backdrop: &Backdrop) -> u64 {
         hasher.write_u32(v.0.to_bits());
     }
     hasher.write_u32(backdrop.opacity.to_bits());
+    hasher.write_u32(backdrop.saturation.to_bits());
+    hasher.write_u32(backdrop.dither.to_bits());
     hasher.finish()
 }
 

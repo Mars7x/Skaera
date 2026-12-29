@@ -1571,6 +1571,10 @@ fn send_now(surface: &wl_surface::WlSurface) {
 }
 
 impl PlatformWindow for WaylandWindow {
+    fn allows_backdrop(&self) -> bool {
+        true
+    }
+
     fn hide(&self) {
         let state = self.borrow();
         state.surface.attach(None, 0, 0);
