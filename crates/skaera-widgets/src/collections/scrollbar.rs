@@ -24,7 +24,7 @@
 //! The scrollbar is drawn, not spoken: screen readers scroll the area
 //! itself, and the keyboard scrolls by moving through what's in it.
 
-use crate::motion::{self, Fade, SwitchSpring};
+use crate::motion::{self, Fade, Glide, Spring};
 use crate::navigation::floating;
 use crate::style::{Style, radius};
 use skaera::prelude::*;
@@ -284,8 +284,8 @@ struct Bar {
     foot_said: f32,
     /// How strongly the thumb shows, 0 to its opacity.
     fade: Fade,
-    /// How wide it is: 0 thin, 1 wide, springing a little past either.
-    width: SwitchSpring,
+    /// How wide it is: 0 thin, 1 wide, never past either.
+    width: Glide,
     /// The offset last drawn, to notice scrolling: none before the first
     /// draw, when where the area starts (a folder put back where it was
     /// scrolled to) isn't scrolling, and showed the bar for nothing.
@@ -325,7 +325,7 @@ impl Default for Bar {
             foot: 0.,
             foot_said: 0.,
             fade: Fade::new(motion::QUICK, 0.),
-            width: SwitchSpring::new(false),
+            width: Glide::on(0., Spring::settle(42.)),
             offset: None,
             active_until: None,
             hovered: false,
@@ -389,10 +389,20 @@ impl Bar {
             _ => 0.,
         };
         self.fade.head_for(target, animate);
-        // Show a finger it can drag on the very first frame. A quick tap
-        // can still reach the row until the finger rests or pulls.
         let grabbed = self.finger.is_some_and(|f| f.at_once || f.holds);
-        self.width.retarget(wide, animate && !grabbed);
+        self.widen(wide, grabbed, animate);
+    }
+
+    fn widen(&mut self, wide: bool, grabbed: bool, animate: bool) {
+        let target = if wide { 1. } else { 0. };
+        if animate && self.width.target() != target {
+            // A touch shows the first point immediately. On reversal discard
+            // the old velocity so even a very short grab can't overshoot.
+            let (width, _) = self.width.sample(motion::now());
+            let start = if grabbed { width.max(0.5) } else { width };
+            self.width.carry(start, 0.);
+        }
+        self.width.head_for(target, animate);
     }
 
     /// The range to draw the thumb with: `now`, eased to from the last,
@@ -855,6 +865,30 @@ fn paint_bar<S: Scrolled>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_thumb_widens_immediately_and_settles_without_overshoot() {
+        let mut bar = Bar::default();
+        for (wide, frames) in [(true, 4), (false, 2), (true, 40), (false, 40)] {
+            bar.widen(wide, wide, true);
+            let now = motion::now();
+            let (mut last, _) = bar.width.sample(now);
+            if wide {
+                assert!(last >= 0.5);
+            }
+            for frame in 1..=frames {
+                let (width, _) = bar.width.sample(now + Duration::from_millis(frame * 8));
+                assert!((0.0..=1.0).contains(&width));
+                assert!(if wide { width >= last } else { width <= last });
+                last = width;
+            }
+            if frames == 40 {
+                assert_eq!(last, if wide { 1. } else { 0. });
+            }
+        }
+        bar.widen(true, true, false);
+        assert_eq!(bar.width.sample(motion::now()), (1., false));
+    }
 
     #[test]
     fn a_track_press_centres_the_thumb_where_it_was_made() {

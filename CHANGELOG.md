@@ -3,6 +3,13 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.7
+
+### Fixed
+
+- The scrollbar widens on contact and springs smoothly into place. It stays
+  within its thin and wide sizes even if you let go midway.
+
 ## 0.2.6
 
 ### Fixed
