@@ -4,7 +4,7 @@ name: iOS
 # (docs/ios.md). The .ipa files aren't signed: whoever installs one signs it.
 on:
   push:
-    branches: [ios-support]
+    branches: [main]
     paths-ignore: ["**.md"]
 
 permissions:
