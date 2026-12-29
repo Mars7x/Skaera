@@ -17,7 +17,7 @@ use crate::motion;
 use crate::navigation::swipe::{Motion, Swipe};
 use skaera::prelude::*;
 use skaera::{
-    App, Canvas, DispatchPhase, EntityId, Hitbox, HitboxBehavior, Pixels, ScrollDelta,
+    App, Canvas, DispatchPhase, EntityId, Haptic, Hitbox, HitboxBehavior, Pixels, ScrollDelta,
     ScrollWheelEvent, TouchPhase, Window, canvas, point, px,
 };
 use std::cell::RefCell;
@@ -61,6 +61,7 @@ impl SheetSwipe {
             (ours, closes)
         };
         if closes {
+            window.haptic(Haptic::Drop);
             close(window, cx);
         }
         ours

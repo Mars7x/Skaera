@@ -10,6 +10,7 @@
 
 mod dispatcher;
 mod files;
+mod haptics;
 pub mod keychain;
 pub mod notices;
 mod platform;

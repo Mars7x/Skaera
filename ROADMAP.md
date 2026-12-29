@@ -33,10 +33,10 @@ promise.
 - VoiceOver, through AccessKit.
 - Opening an app's own kind of file from Files or Mail.
 - iOS's own text size setting.
-- Haptics, in a way that suits Linux too.
 
 ## Wayland and rendering
 
+- Haptics on phones and touchpads that have them. Only `PlatformWindow::haptic` is missing.
 - Explicit sync, which NVIDIA's driver needs.
 - Choosing the GPU the compositor uses, on laptops with two.
 - Frame timing from the compositor.

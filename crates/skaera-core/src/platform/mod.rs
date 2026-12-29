@@ -505,6 +505,9 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn keep_screen_on(&self, _on: bool) -> bool {
         false
     }
+    /// Has the finger on the screen feel `what`, `strength` (0 to 1) of how strong that is. It's
+    /// only asked for where a finger was used last. A platform with nothing to feel leaves it.
+    fn haptic(&self, _what: crate::Haptic, _strength: f32) {}
     /// Called with its new content size and scale factor.
     fn on_resize(&self, callback: Box<dyn FnMut(Size<Pixels>, f32)>);
     /// Called when it moves.

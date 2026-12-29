@@ -39,6 +39,8 @@ pub(crate) struct TestWindowState {
     pub(crate) pointer_lock: bool,
     pub(crate) pointer_let_go: Option<Point<Pixels>>,
     pub(crate) keeps_screen_on: bool,
+    /// What a finger was to feel.
+    pub(crate) haptics: Vec<crate::Haptic>,
     pub(crate) hidden: bool,
     /// A compositor that can carry windows, and who hears of the drag.
     pub(crate) carries_windows: bool,
@@ -106,6 +108,7 @@ impl TestWindow {
             pointer_lock: false,
             pointer_let_go: None,
             keeps_screen_on: false,
+            haptics: Vec::new(),
             hidden: false,
             carries_windows: false,
             window_drag: None,
@@ -393,6 +396,10 @@ impl PlatformWindow for TestWindow {
         let mut lock = self.0.lock();
         lock.pointer_lock = false;
         lock.pointer_let_go = to;
+    }
+
+    fn haptic(&self, what: crate::Haptic, _strength: f32) {
+        self.0.lock().haptics.push(what);
     }
 
     fn keep_screen_on(&self, on: bool) -> bool {

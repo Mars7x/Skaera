@@ -23,7 +23,7 @@ use crate::switch::{Switch, SwitchHover, hover_probe};
 use crate::text_input::TextInput;
 use skaera::prelude::*;
 use skaera::{
-    AnyElement, App, Bounds, ClickEvent, Div, Entity, FontWeight, Hsla, Pixels,
+    AnyElement, App, Bounds, ClickEvent, Div, Entity, FontWeight, Haptic, Hsla, Pixels,
     SharedString, Stateful, Window, canvas, div, px, relative,
 };
 use std::cell::Cell;
@@ -406,7 +406,12 @@ impl ActionRow {
                         false => skaera::Toggled::False,
                     })
                 })
-                .on_click(move |event, window, cx| click(event, window, cx)),
+                .on_click(move |event, window, cx| {
+                    if ticked.is_some() {
+                        window.haptic(Haptic::Click);
+                    }
+                    click(event, window, cx)
+                }),
         }
     }
 }
@@ -509,6 +514,7 @@ impl SwitchRow {
             None => row,
             Some(toggle) => row.tab_index(0).on_click(move |event, window, cx| {
                 if keyboard || !event.is_keyboard() {
+                    window.haptic(Haptic::Click);
                     toggle(&!on, window, cx)
                 }
             }),

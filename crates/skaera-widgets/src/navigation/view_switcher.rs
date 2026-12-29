@@ -34,7 +34,7 @@ use crate::press::{Drawn, Fill, drawn_press_fill};
 use crate::slide::Slide;
 use crate::style::{Style, radius, size, space, text};
 use skaera::prelude::*;
-use skaera::{App, Div, FontWeight, Hsla, SharedString, Stateful, Window, div, px};
+use skaera::{App, Div, FontWeight, Haptic, Hsla, SharedString, Stateful, Window, div, px};
 use std::rc::Rc;
 
 type ActivateHandler = Rc<dyn Fn(&usize, &mut Window, &mut App) + 'static>;
@@ -301,6 +301,9 @@ impl Switcher {
                     tab = tab
                         .on_click(move |event, window, cx| {
                             if slide.clicked(event) {
+                                if !slide.is_on(index) {
+                                    window.haptic(Haptic::Click);
+                                }
                                 activate(&index, window, cx);
                             }
                         })

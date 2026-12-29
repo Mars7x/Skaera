@@ -15,12 +15,14 @@
 //! springs.
 
 use super::{STEP, Sprung, Travel};
-use skaera::{Pixels, Point, Spring, Subscription};
+use skaera::{Haptic, Pixels, Point, Spring, Subscription};
 use std::mem;
 use std::time::{Duration, Instant};
 
 /// How far the pointer goes before it's sliding, not a tap, in points.
 const SLIDES: f32 = 6.;
+/// How far past an end it's pushed before that's felt.
+const PUSHED: f32 = 6.;
 /// The springs of the edge in front and the one behind, held and let go.
 const HELD: [Spring; 2] = [Spring::settle(85.), Spring::lively(25.)];
 const FREE: [Spring; 2] = [Spring::lively(36.), Spring::lively(21.)];
@@ -129,6 +131,8 @@ impl Knock {
 
 pub(super) struct Play {
     grab: Option<Grab>,
+    /// The tab it was over when last felt, and whether it was pushed past an end.
+    felt: Option<(usize, bool)>,
     /// While it's slid, Escape puts the highlight back.
     pub escape: Option<Subscription>,
     /// The press now ending slid the highlight, so it clicks nothing.
@@ -150,6 +154,7 @@ impl Default for Play {
     fn default() -> Self {
         Play {
             grab: None,
+            felt: None,
             escape: None,
             spent: false,
             grip: Sprung::rest(0.),
@@ -206,6 +211,7 @@ impl Play {
         (finger, on_it): (bool, bool),
         now: Instant,
     ) {
+        self.felt = None;
         self.grab = Some(Grab {
             finger,
             start,
@@ -230,6 +236,19 @@ impl Play {
     /// Where along the track it's slid to.
     pub fn slid_to(&self) -> Option<f32> {
         self.grab.as_ref().filter(|grab| grab.sliding).map(|grab| grab.at)
+    }
+
+    /// What a finger that slides it feels, now that it's got this far: `passed` as the tab
+    /// it's over changes, or an end it's pushed against.
+    pub fn feels(&mut self, places: &[Place], enabled: &[bool], passed: Haptic) -> Option<Haptic> {
+        let (middle, _, over) = held(places, enabled, self.slid_to()?)?;
+        let now = (nearest(places, enabled, middle)?, over.abs() > PUSHED);
+        let (tab, pushed) = self.felt.replace(now)?;
+        match now {
+            (at, _) if at != tab => Some(passed),
+            (_, true) if !pushed => Some(Haptic::Stop),
+            _ => None,
+        }
     }
 
     /// How far a pointer now at `position` has gone.

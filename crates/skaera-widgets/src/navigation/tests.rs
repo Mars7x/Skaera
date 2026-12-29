@@ -1657,6 +1657,50 @@ fn a_finger_on_a_tab_gives_it_no_highlight_of_its_own(cx: &mut TestAppContext) {
     assert_eq!(on_it(window), before);
 }
 
+/// A finger that goes along the tabs feels each it goes over, then the end; one that taps feels
+/// the tab that's shown change. A mouse feels nothing.
+#[skaera::test]
+fn a_finger_feels_the_tabs(cx: &mut TestAppContext) {
+    use skaera::{Haptic, ScrollDelta, ScrollWheelEvent, TouchHold, TouchHoldEvent, TouchPhase};
+    let (view, window) = open(cx, 380., |_, _| Tabs {
+        active: 1,
+        width: 380.,
+    });
+    let [first, second, last] = ["bar-0", "bar-1", "bar-3"].map(|it| middle(window, it));
+    window.simulate_click(second, Modifiers::default());
+    assert_eq!(window.haptics(), [], "a mouse");
+    let land = |window: &mut VisualTestContext, position| {
+        window.simulate_event(ScrollWheelEvent {
+            position,
+            touch_phase: TouchPhase::Started,
+            ..Default::default()
+        });
+        window.simulate_event(TouchHoldEvent { position, phase: TouchHold::Touched });
+    };
+    let slide = |window: &mut VisualTestContext, x| {
+        // Further apart than two that would be felt as one.
+        std::thread::sleep(Duration::from_millis(40));
+        window.simulate_event(ScrollWheelEvent {
+            position: first,
+            delta: ScrollDelta::Pixels(point(x, px(0.))),
+            modifiers: Modifiers::default(),
+            touch_phase: TouchPhase::Moved,
+        });
+        window.haptics()
+    };
+    land(window, first);
+    window.simulate_click(first, Modifiers::default());
+    assert_eq!(view.read_with(window, |tabs, _| tabs.active), 0);
+    assert_eq!(window.haptics(), [Haptic::Click]);
+    std::thread::sleep(Duration::from_millis(40));
+    land(window, first);
+    assert_eq!(slide(window, px(10.)), [], "still on the first");
+    assert_eq!(slide(window, second.x - first.x), [Haptic::Tick]);
+    assert_eq!(slide(window, px(1.)), []);
+    assert_eq!(slide(window, last.x - second.x), [Haptic::Tick]);
+    assert_eq!(slide(window, px(80.)), [Haptic::Stop], "past the last");
+}
+
 /// A view with no bottom bar, asked for a shadow along its foot anyway.
 struct NoFootBar {
     bar: bool,

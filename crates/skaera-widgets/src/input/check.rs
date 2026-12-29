@@ -29,7 +29,7 @@ use crate::preferences::{INSET_ROW_HEIGHT, INSET_ROW_PADDING, INSET_ROW_RADIUS};
 use crate::press::{Drawn, Fill, ROUND, Within, drawn_press_fill, press_fill, within};
 use crate::style::{Style, text};
 use skaera::prelude::*;
-use skaera::{AnyElement, App, Div, FontWeight, Hsla, SharedString, Stateful, Window, div, px};
+use skaera::{AnyElement, App, Div, FontWeight, Haptic, Hsla, SharedString, Stateful, Window, div, px};
 use std::rc::Rc;
 
 /// How large a check or radio is drawn.
@@ -178,6 +178,7 @@ fn indicator_sized(
             fill,
             Drawn {
                 within,
+                unfelt: true,
                 ..Drawn::default()
             },
         ))
@@ -246,6 +247,7 @@ fn picture_indicator(
             fill,
             Drawn {
                 within,
+                unfelt: true,
                 ..Drawn::default()
             },
         ))
@@ -577,7 +579,10 @@ impl CheckButton {
         }
         if let Some(toggle) = on_toggle {
             check = check
-                .on_click(move |_, window, cx| toggle(&(radio || state.toggled()), window, cx));
+                .on_click(move |_, window, cx| {
+                    window.haptic(Haptic::Click);
+                    toggle(&(radio || state.toggled()), window, cx)
+                });
         }
         // The ring round a labelled check is as round as a row's, not the
         // box's: round the label too, the box's corners read as square.
@@ -816,7 +821,10 @@ impl CheckRow {
         if let Some(toggle) = on_toggle {
             let chooses = radio.is_some();
             row = row
-                .on_click(move |_, window, cx| toggle(&(chooses || state.toggled()), window, cx));
+                .on_click(move |_, window, cx| {
+                    window.haptic(Haptic::Click);
+                    toggle(&(chooses || state.toggled()), window, cx)
+                });
         }
         if let Some(activate) = on_activate {
             row = row.on_click(move |event, window, cx| activate(event, window, cx));

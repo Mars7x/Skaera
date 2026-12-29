@@ -25,7 +25,7 @@ use crate::slide::Sprung;
 use crate::style::{Style, text};
 use skaera::prelude::*;
 use skaera::{
-    App, Bounds, Div, FocusHandle, FontWeight, Hitbox, HitboxBehavior, MouseButton,
+    App, Bounds, Div, FocusHandle, FontWeight, Haptic, Hitbox, HitboxBehavior, MouseButton,
     MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta,
     ScrollWheelEvent, SharedString, Spring, Stateful, TouchPhase, Window, canvas, div, px,
 };
@@ -246,6 +246,17 @@ impl<F: Fn(Pixels, &mut Window, &mut App) + 'static> Held<F> {
     }
 }
 
+/// The most steps a slider has for each to be felt: any closer, they'd be a buzz.
+const FELT_STEPS: f64 = 24.;
+
+/// Whether going `to` there is felt: past a mark, or on by a step where they're far apart.
+fn feels_step(adjustment: &Adjustment, marks: &[f64], to: f64) -> bool {
+    let from = adjustment.value;
+    let steps = (adjustment.upper - adjustment.lower) / adjustment.step;
+    let passes = |mark: &f64| (from < *mark) != (to < *mark) || (from > *mark) != (to > *mark);
+    to != from && (steps <= FELT_STEPS || marks.iter().any(passes))
+}
+
 /// A fat pill filled as far as its value.
 #[derive(IntoElement)]
 pub struct Scale {
@@ -451,6 +462,7 @@ impl Scale {
                     Some(focus.clone()),
                 ))
             });
+        let stops: Rc<[f64]> = marks.iter().map(|(at, _)| *at).collect();
         let ticks = (!marks.is_empty()).then(|| {
             div()
                 .relative()
@@ -529,13 +541,20 @@ impl Scale {
         let scale = a11y_steps(scale.track_focus(&focus), adjustment, change.clone());
         let place = {
             let change = change.clone();
+            let stops = stops.clone();
             move |x: Pixels, window: &mut Window, cx: &mut App| {
                 if let Some(bounds) = track.get() {
+                    let before = over.get();
                     let past = (x - bounds.right()).max(px(0.)) + (x - bounds.left()).min(px(0.));
                     if over.replace(past.into()) != f32::from(past) {
                         window.refresh();
                     }
                     let to = adjustment.at_fraction(along(x - bounds.left(), bounds.size.width));
+                    if past != px(0.) && before == 0. {
+                        window.haptic(Haptic::Stop);
+                    } else if feels_step(&adjustment, &stops, to) {
+                        window.haptic(Haptic::Tick);
+                    }
                     if to != adjustment.value {
                         change(&to, window, cx);
                     }

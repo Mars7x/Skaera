@@ -17,6 +17,7 @@
 //! and the frame that comes with the app's return is drawn whether anything
 //! changed or not.
 
+use crate::haptics::Haptics;
 use crate::platform::{IosPlatform, keep_screen_on};
 use crate::typing::TypingView;
 use crate::uikit::{UIResponder, UIView, appearance_of};
@@ -42,7 +43,7 @@ use skaera_core::platform::{
     PlatformWindow, RequestFrameOptions, Scene,
 };
 use skaera_core::{
-    AnyWindowHandle, Bounds, Capslock, GpuSpecs, Modifiers, Pixels, PlatformInput,
+    AnyWindowHandle, Bounds, Capslock, GpuSpecs, Haptic, Modifiers, Pixels, PlatformInput,
     Point, ScrollDelta, ScrollWheelEvent, Size, TouchPhase, WindowAppearance,
     WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowControls, point, px, size,
 };
@@ -94,6 +95,7 @@ pub struct WindowInner {
     renderer: RefCell<BladeRenderer>,
     callbacks: Callbacks,
     input_handler: RefCell<Option<PlatformInputHandler>>,
+    haptics: Haptics,
     /// The whole view's size, and the part of it the app has.
     place: Cell<Place>,
     scale: Cell<f32>,
@@ -328,6 +330,7 @@ impl WindowInner {
         fingers.down.push((finger, id));
         if fingers.touch.down(id, position, when) {
             drop(fingers);
+            self.haptics.wake();
             self.act_after(touch::REST, Touch::rest);
             self.act_after(touch::HOLD, Touch::hold);
             self.act_after(touch::LONG_PRESS, Touch::long_press);
@@ -783,6 +786,7 @@ impl IosWindow {
             renderer: RefCell::new(renderer),
             callbacks: Callbacks::default(),
             input_handler: RefCell::default(),
+            haptics: Haptics::new(),
             place: Cell::new(place),
             scale: Cell::new(scale),
             appearance: Cell::new(appearance),
@@ -974,6 +978,10 @@ impl PlatformWindow for IosWindow {
 
     fn keep_screen_on(&self, on: bool) -> bool {
         keep_screen_on(on)
+    }
+
+    fn haptic(&self, what: Haptic, strength: f32) {
+        self.0.haptics.play(what, strength);
     }
 
     fn on_resize(&self, callback: Box<dyn FnMut(Size<Pixels>, f32)>) {

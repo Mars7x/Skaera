@@ -21,7 +21,7 @@ use crate::slide::{KNOB_TRAVEL, Knob};
 use crate::style::Style;
 use skaera::prelude::*;
 use skaera::{
-    App, BorderStyle, Bounds, Div, ElementId, HitboxBehavior, Hsla, MouseMoveEvent, Pixels,
+    App, BorderStyle, Bounds, Div, ElementId, Haptic, HitboxBehavior, Hsla, MouseMoveEvent, Pixels,
     SharedString, Stateful, Window, canvas, div, point, px, quad, size, transparent_black,
 };
 use std::cell::Cell;
@@ -244,7 +244,10 @@ impl Switch {
                     skaera::Toggled::False
                 })
                 .when_some(label, |switch, label| switch.aria_label(label))
-                .on_click(move |_, window, cx| toggle(&!on, window, cx)),
+                .on_click(move |_, window, cx| {
+                    window.haptic(Haptic::Click);
+                    toggle(&!on, window, cx)
+                }),
             None => switch,
         }
     }

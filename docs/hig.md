@@ -686,7 +686,8 @@ What a control does under a press depends on what it is.
   let go past the middle. It doesn't stretch: with two places, that would be fussy.
 - What a tab shows comes in from the side the tab is on, 28 points. What was there goes the
   other way first and is gone in 100 ms, so that two pages are never read over each other
-  (`Crossfade::along`). The groups of a page of settings come one after another, 50 ms apart. After the fourth, the rest come together, so that a long page
+  (`Crossfade::along`). The groups of a page of settings come one after another, 50 ms apart. After the
+  fourth, the rest come together, so that a long page
   is there as soon as a short one. A page that's one thing, such as a grid of pictures, comes
   whole.
 - Views of the same thing have no side. They fade, and a nearer one also grows into its
@@ -705,6 +706,33 @@ What a control does under a press depends on what it is.
 | `press_in` | A picture that sinks in under a press. It stays still under the pointer |
 | `drop_glow` | A row that takes a drop |
 | `motion::reveal_still` | A mark or ring that comes and goes in place |
+
+### What a finger feels
+
+On a phone, what's done is felt too (`Window::haptic`). What happened is named, and the
+platform chooses how that feels. iOS has all of these, and Linux none yet.
+
+| Named | Feels | For |
+| --- | --- | --- |
+| `Tick` | Crisp and faint | One of several going by: a wheel's row, a page, a tab that's slid over, a slider's mark, a row's new place |
+| `Press` | Soft | A button going in, as the finger lands |
+| `Click` | Light and clear | What changes over: a switch, a tick box, a toggle, the tab that's shown |
+| `Lift` | Firm | Something coming up into the hand. A menu that a hold opens is firmer than a row that can now be dragged |
+| `Drop` | Full and soft | That being set down, a slid tab landing, a sheet pulled away |
+| `Stop` | Dull | Going no further: a slider's end, a pill or tabs pushed past theirs |
+| `Success`, `Warning`, `Failure` | iOS's own | How something turned out. A dialog that asks before deleting warns as it comes |
+
+- Only a finger feels anything: nothing plays once a mouse was used.
+- It's felt as it's seen: a switch as its knob goes over, not once it's let go.
+- One thing is felt once. A tick box clicks as it changes, so its press isn't felt, and a tab
+  is the same.
+- Rows, cards, links and scrolling aren't felt. They're touched most, and by accident.
+- What moves by itself isn't felt, but for a wheel or page that a finger set going.
+- Two closer than 32 ms are one, unless the second matters more. Ticks that come fast are
+  fainter, down to 45%.
+- The widgets do all of this. An app adds only what it alone knows, such as `Success` once
+  something slow is done, and never one for what a widget has already said.
+- iOS's System Haptics setting turns them off. An app has no setting of its own.
 
 ## Keyboard and touch
 

@@ -9,7 +9,7 @@
 use crate::motion;
 use crate::slide::Sprung;
 use skaera::{
-    Bounds, Hitbox, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent,
+    Bounds, Haptic, Hitbox, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent,
     Pixels, Point, ScrollDelta, ScrollWheelEvent, SharedString, Spring, TouchPhase, Window, point,
     px,
 };
@@ -22,6 +22,8 @@ const GIVES: f32 = 18.;
 const PUSH: f32 = 80.;
 /// How much of that it loses across.
 const THINS: f32 = 0.22;
+/// How far a push goes before it's felt.
+const FELT: f32 = 6.;
 /// The edge keeping to what pushes it, and springing back.
 const PUSHED: Spring = Spring::settle(70.);
 const BACK: Spring = Spring::bouncy(26.);
@@ -120,6 +122,10 @@ impl State {
 
     fn push(&mut self, over: (f32, f32), window: &mut Window) {
         if self.over != over {
+            let pushed = |(x, y): (f32, f32)| x.hypot(y) > FELT;
+            if pushed(over) && !pushed(self.over) {
+                window.haptic(Haptic::Stop);
+            }
             self.over = over;
             // On its way, the frames it needs come by themselves.
             if !self.moving {

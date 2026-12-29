@@ -18,7 +18,7 @@ use crate::press::{Covers, Drawn, Fill, Ink, Over, drawn_press_fill, ink};
 use play::{Followed, Play};
 use skaera::{
     App, BorderStyle, Bounds, ClickEvent, ContentMask, Corners, Element, ElementId,
-    GlobalElementId, Hitbox, HitboxBehavior, Hsla, IntoElement, LayoutId, MouseButton,
+    GlobalElementId, Haptic, Hitbox, HitboxBehavior, Hsla, IntoElement, LayoutId, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta, ScrollWheelEvent,
     SharedString, Spring, Styled, TouchHold, TouchHoldEvent, TouchPhase, Window, canvas, point, px, quad,
     transparent_black,
@@ -399,6 +399,11 @@ impl Slide {
             return true;
         };
         event.is_keyboard() || !mem::take(&mut kept.play.spent)
+    }
+
+    /// Whether item `index` is the one that's chosen.
+    pub fn is_on(&self, index: usize) -> bool {
+        self.0.chosen == index
     }
 
     /// The fill, kept under `id`: first in the track.
@@ -837,6 +842,11 @@ impl Row {
                 }
             }));
         }
+        // Its two places are a switch's.
+        let passed = if self.carried { Haptic::Click } else { Haptic::Tick };
+        if let Some(felt) = kept.play.feels(&self.places, &self.enabled, passed) {
+            window.haptic(felt);
+        }
         // On its way, the frames it needs come by themselves.
         if followed == Followed::Begins || followed == Followed::Slides && !kept.moving {
             window.refresh();
@@ -853,6 +863,7 @@ impl Row {
         drop(escape);
         window.refresh();
         if let Some(to) = to.filter(|_| !self.carried) {
+            window.haptic(Haptic::Drop);
             self.focus_goes(to, window);
         }
         if let Some(to) = to.filter(|to| *to != self.chosen) {

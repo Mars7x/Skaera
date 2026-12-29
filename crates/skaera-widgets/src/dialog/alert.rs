@@ -11,7 +11,8 @@ use crate::motion::Phase;
 use crate::style::{Style, radius, space, text};
 use skaera::prelude::*;
 use skaera::{
-    AnyElement, App, Div, FocusHandle, FontWeight, SharedString, Stateful, Window, div, px,
+    AnyElement, App, Div, FocusHandle, FontWeight, Haptic, SharedString, Stateful, Window, div,
+    px,
 };
 use std::rc::Rc;
 
@@ -438,6 +439,11 @@ impl RenderOnce for AlertDialog {
             .responses
             .iter()
             .any(|response| response.appearance == ResponseAppearance::Destructive);
+        // As it comes up.
+        if destructive {
+            let id = SharedString::from(format!("{}-warned", self.id));
+            window.use_keyed_state(id, cx, |window, _| window.haptic(Haptic::Warning));
+        }
         let heading = div()
             .flex()
             .flex_col()

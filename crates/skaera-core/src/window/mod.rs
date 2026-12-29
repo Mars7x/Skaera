@@ -45,6 +45,8 @@ use std::{
 };
 
 pub(crate) mod a11y;
+mod haptics;
+pub use haptics::Haptic;
 mod moving;
 pub(crate) mod shown;
 pub(crate) mod slide;
@@ -1154,6 +1156,7 @@ pub struct Window {
     /// The last arrow with nowhere to go, until the focus ring asks.
     focus_stopped: Option<crate::FocusDirection>,
     pointer_lock: pointer_lock::PointerLock,
+    haptics: haptics::Haptics,
     /// How an arrow brought the focus where it is, until that asks.
     focus_arrival: Option<(FocusId, crate::FocusArrival)>,
     /// Where the focus was drawn last, to go on from when what had it goes.
@@ -1689,6 +1692,7 @@ impl Window {
             focus_back: None,
             focus_stopped: None,
             pointer_lock: Default::default(),
+            haptics: Default::default(),
             focus_arrival: None,
             last_stop: None,
             own_focus: None,
@@ -5508,8 +5512,10 @@ impl Window {
         }
 
         self.draw_recorded(&event, cx);
+        let dragged = cx.has_active_drag();
         if let Some(any_mouse_event) = event.mouse_event() {
             self.dispatch_mouse_event(any_mouse_event, cx);
+            self.feel_held(&event, dragged);
         } else if let Some(any_key_event) = event.keyboard_event() {
             self.dispatch_key_event(any_key_event, cx);
         }
@@ -5517,6 +5523,23 @@ impl Window {
         DispatchEventResult {
             propagate: cx.propagate_event,
             default_prevented: self.default_prevented,
+        }
+    }
+
+    /// What a finger that holds something feels of it, whatever that is: here for all there is
+    /// to hold.
+    fn feel_held(&mut self, event: &PlatformInput, dragged: bool) {
+        match event {
+            PlatformInput::TouchHold(hold) => match hold.phase {
+                // Something under it can be pulled from here on, and a menu may yet open.
+                crate::TouchHold::Held if self.default_prevented => {
+                    self.haptic_of(Haptic::Lift, 0.6)
+                }
+                crate::TouchHold::Opened => self.haptic(Haptic::Lift),
+                _ => {}
+            },
+            PlatformInput::MouseUp(_) if dragged => self.haptic(Haptic::Drop),
+            _ => {}
         }
     }
 

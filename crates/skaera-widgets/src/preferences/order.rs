@@ -13,7 +13,7 @@ use crate::motion::{self, Fade, Glide, Spring};
 use crate::style::Style;
 use skaera::prelude::*;
 use skaera::{
-    AnyElement, App, Context, DragMoveEvent, Entity, Pixels, Role, SharedString, Subscription,
+    AnyElement, App, Context, DragMoveEvent, Entity, Haptic, Pixels, Role, SharedString, Subscription,
     Window, canvas, div, px,
 };
 use std::collections::HashMap;
@@ -70,6 +70,8 @@ struct Held {
     /// How large it is: a little smaller while it's held.
     size: Glide,
     lit: Fade,
+    /// Which place it has among the others.
+    place: Option<usize>,
 }
 
 impl Held {
@@ -88,6 +90,7 @@ impl Held {
             squash: Glide::on(0., Spring::lively(24.)),
             size: Glide::on(1., Spring::lively(25.)),
             lit: Fade::new(motion::QUICK, 1.),
+            place: None,
         }
     }
 
@@ -213,6 +216,9 @@ impl OrderedRows {
         // Let go, it's the app's to move, and springs the rest of the way.
         if let (Some(moved), Some(act)) = (now.moved, on_move.clone()) {
             window.defer(cx, move |window, cx| act(&moved, window, cx));
+        }
+        if now.passed {
+            window.haptic(Haptic::Tick);
         }
         let (moving, count) = (now.moving, rows.len());
         let lines = now.lines.iter().map(|top| {
@@ -405,6 +411,8 @@ struct Now {
     held: Option<Lifted>,
     /// It was let go in another place: which it was, and which it's to be.
     moved: Option<(usize, usize)>,
+    /// The one held has just gone to another place.
+    passed: bool,
 }
 
 /// How the row that's held, or was till now, is to be drawn.
@@ -501,7 +509,7 @@ impl Kept {
         let laid = tops(names, &self.heights);
         let after = high(names, &self.heights);
         let mut order = names.to_vec();
-        let mut moved = None;
+        let (mut moved, mut passed) = (None, false);
         if let Some(held) = &mut self.held
             && !held.loose
             && let Some(from) = names.iter().position(|name| *name == held.name)
@@ -512,6 +520,7 @@ impl Kept {
             held.size.head_for(SUNK, now_moves);
             let name = order.remove(from);
             let to = if held.back { from } else { place(at, &order, &self.heights) };
+            passed = held.place.replace(to).is_some_and(|last| last != to);
             order.insert(to, name.clone());
             let row = self.rows.entry(name).or_insert_with(|| hop(at));
             row.carry(at, if now_moves { held.speed } else { 0. });
@@ -583,6 +592,7 @@ impl Kept {
             whole,
             held,
             moved,
+            passed,
         }
     }
 

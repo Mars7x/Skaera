@@ -35,7 +35,7 @@
 use crate::motion;
 use skaera::prelude::*;
 use skaera::{
-    Along, AnyElement, App, Axis, Bounds, Canvas, DispatchPhase, Div, EntityId, Hitbox, HitboxBehavior,
+    Along, AnyElement, App, Axis, Bounds, Canvas, DispatchPhase, Div, EntityId, Haptic, Hitbox, HitboxBehavior,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta, ScrollWheelEvent, SharedString, Spring, Stateful, TouchPhase, Window,
     canvas, div, point, px, relative,
 };
@@ -610,6 +610,7 @@ impl PagerState {
     fn turned(&self, by: i32, window: &mut Window, cx: &mut App) {
         let on_turn = self.0.borrow().on_turn.clone();
         if let Some(on_turn) = on_turn.filter(|_| by != 0) {
+            window.haptic(Haptic::Tick);
             on_turn(&by, window, cx);
         }
     }

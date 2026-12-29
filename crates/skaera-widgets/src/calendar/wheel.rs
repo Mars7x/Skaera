@@ -5,7 +5,8 @@ use crate::navigation::PagerState;
 use crate::style::{Style, radius, space, text};
 use skaera::prelude::*;
 use skaera::{
-    AccessibleAction, App, Axis, Div, FocusDirection, FontWeight, Role, SharedString, Stateful, Window, div, px,
+    AccessibleAction, App, Axis, Div, FocusDirection, FontWeight, Haptic, Role, SharedString, Stateful,
+    Window, div, px,
 };
 use std::rc::Rc;
 
@@ -54,6 +55,7 @@ impl Wheel<'_> {
         // By a tap or a key: it slides there.
         let (slides, turn) = (state.clone(), self.turn);
         let go = move |by: i32, window: &mut Window, cx: &mut App| {
+            window.haptic(Haptic::Tick);
             slides.slide_through(by);
             turn(by, window, cx);
         };

@@ -129,6 +129,14 @@ An unseen view over the window is what iOS types into (`UITextInput`, in
 - iOS says a wrong height for a few frames as it swaps one keyboard for another. The page
   waits for one that stands (`keyboard_top.rs`).
 
+### Haptics
+
+`Window::haptic` says what happened, and `haptics.rs` has UIKit's feedback generators play it.
+The [design guidelines](hig.md#what-a-finger-feels) say what's felt when. `skaera-core` leaves
+out what comes too close together, and all of it while a mouse is used, so another platform
+only needs `PlatformWindow::haptic`. An iPad has nothing to play them with, and the simulator
+plays none.
+
 ## Building without a Mac
 
 1. A GitHub workflow on a Mac runner builds the app, and `tools/ios-app` packs it as an

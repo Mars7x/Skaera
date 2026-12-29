@@ -19,7 +19,7 @@ use crate::motion::{self, ColourFade};
 use crate::navigation::{Give, PictureSpot};
 use skaera::{
     AnyElement, App, BorderStyle, Bounds, BoxShadow, ContentMask, Corners, Element, ElementId, GlobalElementId,
-    Hitbox, Hsla, Inked, IntoElement, KeyDownEvent, LayoutId, MouseButton, MouseDownEvent,
+    Haptic, Hitbox, Hsla, Inked, IntoElement, KeyDownEvent, LayoutId, MouseButton, MouseDownEvent,
     MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Spring, Styled,
     TextStyleRefinement, TouchHold, TouchHoldEvent, UnderlineStyle, Window, canvas,
     dithered_fill, point, px, quad, size, transparent_black,
@@ -192,6 +192,8 @@ pub(crate) struct Drawn {
     pub quiet: Option<Rc<dyn Fn() -> bool>>,
     /// Lit by the pointer over it, and never by a press or a finger, which still light its words.
     pub pointer_only: bool,
+    /// Its press isn't felt, as what it does is: a tick box's click.
+    pub unfelt: bool,
 }
 
 /// One press: when it went down, and when (and from where) it let go.
@@ -247,13 +249,16 @@ impl Press {
     }
 }
 
-/// Presses it in, unless a finger resting on it has already.
-fn press_down(state: &Cell<Option<Press>>, window: &mut Window) {
+/// Presses it in, unless a finger resting on it has already; `felt`, for the finger to feel it.
+fn press_down(state: &Cell<Option<Press>>, felt: bool, window: &mut Window) {
     if state.get().is_none_or(|press| press.release.is_some()) {
         state.set(Some(Press {
             down: motion::now(),
             release: None,
         }));
+        if felt {
+            window.haptic(Haptic::Press);
+        }
         window.refresh();
     }
 }
@@ -425,6 +430,7 @@ pub(crate) fn drawn_press_fill(
         spot,
         quiet,
         pointer_only,
+        unfelt,
     } = drawn;
     let id: String = id.into();
     canvas(
@@ -493,6 +499,8 @@ pub(crate) fn drawn_press_fill(
             // What's about as wide as it's high (an icon button, a day) is no row.
             let shape = under.size;
             let at_once = fill.spring || beside || shape.width <= shape.height * 1.5;
+            // A button is felt to go in. A row isn't, as a list is mostly scrolled.
+            let felt = at_once && !pointer_only && !unfelt && fill.pressed != fill.rest;
             let (down, held) = (state.clone(), hitbox);
             window.on_mouse_event(move |event: &MouseDownEvent, phase, window, _| {
                 if phase.bubble()
@@ -500,7 +508,7 @@ pub(crate) fn drawn_press_fill(
                     && held.is_hovered(window)
                     && (at_once || !window.pointer_is_finger())
                 {
-                    press_down(&down, window);
+                    press_down(&down, felt, window);
                 }
             });
             // A finger presses it too, before it clicks: a button as it lands,
@@ -514,7 +522,7 @@ pub(crate) fn drawn_press_fill(
                 match event.phase {
                     TouchHold::Touched if !at_once => {}
                     TouchHold::Touched | TouchHold::Rested if held.is_hovered(window) => {
-                        press_down(&rested, window);
+                        press_down(&rested, felt, window);
                         if !at_once && let Some(mut press) = rested.get() {
                             press.down += ROW_RESTS;
                             rested.set(Some(press));

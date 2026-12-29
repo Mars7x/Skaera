@@ -25,7 +25,7 @@ pub(crate) const EDGE: f32 = 3.;
 pub(crate) const INNER: f32 = radius::BUTTON - EDGE;
 use crate::style::{Style, radius, text};
 use skaera::prelude::*;
-use skaera::{App, Div, SharedString, Stateful, Window, div, px};
+use skaera::{App, Div, Haptic, SharedString, Stateful, Window, div, px};
 use std::rc::Rc;
 
 type ActivateHandler = Rc<dyn Fn(&usize, &mut Window, &mut App) + 'static>;
@@ -208,6 +208,9 @@ impl ToggleGroup {
                     toggle
                         .on_click(move |event, window, cx| {
                             if slide.clicked(event) {
+                                if !slide.is_on(index) {
+                                    window.haptic(Haptic::Click);
+                                }
                                 activate(&index, window, cx);
                             }
                         })

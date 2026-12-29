@@ -668,6 +668,11 @@ impl VisualTestContext {
         (state.pointer_lock, state.pointer_let_go)
     }
 
+    /// What a finger was to feel since this was last asked.
+    pub fn haptics(&mut self) -> Vec<crate::Haptic> {
+        std::mem::take(&mut self.cx.test_window(self.window).0.lock().haptics)
+    }
+
     /// Whether the window keeps the screen on.
     pub fn keeps_screen_on(&mut self) -> bool {
         self.cx.test_window(self.window).0.lock().keeps_screen_on

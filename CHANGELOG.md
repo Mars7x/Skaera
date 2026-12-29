@@ -5,6 +5,12 @@ middle number goes up when an app may have to change, and the last one when it d
 
 ## Unreleased
 
+### Added
+
+- Haptics on iPhones: buttons, tabs, switches, tick boxes, sliders, wheels, pages and rows that
+  are moved are felt as they're used, with nothing for an app to do. `Window::haptic` is for
+  what only the app knows, such as how something turned out.
+
 ### Changed
 
 - A press on a tab or toggle lights its words, and only the highlight that slides is a fill.
