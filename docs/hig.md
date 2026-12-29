@@ -273,6 +273,7 @@ A form for adding something quickly starts small and grows:
 - Always use the shared scroll bar. It has no track and takes no room: a line 3 points
   wide that slides in from the edge as the page moves, and out when it rests. Under the
   pointer it widens to 5. It squashes against its end as the page bounces.
+- It ends above a floating bar, clear of the page fading there.
 - Don't write scrolling or swiping code in an app.
 
 ## Menus and popovers

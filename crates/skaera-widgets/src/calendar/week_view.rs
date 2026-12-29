@@ -864,6 +864,7 @@ impl Week {
             )
             .child(self.edge())
             .children(now);
+        self.view.bar.leave(self.view.room_below);
         let hours =
             ScrolledWindow::new(scroll_id(&self.view.id), &self.view.scroll, &self.view.bar)
                 .child(content)

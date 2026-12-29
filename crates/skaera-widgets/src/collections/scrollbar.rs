@@ -25,6 +25,7 @@
 //! itself, and the keyboard scrolls by moving through what's in it.
 
 use crate::motion::{self, Fade, SwitchSpring};
+use crate::navigation::floating;
 use crate::style::{Style, radius};
 use skaera::prelude::*;
 use skaera::{
@@ -93,7 +94,12 @@ impl Geometry {
     /// `offset`; `None` when everything fits (or there's no room for a
     /// track).
     pub fn new(viewport: f32, range: f32, offset: f32) -> Option<Geometry> {
-        let track = (viewport - 2. * TRACK_INSET).max(0.);
+        Geometry::clear_of(0., viewport, range, offset)
+    }
+
+    /// The same, on a track that ends `foot` points short of the area's.
+    fn clear_of(foot: f32, viewport: f32, range: f32, offset: f32) -> Option<Geometry> {
+        let track = (viewport - 2. * TRACK_INSET - foot).max(0.);
         if range <= 0.5 || track <= 1. || !range.is_finite() {
             return None;
         }
@@ -272,6 +278,10 @@ struct Finger {
 
 /// A bar's state between frames.
 struct Bar {
+    /// How much of the area's foot the track stops short of, where the page fades under a
+    /// floating bar: as it's laid out, or as the area's view says.
+    foot: f32,
+    foot_said: f32,
     /// How strongly the thumb shows, 0 to its opacity.
     fade: Fade,
     /// How wide it is: 0 thin, 1 wide, springing a little past either.
@@ -312,6 +322,8 @@ struct Bar {
 impl Default for Bar {
     fn default() -> Self {
         Bar {
+            foot: 0.,
+            foot_said: 0.,
             fade: Fade::new(motion::QUICK, 0.),
             width: SwitchSpring::new(false),
             offset: None,
@@ -332,6 +344,11 @@ impl Default for Bar {
 }
 
 impl Bar {
+    /// Where the thumb is, on a track clear of a floating bar.
+    fn geometry(&self, scrolled: &impl Scrolled, range: f32, offset: f32) -> Option<Geometry> {
+        Geometry::clear_of(self.foot.max(self.foot_said), scrolled.viewport(), range, offset)
+    }
+
     /// Shows for a while if the area was scrolled since it was last drawn.
     fn notice(&mut self, scrolled: &impl Scrolled, now: Instant) {
         let reported = scrolled.offset();
@@ -448,9 +465,21 @@ impl ScrollBar {
         self.0.borrow().is_wide()
     }
 
+    /// How much of the area's foot the track stops short of.
+    #[cfg(test)]
+    pub(crate) fn foot(&self) -> f32 {
+        let bar = self.0.borrow();
+        bar.foot.max(bar.foot_said)
+    }
+
     /// Whether the thumb is being dragged.
     pub fn is_dragging(&self) -> bool {
         self.0.borrow().drag.is_some()
+    }
+
+    /// Keeps the track clear of a floating bar the page leaves `room` for itself.
+    pub(crate) fn leave(&self, room: f32) {
+        self.0.borrow_mut().foot_said = floating::faded_with(room);
     }
 
     /// The bar for the area `scrolled` scrolls, to lay over the right edge
@@ -466,16 +495,17 @@ impl ScrollBar {
     ) -> Option<Stateful<Div>> {
         let selector: SharedString = selector.into();
         let Some(geometry) =
-            Geometry::new(scrolled.viewport(), scrolled.range(), scrolled.offset())
+            self.0.borrow().geometry(&scrolled, scrolled.range(), scrolled.offset())
         else {
             // As the area was last laid out, everything fits. Laid out now
             // it may not (it's new, or grew shorter): then the bar comes
             // with the next frame, not whenever something else draws one.
-            return Some(div().id(selector).absolute().child(canvas(
+            let bar = self.0.clone();
+            return Some(div().id(selector).absolute().child(Foot(bar.clone())).child(canvas(
                 |_, _, _| {},
                 move |_, _, window, _| {
-                    let (viewport, range) = (scrolled.viewport(), scrolled.range());
-                    if Geometry::new(viewport, range, scrolled.offset()).is_some() {
+                    let (range, offset) = (scrolled.range(), scrolled.offset());
+                    if bar.borrow().geometry(&scrolled, range, offset).is_some() {
                         motion::next_frame(window);
                     }
                 },
@@ -541,6 +571,7 @@ impl ScrollBar {
                         window.refresh();
                     },
                 )
+                .child(Foot(self.0.clone()))
                 .child(
                     canvas(
                         move |bounds, window, _| {
@@ -563,6 +594,17 @@ impl ScrollBar {
                     .size_full(),
                 ),
         )
+    }
+}
+
+/// Notes how much of the area's foot is faded, which is known once it's laid out.
+#[derive(IntoElement)]
+struct Foot(Rc<RefCell<Bar>>);
+
+impl RenderOnce for Foot {
+    fn render(self, _: &mut skaera::Window, _: &mut skaera::App) -> impl IntoElement {
+        self.0.borrow_mut().foot = floating::faded();
+        div()
     }
 }
 
@@ -594,7 +636,8 @@ fn follow_finger<S: Scrolled>(
             let y = f32::from(event.position.y) - area.top() - TRACK_INSET;
             let on_it = bar.fade.sample().0 > 0.
                 && reach.is_hovered(window)
-                && Geometry::new(area.viewport(), area.range(), area.offset())
+                && bar
+                    .geometry(&area, area.range(), area.offset())
                     .is_some_and(|geometry| geometry.in_reach(y));
             let now = motion::now();
             let moving = |at: Instant| now.saturating_duration_since(at) < MOVING;
@@ -733,7 +776,7 @@ fn paint_bar<S: Scrolled>(
         let stretch = pulled.stretch();
         let (range, growing) = bar.shown_range(whole_range, animate);
         if opacity > 0.
-            && let Some(shown) = Geometry::new(viewport, range, offset)
+            && let Some(shown) = bar.geometry(&pulled, range, offset)
         {
             let width = THIN + (WIDE - THIN) * widened;
             let inset = THIN_INSET + (WIDE_INSET - THIN_INSET) * widened;
@@ -837,6 +880,10 @@ mod tests {
 
     #[test]
     fn geometry_handles_short_content_and_endpoints() {
+        // Clear of a floating bar, it still goes from one end to the other.
+        let clear = Geometry::clear_of(100., 500., 1500., -1500.).unwrap();
+        assert!((clear.top + clear.thumb - (400. - 2. * TRACK_INSET)).abs() < 0.01);
+        assert_eq!(clear.offset_at(500.), -1500.);
         assert!(Geometry::new(500., 0., 0.).is_none());
         assert!(Geometry::new(30., 100., 0.).is_none());
         let g = Geometry::new(500., 1500., -1500.).unwrap();

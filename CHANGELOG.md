@@ -3,6 +3,14 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## Unreleased
+
+### Fixed
+
+- Going back to the tab just left always slides the highlight there. Pressed as the icon still
+  rocked, it jumped.
+- A scrollbar stops above a floating bar. It ran on under it and faded away.
+
 ## 0.2.0
 
 Skaera draws apps on iOS as well as on Linux, for your own devices, and much of

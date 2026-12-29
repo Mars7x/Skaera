@@ -2152,10 +2152,19 @@ fn what_scrolls_under_a_floating_bar_ends_clear_of_it(cx: &mut TestAppContext) {
     assert_eq!(outer, px(2100. + room) - page.size.height);
     // Once: what scrolls inside it isn't under the bar's.
     assert_eq!(inner, px(200.));
+    // Nor does the scrollbar run on under it, or into the fade over it.
+    let feet = |window: &mut VisualTestContext| {
+        view.update(window, |view, _| (px(view.outer.1.foot()), px(view.inner.1.foot())))
+    };
+    let (outer, inner) = feet(window);
+    assert_eq!(outer, px(room - crate::style::space::L + 42.));
+    assert!(outer > page.bottom() - bar.top());
+    assert_eq!(inner, px(0.));
     view.update(window, |view, cx| {
         view.tabs = false;
         cx.notify();
     });
     window.run_until_parked();
     assert_eq!(ranges(window), (px(2100.) - page.size.height, px(200.)));
+    assert_eq!(feet(window).0, px(0.));
 }

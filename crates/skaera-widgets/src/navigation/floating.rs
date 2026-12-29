@@ -237,6 +237,18 @@ impl Element for Over {
     }
 }
 
+/// How much of what's being laid out is faded away at its foot, under a floating bar and a
+/// little over it.
+pub(crate) fn faded() -> f32 {
+    faded_with(ROOM.get())
+}
+
+/// The same for a page that leaves `room` itself.
+pub(crate) fn faded_with(room: f32) -> f32 {
+    let reach = (room - space::L).max(0.);
+    reach + FADE.min(reach)
+}
+
 /// Room at the end of a page for the bar that floats over it, and none where no bar does:
 /// the last child of an area the app scrolls itself. A [`ScrolledWindow`](crate::ScrolledWindow)
 /// and a [`PreferencesPage`](crate::PreferencesPage) leave it by themselves.
