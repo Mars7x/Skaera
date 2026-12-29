@@ -1142,6 +1142,11 @@ fn a_dialog_shown_again_as_it_goes_takes_the_keyboard(cx: &mut TestAppContext) {
         window.update(|window, cx| window.run_next_frame(cx));
         window.run_until_parked();
     };
+    // Finish opening before reversing the animation. At the first instant
+    // there's nothing on screen yet to fade away.
+    motion::advance(std::time::Duration::from_secs(1));
+    window.update(|window, cx| window.run_next_frame(cx));
+    window.run_until_parked();
     show(false, window);
     view.read_with(window, |view, _| assert!(view.shown.shown().is_some(), "still going"));
     assert_ne!(role(window), Some(Role::Dialog));
