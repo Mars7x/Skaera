@@ -2271,6 +2271,13 @@ fn what_scrolls_under_a_floating_bar_ends_clear_of_it(cx: &mut TestAppContext) {
     let room = window.update(|window, _| floating_room(window));
     let bar = window.debug_bounds("bar").unwrap();
     let page = window.debug_bounds("outer").unwrap();
+    let top = |window: &mut VisualTestContext| {
+        let track = window.debug_bounds("outer-scrollbar").unwrap();
+        let page = window.debug_bounds("outer").unwrap();
+        f32::from(track.top() - page.top())
+    };
+    let inset = top(window);
+    assert!((inset - crate::style::radius::SURFACE + 2.5).abs() <= 0.51);
     assert!(px(room) > page.bottom() - bar.top());
     assert_eq!(outer, px(2100. + room) - page.size.height);
     // Once: what scrolls inside it isn't under the bar's.
@@ -2304,5 +2311,6 @@ fn what_scrolls_under_a_floating_bar_ends_clear_of_it(cx: &mut TestAppContext) {
     window.run_until_parked();
     assert_eq!(ranges(window), (px(2100.) - page.size.height, px(200.)));
     assert_eq!(feet(window).0, px(0.));
+    assert_eq!(top(window), inset);
     crate::motion::freeze_clock(None);
 }

@@ -136,7 +136,7 @@ fn step(text: &NSString, at: usize, on: bool) -> usize {
 }
 
 /// What iOS takes to be in the field.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Debug, PartialEq)]
 struct Known {
     text: String,
     selected: Range<usize>,
@@ -154,13 +154,7 @@ impl Known {
 
     /// As it is with `new` typed over `range`, and the caret after it.
     fn typed(&mut self, range: Range<usize>, new: &str) {
-        let mut units: Vec<u16> = self.text.encode_utf16().collect();
-        let start = range.start.min(units.len());
-        let end = range.end.clamp(start, units.len());
-        units.splice(start..end, new.encode_utf16());
-        self.text = String::from_utf16_lossy(&units);
-        let caret = start + new.encode_utf16().count();
-        self.selected = caret..caret;
+        self.selected = crate::edit::replace(&mut self.text, range, new);
     }
 }
 
@@ -259,7 +253,7 @@ define_class!(
                 _ => {
                     let range = self.typed_over();
                     self.expect(range, &text);
-                    self.ask(|handler| handler.replace_text_in_range(None, &text));
+                    self.edit(|handler| handler.replace_text_in_range(None, &text));
                 }
             }
         }
@@ -296,7 +290,7 @@ define_class!(
                 return;
             }
             self.expect(range.clone(), &text);
-            self.ask(|handler| handler.replace_text_in_range(Some(range), &text));
+            self.edit(|handler| handler.replace_text_in_range(Some(range), &text));
         }
 
         #[unsafe(method_id(selectedTextRange))]
@@ -351,7 +345,7 @@ define_class!(
             {
                 known.selected = start + selected.start..start + selected.end;
             }
-            self.ask(|handler| handler.replace_and_mark_text_in_range(None, &text, selected));
+            self.edit(|handler| handler.replace_and_mark_text_in_range(None, &text, selected));
         }
 
         #[unsafe(method(unmarkText))]
@@ -574,6 +568,14 @@ impl TypingView {
         window.at_once(|| window.with_typing(ask))
     }
 
+    fn edit(&self, edit: impl FnOnce(&mut PlatformInputHandler)) {
+        if let Some(window) = self.window()
+            && window.with_typing(edit).is_some()
+        {
+            window.edited();
+        }
+    }
+
     fn delegate(&self) -> Option<Retained<AnyObject>> {
         self.ivars().delegate.borrow().as_ref()?.load()
     }
@@ -636,6 +638,7 @@ impl TypingView {
                 keycode: None,
             }));
         });
+        window.edited();
     }
 
     fn rect(&self, range: Range<usize>) -> CGRect {
@@ -767,27 +770,33 @@ impl TypingView {
         let tapped = state.tapped.take();
         let field_before = state.field.replace(field);
         // UIKit asks about the text as it's told, so nothing is held by then.
-        let before = state.known.replace(now.clone());
-        let (before, now) = match (before, now) {
-            (_, None) => return self.show_keyboard(false),
-            (None, Some(_)) => return self.show_keyboard(true),
-            (Some(before), Some(now)) => (before, now),
+        let before = state.known.take();
+        let Some(now) = now else {
+            return self.show_keyboard(false);
         };
-        if before.selected != now.selected && !now.selected.is_empty() {
+        let Some(before) = before else {
+            state.known.replace(Some(now));
+            return self.show_keyboard(true);
+        };
+        let text_changed = before.text != now.text;
+        let selection_changed = before.selected != now.selected;
+        let kind_changed = before.kind != now.kind;
+        if selection_changed && !now.selected.is_empty() {
             state.chose.set(Some(Instant::now()));
         }
-        if before.kind != now.kind {
+        state.known.replace(Some(now));
+        if kind_changed {
             // SAFETY: the method's own types.
             let _: () = unsafe { msg_send![self, reloadInputViews] };
         }
         if let Some(delegate) = self.delegate() {
             // SAFETY: the methods of a `UITextInputDelegate`.
             unsafe {
-                if before.text != now.text {
+                if text_changed {
                     let _: () = msg_send![&*delegate, textWillChange: self];
                     let _: () = msg_send![&*delegate, textDidChange: self];
                 }
-                if before.selected != now.selected {
+                if selection_changed {
                     let _: () = msg_send![&*delegate, selectionWillChange: self];
                     let _: () = msg_send![&*delegate, selectionDidChange: self];
                 }

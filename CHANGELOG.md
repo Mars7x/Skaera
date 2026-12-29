@@ -3,6 +3,16 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.8
+
+### Fixed
+
+- A field scrolls into view when the on-screen keyboard rises, when you move to
+  another field and when you type again after scrolling away.
+- On iOS, typing can show up sooner between frames and makes fewer copies of
+  the text.
+- The faintest dates on a wheel have room for the whole label at both ends.
+
 ## 0.2.7
 
 ### Fixed

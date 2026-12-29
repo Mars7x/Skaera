@@ -3870,7 +3870,7 @@ impl ScrollHandle {
 /// Eases the scroll area round `bounds` (the innermost one) by as little as
 /// brings it into view, with room for the focus ring round it: a stop the
 /// keyboard moved to. Something taller than the area shows its start.
-fn reveal(bounds: Bounds<Pixels>, window: &mut Window, cx: &App) {
+pub(crate) fn reveal(bounds: Bounds<Pixels>, window: &mut Window, cx: &App) {
     let Some(area) = window.scroll_areas.last() else {
         return;
     };
@@ -3893,6 +3893,11 @@ fn reveal(bounds: Bounds<Pixels>, window: &mut Window, cx: &App) {
     );
     if delta == Point::default() {
         return;
+    }
+    // This distance already accounts for everything scrolled so far.
+    // Don't add a previous target's remaining travel to it.
+    if let Some(motion) = &area.scroll.motion {
+        motion.borrow_mut().reset();
     }
     crate::window::keyboard::glide(&area.scroll, delta, cx);
     // Asked for as this one's drawn, when a refresh does nothing.

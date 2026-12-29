@@ -111,6 +111,7 @@ pub struct WindowInner {
     beat: Cell<Beat>,
     /// The last frame asked for another, as something was moving.
     following: Cell<bool>,
+    early_frame: Cell<bool>,
     /// When something last moved.
     moved: Cell<Instant>,
     pointer: Cell<Point<Pixels>>,
@@ -172,22 +173,41 @@ impl WindowInner {
     pub fn at_once<R>(&self, act: impl FnOnce() -> R) -> R {
         let still = self.link.isPaused();
         let result = act();
-        if still && !self.link.isPaused() {
-            let window = self.view.ivars().window.borrow().clone();
-            self.platform
-                .foreground()
-                .spawn(async move {
-                    if let Some(window) = window.upgrade().filter(|window| !window.link.isPaused()) {
-                        window.frame();
-                    }
-                })
-                .detach();
+        if still {
+            self.request_early_frame();
         }
         result
     }
 
+    /// While the display link is still awake after motion, a key would
+    /// otherwise wait a full beat even though nothing is animating.
+    pub fn edited(&self) {
+        if !self.following.get() && !self.keyboard.moving.get() {
+            self.request_early_frame();
+        }
+    }
+
+    fn request_early_frame(&self) {
+        if self.link.isPaused() || self.early_frame.replace(true) {
+            return;
+        }
+        let window = self.view.ivars().window.borrow().clone();
+        self.platform
+            .foreground()
+            .spawn(async move {
+                if let Some(window) = window.upgrade()
+                    && window.early_frame.take()
+                    && !window.link.isPaused()
+                {
+                    window.frame();
+                }
+            })
+            .detach();
+    }
+
     /// The display is ready for a frame.
     fn frame(&self) {
+        self.early_frame.set(false);
         if self.background.get() {
             return;
         }
@@ -803,6 +823,7 @@ impl IosWindow {
             refresh: Duration::from_secs_f32(1. / rate),
             beat: Cell::default(),
             following: Cell::new(false),
+            early_frame: Cell::new(false),
             moved: Cell::new(Instant::now()),
             pointer: Cell::default(),
             fingers: RefCell::default(),

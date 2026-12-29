@@ -1224,3 +1224,60 @@ fn enter_as_it_opens_never_does_what_cant_be_undone(cx: &mut TestAppContext) {
     click(window, delete.center());
     assert_eq!(heard.borrow().responses, ["delete"]);
 }
+
+struct Writing([skaera::Entity<crate::TextInput>; 2]);
+
+impl Render for Writing {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let field = |i: usize, name: &'static str| {
+            div().flex_none().h(px(40.)).debug_selector(move || name.into()).child(self.0[i].clone())
+        };
+        div().size_full().child(
+            Dialog::new("editor")
+                .title("Edit")
+                .sheet(true)
+                .child(div().flex_none().h(px(480.)))
+                .child(field(0, "location"))
+                .child(div().flex_none().h(px(140.)))
+                .child(field(1, "notes")),
+        )
+    }
+}
+
+#[skaera::test]
+fn a_sheet_reveals_the_field_when_the_keyboard_rises_and_when_focus_moves(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT));
+        cx.set_animations_enabled(false);
+    });
+    let (view, window) = cx.add_window_view(|_, cx| {
+        Writing(["Location", "Notes"].map(|name| cx.new(|cx| crate::TextInput::new("", name, cx))))
+    });
+    window.simulate_typing_on_screen();
+    window.simulate_keyboard(px(34.), size(px(390.), px(766.)));
+    window.run_until_parked();
+    let fields = view.read_with(window, |view, _| view.0.clone());
+    for (i, name) in ["location", "notes"].into_iter().enumerate() {
+        window.update(|window, cx| window.focus(&skaera::Focusable::focus_handle(fields[i].read(cx), cx)));
+        window.run_until_parked();
+        if i == 0 {
+            assert!(window.debug_bounds(name).unwrap().bottom() > px(500.));
+            window.simulate_keyboard(px(300.), size(px(390.), px(500.)));
+            window.run_until_parked();
+        }
+        window.update(|window, cx| window.run_next_frame(cx));
+        window.run_until_parked();
+        let bounds = window.debug_bounds(name).unwrap();
+        assert!(bounds.top() >= px(56.) && bounds.bottom() <= px(500.), "{name}: {bounds:?}");
+    }
+    // Looking back at the rest of the form shouldn't lose the focus or
+    // snap back to the field until the next edit.
+    fingers_down(window, "editor", &[100.]);
+    lift(window, "editor");
+    assert!(window.debug_bounds("notes").unwrap().bottom() > px(500.));
+    window.simulate_input("a");
+    window.run_until_parked();
+    window.update(|window, cx| window.run_next_frame(cx));
+    window.run_until_parked();
+    assert!(window.debug_bounds("notes").unwrap().bottom() <= px(500.));
+}

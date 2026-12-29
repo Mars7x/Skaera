@@ -75,7 +75,7 @@ impl Wheel<'_> {
                 .absolute()
                 .left_0()
                 .right_0()
-                .top(px(middle() + row / TURN * round.sin() - row / 2.))
+                .top(px(row_top(row, round)))
                 .h(px(row))
                 .flex()
                 .items_center()
@@ -149,7 +149,7 @@ pub(super) fn side_by_side(style: &Style) -> Div {
     div()
         .relative()
         .w_full()
-        .h(px(middle() * 2.))
+        .h(px(middle(row) * 2.))
         .flex()
         .justify_center()
         .gap(px(space::XS))
@@ -158,7 +158,7 @@ pub(super) fn side_by_side(style: &Style) -> Div {
                 .absolute()
                 .left_0()
                 .right_0()
-                .top(px(middle() - row / 2.))
+                .top(px(middle(row) - row / 2.))
                 .h(px(row))
                 .rounded(px(radius::CONTROL))
                 .bg(style.hover),
@@ -169,8 +169,23 @@ fn row() -> f32 {
     ROW * text::scale().max(1.)
 }
 
-/// How far down the middle of the wheels is: as much as shows of them, turned a quarter of
-/// the way round.
-fn middle() -> f32 {
-    row() / TURN
+/// A label's centre travels one radius. Leave the rest of the row
+/// inside the clip too, including between stops and at large text sizes.
+fn middle(row: f32) -> f32 {
+    row / TURN + row / 2.
+}
+
+fn row_top(row: f32, angle: f32) -> f32 {
+    middle(row) + row / TURN * angle.sin() - row / 2.
+}
+
+#[test]
+fn fading_rows_fit_at_both_edges_throughout_a_turn() {
+    for row in [ROW, ROW * 1.25, ROW * 2.] {
+        for step in -350..=350 {
+            let top = row_top(row, step as f32 * TURN / 100.);
+            assert!(top >= 0. && top + row <= middle(row) * 2.);
+        }
+        assert!((row_top(row, 0.) + row / 2. - middle(row)).abs() < 0.001);
+    }
 }

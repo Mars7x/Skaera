@@ -1140,6 +1140,8 @@ pub struct Window {
     /// Whether the keyboard just moved the focus, so the focused stop is
     /// scrolled into view as it's next painted.
     pub(crate) reveal_focus: bool,
+    /// Reveal a text field once, leaving the user free to scroll after that.
+    reveal_input: bool,
     /// Whether the focus is being moved by the keyboard ([`Window::focus_visible`]).
     focus_visible: bool,
     /// Whether it showed before the key now being pressed, until that moves the focus.
@@ -1689,6 +1691,7 @@ impl Window {
             focus_sections: Vec::new(),
             section_focus: FxHashMap::default(),
             reveal_focus: false,
+            reveal_input: false,
             focus_visible: false,
             focus_showed: None,
             focus_idle: None,
@@ -2137,6 +2140,7 @@ impl Window {
         }
 
         self.focus = Some(handle.id);
+        self.reveal_input = self.types_on_screen();
         self.focus_showed = None;
         self.heading_to_end = None;
         self.focus_arrival = None;
@@ -2273,6 +2277,7 @@ impl Window {
     /// its caret. That doesn't show the focus, as any other key does: it stays shown or
     /// hidden, as it was. For what takes text to call as it takes a key.
     pub fn typed(&mut self) {
+        self.reveal_input = self.types_on_screen();
         if self.focus_showed.take() == Some(false) && self.focus_visible {
             self.focus_visible = false;
             self.focus_idle = None;
@@ -2761,7 +2766,12 @@ impl Window {
     fn bounds_changed(&mut self, cx: &mut App) {
         self.scale_factor = self.platform_window.scale_factor();
         self.text_system.set_scale_factor(self.scale_factor);
-        self.viewport_size = self.platform_window.content_size();
+        let size = self.platform_window.content_size();
+        // The keyboard can arrive well after focus, or grow as its layout changes.
+        if size.height < self.viewport_size.height && self.types_on_screen() {
+            self.reveal_input = true;
+        }
+        self.viewport_size = size;
         self.display_id = self.platform_window.display().map(|display| display.id());
 
         self.refresh();
@@ -5262,6 +5272,11 @@ impl Window {
         self.invalidator.debug_assert_paint();
 
         if focus_handle.is_focused(self) {
+            if std::mem::take(&mut self.reveal_input)
+                && let Some(bounds) = input_handler.element_bounds()
+            {
+                crate::element::reveal(bounds, self, cx);
+            }
             let cx = self.to_async(cx);
             self.next_frame
                 .input_handlers
