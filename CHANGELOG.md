@@ -3,10 +3,24 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
-## Unreleased
+## 0.2.0
+
+Skaera draws apps on iOS as well as on Linux, for your own devices, and much of
+touch is mended on both. On a phone the tabs float over the page in a pill.
+
+### Moving to this release
+
+- Put a `ViewSwitcherBar` in `floating_bar` rather than `bottom_bar`, and leave
+  `floating_room` at the end of what scrolls under it.
+
+### Known problems
+
+- VoiceOver can't read an app on iOS yet.
 
 ### Added
 
+- Apps run on iOS, with its own keyboard and file picker. [Skaera on iOS](docs/ios.md) says
+  how to build one.
 - On iOS files are opened and saved with the Files app's picker
 - `TimeWheel`, for turning to a time where typing is done on the screen. A mouse can pull
   its wheels round too.
@@ -50,7 +64,6 @@ middle number goes up when an app may have to change, and the last one when it d
 - `Window::types_on_screen`, for a phone, whose keyboard is on the screen. Menus show no
   shortcuts there, and the shortcuts dialog doesn't bring the keyboard up.
 - `Window::with_faded_edges`, inside which text fades out towards the edges it's given
-
 - A swipe turns the month in a `Calendar` a day is picked from
 - `ButtonPill`, icon buttons in one pill at the top of a phone's page, to match the bar along
   its foot. Build them with `Button::in_pill` or `MenuButton::in_pill`.
@@ -64,13 +77,12 @@ middle number goes up when an app may have to change, and the last one when it d
 
 - On a phone a month is seen whole, with room for three events a day
 - A sheet that takes another's place grows or shrinks to its own height from there
-- `ViewSwitcherBar::action` lights the whole of its pill, and no longer springs inside it
+- `ViewSwitcherBar::action` lights the whole of its pill, and springs with it
 - On a phone a dialog's first field takes the focus once the sheet is up, for the keyboard
   not to hold it up on the way
 - Text that runs past a field's edge fades out there. It was cut off, through the middle of
   a letter or a row. The text cursor keeps clear of the fade as you type.
-- `ViewSwitcherBar` is a floating pill. Put it in `floating_bar` rather than `bottom_bar`,
-  and leave `floating_room` at the end of the page.
+- `ViewSwitcherBar` is a floating pill
 - The tabs of a settings sheet float over its page, as a page's own do. `PreferencesPage`
   leaves room for them.
 - The pages of a `PreferencesDialog` fade from one to the next, titles too.

@@ -384,8 +384,6 @@ name, a one-line description and the version. Under them are three rows:
 - Draw icons at 16 points, so their lines are equally thick everywhere. Two
   exceptions are 18 points in a large circular button and 20 points for a logo.
 - Icons at rest are in the `muted` colour.
-- An app icon is flat colours with no tile behind it. Each part has a darker
-  copy of its own colour just below it.
 - Test that every icon the app names exists.
 
 To draw a new icon:
@@ -398,6 +396,30 @@ To draw a new icon:
    doesn't fit.
 4. Draw bars that stand alone, such as a plus, as filled shapes with square
    ends. The menu icon's bars are 2 points thick.
+
+### App icons
+
+An app icon is a thing the app is about, drawn with some character. The thing
+and its layout are each app's own. What the icons share is their finish.
+
+- Start from the app's own thing, such as a folder, a game's screen or a block
+  of land, and give it its own outline.
+- Never put a character on a plain tile. Henday's hen is a 2 on a page because a
+  date belongs on a calendar.
+- Keep to one idea, one main colour that sets the app apart, and one or two
+  accents.
+- Each part has a darker copy of its own colour just below it, and is a little
+  lighter at the top than at the foot.
+- No outlines, light lines round an edge or soft shadows. A part is see-through
+  only if the real thing is, such as a jellyfish.
+- Ends and corners are round. An app about blocks is the exception: its icon is
+  crisp, with every part on one grid, and its sides show the depth.
+- An eye is a plain dark dot, with no glint.
+- Check it on both a white and a black background.
+
+Draw it on a 128-point square, 97 to 112 points wide. The darker copy is 5 or 6
+points below the main shape, and 3 to 5 below smaller parts. Draw it again for
+32, 24 and 16 pixels, with fewer and larger parts.
 
 ## Colour
 
