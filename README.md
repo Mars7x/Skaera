@@ -27,7 +27,8 @@ and with the same look. These apps are built with it:
   dialogs, lists, grids, calendars, settings pages and more
 - Layouts that change from desktop to phone size on their own
 - Light and dark styles that follow the system, with the desktop's accent colour
-- Touch, with text selection, swipes and sheets, and iOS's own keyboard and file picker
+- Touch, with text selection, swipes and sheets, haptics on iPhones, and iOS's own keyboard
+  and file picker
 - Full keyboard use, and names and roles for screen readers
 - Text in every language, including right-to-left scripts and colour emoji
 - Pictures in PNG, JPEG, WebP, GIF, SVG, ICO and JPEG XL, with harmful files kept
@@ -50,7 +51,7 @@ app's `Cargo.toml`:
 
 ```toml
 [dependencies]
-skaera = { git = "https://github.com/Mars7x/Skaera", tag = "v0.2.2" }
+skaera = { git = "https://github.com/Mars7x/Skaera", tag = "v0.2.3" }
 ```
 
 While a release's number starts with 0, the middle number goes up when your app may have

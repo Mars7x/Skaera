@@ -853,7 +853,7 @@ dependencies = [
 
 [[package]]
 name = "flatpak-sources"
-version = "0.2.2"
+version = "0.2.3"
 
 [[package]]
 name = "float-cmp"
@@ -1226,7 +1226,7 @@ dependencies = [
 
 [[package]]
 name = "ios-app"
-version = "0.2.2"
+version = "0.2.3"
 
 [[package]]
 name = "is_terminal_polyfill"
@@ -2062,7 +2062,7 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
 name = "release-notes"
-version = "0.2.2"
+version = "0.2.3"
 
 [[package]]
 name = "resvg"
@@ -2267,7 +2267,7 @@ checksum = "56199f7ddabf13fe5074ce809e7d3f42b42ae711800501b5b16ea82ad029c39d"
 
 [[package]]
 name = "skaera"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "skaera-core",
  "skaera-ios",
@@ -2278,7 +2278,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-core"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -2318,7 +2318,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-decode"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "bytemuck",
  "half",
@@ -2341,7 +2341,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-examples"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "env_logger",
  "image",
@@ -2351,7 +2351,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-ios"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "async-task",
@@ -2368,7 +2368,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-macros"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2379,7 +2379,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-portal"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "futures-lite",
  "zbus",
@@ -2387,7 +2387,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-render"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "blade-graphics",
@@ -2405,7 +2405,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-wayland"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -2435,7 +2435,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-widgets"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "futures-lite",
  "jiff",
