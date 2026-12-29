@@ -295,7 +295,11 @@ pub(super) fn listen(input: &Entity<TextInput>, hitbox: &Hitbox, window: &mut Wi
                 if field.touch.finger.is_some_and(|finger| finger.held) {
                     field.finger_lifts(cx);
                 }
-                field.touch.finger = None;
+                // A pull that ends with no more than this is over too, or it
+                // would go on with whatever pointer moves next.
+                if field.touch.finger.take().is_some() {
+                    field.end_drag();
+                }
                 cx.notify();
             });
         }

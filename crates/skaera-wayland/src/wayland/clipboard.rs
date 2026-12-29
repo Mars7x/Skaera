@@ -247,6 +247,10 @@ impl Clipboard {
         self.primary_contents = Some(item);
     }
 
+    pub(super) fn owns_offer(&self, offer: &WlDataOffer) -> bool {
+        self.current_offer.as_ref().is_some_and(|item| item.inner == *offer)
+    }
+
     pub fn set_offer(&mut self, data_offer: Option<DataOffer<WlDataOffer>>) {
         if data_offer.is_none() {
             self.contents = None;

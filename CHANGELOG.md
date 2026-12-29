@@ -3,13 +3,6 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
-## Unreleased
-
-### Fixed
-
-- The highlight of tabs, a toggle group or a switch stays pressed for as long as a finger holds
-  it. It sprang back after half a second, as if the finger had lifted.
-
 ## 0.2.3
 
 ### Added
@@ -35,6 +28,17 @@ middle number goes up when an app may have to change, and the last one when it d
 
 ### Fixed
 
+- The highlight of tabs, a toggle group or a switch stays pressed for as long as a finger holds
+  it. It sprang back after half a second, as if the finger had lifted.
+- A dialog that opens again as it closes takes the keyboard back. Pressing Enter as it
+  opens can’t choose an action that can’t be undone.
+- A field stays on one line when an app puts a line break in it. Changing the words
+  while selecting them no longer leaves a selection beyond the end.
+- A list whose rows have no height no longer makes them all at once.
+- Very large pictures are checked before they’re drawn. Pictures from another app
+  can be shown on older Linux kernels too.
+- Dragging something other than a file over a window leaves the clipboard alone.
+- Turning off smoothing for paths works on more graphics cards.
 - The number of the day a swipe ends on no longer goes blank for a moment.
 - What's under a row that opens keeps to whole pixels. Its text shook on the way.
 - What a tab's page keeps isn't started again as it slides in and once it's there. An app's own

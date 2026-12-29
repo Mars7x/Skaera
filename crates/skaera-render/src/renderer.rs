@@ -1196,6 +1196,10 @@ impl BladeRenderer {
                     }));
                 }
             }
+            // The pass has cleared the target. No filled triangles need drawing.
+            if vertices.is_empty() {
+                return textures;
+            }
             let vertex_buf = unsafe { self.instance_belt.alloc_typed(&vertices, &self.gpu) };
             let fill_buf = unsafe { self.instance_belt.alloc_typed(&fills, &self.gpu) };
             encoder.bind(
@@ -2033,6 +2037,9 @@ fn draw_around(
     };
     let (width, height) = (size.width as i32, size.height as i32);
     let (right, bottom) = (right.min(width), bottom.min(height));
+    // A hole that starts past the edge would make a side begin outside the
+    // frame, which Metal doesn't allow.
+    let (left, top) = (left.min(width), top.min(height));
     let scissor = |[left, top, right, bottom]: Hole| gpu::ScissorRect {
         x: left,
         y: top,
@@ -2356,6 +2363,8 @@ impl RenderingParameters {
         let path_sample_count = env::var("SKAERA_PATH_SAMPLE_COUNT")
             .ok()
             .and_then(|v| v.parse().ok())
+            .map(|n: u32| n.max(1))
+            .filter(|n| n.is_power_of_two() && gpu.capabilities().sample_count_mask & n != 0)
             .or_else(|| {
                 [4, 2, 1]
                     .into_iter()

@@ -327,6 +327,9 @@ enum DragUnit {
 pub struct TextInput {
     focus_handle: FocusHandle,
     content: SharedString,
+    /// What it was made with, where that had line breaks: [`TextInput::lines`]
+    /// takes them back.
+    given: Option<SharedString>,
     placeholder: SharedString,
     selected_range: Range<usize>,
     selection_reversed: bool,
@@ -495,10 +498,14 @@ impl TextInput {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         bind_keys(cx);
-        let content: SharedString = text.into();
+        // Until `lines` says otherwise it is a field of one line, and holds
+        // only what one could be typed or pasted into.
+        let given: SharedString = text.into();
+        let content = held_on_one_line(given.clone());
         let end = content.len();
         Self {
             focus_handle: cx.focus_handle(),
+            given: (content != given).then_some(given),
             content,
             placeholder: placeholder.into(),
             selected_range: end..end,
@@ -548,6 +555,16 @@ impl TextInput {
     /// password.
     pub fn lines(mut self, rows: RangeInclusive<usize>) -> Self {
         self.lines = Some(rows);
+        // The line breaks it was made with are its own again.
+        if let Some(given) = self.given.take() {
+            let at_end = self.selected_range == (self.content.len()..self.content.len());
+            self.content = given;
+            let end = self.content.len();
+            self.selected_range = match at_end {
+                true => end..end,
+                false => self.within(self.selected_range.start)..self.within(self.selected_range.end),
+            };
+        }
         self
     }
 
@@ -562,6 +579,18 @@ impl TextInput {
             Some(_) => text.replace("\r\n", "\n").replace('\r', "\n"),
             None => one_line(text),
         }
+    }
+
+    /// `offset` as the text has it: no further than its end, and at the start
+    /// of a character. What's shaped while it's empty is the placeholder, and
+    /// a drag may hold places from before an edit, so an offset from either
+    /// can lie past the text.
+    fn within(&self, offset: usize) -> usize {
+        let mut offset = offset.min(self.content.len());
+        while !self.content.is_char_boundary(offset) {
+            offset -= 1;
+        }
+        offset
     }
 
     /// What screen readers call it: what's to be typed in it. Without, they
@@ -662,7 +691,14 @@ impl TextInput {
     /// Replaces the text, with the caret at its end, and reports the change.
     /// Its history starts again.
     pub fn set_text(&mut self, text: impl Into<SharedString>, cx: &mut Context<'_, Self>) {
-        self.content = text.into();
+        // A field of one line takes from the app, or a screen reader, only what
+        // it takes from the keyboard: no line breaks.
+        self.content = match self.lines {
+            Some(_) => text.into(),
+            None => held_on_one_line(text.into()),
+        };
+        // A drag under way holds places in the text that was.
+        self.end_drag();
         let end = self.content.len();
         self.selected_range = end..end;
         self.selection_reversed = false;
@@ -871,6 +907,7 @@ impl TextInput {
 
     /// The caret to `offset`, with nothing selected.
     fn move_to(&mut self, offset: usize, cx: &mut Context<'_, Self>) {
+        let offset = self.within(offset);
         self.selected_range = offset..offset;
         self.selection_reversed = false;
         self.last_edit = None;
@@ -922,6 +959,7 @@ impl TextInput {
 
     /// The selection's moving end to `offset`, its other end staying.
     fn select_to(&mut self, offset: usize, cx: &mut Context<'_, Self>) {
+        let offset = self.within(offset);
         if self.selection_reversed {
             self.selected_range.start = offset
         } else {
@@ -1073,6 +1111,9 @@ impl TextInput {
             return;
         }
         self.remember(kind);
+        // A drag under way holds places in the text that was: a key pressed
+        // while the button is down ends it.
+        self.end_drag();
         self.content =
             (self.content[0..range.start].to_owned() + text + &self.content[range.end..]).into();
         let caret = range.start + text.len();
@@ -1110,6 +1151,8 @@ impl TextInput {
     }
 
     fn restore(&mut self, snapshot: Snapshot, cx: &mut Context<'_, Self>) {
+        // As an edit does: a drag's places were in the text that was.
+        self.end_drag();
         self.content = snapshot.content;
         self.selected_range = snapshot.selected_range;
         self.selection_reversed = snapshot.selection_reversed;
@@ -1207,6 +1250,9 @@ impl TextInput {
     fn extend_drag(&mut self, index: usize, cx: &mut Context<'_, Self>) {
         match self.dragging.clone() {
             Some(DragUnit::Word(word)) => {
+                // An input method may have changed the text under the drag.
+                let word = self.within(word.start)..self.within(word.end);
+                let index = self.within(index);
                 let (range, reversed) = if index < word.start {
                     (self.word_range_at(index).start..word.end, true)
                 } else if index > word.end {
@@ -1229,6 +1275,10 @@ impl TextInput {
     /// Where a drag ends the selection: the pointer clamped to the visible
     /// text, so leaving the field never jumps to text off-screen.
     fn index_for_drag(&self, position: Point<Pixels>) -> usize {
+        // Empty, what's drawn is the placeholder: nowhere in that is in the text.
+        if self.content.is_empty() {
+            return 0;
+        }
         if let (Some(bounds), Some(rows)) = (self.last_bounds.as_ref(), self.last_rows.as_ref()) {
             let shown = bounds.top()..=(bounds.bottom() - px(1.)).max(bounds.top());
             let y = position.y.clamp(*shown.start(), *shown.end()) - bounds.top() + self.scroll_y;
@@ -1238,9 +1288,6 @@ impl TextInput {
         else {
             return self.cursor_offset();
         };
-        if self.content.is_empty() {
-            return 0;
-        }
         let first = self.scroll_x;
         let last = self.scroll_x + (bounds.size.width - px(2.)).max(px(0.));
         let x = (position.x - bounds.left() + self.scroll_x).clamp(first, last);
@@ -2507,6 +2554,11 @@ impl Element for TextElement {
             input.scroll_x = prepaint.scroll_x;
             input.faded = prepaint.fades;
             input.touch.seen = seen;
+            // Drawn only to be looked at, it hears no release: a drag begun
+            // before would stay, and follow the bare pointer once it's in use again.
+            if !interactive {
+                input.end_drag();
+            }
             let dragged = input.dragging.is_some() && input.step_drag_scroll(cx);
             interactive && (dragged || input.step_carried(cx))
         });
@@ -2520,9 +2572,19 @@ impl Element for TextElement {
             // Follow the drag anywhere in the window, not only over the field.
             let input = self.input.clone();
             window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                if phase == DispatchPhase::Capture {
-                    input.update(cx, |input, cx| input.drag_to(event.position, cx));
+                if phase != DispatchPhase::Capture {
+                    return;
                 }
+                input.update(cx, |input, cx| {
+                    // The button came up where the field couldn't hear it (it was
+                    // hidden, or not in use, just then): the drag is over.
+                    if event.pressed_button != Some(MouseButton::Left) {
+                        input.end_drag();
+                        cx.notify();
+                        return;
+                    }
+                    input.drag_to(event.position, cx);
+                });
             });
             let input = self.input.clone();
             window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
@@ -2607,6 +2669,14 @@ fn line_at(text: &str, offset: usize) -> Range<usize> {
 /// Pasted text on one line: its line breaks as spaces.
 fn one_line(text: &str) -> String {
     text.replace("\r\n", " ").replace(['\n', '\r'], " ")
+}
+
+/// `text` as a field of one line holds it, itself when it has no line breaks.
+fn held_on_one_line(text: SharedString) -> SharedString {
+    match text.contains(['\n', '\r']) {
+        true => one_line(&text).into(),
+        false => text,
+    }
 }
 
 /// Whether a word segment is an emoji.
@@ -3846,5 +3916,96 @@ mod tests {
         assert_eq!((at_end.across(1, edge), at_end.size(1, edge)), (edge, 1.));
         finger.lifts(end);
         assert_eq!(swell(finger.0), None);
+    }
+
+    #[skaera::test]
+    fn an_empty_field_of_lines_stays_empty_under_keys_and_drags(cx: &mut TestAppContext) {
+        // What's drawn is the placeholder, and none of its places are the text's.
+        let (input, cx) = lines("", cx);
+        cx.simulate_keystrokes("shift-end shift-down");
+        assert_eq!(state(&input, cx), (String::new(), 0..0));
+        cx.simulate_keystrokes("end down");
+        cx.simulate_input("a");
+        assert_eq!(state(&input, cx), ("a".to_string(), 1..1));
+        cx.simulate_keystrokes("backspace");
+        let bounds = input.read_with(cx, |input, _| input.last_bounds.unwrap());
+        let from = bounds.origin + point(px(2.), px(4.));
+        cx.simulate_mouse_move(from, None, Default::default());
+        cx.run_until_parked();
+        cx.simulate_mouse_down(from, MouseButton::Left, Default::default());
+        cx.run_until_parked();
+        let to = from + point(px(30.), px(0.));
+        cx.simulate_mouse_move(to, MouseButton::Left, Default::default());
+        cx.simulate_mouse_up(to, MouseButton::Left, Default::default());
+        assert_eq!(state(&input, cx), (String::new(), 0..0));
+    }
+
+    #[skaera::test]
+    fn a_key_pressed_ends_a_drag_by_words(cx: &mut TestAppContext) {
+        let (input, cx) = field("hello world", cx);
+        let at = input.read_with(cx, |input, _| {
+            let bounds = input.last_bounds.unwrap();
+            let line = input.last_layout.as_ref().unwrap();
+            point(bounds.left() + line.x_for_index(8), bounds.center().y)
+        });
+        cx.simulate_mouse_move(at, None, Default::default());
+        cx.run_until_parked();
+        cx.simulate_event(MouseDownEvent {
+            position: at,
+            button: MouseButton::Left,
+            click_count: 2,
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        assert_eq!(state(&input, cx).1, 6..11);
+        // The word it held is gone: the drag doesn't go on with where it was.
+        cx.simulate_keystrokes("backspace");
+        assert!(input.read_with(cx, |input, _| input.dragging.is_none()));
+        cx.simulate_mouse_move(at + point(px(1.), px(0.)), MouseButton::Left, Default::default());
+        cx.simulate_mouse_up(at, MouseButton::Left, Default::default());
+        assert_eq!(state(&input, cx), ("hello ".to_string(), 6..6));
+        // Nor does one the app changes the text under.
+        input.update(cx, |input, cx| {
+            input.set_text("hello world", cx);
+            input.start_drag(DragUnit::Word(6..11), at);
+            input.set_text("hi", cx);
+            assert!(input.dragging.is_none());
+            // Nor can a place past the text be gone to.
+            input.select_to(40, cx);
+            input.share_selection(cx);
+            assert_eq!(input.selected_range(), 2..2);
+            input.move_to(40, cx);
+            assert_eq!(input.selected_range(), 2..2);
+        });
+    }
+
+    #[skaera::test]
+    fn a_drag_is_over_once_the_pointer_moves_with_no_button(cx: &mut TestAppContext) {
+        let (input, cx) = field("hello world", cx);
+        let bounds = input.read_with(cx, |input, _| input.last_bounds.unwrap());
+        let from = point(bounds.left() + px(2.), bounds.center().y);
+        cx.simulate_mouse_move(from, None, Default::default());
+        cx.run_until_parked();
+        cx.simulate_mouse_down(from, MouseButton::Left, Default::default());
+        cx.run_until_parked();
+        assert!(input.read_with(cx, |input, _| input.dragging.is_some()));
+        // Its release was never heard.
+        cx.simulate_mouse_move(from + point(px(40.), px(0.)), None, Default::default());
+        cx.run_until_parked();
+        assert!(input.read_with(cx, |input, _| input.dragging.is_none()));
+        assert_eq!(state(&input, cx).1, 0..0, "and it selected nothing on the way");
+    }
+
+    #[skaera::test]
+    fn one_line_takes_no_line_breaks_from_the_app(cx: &mut TestAppContext) {
+        let (input, cx) = field("a\nb", cx);
+        assert_eq!(state(&input, cx), ("a b".to_string(), 3..3));
+        input.update(cx, |input, cx| input.set_text("c\r\nd\re", cx));
+        assert_eq!(state(&input, cx), ("c d e".to_string(), 5..5));
+        // A field of several keeps them.
+        let (input, cx) = lines("a\nb", cx);
+        assert_eq!(state(&input, cx), ("a\nb".to_string(), 3..3));
+        input.update(cx, |input, cx| input.set_text("c\nd", cx));
+        assert_eq!(state(&input, cx).0, "c\nd");
     }
 }

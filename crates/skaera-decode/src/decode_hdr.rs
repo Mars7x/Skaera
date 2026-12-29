@@ -169,6 +169,9 @@ pub(crate) fn decode_png_hdr(
     let len = reader
         .output_buffer_size()
         .ok_or_else(|| DecodeError::Invalid("PNG: too big".into()))?;
+    if len > crate::memory_limit() {
+        return Err(DecodeError::Invalid("PNG: too big".into()));
+    }
     let mut buffer = vec![0; len];
     let output = reader.next_frame(&mut buffer).map_err(png_error)?;
     let (width, height) = (output.width, output.height);

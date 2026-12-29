@@ -40,10 +40,7 @@ pub(super) const HEADER: usize = 32;
 pub(super) const INLINE_MAX: usize = 48 * 1024;
 /// The longest error text a worker sends.
 pub(super) const MESSAGE_MAX: usize = 1024;
-/// The most frames an animation may have.
-const MAX_FRAMES: usize = 1 << 16;
-/// The longest side a picture may claim: JPEG XL's own limit.
-const MAX_SIDE: u32 = 1 << 30;
+use crate::decode::{MAX_FRAMES, MAX_SIDE};
 const FRAME_ENTRY: usize = 16;
 /// The seals a memfd must carry: nothing can change its contents or size.
 pub(super) fn required_seals() -> SealFlags {
@@ -392,7 +389,9 @@ impl Mapping {
         let (prot, flags) = if writable {
             (ProtFlags::READ | ProtFlags::WRITE, MapFlags::SHARED)
         } else {
-            (ProtFlags::READ, MapFlags::SHARED)
+            // Private: kernels before 6.7 refuse a shared mapping of a memfd
+            // sealed against writing, even one that only reads.
+            (ProtFlags::READ, MapFlags::PRIVATE)
         };
         // SAFETY: a fresh mapping at an address the kernel picks; the bytes
         // are only reached through `bytes` and `bytes_mut`, while it lives.

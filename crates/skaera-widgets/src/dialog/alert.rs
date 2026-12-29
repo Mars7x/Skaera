@@ -407,7 +407,9 @@ impl AlertDialog {
         if !destructive {
             return None;
         }
-        self.close_response.clone().or_else(|| {
+        // A close answer that's faded, or isn't among them, can't be started on.
+        let there = |id: &SharedString| self.responses.iter().any(|one| one.id == *id && !one.disabled);
+        self.close_response.clone().filter(there).or_else(|| {
             self.responses
                 .iter()
                 .find(|response| {
@@ -508,6 +510,10 @@ impl RenderOnce for AlertDialog {
         let default_response = self.default_response.filter(|default| {
             !self.responses.iter().any(|one| one.id == *default && one.disabled)
         });
+        let default_destructive = default_response.as_ref().is_some_and(|default| {
+            let destructive = |one: &Response| one.appearance == ResponseAppearance::Destructive;
+            self.responses.iter().any(|one| one.id == *default && destructive(one))
+        });
         let mut initial: Option<FocusHandle> = None;
         let buttons: Vec<_> = self
             .responses
@@ -593,6 +599,9 @@ impl RenderOnce for AlertDialog {
         if let Some(close) = self.on_close {
             dialog = dialog.on_close(move |window, cx| close(window, cx));
         }
+        // With no answer to start the keyboard on, it starts on the alert itself:
+        // Enter there never gives one that can't be undone.
+        let default_response = default_response.filter(|_| !(default_destructive && initial.is_none()));
         if let (Some(default), Some(on_response)) = (default_response, on_response) {
             dialog = dialog.on_enter(move |window, cx| on_response(&default, window, cx));
         }

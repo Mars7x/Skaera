@@ -2554,24 +2554,31 @@ impl Interactivity {
                         && hitbox.is_hovered(window)
                     {
                         let drag_state_type = drag.value.as_ref().type_id();
-                        for (drop_state_type, listener) in &drop_listeners {
-                            if *drop_state_type == drag_state_type {
-                                let drag = cx
-                                    .active_drag
-                                    .take()
-                                    .expect("checked for type drag state type above");
-
-                                let mut can_drop = true;
-                                if let Some(predicate) = &can_drop_predicate {
-                                    can_drop = predicate(drag.value.as_ref(), window, cx);
-                                }
-
-                                if can_drop {
-                                    listener(drag.value.as_ref(), window, cx);
-                                    window.refresh();
-                                    cx.stop_propagation();
-                                }
+                        let takes =
+                            |listener: &(TypeId, DropListener)| listener.0 == drag_state_type;
+                        if !drop_listeners.iter().any(takes) {
+                            return;
+                        }
+                        // Out of the app while the app is lent to the
+                        // predicate and the listeners.
+                        let Some(drag) = cx.active_drag.take() else {
+                            return;
+                        };
+                        let can_drop = can_drop_predicate
+                            .as_ref()
+                            .is_none_or(|predicate| predicate(drag.value.as_ref(), window, cx));
+                        if can_drop {
+                            // Taken once for all that listen for its type: a
+                            // second listener used to find it gone and panic.
+                            for (_, listener) in drop_listeners.iter().filter(|listener| takes(listener)) {
+                                listener(drag.value.as_ref(), window, cx);
                             }
+                            window.refresh();
+                            cx.stop_propagation();
+                        } else if cx.active_drag.is_none() {
+                            // Refused here, it's still there for whatever
+                            // this is in to take, and for the window to end.
+                            cx.active_drag = Some(drag);
                         }
                     }
                 }
@@ -2815,14 +2822,19 @@ impl Interactivity {
                 .clicked_state
                 .get_or_insert_with(Default::default)
                 .clone();
-            if active_state.borrow().is_clicked() {
-                window.on_mouse_event(move |_: &MouseUpEvent, phase, window, _cx| {
-                    if phase == DispatchPhase::Capture {
+            // Listened for whether or not it's pressed as this is drawn: a
+            // tap's press and release come with no frame between them, and
+            // with nothing listening for the release it stayed pressed.
+            window.on_mouse_event({
+                let active_state = active_state.clone();
+                move |_: &MouseUpEvent, phase, window, _cx| {
+                    if phase == DispatchPhase::Capture && active_state.borrow().is_clicked() {
                         *active_state.borrow_mut() = ElementClickedState::default();
                         window.refresh();
                     }
-                });
-            } else {
+                }
+            });
+            if !active_state.borrow().is_clicked() {
                 let active_group_hitbox = self
                     .group_active_style
                     .as_ref()

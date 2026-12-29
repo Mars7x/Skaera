@@ -210,6 +210,9 @@ impl Element for UniformList {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
+        // Rows are laid by how far the list is scrolled, which it has no
+        // place to keep if its overflow was styled away (`overflow_hidden`).
+        self.interactivity.base_style.overflow.y = Some(Overflow::Scroll);
         let max_items = self.item_count;
         let item_size = self.measure_item(None, window, cx);
         let layout_id = self.interactivity.request_layout(
@@ -336,7 +339,10 @@ impl Element for UniformList {
                 let given = scroll_offset;
                 let stretch = stretch.get();
                 scroll_offset -= stretch;
-                if self.item_count > 0 {
+                // Rows of no height (the measured one empty, or not there
+                // yet) would all be in view, and all be built each frame:
+                // none is, until they have one.
+                if self.item_count > 0 && item_height > Pixels::ZERO {
                     let content_height =
                         item_height * self.item_count + padding.top + padding.bottom;
                     let is_scrolled_vertically = !scroll_offset.y.is_zero();
@@ -677,3 +683,62 @@ impl InteractiveElement for UniformList {
 // A uniform list always has an id, so it takes a role and the states a
 // screen reader hears: a windowed list or grid is the list itself.
 impl crate::StatefulInteractiveElement for UniformList {}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        self as skaera, App, AppContext, Context, IntoElement, ParentElement, Render, Styled,
+        TestAppContext, Window, div, point, px, size, uniform_list,
+    };
+    use std::{cell::Cell, ops::Range, rc::Rc};
+
+    /// A list of `count` rows `height` tall in a box 100 high, and the
+    /// most rows it was asked to build at once.
+    struct Rows {
+        count: usize,
+        height: f32,
+        hidden: bool,
+        most: Rc<Cell<usize>>,
+    }
+
+    impl Render for Rows {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let (height, most) = (self.height, self.most.clone());
+            let rows = move |range: Range<usize>, _: &mut Window, _: &mut App| {
+                most.set(most.get().max(range.len()));
+                range.map(|_| div().h(px(height)).w_full()).collect()
+            };
+            let list = uniform_list("rows", self.count, rows).size_full();
+            let list = if self.hidden { list.overflow_hidden() } else { list };
+            div().size(px(100.)).child(list)
+        }
+    }
+
+    fn most_built(cx: &mut TestAppContext, count: usize, height: f32, hidden: bool) -> usize {
+        let most = Rc::new(Cell::new(0));
+        let rows = Rows {
+            count,
+            height,
+            hidden,
+            most: most.clone(),
+        };
+        let cx = cx.add_empty_window();
+        cx.draw(point(px(0.), px(0.)), size(px(100.), px(100.)), |_, cx| {
+            cx.new(|_| rows)
+        });
+        most.get()
+    }
+
+    /// Rows with no height aren't all built at once, as if all were in view.
+    #[skaera::test]
+    fn rows_of_no_height_are_not_all_built(cx: &mut TestAppContext) {
+        assert_eq!(most_built(cx, 100_000, 0., false), 1);
+    }
+
+    /// A list whose overflow is styled away still lays out its rows.
+    #[skaera::test]
+    fn a_list_with_its_overflow_hidden_still_draws(cx: &mut TestAppContext) {
+        let built = most_built(cx, 1000, 20., true);
+        assert!((5..=10).contains(&built), "{built}");
+    }
+}

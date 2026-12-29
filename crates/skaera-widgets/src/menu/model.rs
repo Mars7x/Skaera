@@ -412,6 +412,8 @@ pub(crate) fn type_ahead(rows: &[Row<'_>], from: Option<usize>, typed: &str) -> 
         return None;
     }
     let count = rows.len();
+    // A menu rebuilt with fewer rows while open may have been lit past its end.
+    let from = from.filter(|&at| at < count);
     let matches = |at: usize| match &rows[at] {
         Row::Item(item, _) if !item.disabled => item.label.to_lowercase().starts_with(&typed),
         _ => false,
@@ -537,5 +539,7 @@ mod tests {
         assert_eq!(type_ahead(&rows, Some(0), "ICON"), Some(10));
         assert_eq!(type_ahead(&rows, None, "undo"), None, "disabled");
         assert_eq!(type_ahead(&rows, None, "x"), None);
+        // Lit past the end of a menu that shrank: it starts from the top.
+        assert_eq!(type_ahead(&rows, Some(rows.len() + 3), "sh"), Some(3));
     }
 }

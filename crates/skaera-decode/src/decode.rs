@@ -32,6 +32,10 @@ pub const MOST_SIDE: u32 = 16384;
 /// more is shown still: a small file can hold thousands of frames.
 pub(crate) const MOST_ANIMATION: usize = 512 << 20;
 
+// Both the decoders and the process reading their replies use these limits.
+pub(crate) const MAX_FRAMES: usize = 1 << 16;
+pub(crate) const MAX_SIDE: u32 = 1 << 30;
+
 /// The size to decode a picture at.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum DecodeTarget {
@@ -357,7 +361,12 @@ fn still(
     target: DecodeTarget,
 ) -> Result<DecodedImage, DecodeError> {
     let opaque = !decoder.color_type().has_alpha();
-    let (width, height) = upright(decoder.dimensions(), orientation);
+    // Before a byte is decoded: the decoder makes room for what the header
+    // says, and a header of a few bytes can say 65535 by 65535.
+    let (wide, high) = decoder.dimensions();
+    let pixel = u64::from(decoder.color_type().bytes_per_pixel()).max(4);
+    crate::within_memory_limit(wide as usize, high as usize, pixel)?;
+    let (width, height) = upright((wide, high), orientation);
     let info = raster_info(width, height);
     let pixels = DynamicImage::from_decoder(decoder)?.into_rgba8();
 
@@ -389,7 +398,13 @@ const DEFAULT_FRAME_DELAY: Duration = Duration::from_millis(100);
 /// Whether an animation of `frames` frames so far, of `pixel` bytes a pixel,
 /// takes more than [`MOST_ANIMATION`]. A still never does.
 pub(crate) fn too_long(frames: usize, (width, height): (u32, u32), pixel: usize) -> bool {
-    frames > 1 && frames * width as usize * height as usize * pixel > MOST_ANIMATION
+    frames > MAX_FRAMES
+        || (frames > 1
+            && frames
+                .saturating_mul(width as usize)
+                .saturating_mul(height as usize)
+                .saturating_mul(pixel)
+                > MOST_ANIMATION)
 }
 
 fn animation(
@@ -398,6 +413,9 @@ fn animation(
     icc: Option<Vec<u8>>,
     target: DecodeTarget,
 ) -> Result<DecodedImage, DecodeError> {
+    // Each frame is made the size of the whole canvas, which a header of a
+    // few bytes can say is 65535 by 65535.
+    crate::within_memory_limit(info.width as usize, info.height as usize, 4)?;
     let (width, height) = target.size_for(&info);
     let mut decoded = SmallVec::new();
     for frame in frames {
@@ -451,8 +469,8 @@ pub(crate) fn finish(mut pixels: RgbaImage, icc: Option<&[u8]>) -> RgbaImage {
 
 fn svg_info(size: usvg::Size) -> ImageInfo {
     ImageInfo {
-        width: size.width().ceil() as u32,
-        height: size.height().ceil() as u32,
+        width: (size.width().ceil() as u32).min(MAX_SIDE),
+        height: (size.height().ceil() as u32).min(MAX_SIDE),
         vector: true,
     }
 }
@@ -518,6 +536,9 @@ mod tests {
     #[test]
     fn an_animation_too_long_to_keep_is_known() {
         assert!(!too_long(1, (16_384, 16_384), 4));
+        assert!(!too_long(MAX_FRAMES, (1, 1), 4));
+        assert!(too_long(MAX_FRAMES + 1, (1, 1), 4));
+        assert!(too_long(2, (u32::MAX, u32::MAX), 4));
         assert!(!too_long(300, (480, 270), 4));
         assert!(too_long(3000, (1000, 1000), 4));
     }

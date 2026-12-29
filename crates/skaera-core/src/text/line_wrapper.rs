@@ -198,7 +198,12 @@ impl LineWrapper {
         runs: &mut Vec<TextRun>,
     ) -> SharedString {
         // More after a newline: the line ends in the suffix though it may fit.
-        let newline = text[start..].find('\n').filter(|_| start > 0);
+        // The first line too: measured with the lines after it end to end,
+        // it was cut by their joined width.
+        let newline = text[start..].find('\n');
+        // What's laid out is all of the text, which is the line only when
+        // the line is.
+        let laid_out = laid_out.filter(|_| start == 0 && newline.is_none());
         let line = match newline {
             Some(end) => format!("{}{}", &text[start..start + end], truncation_suffix).into(),
             None if start == 0 => text.clone(),
@@ -754,6 +759,25 @@ mod tests {
         cut(&mut wrapper, 2000., "…");
         assert_eq!(cut(&mut wrapper, 2000., "…"), text);
         assert_eq!(wrapper.shaped, 4);
+    }
+
+    /// A label that starts a text of several lines is cut at its own end
+    /// or width, not by the width of all the lines end to end.
+    #[test]
+    fn the_first_of_several_lines_is_cut_at_its_newline() {
+        let mut wrapper = build_wrapper();
+        let mut cut = |text: &'static str, width: f32| {
+            let mut runs = generate_test_runs(&[text.len()]);
+            let cut = wrapper.truncate_line(text.into(), px(width), "…", &mut runs);
+            assert_eq!(runs[0].len, cut.len());
+            cut
+        };
+        assert_eq!(cut("aa bbb\ncccc ddddd eeee ffff gggg", 220.), "aa bbb…");
+        assert_eq!(cut("aa bbb\nשלום", 2000.), "aa bbb…");
+        assert_eq!(
+            cut("aa bbb cccc ddddd eeee ffff gggg\nhh", 220.),
+            "aa bbb cccc ddddd eee…"
+        );
     }
 
     /// A label laid out already is cut by that, not laid out again.

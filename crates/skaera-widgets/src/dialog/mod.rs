@@ -489,6 +489,8 @@ pub struct Dialog {
     content_width: Option<f32>,
     content_height: Option<f32>,
     initial_focus: Option<FocusHandle>,
+    /// Cancel's own focus, where the keyboard starts on it and no ring keeps one.
+    cancel_focus: Option<FocusHandle>,
     touch: bool,
     palette: Option<Style>,
     ring: Option<Ring>,
@@ -518,6 +520,7 @@ impl Dialog {
             content_width: None,
             content_height: None,
             initial_focus: None,
+            cancel_focus: None,
             touch: false,
             palette: None,
             ring: None,
@@ -604,7 +607,8 @@ impl Dialog {
     /// A form's action at the header's end: `label` ("Rename"), drawn as
     /// `appearance` says (suggested, the accent; destructive, tinted red).
     /// A press, or Enter while the dialog has the focus, calls
-    /// [`Dialog::on_action`].
+    /// [`Dialog::on_action`]. A destructive one is never Enter's, and the
+    /// keyboard starts on Cancel.
     pub fn action(
         mut self,
         id: impl Into<SharedString>,
@@ -734,6 +738,10 @@ impl Dialog {
                 })
                 .build(style)
                 .debug_selector(move || selector.to_string());
+            let cancel = match self.cancel_focus.take() {
+                Some(focus) => cancel.track_focus(&focus),
+                None => cancel,
+            };
             start.push(wrap(cancel, cancel_id, cx).into_any_element());
         }
         start.append(&mut self.header_start);
@@ -946,6 +954,31 @@ impl RenderOnce for Dialog {
         if !phase.leaving {
             window.return_focus_after(&focus);
         }
+        // Shown again before it has faded away, it's the same one still: it
+        // takes the focus anew, or the keyboard would stay on the page behind.
+        if focused && phase.leaving {
+            kept.update(cx, |kept, _| kept.focused = false);
+        }
+        // An action that can't be undone: the keyboard starts on Cancel, so
+        // Enter as it opens does no harm.
+        let destructive = self
+            .action
+            .as_ref()
+            .is_some_and(|action| action.appearance == ResponseAppearance::Destructive);
+        if destructive && self.initial_focus.is_none() && self.cancel.is_some() {
+            let id = SharedString::from(format!("{}-cancel", self.id));
+            let handle = match &self.ring {
+                Some(ring) => ring.handle(id.into(), cx),
+                None => {
+                    let key = SharedString::from(format!("{id}-focus"));
+                    let kept = window.use_keyed_state(key, cx, |_, cx| cx.focus_handle().tab_stop(true));
+                    let handle = kept.read(cx).clone();
+                    self.cancel_focus = Some(handle.clone());
+                    handle
+                }
+            };
+            self.initial_focus = Some(handle);
+        }
         // It takes the focus once, as it opens, so Escape and Enter come to
         // it; after this frame, so a field the app focused as it opened is
         // seen to be inside it and keeps it.
@@ -992,8 +1025,9 @@ impl RenderOnce for Dialog {
         } else {
             0.
         };
-        // The action is Enter's, unless the app says otherwise.
-        if self.on_enter.is_none() && self.action.as_ref().is_some_and(|a| a.enabled && !a.busy) {
+        // The action is Enter's, unless the app says otherwise, or it can't be undone.
+        let enters = self.action.as_ref().is_some_and(|a| a.enabled && !a.busy) && !destructive;
+        if self.on_enter.is_none() && enters {
             self.on_enter = self.on_action.clone();
         }
         // The page behind keeps its height as a keyboard comes up for this, which stays

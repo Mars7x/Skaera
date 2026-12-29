@@ -447,7 +447,14 @@ impl Worker {
         } else {
             protocol::send(self.socket.as_fd(), &[&header, input], None)
         };
-        sent.map_err(|error| Lost::Idle(format!("couldn't send it a picture: {error}")))?;
+        sent.map_err(|error| {
+            use rustix::io::Errno;
+            let why = format!("couldn't send it a picture: {error}");
+            match error {
+                Errno::PIPE | Errno::CONNRESET | Errno::NOTCONN => Lost::Idle(why),
+                _ => Lost::Picture(DecodeError::Sandbox(why)),
+            }
+        })?;
 
         let mut buffer = vec![0u8; HEADER + MESSAGE_MAX];
         let (response, len, fd) = self.receive(&mut buffer, timeout)?;

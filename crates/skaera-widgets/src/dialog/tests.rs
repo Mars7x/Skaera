@@ -1115,3 +1115,100 @@ fn a_card_grows_from_the_one_it_takes_the_place_of(cx: &mut TestAppContext) {
     assert!((read.0 - top - (foot - read.1)).abs() <= 1., "about its middle: {seen:?}");
     assert_eq!(seen.last(), Some(&(read.0 - 100., read.1 + 100.)));
 }
+
+/// Closed and shown again before it has faded away, it has the keyboard again.
+#[skaera::test]
+fn a_dialog_shown_again_as_it_goes_takes_the_keyboard(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT));
+        cx.set_animations_enabled(true);
+    });
+    motion::freeze_clock(Some(std::time::Instant::now()));
+    let (view, window) = cx.add_window_view(|_, _| Counted {
+        drawn: 0,
+        open: true,
+        shown: motion::Presence::new(),
+    });
+    window.run_until_parked();
+    let role = |window: &mut VisualTestContext| focused(window).map(|(role, _)| role);
+    assert_eq!(role(window), Some(Role::Dialog));
+    let show = |open: bool, window: &mut VisualTestContext| {
+        view.update(window, |view, cx| {
+            view.open = open;
+            cx.notify();
+        });
+        window.run_until_parked();
+        motion::advance(std::time::Duration::from_millis(48));
+        window.update(|window, cx| window.run_next_frame(cx));
+        window.run_until_parked();
+    };
+    show(false, window);
+    view.read_with(window, |view, _| assert!(view.shown.shown().is_some(), "still going"));
+    assert_ne!(role(window), Some(Role::Dialog));
+    show(true, window);
+    assert_eq!(role(window), Some(Role::Dialog));
+    motion::freeze_clock(None);
+}
+
+/// A form whose action can't be undone, or an alert with no answer to start on but
+/// the one that can't be.
+struct Deleting {
+    heard: Shared,
+    alert: bool,
+}
+
+impl Render for Deleting {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let (answer, close, act) = (self.heard.clone(), self.heard.clone(), self.heard.clone());
+        let dialog = match self.alert {
+            true => AlertDialog::new("delete", "Delete 3 files?")
+                .response("delete", "Delete", ResponseAppearance::Destructive)
+                .default_response("delete")
+                // No such answer.
+                .close_response("cancel")
+                .on_response(move |id, _, _| answer.borrow_mut().responses.push(id.clone()))
+                .into_any_element(),
+            false => Dialog::new("delete")
+                .title("Delete Account")
+                .cancel("Cancel")
+                .action("delete-action", "Delete", ResponseAppearance::Destructive)
+                .on_action(move |_, _| act.borrow_mut().actions += 1)
+                .on_close(move |_, _| close.borrow_mut().closes += 1)
+                .child("Everything in it goes too.")
+                .into_any_element(),
+        };
+        div().relative().size_full().child(dialog)
+    }
+}
+
+#[skaera::test]
+fn enter_as_it_opens_never_does_what_cant_be_undone(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT));
+        cx.set_animations_enabled(false);
+    });
+    // A form starts on Cancel, as an alert does.
+    let heard = Shared::default();
+    let (_, window) = cx.add_window_view(|_, _| Deleting { heard: heard.clone(), alert: false });
+    window.run_until_parked();
+    assert_eq!(focused(window), Some((Role::Button, "Cancel".into())));
+    window.simulate_keystrokes("enter");
+    window.run_until_parked();
+    assert_eq!((heard.borrow().actions, heard.borrow().closes), (0, 1));
+    // Its action is still a Tab and Enter, or a press, away.
+    let action = window.debug_bounds("delete-action").unwrap();
+    click(window, action.center());
+    assert_eq!(heard.borrow().actions, 1);
+    // An alert with nowhere else to start has the keyboard itself, and Enter
+    // there gives nothing.
+    let heard = Shared::default();
+    let (_, window) = cx.add_window_view(|_, _| Deleting { heard: heard.clone(), alert: true });
+    window.run_until_parked();
+    assert_eq!(focused(window), Some((Role::AlertDialog, "Delete 3 files?".into())));
+    window.simulate_keystrokes("enter");
+    window.run_until_parked();
+    assert!(heard.borrow().responses.is_empty());
+    let delete = window.debug_bounds("delete").unwrap();
+    click(window, delete.center());
+    assert_eq!(heard.borrow().responses, ["delete"]);
+}

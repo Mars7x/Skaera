@@ -2941,11 +2941,17 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
         match event {
             // Clipboard
             wl_data_device::Event::DataOffer { id: data_offer } => {
-                state.data_offers.push(DataOffer::new(data_offer));
-                if state.data_offers.len() > 2 {
-                    // At most we store a clipboard offer and a drag and drop offer.
-                    state.data_offers.remove(0).inner.destroy();
+                // An offer arrives before we know whether it's a selection or a
+                // drag. Keep the current ones until the compositor replaces them.
+                if state.data_offers.len() >= 2
+                    && let Some(index) = state.data_offers.iter().position(|offer| {
+                        !state.clipboard.owns_offer(&offer.inner)
+                            && state.drag.data_offer.as_ref() != Some(&offer.inner)
+                    })
+                {
+                    state.data_offers.remove(index).inner.destroy();
                 }
+                state.data_offers.push(DataOffer::new(data_offer));
             }
             wl_data_device::Event::Selection { id: data_offer } => {
                 if let Some(offer) = data_offer {
@@ -2980,6 +2986,7 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                         .any(|o| o.inner == data_offer && o.has_mime_type(FILE_LIST_MIME_TYPE))
                     {
                         data_offer.accept(serial, None);
+                        state.forget_offer(&data_offer);
                         return;
                     }
                     state.drag.serial = serial;

@@ -558,9 +558,10 @@ impl CosmicTextSystemState {
                 .context("Could not load font")?;
 
             // A face with no glyph for 'm' (a symbol or icon font) is no
-            // use for text, so it's dropped.
+            // use for text, so it's not one of the family's.
+            // It stays in the database: taken out, a colour emoji font asked
+            // for by name once drew no emoji again until the app restarted.
             if font.as_swash().charmap().map('m') == 0 {
-                self.font_system.db_mut().remove_face(font.id());
                 continue;
             };
 
@@ -719,6 +720,21 @@ impl CosmicTextSystemState {
             self.font_system.shape_run_cache.trim(1);
         }
 
+        // With no font at all (a sandbox with no font folder to read),
+        // cosmic-text panics for want of one to fall back to: the line is
+        // nothing instead.
+        if self.font_system.db().is_empty() {
+            return LineLayout {
+                font_size,
+                len: text.len(),
+                ..LineLayout::default()
+            };
+        }
+        // cosmic-text asserts that a line is one paragraph, and panics when
+        // a second one runs the other way ("abc\rשלום").
+        let one_paragraph = one_paragraph(text);
+        let text = &*one_paragraph;
+
         // The attributes list, shaped line and laid-out lines are kept
         // between lines, so laying one out reuses their allocations.
         let in_one_font = match font_runs {
@@ -856,6 +872,26 @@ impl CosmicTextSystemState {
             len,
         }
     }
+}
+
+/// `text` with each character that starts a new paragraph for the bidi
+/// algorithm (a line or paragraph separator; class B) replaced by a space
+/// of the same length in bytes, so every index into the text still holds.
+fn one_paragraph(text: &str) -> Cow<'_, str> {
+    let ends_paragraph =
+        |c: char| matches!(c, '\n' | '\r' | '\u{1c}'..='\u{1e}' | '\u{85}' | '\u{2029}');
+    if !text.contains(ends_paragraph) {
+        return Cow::Borrowed(text);
+    }
+    text.chars()
+        .map(|c| match c {
+            '\u{85}' => '\u{a0}',
+            '\u{2029}' => '\u{2002}',
+            c if ends_paragraph(c) => ' ',
+            c => c,
+        })
+        .collect::<String>()
+        .into()
 }
 
 impl TryFrom<&FontFeatures> for CosmicFontFeatures {
@@ -1140,6 +1176,65 @@ mod tests {
         let drawn_in = font_of(1).unwrap();
         let loaded = |id: FontId| text_system.0.read().loaded_fonts[id.0].font.id();
         assert_eq!(loaded(drawn_in), loaded(fallback), "{family}");
+    }
+
+    /// A separator between a left-to-right and a right-to-left stretch
+    /// lays out as a space, each character where it was in the text,
+    /// rather than panicking in the shaper.
+    #[test]
+    fn paragraph_separators_lay_out_as_spaces() {
+        assert!(matches!(one_paragraph("plain text"), Cow::Borrowed(_)));
+        let text = "a\nb\rc\u{1c}d\u{1d}e\u{1e}f\u{85}g\u{2029}h";
+        let spaced = one_paragraph(text);
+        assert_eq!(spaced, "a b c d e f\u{a0}g\u{2002}h");
+        assert_eq!(spaced.len(), text.len());
+
+        let (text_system, font_id) = inter();
+        for separator in ['\n', '\r', '\u{1c}', '\u{85}', '\u{2029}'] {
+            for text in [format!("abc{separator}שלום"), format!("שלום{separator}abc")] {
+                let len = text.len();
+                let line = text_system.layout_line(&text, px(16.), &[FontRun { len, font_id }]);
+                assert_eq!(line.len, len);
+            }
+        }
+    }
+
+    /// With no font in the database, text lays out as nothing rather than
+    /// panicking for want of a fallback.
+    #[test]
+    fn text_with_no_font_at_all_lays_out_as_nothing() {
+        let text_system = CosmicTextSystem::new();
+        {
+            let mut state = text_system.0.write();
+            let db = state.font_system.db_mut();
+            let faces = db.faces().map(|face| face.id).collect::<Vec<_>>();
+            for face in faces {
+                db.remove_face(face);
+            }
+        }
+        let line = text_system.layout_line(
+            "abc",
+            px(12.),
+            &[FontRun {
+                len: 3,
+                font_id: FontId(0),
+            }],
+        );
+        assert_eq!((line.len, line.runs.len()), (3, 0));
+    }
+
+    /// A family with no letters (an emoji or icon font) asked for by name
+    /// isn't a text font, and stays in the database for fallback to find.
+    #[test]
+    fn a_family_without_letters_stays_in_the_database() {
+        let text_system = CosmicTextSystem::new();
+        let faces = || text_system.0.read().font_system.db().len();
+        let before = faces();
+        let names = text_system.all_font_names();
+        for family in names.into_iter().filter(|family| family.contains("Emoji")) {
+            let _ = text_system.font_id(&font(family));
+        }
+        assert_eq!(faces(), before);
     }
 
     fn inter() -> (CosmicTextSystem, FontId) {

@@ -124,11 +124,12 @@ fn of(range: Option<&AnyObject>) -> Option<Range<usize>> {
 /// Where the character beside `at` ends, going on or back: an emoji is many
 /// UTF-16 units long, and one character.
 fn step(text: &NSString, at: usize, on: bool) -> usize {
-    let length = text.length();
-    if on && at >= length || !on && at == 0 {
-        return at.min(length);
+    // A place iOS kept from before the field was emptied is past its end.
+    let (length, at) = (text.length(), at.min(text.length()));
+    if on && at == length || !on && at == 0 {
+        return at;
     }
-    let unit = if on { at } else { at.min(length) - 1 };
+    let unit = if on { at } else { at - 1 };
     // SAFETY: the method's own types, and `unit` is within the text.
     let whole: NSRange = unsafe { msg_send![text, rangeOfComposedCharacterSequenceAtIndex: unit] };
     if on { whole.location + whole.length } else { whole.location }
