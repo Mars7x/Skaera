@@ -235,7 +235,9 @@ impl Kept {
         };
         let mut travel = self.travel.unwrap_or(Travel::rest(left, right));
         let resting = travel.left.speed == 0. && travel.right.speed == 0.;
-        if resting && self.chosen == *key && !self.play.away() {
+        // Not by the last it was all at rest on: an icon still rocks once the highlight has
+        // landed, and going back to the tab before then would be a jump.
+        if resting && !turned && !self.play.away() {
             // The tabs were laid out anew.
             if (travel.left.at, travel.right.at) != (left, right) {
                 (travel.left, travel.right) = (Sprung::rest(left), Sprung::rest(right));
@@ -1062,6 +1064,34 @@ mod tests {
         // A new one grows at the end.
         let grows = |t: f32| (400. - 130. * (1. - (-24. * t).exp()), 400.);
         assert!(Try::on("a", (0., 400.)).thinnest("b", grows) < 0.8);
+    }
+
+    /// Whenever it's sent back to the tab it left, it slides there: as it goes, as its icon
+    /// still rocks, and at rest.
+    #[test]
+    fn tabs_never_jump_back() {
+        let places = [Some((0., 80.)), Some((82., 210.))];
+        let frame = std::time::Duration::from_micros(16_667);
+        for frames in 1..90 {
+            let mut now = Instant::now();
+            let mut kept = Kept::new(&0usize.into(), now);
+            let mut go = |kept: &mut Kept, to: usize| {
+                now += frame;
+                let was = kept.travel.map(|travel| travel.left.at);
+                kept.run_tabs((&places, &[true; 2]), (to, &to.into()), now, true);
+                let at = kept.travel.unwrap().left.at;
+                was.map_or(0., |was| (at - was).abs())
+            };
+            go(&mut kept, 0);
+            for _ in 0..frames {
+                go(&mut kept, 1);
+            }
+            for _ in 0..90 {
+                let step = go(&mut kept, 0);
+                assert!(step < 40., "{step} in a frame, sent back after {frames}");
+            }
+            assert_eq!(kept.travel.unwrap().left.at, 0.);
+        }
     }
 
     /// Another chosen part way there: it goes on from where it is, as fast
