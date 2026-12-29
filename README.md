@@ -13,7 +13,7 @@ Skaera draws an app's windows, buttons, menus and everything else you see. It
 comes with a full set of ready-made widgets that fit a desktop, a laptop or a
 phone-sized screen.
 
-Skaera is written in Rust and runs on Linux with Wayland. These apps are built
+Skaera is written in Rust and runs on Linux with Wayland, and on iOS. These apps are built
 with it:
 
 - [Jellyfiche](https://github.com/Mars7x/Jellyfiche), a file manager
@@ -172,8 +172,9 @@ cargo run -p skaera-examples --example hello
 
 ## Good to know
 
-- Skaera runs only on Linux with Wayland. There's no X11, macOS or Windows
-  version.
+- Skaera is made for Linux with Wayland. It runs on [iOS](docs/ios.md) too, looking the
+  same, for apps you install on your own devices. VoiceOver can't read them yet.
+- There's no X11, macOS or Windows version.
 - A new release may change how something is called. The [changelog](CHANGELOG.md)
   says what's different.
 - Skaera started from [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui)
@@ -188,6 +189,7 @@ cargo run -p skaera-examples --example hello
   and change it
 - [Pictures](docs/images.md), [HDR](docs/hdr.md) and
   [sandboxing](docs/sandboxing.md)
+- [iOS](docs/ios.md): how it works there, and how to build an app without a Mac
 - [Roadmap](ROADMAP.md): what's missing
 - [Changelog](CHANGELOG.md): what changed, newest first
 

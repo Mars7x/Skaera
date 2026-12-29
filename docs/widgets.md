@@ -621,7 +621,8 @@ Screen readers: a spin button with its value, limits and step.
 ### Scale
 
 A slider, on an `Adjustment` as well. `format` writes the value, and `mark` puts
-a tick and a word under the track.
+a tick and a word under the track. It stretches when it's pulled past an end: leave
+about 26 points beside it, or it draws over what's there for that moment.
 
 Keys: Left and Right change it by a step, Page Up and Page Down by a page, Home
 and End go to the limits. Up and Down go on to what's over and under it.

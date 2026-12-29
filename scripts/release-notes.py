@@ -4,7 +4,8 @@ every app built with it.
 
     release-notes.py v2026.12.27 [FOLDER]
 
-Run from the project's root. FOLDER has an app's downloads; Skaera has none.
+Run from the project's root. FOLDER has an app's downloads; Skaera has none. An app has
+a Flatpak for each kind of computer, and may have an .ipa for iPhones.
 Everything comes from what the project already has:
 
 - README.md: its name, the line under that, and the list after "You need:"
@@ -113,18 +114,30 @@ def main() -> None:
     skaera = re.search(r'^skaera = \{.*Mars7x/Skaera".*tag = "v([^"]+)"', cargo, re.M)
     if skaera:
         rows = []
+
+        def row(device: str, file: pathlib.Path) -> None:
+            link = f"{repository}/releases/download/{tag}/{file.name}"
+            size = max(1, round(file.stat().st_size / 1e6))
+            rows.append(f"| {device} | [{file.name}]({link}), {size} MB |")
+
         for arch, computer in COMPUTERS:
             built = [file for file in files if arch in file.name]
             if not built:
                 sys.exit(f"There's no download for {arch}")
             for file in built:
-                link = f"{repository}/releases/download/{tag}/{file.name}"
-                size = max(1, round(file.stat().st_size / 1e6))
-                rows.append(f"| {computer} | [{file.name}]({link}), {size} MB |")
-        table = "\n".join(["| Your computer | Download |", "| --- | --- |", *rows])
+                row(computer, file)
+        phone = [file for file in files if file.suffix == ".ipa"]
+        for file in phone:
+            row("iPhone, iOS 15 or later", file)
+        table = "\n".join([f"| Your {'device' if phone else 'computer'} | Download |", "| --- | --- |", *rows])
         run = f"flatpak install --user {name.lower()}-$(uname -m).flatpak"
-        parts.append(f"## Install\n\n{table}\n\nOpen the file, or run this where you saved it:\n\n"
-                     f"```sh\n{run}\n```\n\nYou need:\n\n{needs.strip()}")
+        signing = ("\n\nThe `.ipa` isn't signed. Install it with something that signs it with your own Apple "
+                   "account, such as [iloader](https://github.com/nab138/iloader). With a free account it "
+                   "has to be installed again every 7 days.")
+        flatpak = "Open the Flatpak" if phone else "Open the file"
+        parts.append(f"## Install\n\n{table}\n\n{flatpak}, or run this where you saved it:\n\n"
+                     f"```sh\n{run}\n```\n\n{'On a computer you' if phone else 'You'} need:\n\n{needs.strip()}"
+                     f"{signing if phone else ''}")
     else:
         line = f'{name.lower()} = {{ git = "{repository}", tag = "{tag}" }}'
         parts.append(f"## Use it\n\nPut this in your app's `Cargo.toml`:\n\n```toml\n[dependencies]\n"

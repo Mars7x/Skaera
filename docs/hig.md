@@ -671,7 +671,8 @@ What a control does under a press depends on what it is.
   place from 96.5% of its size, such as a month's days, and one further off settles back
   into its own (`Crossfade::near`). What's the same in both, such as a month's name and the
   weekdays, is over them and stays still.
-- Sliders, scroll bars and text fields have no press of their own.
+- Scroll bars and text fields have no press of their own. A slider thickens while it's
+  held, and stretches when it's pulled past an end.
 
 | Use | For |
 | --- | --- |

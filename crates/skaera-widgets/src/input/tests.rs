@@ -849,6 +849,55 @@ fn a_finger_slides_a_scale(cx: &mut TestAppContext) {
     assert!(!crate::slide::has_finger(from));
 }
 
+/// Held, the track thickens and the fill springs to where it's pressed. Pulled past its end it
+/// stretches that way, and let go it all springs back.
+#[skaera::test]
+fn a_scale_stretches_as_its_pulled(cx: &mut TestAppContext) {
+    use crate::motion::{advance, freeze_clock, now};
+    let (_, window) = form(cx, 600., false);
+    window.update(|_, cx| cx.set_animations_enabled(true));
+    freeze_clock(Some(now()));
+    let frames = |window: &mut VisualTestContext, count: usize| {
+        for _ in 0..count {
+            advance(std::time::Duration::from_millis(16));
+            window.update(|window, _| window.refresh());
+            window.run_until_parked();
+        }
+    };
+    frames(window, 2);
+    let track = window.debug_bounds("volume").unwrap();
+    let fill = |window: &mut VisualTestContext| window.debug_bounds("volume-fill").unwrap().size;
+    let rest = fill(window);
+    assert_eq!((rest.width, rest.height), (track.size.width / 2., px(scale::TRACK)));
+    let at = point(track.right(), track.top() + px(scale::HEIGHT / 2.));
+    window.simulate_mouse_down(at - point(px(1.), px(0.)), skaera::MouseButton::Left, Modifiers::default());
+    window.run_until_parked();
+    frames(window, 2);
+    let going = fill(window);
+    assert!(going.width > rest.width && going.width < track.size.width, "{going:?}");
+    assert!(going.height > rest.height, "{going:?}");
+    frames(window, 40);
+    let held = fill(window);
+    assert!((held.width - track.size.width).abs() < px(0.5), "{held:?}");
+    assert!(held.height > rest.height + px(5.) && held.height <= px(scale::HEIGHT), "{held:?}");
+    // What's under it stays where it was.
+    assert_eq!(window.debug_bounds("volume").unwrap(), track);
+    let far = at + point(px(90.), px(0.));
+    window.simulate_mouse_move(far, Some(skaera::MouseButton::Left), Modifiers::default());
+    window.run_until_parked();
+    frames(window, 40);
+    let pulled = fill(window);
+    assert!(pulled.width > held.width + px(12.) && pulled.width < held.width + px(26.), "{pulled:?}");
+    assert!(pulled.height < held.height, "{pulled:?}");
+    assert_eq!(window.debug_bounds("volume").unwrap(), track);
+    window.simulate_mouse_up(far, skaera::MouseButton::Left, Modifiers::default());
+    window.run_until_parked();
+    frames(window, 60);
+    let back = fill(window);
+    assert_eq!((back.width, back.height), (track.size.width, rest.height));
+    freeze_clock(None);
+}
+
 #[skaera::test]
 fn a_scale_is_set_by_a_press_a_drag_and_the_keys(cx: &mut TestAppContext) {
     let (view, window) = form(cx, 600., false);

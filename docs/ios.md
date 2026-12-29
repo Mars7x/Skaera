@@ -60,8 +60,6 @@ The focus ring and hover stay as they are. They show only with a keyboard or poi
   follow.
 - The platform is picked when an app is built, never as it runs.
 - Checks for iOS sit where crates join, not in widgets or apps.
-- The first stages are rough and stay on this branch. What proves itself is then done
-  again properly, in small commits that are each tested on Linux.
 
 ## What would change
 
@@ -174,8 +172,8 @@ Each stage ends with something to see on a real phone. Stop at any that fails.
 | 3. Typing (done) | `text_input`, with the keyboard, safe areas and other languages | A sentence typed with corrections, a Japanese word, and an emoji. The field stays above the keyboard |
 | 4. Decide (go on) | A look at the feel, the size of the change and the upkeep | Go on, or stop here |
 | 5. Tidy up (done) | The shared changes done properly, starting with touch and settings | All tests pass, and Linux's `scroll_bench` and start time are no slower |
-| 6. A whole app (being tried) | The `calendar` example, and tabs along the foot as a floating pill at phone width, on Linux too | It scrolls smoothly and every page, menu and sheet works by touch |
-| 7. Henday (begun) | Passwords, alerts and saving | A week of daily use, with nothing lost |
+| 6. A whole app (done) | The `calendar` example, and tabs along the foot as a floating pill at phone width, on Linux too | It scrolls smoothly and every page, menu and sheet works by touch |
+| 7. Henday (in use) | Passwords, alerts and saving | A week of daily use, with nothing lost |
 | 8. VoiceOver | AccessKit's iOS adapter | Henday can be used without looking |
 
 The touch and settings changes in stage 5 make Linux's code tidier, so they're worth doing
@@ -205,5 +203,5 @@ even if stage 4 says stop.
   *Not verified.*
 - Does drawing at 120 Hz need anything beyond asking for it in `Info.plist`?
   *Not verified.*
-- Does Flatpak's build download the Apple crates that `Cargo.lock` would list?
-  *Not verified.*
+- Flatpak's build downloads the Apple crates that `Cargo.lock` lists, though it doesn't
+  build them.

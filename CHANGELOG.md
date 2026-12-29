@@ -75,6 +75,8 @@ touch is mended on both. On a phone the tabs float over the page in a pill.
 
 ### Changed
 
+- A `Scale` thickens a little while it's held, its fill springs to where it's pressed, and
+  the value pops up over its end. Pulled past either end it stretches, and springs back.
 - On a phone a month is seen whole, with room for three events a day
 - A sheet that takes another's place grows or shrinks to its own height from there
 - `ViewSwitcherBar::action` lights the whole of its pill, and springs with it

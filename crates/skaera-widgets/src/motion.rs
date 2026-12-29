@@ -887,6 +887,12 @@ impl Layer {
         self
     }
 
+    /// Scaled about this place in it, each way from 0 to 1, rather than its middle.
+    pub(crate) fn from_place(mut self, x: f32, y: f32) -> Self {
+        self.about = point(x, y);
+        self
+    }
+
     /// Drawn at `scale` of its size.
     pub(crate) fn scale_to(&mut self, scale: f32) {
         self.scale = scale;

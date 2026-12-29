@@ -31,14 +31,14 @@ use std::time::{Duration, Instant};
 /// How far a press shrinks the fill.
 const DEPTH: f32 = 0.06;
 /// The spring it presses in on, as Jellyfiche's.
-const PRESSES: Spring = Spring::settle(65.);
+pub(crate) const PRESSES: Spring = Spring::settle(65.);
 /// Every click presses in for at least this long before springing back.
 const MIN_PRESS: f32 = 0.07;
 /// How much longer a finger rests on a row before that lights: 150 ms in all, where a tap is
 /// over. What a tap opens is its answer, and a whole row flashing behind that only annoys.
 pub(crate) const ROW_RESTS: Duration = Duration::from_millis(90);
 /// The spring back, and when that's over, in seconds.
-const RELEASES: Spring = Spring::bouncy(29.5);
+pub(crate) const RELEASES: Spring = Spring::bouncy(29.5);
 const RELEASED: f32 = 0.42;
 
 /// A button's fill: at rest, under the pointer, and while pressed.
