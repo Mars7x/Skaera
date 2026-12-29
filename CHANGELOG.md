@@ -12,6 +12,9 @@ touch is mended on both. On a phone the tabs float over the page in a pill.
 
 - Put a `ViewSwitcherBar` in `floating_bar` rather than `bottom_bar`, and leave
   `floating_room` at the end of what scrolls under it.
+- Leave `floating_room` at the end of a settings page that scrolls by itself when
+  its `PreferencesDialog` is a sheet, as its tabs float too. A `PreferencesPage`
+  leaves it by itself.
 
 ### Known problems
 
