@@ -11,6 +11,7 @@ members = [
     "crates/skaera-widgets",
     "examples",
     "tools/flatpak-sources",
+    "tools/ios-app",
     "tools/release-notes",
     "vendor/blade-graphics",
     "vendor/blade-macros",

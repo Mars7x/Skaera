@@ -134,12 +134,13 @@ comes from `README.md`, `Cargo.toml` and Git's tags, as the top of that file say
 | `skaera-portal` | The Linux desktop's portals: files, links, settings, the camera and notifications |
 | `skaera-macros` | Macros such as `#[derive(IntoElement)]` and `#[skaera::test]` |
 
-Two tools for Skaera and its apps are in `tools/`. Each is one file that needs nothing but
+Three tools for Skaera and its apps are in `tools/`. Each is one file that needs nothing but
 Rust:
 
 | Tool | What it does |
 | --- | --- |
 | `release-notes` | Writes [a release's page](#the-releases-page) |
+| `ios-app` | Puts a program built for iOS into an app, on a Mac ([iOS](ios.md)) |
 | `flatpak-sources` | Brings an app's `packaging/flatpak/cargo-sources.json` in line with its `Cargo.lock`. Install it with `cargo install --git https://github.com/Mars7x/Skaera flatpak-sources` |
 
 `skaera-core` knows nothing about Wayland, UIKit or the GPU. `skaera-wayland` and

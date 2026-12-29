@@ -29,9 +29,9 @@ jobs:
           rustup target add aarch64-apple-ios
           cargo build --locked --release --target aarch64-apple-ios -p skaera-examples --example hello --example text_input --example calendar
           for example in hello text_input calendar; do
-            examples/ios/package.sh $example aarch64-apple-ios iPhoneOS out/$example/Payload
-            (cd out/$example && zip -qr ../$example.ipa Payload && unzip -l ../$example.ipa)
-            xcrun vtool -show-build out/$example/Payload/$example.app/$example
+            built=target/aarch64-apple-ios/release/examples/$example
+            cargo run --locked -p ios-app -- $built examples/ios/Info.plist out
+            xcrun vtool -show-build $built
           done
       - uses: actions/upload-artifact@v4
         with:
@@ -51,8 +51,7 @@ jobs:
           rustup target add aarch64-apple-ios-sim
           cargo build --locked --release --target aarch64-apple-ios-sim -p skaera-examples --example hello --example text_input --example calendar
           for example in hello text_input calendar; do
-            examples/ios/package.sh $example aarch64-apple-ios-sim iPhoneSimulator out
-            codesign --force --sign - out/$example.app
+            cargo run --locked -p ios-app -- target/aarch64-apple-ios-sim/release/examples/$example examples/ios/Info.plist out
           done
       - name: Tap, leave, come back and type
         run: |

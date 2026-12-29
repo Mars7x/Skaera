@@ -131,7 +131,8 @@ An unseen view over the window is what iOS types into (`UITextInput`, in
 
 ## Building without a Mac
 
-1. A GitHub workflow on a Mac runner builds the app and packs it as an unsigned `.ipa`.
+1. A GitHub workflow on a Mac runner builds the app, and `tools/ios-app` packs it as an
+   unsigned `.ipa`. An app's workflow fetches that tool's one file and builds it with `rustc`.
    [Standard runners are free for public repositories](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
 2. The file is downloaded, then signed and installed from Linux.
    [iloader](https://github.com/nab138/iloader) has builds for ARM Linux and takes any
