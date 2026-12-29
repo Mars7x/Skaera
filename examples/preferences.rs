@@ -104,7 +104,7 @@ impl Render for Example {
                     .heading("Launch options")
                     .row(
                         EntryRow::new("arguments", self.arguments.clone())
-                            .subtitle("Added to the game's command line when it starts.")
+                            .subtitle("Added to the game’s command line when it starts.")
                             .build(&style, cx),
                     )
                     .row(

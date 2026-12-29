@@ -162,6 +162,7 @@ impl ColourRow {
                       act: Rc<dyn Fn(&mut Window, &mut App)>| {
             let selector = key.clone();
             let ring_id = SharedString::from(format!("{key}-ring"));
+            let said = name.clone();
             let mut el = div()
                 .id(SharedString::from(key))
                 .debug_selector(move || selector)
@@ -214,7 +215,11 @@ impl ColourRow {
             if let Some(ring) = &ring {
                 el = ring.control(el, ring_id.into(), SWATCH / 2. + RING + RING_GAP, cx);
             }
-            el
+            // The others show what they are.
+            match fill {
+                None => crate::feedback::Tooltip::new(said).attach(el),
+                Some(_) => el,
+            }
         };
         let mut row_swatches: Vec<AnyElement> = swatches
             .iter()
@@ -276,8 +281,9 @@ impl ColourRow {
         } else {
             row.suffix(swatch_row).build(style).into_any_element()
         };
+        let sliders = crate::motion::OpeningRows::new(SharedString::from(format!("{id}-sliders")));
         if !custom_open {
-            return row;
+            return div().child(row).child(sliders).into_any_element();
         }
         // Hue in degrees, saturation and lightness in percent.
         let ring = ring.as_ref();
@@ -313,7 +319,8 @@ impl ColourRow {
             .flex()
             .flex_col()
             .child(row)
-            .child(
+            .child(sliders.row(
+                "sliders",
                 div()
                     .when(!stacked, |sliders| sliders.px(px(16.)))
                     .pb(px(12.))
@@ -348,7 +355,7 @@ impl ColourRow {
                         )
                         .into_any_element(),
                     )),
-            )
+            ))
             .into_any_element()
     }
 }

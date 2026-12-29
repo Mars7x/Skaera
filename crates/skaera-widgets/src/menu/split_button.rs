@@ -24,7 +24,7 @@ type ToggleHandler = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
 
 /// How tall it is, to a pointer and to touch.
 fn height(touch: bool) -> f32 {
-    if touch { 48. } else { 36. }
+    if touch { 48. } else { 40. }
 }
 
 struct SplitState {
@@ -289,6 +289,9 @@ impl SplitButton {
         if !self.disabled {
             arrow = super::menu_button::opens(arrow, focus, open, set.clone());
         }
+        if let Some(label) = menu_label.clone().filter(|_| !self.disabled) {
+            arrow = crate::feedback::Tooltip::new(label).held(open).attach(arrow);
+        }
         let main = each(&ElementId::Name(main_id), main);
         let arrow = each(&ElementId::Name(arrow_id), arrow);
         let close = move |window: &mut Window, cx: &mut App| set(false, false, window, cx);
@@ -318,7 +321,8 @@ impl SplitButton {
             .bg(rest)
             .text_color(ink)
             .text_size(text::BODY.px())
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(FontWeight::MEDIUM)
+            .map(|split| crate::button::rim(split, style))
             .when(self.disabled, |split| {
                 split.opacity(0.5).aria_disabled(true)
             })

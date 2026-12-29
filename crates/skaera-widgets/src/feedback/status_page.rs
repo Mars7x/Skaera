@@ -11,7 +11,7 @@
 //! no keyboard focus itself; what's under it is the app's.
 
 use crate::icons::icon;
-use crate::style::{Style, TextSize, text};
+use crate::style::{Style, text};
 use skaera::prelude::*;
 use skaera::{AnyElement, App, Div, FontWeight, SharedString, Stateful, Window, div, px};
 
@@ -21,11 +21,6 @@ pub const ICON: f32 = 72.;
 pub const COMPACT_ICON: f32 = 40.;
 /// The widest its description runs.
 pub const DESCRIPTION_MAX: f32 = 360.;
-/// Its title's size: between a dialog's title and a page's large title.
-const TITLE: TextSize = TextSize {
-    size: 20.,
-    line: 26.,
-};
 
 /// A page saying how things stand:
 /// `StatusPage::new("folder-empty", "Folder is empty").icon("folder")
@@ -98,7 +93,7 @@ impl StatusPage {
         } = self;
         let selector = id.clone();
         let edge = if narrow { 16. } else { 24. };
-        let title_size = if compact { text::TITLE } else { TITLE };
+        let title_size = if compact { text::TITLE } else { text::TITLE_3 };
         div()
             .id(id.clone())
             .debug_selector(move || selector.to_string())
@@ -134,7 +129,7 @@ impl StatusPage {
                     .max_w_full()
                     .text_size(title_size.px())
                     .line_height(title_size.line_px())
-                    .font_weight(FontWeight::BOLD)
+                    .font_weight(FontWeight::SEMIBOLD)
                     .child(title),
             )
             .children(description.map(|description| {

@@ -348,7 +348,7 @@ impl DragIcon {
                     .bg(style.accent)
                     .text_color(style.on_accent)
                     .text_size(text::CAPTION.px() * pop)
-                    .font_weight(FontWeight::BOLD)
+                    .font_weight(FontWeight::SEMIBOLD)
                     .child(count_text(count)),
             );
         }
@@ -367,7 +367,7 @@ impl DragIcon {
                     .bg(style.success)
                     .border_2()
                     .border_color(style.main)
-                    .child(icon("list-add", 12.).text_color(style.on_accent)),
+                    .child(icon("list-add", 12.).text_color(crate::style::ink_on(style.success))),
             );
         }
         if let Some(label) = label {

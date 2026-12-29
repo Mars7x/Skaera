@@ -238,6 +238,8 @@ choice ([Presses and highlights](#presses-and-highlights)).
   message under it.
 - Search is a bar that slides down under the header. Ctrl+F or typing over the
   page opens it. Escape empties the field, then closes the bar.
+- What lights inside a field or a filled control, such as the eye that shows a password,
+  is a step from that fill and not from the page.
 - Text too long for its field fades out at the edge it runs past. This is built in.
 - Notes use a field of several lines, where Enter starts a new line and
   Ctrl+Enter submits.
@@ -365,7 +367,8 @@ name, a one-line description and the version. Under them are three rows:
 - Red means today: its date and the line at the time now. A fill means the
   chosen day. If today is chosen, its fill is red. The accent shows only where
   the keyboard is.
-- A month shows only its own days.
+- A month shows only its own days. Only a `MonthView` that doesn't scroll fills its first
+  and last weeks with the days beside it, faintly.
 - An event takes its calendar's colour. A tentative one has a dashed outline.
 - Say the calendar's name wherever an event is opened or listed.
 - A title that is too long fades out.
@@ -384,9 +387,12 @@ name, a one-line description and the version. Under them are three rows:
 - Use Skaera Icons, the shared set in `crates/skaera-widgets/assets/icons`. An
   app adds only what is its own, such as a service's logo. An icon another app
   could use goes in the shared set.
-- Draw icons at 16 points, so their lines are equally thick everywhere. Two
-  exceptions are 18 points in a large circular button and 20 points for a logo.
-- Icons at rest are in the `muted` colour.
+- Draw icons at 16 points, so their lines are equally thick everywhere. The exceptions
+  are 18 points in a large circular button, 20 points for a logo, 14 for the arrow that
+  says something opens or is sorted, and 10 to 13 for a mark on a badge, in a tag or
+  beside small print.
+- Icons at rest are in the `muted` colour. A button that's an icon alone has it in the
+  colour of text, as it has no words to say it can be pressed.
 - Test that every icon the app names exists.
 
 To draw a new icon:
@@ -540,6 +546,8 @@ The typeface is Inter, which Skaera includes.
 - Never separate facts with a middle dot (U+00B7). Use words or commas:
   "Installed today, 2.1 GB".
 - Write facts as words: "41 hours", "Yesterday". File sizes are decimal.
+- Use curly apostrophes and quotation marks in what's shown and in what screen readers
+  hear: "What’s new", not "What's new".
 - Don't end a label with an ellipsis.
 
 ## Motion
@@ -622,6 +630,7 @@ What a control does under a press depends on what it is.
 | Its shape shows only under the pointer | Icon buttons, the menu button, + and −, the path bar, links, days in a calendar | It changes colour |
 | It is a row or an item | Menus, the sidebar, settings rows, calendar events | It darkens and never bounces |
 | It is a switch | Switches and switch rows | Only the knob moves |
+| It is one half of a button | A split button's action and its arrow | It changes colour, as the other half stays |
 | It is a picture | File tiles, game covers | It presses in and comes back, without going past its size |
 
 - Nothing rises or grows under the pointer or the keyboard's focus.

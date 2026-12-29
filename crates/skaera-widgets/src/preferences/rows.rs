@@ -634,6 +634,7 @@ impl ComboRow {
             .touch(touch)
             // The row is what takes the focus, and says what's chosen.
             .spoken_for(true)
+            .popup(skaera::HasPopup::Listbox, open)
             .when(on_open.is_some(), |chooser| chooser.within(row.clone()))
             .build(style)
             .debug_selector(move || chooser_selector.to_string())

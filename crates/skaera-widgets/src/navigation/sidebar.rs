@@ -386,7 +386,7 @@ fn heading(id: &str, index: usize, title: SharedString, style: &Style) -> Statef
         .pt(px(12.))
         .pb(px(6.))
         .text_size(text::CAPTION.px())
-        .font_weight(FontWeight::BOLD)
+        .font_weight(FontWeight::SEMIBOLD)
         .text_color(style.muted)
         .child(title)
 }
@@ -526,9 +526,10 @@ fn row(
         }))
         .children(waiting.map(|waiting| {
             let selector = format!("{count_id}-count");
+            let row = style.on(style.sidebar).selected;
             Badge::new(waiting)
                 .on_fill(selected)
-                .build(style)
+                .build(&if selected { style.on(row) } else { style.clone() })
                 .debug_selector(move || selector)
         }))
         .children(end.map(|end| div().relative().flex_none().child(end)));

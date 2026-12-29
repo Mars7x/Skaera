@@ -257,11 +257,8 @@ fn a_banner_is_a_status_with_a_button_and_dismiss(cx: &mut TestAppContext) {
 #[skaera::test]
 fn at_a_phones_width_a_banners_buttons_go_under_its_words(cx: &mut TestAppContext) {
     let (retried, dismissed) = (Count::default(), Count::default());
-    let (view, window) = open(cx, 360., |_, _| {
-        let mut news = News::new(&retried, &dismissed);
-        news.narrow = true;
-        news
-    });
+    // It isn't told that it's narrow.
+    let (_, window) = open(cx, 360., |_, _| News::new(&retried, &dismissed));
     let pill = window.debug_bounds("offline").unwrap();
     let retry = window.debug_bounds("offline-button").unwrap();
     // The words take the first lines; the buttons a line of their own.
@@ -271,10 +268,6 @@ fn at_a_phones_width_a_banners_buttons_go_under_its_words(cx: &mut TestAppContex
     );
     assert!(pill.right() <= px(360.));
     // Wide, they sit beside the words.
-    view.update(window, |news, cx| {
-        news.narrow = false;
-        cx.notify();
-    });
     window.simulate_resize(size(px(800.), px(700.)));
     window.run_until_parked();
     let pill = window.debug_bounds("offline").unwrap();

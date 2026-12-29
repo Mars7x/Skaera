@@ -169,7 +169,7 @@ impl Gallery {
                 .items_start()
                 .gap(px(12.))
                 .child(muted(
-                    "Back, Escape, Alt+Left and the mouse's back button go back.",
+                    "Back, Escape, Alt+Left and the mouse’s back button go back.",
                     style,
                 ))
                 .children(deeper),

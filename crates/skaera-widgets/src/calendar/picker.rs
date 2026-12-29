@@ -618,6 +618,37 @@ impl Calendar {
         }
         let selector = id.clone();
         let (on_cursor, on_select) = (self.on_cursor.clone(), self.on_select.clone());
+        // Chosen by a press or a key, its circle pops in and its ink fades. On its way with a
+        // swipe, both go as the fingers do.
+        let swiped = self.sliding || self.going != 0.;
+        let circle = if swiped {
+            let size = self.day_size * near;
+            let circle = div()
+                .absolute()
+                .top(px((self.day_size - size) / 2.))
+                .left(relative(0.5))
+                .ml(px(-size / 2.))
+                .size(px(size))
+                .rounded_full()
+                .bg(chosen.opacity((near * 2.).min(1.)));
+            (near > 0.).then(|| circle.into_any_element())
+        } else {
+            let circle = div()
+                .absolute()
+                .top_0()
+                .left(relative(0.5))
+                .ml(px(-self.day_size / 2.))
+                .size(px(self.day_size))
+                .rounded_full()
+                .bg(chosen);
+            let chosen = SharedString::from(format!("{id}-chosen"));
+            Some(crate::motion::reveal_still(chosen, selected, circle).pops().into_any_element())
+        };
+        let number = div().relative().child(date.day().to_string());
+        let number = match swiped {
+            true => number.text_color(ink).into_any_element(),
+            false => crate::press::ink(format!("{id}-fill"), ink, ink, number).into_any_element(),
+        };
         div()
             .id(id.clone())
             .debug_selector(move || selector.to_string())
@@ -662,19 +693,7 @@ impl Calendar {
                         },
                     ))
                     // Over it, so it goes with the number and not after it.
-                    .when(near > 0., |day| {
-                        let size = self.day_size * near;
-                        day.child(
-                            div()
-                                .absolute()
-                                .top(px((self.day_size - size) / 2.))
-                                .left(relative(0.5))
-                                .ml(px(-size / 2.))
-                                .size(px(size))
-                                .rounded_full()
-                                .bg(chosen.opacity((near * 2.).min(1.))),
-                        )
-                    })
+                    .children(circle)
                     .child(
                         div()
                             .relative()
@@ -684,8 +703,7 @@ impl Calendar {
                             } else {
                                 FontWeight::MEDIUM
                             })
-                            .text_color(ink)
-                            .child(date.day().to_string()),
+                            .child(number),
                     )
                     .when(events, |day| {
                         day.child(

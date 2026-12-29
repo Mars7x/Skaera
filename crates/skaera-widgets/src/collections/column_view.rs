@@ -104,6 +104,7 @@ pub struct ColumnViewHeader {
     sorted: Option<(usize, SortOrder)>,
     inset: (f32, f32),
     on_sort: Option<OnSort>,
+    ring: Option<Ring>,
 }
 
 impl ColumnViewHeader {
@@ -115,6 +116,7 @@ impl ColumnViewHeader {
             sorted: None,
             inset: (8., 8.),
             on_sort: None,
+            ring: None,
         }
     }
 
@@ -138,6 +140,12 @@ impl ColumnViewHeader {
         self
     }
 
+    /// The window's focus ring, round the title the keyboard is on.
+    pub fn focus_ring(mut self, ring: &Ring) -> Self {
+        self.ring = Some(ring.clone());
+        self
+    }
+
     /// The header drawn in `style`.
     pub fn build(self, style: &Style) -> Stateful<Div> {
         let ColumnViewHeader {
@@ -146,6 +154,7 @@ impl ColumnViewHeader {
             sorted,
             inset: (start, end),
             on_sort,
+            ring,
         } = self;
         let selector = id.clone();
         div()
@@ -168,7 +177,7 @@ impl ColumnViewHeader {
                 let order = sorted
                     .filter(|(at, _)| *at == index)
                     .map(|(_, order)| order);
-                title(column, index, order, on_sort.clone(), style)
+                title(column, index, order, on_sort.clone(), ring.clone(), style)
             }))
     }
 }
@@ -186,6 +195,7 @@ fn title(
     index: usize,
     order: Option<SortOrder>,
     on_sort: Option<OnSort>,
+    ring: Option<Ring>,
     style: &Style,
 ) -> Div {
     let sortable = column.sortable && on_sort.is_some();
@@ -248,8 +258,27 @@ fn title(
         div()
             .flex()
             .when(column.end, |cell| cell.justify_end())
-            .child(label),
+            .child(Title { id: column.id.clone(), label, ring: ring.filter(|_| sortable) }),
     )
+}
+
+/// A title, with the focus ring once there's an app to ask for its focus.
+#[derive(IntoElement)]
+struct Title {
+    id: SharedString,
+    label: Stateful<Div>,
+    ring: Option<Ring>,
+}
+
+impl RenderOnce for Title {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        match self.ring {
+            Some(ring) => {
+                ring.control(self.label, self.id.into(), crate::style::radius::BUTTON, cx)
+            }
+            None => self.label,
+        }
+    }
 }
 
 /// A row's cells, laid out by `columns`.
@@ -337,7 +366,9 @@ impl ColumnView {
 
     /// The table drawn in `style`.
     pub fn build(self, style: &Style, window: &mut Window, cx: &mut App) -> AnyElement {
-        let header = self.header.build(style).into_any_element();
+        let mut header = self.header;
+        header.ring = header.ring.or(self.config.ring.clone());
+        let header = header.build(style).into_any_element();
         build(self.config, Some(header), style, window, cx)
     }
 }

@@ -60,8 +60,6 @@ impl Presence {
 
 /// How faded an offline avatar is drawn.
 const OFFLINE_OPACITY: f32 = 0.55;
-/// How long a picture takes to fade in over the initials.
-const LOAD: f32 = 0.2;
 
 /// A person's avatar, `size` points across:
 /// `Avatar::new("friend-juno", "juno", 36.).picture(source)
@@ -175,7 +173,7 @@ impl Avatar {
                 .rounded_full()
                 .object_fit(ObjectFit::Cover)
                 .fade_in(
-                    skaera::Animation::new(Duration::from_secs_f32(LOAD))
+                    skaera::Animation::new(Duration::from_secs_f32(motion::LOAD))
                         .with_easing(motion::ease_out),
                 )
         });
@@ -200,7 +198,7 @@ impl Avatar {
             .text_color(skaera::black().opacity(0.78))
             .text_size(px((size * 0.36).round()))
             .font_family(style.font.clone())
-            .font_weight(FontWeight::BOLD)
+            .font_weight(FontWeight::SEMIBOLD)
             .when(presence == Some(Presence::Offline), |avatar| {
                 avatar.opacity(OFFLINE_OPACITY)
             })

@@ -24,7 +24,7 @@ use crate::button::{Button, ButtonSize};
 use crate::focus::Ring;
 use crate::icons::icon;
 use crate::motion;
-use crate::preferences::INSET_ROW_RADIUS;
+use crate::preferences::{INSET_ROW_PADDING, INSET_ROW_RADIUS};
 use crate::press::{Fill, press_fill};
 use crate::progress::ProgressBar;
 use crate::style::{Style, text};
@@ -254,6 +254,7 @@ impl ProgressRow {
                 .child(title_line.flex_1())
                 .children(detail_line)
         };
+        let on_card = style.on(style.sidebar);
         let animate = motion::animate(cx);
         let bar = (!done && state != ProgressState::Waiting)
             .then(|| bar(&id, &title, state, animate, style));
@@ -262,11 +263,12 @@ impl ProgressRow {
             .map(|(action, symbol, label, handler)| {
                 let selector = action.clone();
                 let button = Button::new(action.clone())
+                    .flat()
                     .size(ButtonSize::Icon)
                     .icon(symbol)
                     .label(label)
                     .on_click(move |event, window, cx| handler(event, window, cx))
-                    .build(style)
+                    .build(&on_card)
                     .debug_selector(move || selector.to_string());
                 match &ring {
                     Some(ring) => ring.control(button, action.into(), crate::style::radius::BUTTON, cx),
@@ -274,6 +276,7 @@ impl ProgressRow {
                 }
             });
         let fill_id = format!("{id}-row-fill");
+        let ring_id = id.clone();
         let row = div()
             .id(id)
             .debug_selector(move || selector.to_string())
@@ -281,13 +284,12 @@ impl ProgressRow {
             .when_some(detail, |row, detail| row.aria_description(detail))
             .relative()
             .children(on_activate.is_some().then(|| {
-                let style = style.on(style.sidebar);
                 press_fill(
                     fill_id,
                     Fill {
-                        rest: style.hover.opacity(0.),
-                        hover: style.hover,
-                        pressed: style.pressed,
+                        rest: on_card.hover.opacity(0.),
+                        hover: on_card.hover,
+                        pressed: on_card.pressed,
                         radius: INSET_ROW_RADIUS,
                         spring: false,
                     },
@@ -296,8 +298,9 @@ impl ProgressRow {
             .w_full()
             .rounded(px(INSET_ROW_RADIUS))
             .py(px(12.))
-            .pl(px(14.))
-            .pr(px(12.))
+            // One that opens something lights to its edges, in an inset group. Another
+            // lines up with the rows round it.
+            .when(on_activate.is_some(), |row| row.px(px(INSET_ROW_PADDING)))
             .flex()
             .items_center()
             .gap(px(14.))
@@ -324,10 +327,16 @@ impl ProgressRow {
             .children(actions);
         match on_activate {
             None => row.role(skaera::Role::ListItem),
-            Some(activate) => row
-                .role(skaera::Role::Button)
-                .tab_index(0)
-                .on_click(move |event, window, cx| activate(event, window, cx)),
+            Some(activate) => {
+                let row = row
+                    .role(skaera::Role::Button)
+                    .tab_index(0)
+                    .on_click(move |event, window, cx| activate(event, window, cx));
+                match &ring {
+                    Some(ring) => ring.control(row, ring_id.into(), INSET_ROW_RADIUS, cx),
+                    None => row,
+                }
+            }
         }
     }
 }

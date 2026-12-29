@@ -2133,6 +2133,7 @@ impl Render for Scrolls {
 
 #[skaera::test]
 fn what_scrolls_under_a_floating_bar_ends_clear_of_it(cx: &mut TestAppContext) {
+    crate::motion::freeze_clock(Some(std::time::Instant::now()));
     let (view, window) = open(cx, 360., |_, _| Scrolls {
         outer: Default::default(),
         inner: Default::default(),
@@ -2160,6 +2161,19 @@ fn what_scrolls_under_a_floating_bar_ends_clear_of_it(cx: &mut TestAppContext) {
     assert_eq!(outer, px(room - crate::style::space::L + 42.));
     assert!(outer > page.bottom() - bar.top());
     assert_eq!(inner, px(0.));
+    // A wheel over the bar scrolls the page under it.
+    window.simulate_event(skaera::ScrollWheelEvent {
+        position: bar.center(),
+        delta: skaera::ScrollDelta::Lines(point(0., -3.)),
+        ..Default::default()
+    });
+    for _ in 0..40 {
+        crate::motion::advance(std::time::Duration::from_millis(16));
+        window.update(|window, cx| window.run_next_frame(cx));
+        window.run_until_parked();
+    }
+    let down = view.update(window, |view, _| view.outer.0.offset().y);
+    assert!(down < px(-20.), "{down:?}");
     view.update(window, |view, cx| {
         view.tabs = false;
         cx.notify();
@@ -2167,4 +2181,5 @@ fn what_scrolls_under_a_floating_bar_ends_clear_of_it(cx: &mut TestAppContext) {
     window.run_until_parked();
     assert_eq!(ranges(window), (px(2100.) - page.size.height, px(200.)));
     assert_eq!(feet(window).0, px(0.));
+    crate::motion::freeze_clock(None);
 }

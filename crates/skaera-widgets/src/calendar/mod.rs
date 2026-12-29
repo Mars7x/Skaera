@@ -523,7 +523,7 @@ fn event_box(
     let note = note.map(|note| {
         small(div())
             .font_weight(FontWeight::NORMAL)
-            .text_color(ink.opacity(0.8))
+            .text_color(if style.high_contrast { ink } else { ink.opacity(0.8) })
             .child(note)
     });
     let (under, beside) = match look {
@@ -631,7 +631,8 @@ fn today_reds(style: &Style) -> (Hsla, Hsla) {
 /// quieter still outside the month being shown.
 fn plain_day(date: Date, inside: bool, style: &Style) -> Hsla {
     match date.weekday() {
-        _ if !inside => style.muted.opacity(0.55),
+        _ if !inside && !style.high_contrast => style.muted.opacity(0.55),
+        _ if !inside => style.muted,
         Weekday::Saturday | Weekday::Sunday => style.muted,
         _ => style.text,
     }

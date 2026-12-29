@@ -193,7 +193,7 @@ impl Render for BackdropBlur {
                     .items_center()
                     .px_6()
                     .text_color(skaera::white())
-                    .child("A bar over the art and the button's edge, blurred by 30px"),
+                    .child("A bar over the art and the button’s edge, blurred by 30px"),
             )
             .children(self.opened(cx).into_iter().flatten())
     }

@@ -73,7 +73,7 @@ impl Form {
             let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
             let said = match std::fs::write(&path, notes) {
                 Ok(()) => format!("Saved as {name}"),
-                Err(error) => format!("Couldn't save {name}: {error}"),
+                Err(error) => format!("Couldn’t save {name}: {error}"),
             };
             this.update(cx, |this, cx| this.say(said, cx)).ok();
         })
@@ -99,7 +99,7 @@ impl Form {
                         this.notes.update(cx, |field, cx| field.set_text(notes, cx));
                         this.say(format!("Opened {name}"), cx);
                     }
-                    Err(error) => this.say(format!("Couldn't open {name}: {error}"), cx),
+                    Err(error) => this.say(format!("Couldn’t open {name}: {error}"), cx),
                 })
                 .ok();
             }

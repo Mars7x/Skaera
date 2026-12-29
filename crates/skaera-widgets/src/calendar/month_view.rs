@@ -872,7 +872,7 @@ impl MonthPage {
             .whitespace_nowrap()
             .text_size(text::TITLE_4.px())
             .line_height(text::TITLE_4.line_px())
-            .font_weight(FontWeight::BOLD)
+            .font_weight(FontWeight::SEMIBOLD)
             .text_color(self.style.text)
             .aria_hidden(true)
             .child(if short { &name[..3] } else { name })
@@ -920,7 +920,7 @@ impl MonthPage {
                             Fill {
                                 rest: self.style.hover.opacity(0.),
                                 hover: self.style.hover.opacity(0.),
-                                pressed: self.style.hover,
+                                pressed: self.style.pressed,
                                 radius: radius::CONTROL,
                                 spring: false,
                             },

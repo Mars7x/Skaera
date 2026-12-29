@@ -28,6 +28,8 @@ type Handler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 /// The room left round a banner, from the page's edges.
 pub const INSET: f32 = 16.;
+/// Narrower than this, its buttons go under its words.
+const NARROW: f32 = 450.;
 /// How tall a one-line banner is, before it's measured.
 const HEIGHT: f32 = 52.;
 /// Its corners: concentric with its buttons', 8 points in from its edge.
@@ -66,8 +68,16 @@ impl BannerKind {
 struct BannerState {
     track: Track,
     revealed: bool,
-    /// How tall it was last drawn, to grow to.
-    height: Rc<Cell<Option<f32>>>,
+    drawn: Rc<Cell<Option<Drawn>>>,
+}
+
+/// How a banner was last drawn: its width, to fold by, its height, to grow to,
+/// and the width of the window it was in.
+#[derive(Clone, Copy, PartialEq)]
+struct Drawn {
+    width: f32,
+    height: f32,
+    window: f32,
 }
 
 /// A banner: `Banner::new("offline", "Steam is offline").revealed(true)
@@ -158,7 +168,8 @@ impl Banner {
         self
     }
 
-    /// At a phone's width: its buttons go under its words.
+    /// Its buttons go under its words. They do by themselves where it's less than 450 points
+    /// wide, as at a phone's width.
     pub fn narrow(mut self, narrow: bool) -> Self {
         self.narrow = narrow;
         self
@@ -191,7 +202,7 @@ impl Banner {
 }
 
 impl RenderOnce for Banner {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let style = self
             .palette
             .clone()
@@ -203,7 +214,7 @@ impl RenderOnce for Banner {
             // opens with doesn't slide in.
             track: Track::new(motion::ENTER, motion::EXIT, if revealed { 1. } else { 0. }),
             revealed,
-            height: Rc::default(),
+            drawn: Rc::default(),
         });
         state.update(cx, |state, _| {
             if state.revealed != revealed {
@@ -225,8 +236,15 @@ impl RenderOnce for Banner {
             .debug_selector(move || selector.to_string())
             .w_full()
             .flex_none();
-        let measured = state.read(cx).height.clone();
-        let full = measured.get().unwrap_or(HEIGHT) + 2. * self.inset.min(8.);
+        let measured = state.read(cx).drawn.clone();
+        let full = measured.get().map_or(HEIGHT, |drawn| drawn.height) + 2. * self.inset.min(8.);
+        // As the window is resized it changes by as much, so it folds in the same frame.
+        // Until it's been drawn it's taken to be as wide as the window.
+        let window_width = f32::from(window.viewport_size().width);
+        let width = measured.get().map_or(window_width - 2. * self.inset, |drawn| {
+            drawn.width + window_width - drawn.window
+        });
+        self.narrow |= !self.buttons.is_empty() && width < NARROW;
         let eased = motion::ease_out(t);
         let inset = self.inset;
         let pill = self.pill(&style.raised(), measured, cx);
@@ -244,7 +262,7 @@ impl RenderOnce for Banner {
 }
 
 impl Banner {
-    fn pill(self, style: &Style, measured: Rc<Cell<Option<f32>>>, cx: &App) -> Stateful<Div> {
+    fn pill(self, style: &Style, measured: Rc<Cell<Option<Drawn>>>, cx: &App) -> Stateful<Div> {
         let Banner {
             id,
             title,
@@ -355,7 +373,11 @@ impl Banner {
             .child(
                 canvas(
                     move |bounds, window, _| {
-                        let now = f32::from(bounds.size.height);
+                        let now = Drawn {
+                            width: bounds.size.width.into(),
+                            height: bounds.size.height.into(),
+                            window: window.viewport_size().width.into(),
+                        };
                         if measured.get() != Some(now) {
                             measured.set(Some(now));
                             motion::next_frame(window);

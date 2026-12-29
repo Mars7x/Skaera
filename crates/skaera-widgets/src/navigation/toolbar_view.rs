@@ -242,8 +242,10 @@ impl ToolbarView {
                 .top_0()
                 .left_0()
                 .right_0()
-                .backdrop_blur(px(FROST_BLUR))
-                .bg(style.main.opacity(FROST_TINT));
+                .map(|bar| match style.high_contrast {
+                    true => bar.bg(style.main),
+                    false => bar.backdrop_blur(px(FROST_BLUR)).bg(style.main.opacity(FROST_TINT)),
+                });
             (Some(bar), None)
         } else {
             (None, has_top.then(|| top_bars(top)))

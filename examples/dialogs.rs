@@ -119,7 +119,7 @@ impl Render for Example {
                         .error(taken.then_some("A file with this name is already here"))
                         .build(&style, cx);
                     Dialog::new("rename")
-                        .title("Rename File")
+                        .title("Rename file")
                         .cancel("Cancel")
                         .action("rename-action", "Rename", ResponseAppearance::Suggested)
                         .action_enabled(!taken && !name.is_empty())
@@ -137,9 +137,9 @@ impl Render for Example {
                 }
                 Open::EmptyTrash => AlertDialog::new("empty-trash", "Empty Trash?")
                     .icon("dialog-warning")
-                    .body("12 items will be deleted for good. This can't be undone.")
+                    .body("12 items will be deleted for good. This can’t be undone.")
                     .response("cancel", "Cancel", ResponseAppearance::Default)
-                    .response("empty", "Empty Trash", ResponseAppearance::Destructive)
+                    .response("empty", "Empty trash", ResponseAppearance::Destructive)
                     .phase(phase)
                     .on_response(move |id, _, cx| {
                         let said = if id == "empty" {
@@ -179,7 +179,7 @@ impl Render for Example {
                                 .ok();
                         })
                         .response("skip", "Skip", ResponseAppearance::Default)
-                        .response("keep", "Keep Both", ResponseAppearance::Default)
+                        .response("keep", "Keep both", ResponseAppearance::Default)
                         .response("replace", "Replace", ResponseAppearance::Suggested)
                         .default_response("replace")
                         .phase(phase)
@@ -246,7 +246,7 @@ impl Render for Example {
                             .build(&style),
                     )
                     .child(
-                        button("show-empty", "Empty the Trash")
+                        button("show-empty", "Empty the trash")
                             .destructive()
                             .on_click(open(Open::EmptyTrash))
                             .build(&style),

@@ -18,6 +18,17 @@ middle number goes up when an app may have to change, and the last one when it d
 - `ViewSwitcherBar::action` is its pill: a press darkens and shrinks all of it, edge and shadow
   too. It moved a highlight inside a pill that stayed still.
 - The pages of a `PreferencesDialog` come in from their tab's side, a group at a time
+- Titles and headings are all semibold. Those of dialogs, menus, calendars, sidebars and
+  empty pages were bold.
+- A `ProgressRow` lines up with the rows round it in an ordinary group. One with `on_activate`
+  belongs in an inset one. Its icon buttons have no fill until they're pointed at.
+- A `SplitButton` is as tall and as heavy as the other main buttons, and an
+  `InlineViewSwitcher` as tall as other tabs in a page
+- A field of several lines has the corners of the other fields, and a `Popover` those of a menu
+- A `Banner` less than 450 points wide puts its buttons under its words without
+  `narrow`. They were squeezed into a column.
+- An `AboutDialog` shows the shared scrollbar by itself, and Alt+Right goes on to the page left
+- `ColumnViewHeader::focus_ring` puts the ring round a title. A `ColumnView` does it by itself.
 
 ### Fixed
 
@@ -27,6 +38,25 @@ middle number goes up when an app may have to change, and the last one when it d
   own can call `Window::typed` for the same.
 - A `Dialog` that takes another's place grows or shrinks from that one's size on a wide window
   too, as a sheet does. It jumped.
+- A mouse wheel or a touchpad scrolls the page with the pointer on a floating bar. Nothing
+  moved there.
+- System details in an `AboutDialog` begin with capitals, as in "GNOME on Wayland" and "Dark"
+- A submenu slides in. It showed faint and to one side for a frame, and then jumped.
+- A context menu that opens as a popup lights its rows as clearly as other menus
+- The chosen tab in a `TabBar` stands out more than one under the pointer, and a tab's cross
+  fades in and out with its light
+- The buttons of a `SpinButton`, the eye in a password field and the count on a chosen sidebar
+  row stand out from what they're on
+- In a `Calendar`, the circle on a day that's chosen pops in, as in the larger views
+- The sliders of a `ColourRow` open and close. They appeared at once.
+- A `ComboRow`'s button stays lit while its menu is open
+- Tooltips on the New tab button (with its keys), a `SplitButton`'s arrow, the narrow list of
+  pages in Settings and the swatch for a colour of your own
+- Marks on green and red badges are readable with any accent, and a failed toast's symbol is
+  easier to see in the dark style
+- High contrast: an outline round a `SpinButton` and a `SplitButton`, and no faded words in
+  calendars or frosted headers
+- The names of tabs along the foot have room with Large Text
 
 ## 0.2.1
 

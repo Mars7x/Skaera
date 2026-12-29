@@ -318,7 +318,7 @@ fn section(
                 .pb(px(6.))
                 .text_size(text::CAPTION.px())
                 .line_height(text::CAPTION.line_px())
-                .font_weight(FontWeight::BOLD)
+                .font_weight(FontWeight::SEMIBOLD)
                 .text_color(style.muted)
                 .child(section.title.clone()),
         )

@@ -292,7 +292,8 @@ impl SpinButton {
                         let to = with_typed(adjustment, &state, cx).moved(by);
                         change(&to, window, cx)
                     })
-                    .build(style)
+                    // They light on the pill, not the page.
+                    .build(&style.on(style.fill))
                     .debug_selector(move || selector.to_string())
             };
         let minus = step_button(
@@ -334,6 +335,7 @@ impl SpinButton {
             .h(px(height))
             .rounded(px(crate::style::radius::BUTTON))
             .bg(style.fill)
+            .map(|spin| crate::button::rim(spin, style))
             .text_color(style.text)
             .child(minus)
             .child(number)

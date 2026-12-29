@@ -956,6 +956,14 @@ pub fn on_accent(accent: u32) -> Hsla {
     }
 }
 
+/// [`on_accent`] for a glyph on a solid `fill` of another colour, such as a badge's green or
+/// red: what reads on the accent may not on that.
+pub(crate) fn ink_on(fill: Hsla) -> Hsla {
+    let Rgba { r, g, b, .. } = fill.into();
+    let [r, g, b] = [r, g, b].map(|c| (c.clamp(0., 1.) * 255.).round() as u32);
+    on_accent(r << 16 | g << 8 | b)
+}
+
 /// APCA 0.0.98G's lightness contrast (Lc) of `text` on `background`, both
 /// 0xRRGGBB: positive for dark text on light, negative for light on dark.
 pub fn apca(text: u32, background: u32) -> f32 {
@@ -1506,5 +1514,13 @@ mod tests {
         assert_eq!(text::scale(), 3.);
         text::set_scale(f32::NAN);
         assert_eq!(text::scale(), 1.);
+    }
+
+    #[test]
+    fn a_mark_on_a_badge_reads_on_the_badge_whatever_the_accent() {
+        for colour in [0x26a269, 0xb3261e, 0xc0392b] {
+            assert_eq!(ink_on(rgb(colour).into()), on_accent(colour));
+            assert_eq!(ink_on(rgb(colour).into()), skaera::white());
+        }
     }
 }

@@ -49,7 +49,7 @@ pub(super) fn tab(
     let (longer, thinner) = (width * stretch / 2., look.height * stretch * 0.65);
     let lit = if look.chosen { 1. } else { lit.clamp(0., 1.) };
     let off = off.clamp(0., 1.);
-    let fill = mix(style.inset, style.selected, lit);
+    let fill = mix(style.inset, style.on(style.inset).selected, lit);
     let fill = mix(fill, style.surface.blend(style.selected), off);
     let words = mix(style.muted, style.text, lit);
     let mut shadows = crate::menu::shadows(style);

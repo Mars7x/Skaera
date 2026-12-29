@@ -157,7 +157,7 @@ impl Render for Gallery {
             .read(cx)
             .text()
             .contains('/')
-            .then_some("A name can't contain \"/\"");
+            .then_some("A name can’t contain \"/\"");
         let entries = div()
             .flex()
             .flex_col()

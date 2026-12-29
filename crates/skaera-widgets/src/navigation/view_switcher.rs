@@ -151,7 +151,7 @@ impl Switcher {
                 if touch {
                     40.
                 } else {
-                    30.
+                    32.
                 }
             }
             // All of the bar but the room round them and its edge.
@@ -277,7 +277,7 @@ impl Switcher {
                             let name = name.clone();
                             label
                                 .max_w_full()
-                                .line_height(px(16.))
+                                .line_height(text::CAPTION.line_px())
                                 .debug_selector(move || format!("{name}-under"))
                         })
                         // Only along the foot is there less room than it needs.
@@ -419,7 +419,7 @@ fn beside_tabs(
             div()
                 .relative()
                 .whitespace_nowrap()
-                .when(stacked, |label| label.line_height(px(16.)))
+                .when(stacked, |label| label.line_height(text::CAPTION.line_px()))
                 .child(label),
         );
     match disabled {

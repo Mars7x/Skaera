@@ -103,10 +103,7 @@ impl Field {
             input.into_any_element()
         };
         let held = focus.clone();
-        let corner = match lines {
-            true => crate::style::radius::CONTROL,
-            false => crate::style::radius::BUTTON,
-        };
+        let corner = crate::style::radius::BUTTON;
         div()
             .id(field_id.clone())
             .debug_selector(move || selector.to_string())
@@ -406,7 +403,8 @@ pub(crate) fn reveal_button(
         // Not a Tab stop of its own; screen readers still find it, and can
         // press it.
         .tab_stop(false)
-        .build(style)
+        // The field is lit too while the pointer is on this.
+        .build(&style.on(style.window_button_hover))
         .size(px(28.))
         .debug_selector(move || selector.to_string())
 }

@@ -163,8 +163,12 @@ impl RenderOnce for Floating {
                     .left(px(space::L))
                     .right(px(space::L))
                     .bottom(px(below))
-                    // What's under it isn't pressed through it.
-                    .occlude()
+                    // What's under it isn't pressed through it. A wheel scrolls the page there
+                    // all the same, and a finger pushes the bar.
+                    .map(|bar| match window.touched() {
+                        true => bar.occlude(),
+                        false => bar.block_mouse_except_scroll(),
+                    })
                     .focus_section()
                     // No wider than on a phone held upright, in the middle: lying on its side
                     // its tabs would be far apart.

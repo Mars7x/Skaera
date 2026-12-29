@@ -814,7 +814,7 @@ impl Dialog {
                         .whitespace_nowrap()
                         .text_size(text::BODY.px())
                         .line_height(text::BODY.line_px())
-                        .font_weight(FontWeight::BOLD)
+                        .font_weight(FontWeight::SEMIBOLD)
                         .child(title),
                 )
                 .child(side(end).justify_end()),

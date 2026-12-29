@@ -514,7 +514,7 @@ impl TabBar {
             chosen.as_ref().and_then(place_of).unwrap_or(usize::MAX),
             chosen.unwrap_or_default(),
         );
-        let filled = slide.fill(format!("{id}-slide"), style.selected, corners, style.rim);
+        let filled = slide.fill(format!("{id}-slide"), on_track.selected, corners, style.rim);
         let closes = if touch { 32. } else { 22. };
         // A tab's icon and words, wherever it is, and what closes it.
         let words = |place: usize, close: Option<Stateful<Div>>| {
@@ -612,17 +612,13 @@ impl TabBar {
             let close = on_close.clone().map(|close| {
                 let id = SharedString::from(format!("{name}-close"));
                 let selector = id.clone();
-                div()
+                let button = div()
                     .id(id.clone())
                     .debug_selector(move || selector.to_string())
                     .role(Role::Button)
                     .aria_label(format!("Close {label}"))
-                    .relative()
-                    .flex_none()
-                    .size(px(closes))
-                    .flex()
-                    .items_center()
-                    .justify_center()
+                    .absolute()
+                    .inset_0()
                     .rounded_full()
                     .when(!chosen, |close| {
                         close
@@ -639,13 +635,25 @@ impl TabBar {
                             spring: true,
                         },
                     ))
-                    .child(icon("window-close", 12.).relative())
                     // Pressed, it isn't the tab that is.
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(move |_, window, cx| {
                         cx.stop_propagation();
                         close(&index, window, cx)
-                    })
+                    });
+                // Its cross comes and goes with the tab's light.
+                let rest = style.text.opacity(if chosen { 1. } else { 0. });
+                let cross = icon("window-close", 12.).relative();
+                div()
+                    .id(SharedString::from(format!("{name}-cross")))
+                    .relative()
+                    .flex_none()
+                    .size(px(closes))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(button)
+                    .child(crate::press::ink(name.to_string(), rest, style.text, cross))
             });
             let element = boxed(place)
                 .id(name.clone())
@@ -879,6 +887,7 @@ impl TabBar {
                 .size(ButtonSize::Icon)
                 .icon("list-add")
                 .label("New tab")
+                .shortcut("ctrl-t")
                 .touch(touch)
                 .on_click(move |_, window, cx| new(window, cx))
                 .build(style)

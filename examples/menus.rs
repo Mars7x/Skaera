@@ -80,26 +80,26 @@ impl Gallery {
         });
         Menu::new()
             .item(
-                MenuItem::new("new-window", "New Window")
+                MenuItem::new("new-window", "New window")
                     .icon("go-next")
                     .shortcut("ctrl-n")
-                    .on_activate(Self::say(cx, "New Window")),
+                    .on_activate(Self::say(cx, "New window")),
             )
             .item(
-                MenuItem::new("new-tab", "New Tab")
+                MenuItem::new("new-tab", "New tab")
                     .shortcut("ctrl-t")
-                    .on_activate(Self::say(cx, "New Tab")),
+                    .on_activate(Self::say(cx, "New tab")),
             )
             .section(
                 None::<&str>,
                 Menu::new()
                     .item(
-                        MenuItem::check("hidden", "Show Hidden Files", self.hidden)
+                        MenuItem::check("hidden", "Show hidden files", self.hidden)
                             .shortcut("ctrl-h")
                             .on_activate(Self::set(cx, |this| this.hidden = !this.hidden)),
                     )
                     .item(
-                        MenuItem::check("folders-first", "Sort Folders First", self.folders_first)
+                        MenuItem::check("folders-first", "Sort folders first", self.folders_first)
                             .on_activate(Self::set(cx, |this| {
                                 this.folders_first = !this.folders_first
                             })),
@@ -110,11 +110,11 @@ impl Gallery {
                 None::<&str>,
                 Menu::new()
                     .submenu(
-                        MenuItem::new("icon-size", "Icon Size"),
+                        MenuItem::new("icon-size", "Icon size"),
                         Menu::new().items(sizes),
                     )
                     .item(
-                        MenuItem::new("undo", "Undo Move")
+                        MenuItem::new("undo", "Undo move")
                             .icon("view-refresh")
                             .shortcut("ctrl-z")
                             .disabled(true),
@@ -129,9 +129,9 @@ impl Gallery {
                             .on_activate(Self::say(cx, "Keyboard shortcuts")),
                     )
                     .item(
-                        MenuItem::new("about", "About Gallery")
+                        MenuItem::new("about", "About gallery")
                             .icon("help-about")
-                            .on_activate(Self::say(cx, "About Gallery")),
+                            .on_activate(Self::say(cx, "About gallery")),
                     ),
             )
     }
@@ -146,18 +146,18 @@ impl Gallery {
                     .on_activate(Self::say(cx, "Open")),
             )
             .submenu(
-                MenuItem::new("open-with", "Open With"),
+                MenuItem::new("open-with", "Open with"),
                 Menu::new()
                     .item(
-                        MenuItem::new("viewer", "Image Viewer")
-                            .on_activate(Self::say(cx, "Image Viewer")),
+                        MenuItem::new("viewer", "Image viewer")
+                            .on_activate(Self::say(cx, "Image viewer")),
                     )
                     .item(MenuItem::new("gimp", "GIMP").on_activate(Self::say(cx, "GIMP")))
                     .section(
                         None::<&str>,
                         Menu::new().item(
                             MenuItem::new("other", "Other App...")
-                                .on_activate(Self::say(cx, "Other App")),
+                                .on_activate(Self::say(cx, "Other app")),
                         ),
                     ),
             )

@@ -306,11 +306,11 @@ impl MenuState {
     fn slide(&mut self) -> (f32, bool, bool) {
         match self.slide {
             Some((since, forward)) => {
-                let (t, done) = motion::progress(since, SLIDE);
-                if done {
+                let (t, moving) = motion::progress(since, SLIDE);
+                if !moving {
                     self.slide = None;
                 }
-                (motion::ease_out(t), forward, !done)
+                (t, forward, moving)
             }
             None => (1., true, false),
         }
@@ -541,7 +541,7 @@ pub(crate) fn width(config: &Config, style: &Style, window: &Window) -> f32 {
                             start + measure(&item.label, body, FontWeight::SEMIBOLD, style, window)
                         }
                         Row::Heading(label) => {
-                            measure(label, caption, FontWeight::BOLD, style, window)
+                            measure(label, caption, FontWeight::SEMIBOLD, style, window)
                         }
                         Row::Separator => 0.,
                         Row::Item(item, sub) => {
@@ -809,7 +809,7 @@ fn draw_row(
             .pt(px(6.))
             .text_size(text::CAPTION.px())
             .line_height(text::CAPTION.line_px())
-            .font_weight(FontWeight::BOLD)
+            .font_weight(FontWeight::SEMIBOLD)
             .text_color(style.muted)
             .child(label.clone())
             .into_any_element(),
@@ -958,7 +958,7 @@ fn draw_row(
                         .rounded(px(crate::style::radius::ROW))
                         // The focus ring's accent, inside the row: a menu's
                         // rows reach its edges, where one outside is cut off.
-                        .border_2()
+                        .border(px(crate::focus::LINE))
                         .border_color(style.accent),
                 );
             }
@@ -1191,7 +1191,8 @@ impl PopoverMenu {
         let style = self
             .palette
             .clone()
-            .unwrap_or_else(|| cx.global::<Style>().clone());
+            .unwrap_or_else(|| cx.global::<Style>().clone())
+            .menu();
         // Workaround: a popup whose window is still being taken down keeps
         // its grab, and the compositor dismisses a new grabbing popup that
         // isn't on top of it at once. Any left are removed, and this one
@@ -1531,5 +1532,28 @@ impl Render for MenuPopup {
         // A press outside the panel while the window is still being
         // resized to a new level closes it, as a press outside would.
         .on_mouse_down_out(move |_, window, cx| dismiss(None, window, cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[skaera::test]
+    fn a_submenu_slides_all_the_way_in(cx: &mut skaera::TestAppContext) {
+        motion::freeze_clock(Some(motion::now()));
+        let state = cx.update(|cx| cx.new(|cx| MenuState::new(cx)));
+        state.update(cx, |state, _| {
+            state.slide = Some((motion::now(), true));
+            let (from, _, moving) = state.slide();
+            assert!(from < 0.01 && moving, "it has only set off");
+            motion::advance(Duration::from_secs_f32(SLIDE / 2.));
+            let (on, _, moving) = state.slide();
+            assert!(on > from && on < 1. && moving, "on its way: {on}");
+            motion::advance(Duration::from_secs_f32(SLIDE));
+            let (there, _, moving) = state.slide();
+            assert!(there == 1. && !moving);
+        });
+        motion::freeze_clock(None);
     }
 }

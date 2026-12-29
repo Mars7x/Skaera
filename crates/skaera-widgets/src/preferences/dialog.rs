@@ -348,9 +348,9 @@ impl PreferencesDialog {
                     .rounded(px(radius::ROW))
                     .h(px(size::control_height(touch)))
                     .gap(px(space::S))
-                    .px(px(if compact { 11. } else { space::S }))
+                    .px(px(if compact { space::M } else { space::S }))
                     .child(press_fill(format!("{}-fill", page.id), fill))
-                    .child(icon(page.icon.clone(), 18.).relative().text_color(style.text))
+                    .child(icon(page.icon.clone(), 16.).relative().text_color(style.muted))
                     .when(!compact, |entry| {
                         entry.child(
                             div()
@@ -389,6 +389,10 @@ impl PreferencesDialog {
                             crate::navigation::move_focus(index, to, window);
                         });
                     }
+                }
+                // Without its name beside it, its icon says it there.
+                if compact {
+                    entry = crate::feedback::Tooltip::new(page.title.clone()).attach(entry);
                 }
                 wrap(index, entry)
             })

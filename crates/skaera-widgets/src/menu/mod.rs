@@ -79,7 +79,7 @@ pub const PADDING: f32 = 6.;
 /// inside it ([`crate::style::radius::ROW`]).
 pub const RADIUS: f32 = crate::style::radius::SURFACE;
 /// A popover card's corners.
-pub const CARD_RADIUS: f32 = 22.;
+pub const CARD_RADIUS: f32 = crate::style::radius::SURFACE;
 
 /// Where a popover opens from.
 #[derive(Clone, Copy, Debug, PartialEq)]

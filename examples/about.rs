@@ -61,7 +61,7 @@ impl Render for Example {
                 .credits([
                     CreditGroup::new(
                         "Interface and graphics",
-                        ["Skaera, started from Zed's GPUI, and blade"],
+                        ["Skaera, started from Zed’s GPUI, and blade"],
                     ),
                     CreditGroup::new("Icons and typography", ["Lucide icons and Inter"]),
                 ])
@@ -86,7 +86,7 @@ impl Render for Example {
             .child(
                 Button::new("open")
                     .primary()
-                    .label("About Example")
+                    .label("About example")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.open = true;
                         cx.notify();

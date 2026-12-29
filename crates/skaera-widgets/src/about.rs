@@ -40,6 +40,7 @@
 //! `about-copy`, `about-report`, `about-credits-content`, `about-header-shadow` and
 //! `about-close`.
 
+use crate::collections::ScrollBar;
 use crate::button::{Button, ButtonSize};
 use crate::dialog::{Dialog, title};
 use crate::focus::Ring;
@@ -143,6 +144,8 @@ pub struct AboutState {
     slide: Glide,
     /// The fingers moving between the pages.
     swipe: SwipeState,
+    /// The scrollbars of the first page and of the shown one.
+    bars: (ScrollBar, ScrollBar),
     /// The first page's scrolling.
     pub home_scroll: ScrollHandle,
     /// The shown page's scrolling, back at the top each time one opens.
@@ -171,6 +174,7 @@ impl AboutState {
             forward: None,
             slide: Glide::page(0.),
             swipe: SwipeState::default(),
+            bars: Default::default(),
             home_scroll: home,
             page_scroll: page,
         }
@@ -248,20 +252,24 @@ pub fn system_details(
         .unwrap_or_else(|| "Unknown system".into());
     let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease")
         .map(|kernel| kernel.trim().to_owned())
-        .unwrap_or_else(|_| "unknown".into());
+        .unwrap_or_else(|_| "Unknown".into());
     let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_else(|_| "Unknown".into());
-    let session = std::env::var("XDG_SESSION_TYPE").unwrap_or_else(|_| "unknown".into());
+    let desktop = match std::env::var("XDG_SESSION_TYPE").as_deref() {
+        Ok("wayland") => format!("{desktop} on Wayland"),
+        Ok("x11") => format!("{desktop} on X11"),
+        _ => desktop,
+    };
     let scale = (window.scale_factor() * 100.).round();
     let light = cx.try_global::<Style>().is_some_and(|style| style.light);
     vec![
         ("Version".into(), app.into()),
-        ("Desktop".into(), format!("{desktop} on {session}").into()),
+        ("Desktop".into(), desktop.into()),
         ("System".into(), os.into()),
         ("Kernel".into(), kernel.into()),
         ("Display scale".into(), format!("{scale}%").into()),
         (
             "Appearance".into(),
-            if light { "light" } else { "dark" }.into(),
+            if light { "Light" } else { "Dark" }.into(),
         ),
     ]
 }
@@ -1014,7 +1022,7 @@ impl AboutDialog {
             ),
         };
         let sheet = self.sheet;
-        let (slid, sliding, shown, leaving, forward, home_scroll, page_scroll, swipe) =
+        let (slid, sliding, shown, leaving, forward, home_scroll, page_scroll, (home_bar, page_bar), swipe) =
             state.update(cx, |state, _| {
                 let rest = if state.page.is_some() { 1. } else { 0. };
                 if !animate {
@@ -1031,6 +1039,7 @@ impl AboutDialog {
                     state.forward,
                     state.home_scroll.clone(),
                     state.page_scroll.clone(),
+                    state.bars.clone(),
                     state.swipe.clone(),
                 )
             });
@@ -1101,10 +1110,16 @@ impl AboutDialog {
                          window: &mut Window,
                          cx: &mut App| match &scroll_area {
             Some(scroll_area) => scroll_area(page, area, handle, window, cx),
-            None => area
-                .overflow_y_scroll()
-                .track_scroll(handle)
-                .into_any_element(),
+            None => {
+                let bar = if page.is_some() { &page_bar } else { &home_bar };
+                let name = format!("{id}-{}-scrollbar", page.map_or("home", AboutPage::suffix));
+                div()
+                    .relative()
+                    .size_full()
+                    .child(area.overflow_y_scroll().track_scroll(handle))
+                    .children(bar.overlay(handle.clone(), name, style))
+                    .into_any_element()
+            }
         };
         // Each page on a layer of its own, `x` of the width along.
         let layer = |x: f32| {
@@ -1246,26 +1261,26 @@ impl AboutDialog {
         // The mouse's back and forward buttons move between the pages.
         let (back_page, forward_page) = (go(None), state.read(cx).forward().map(|page| go(Some(page))));
         let back_key = go(None);
+        let forward_key = forward_page.clone();
         div()
             .relative()
             .h(px(height))
             .text_color(style.text)
             .track_focus(&body_focus)
-            // Alt+Left goes back from a page.
+            // Alt+Left goes back from a page, and Alt+Right to the one left.
             .on_key_down(move |event, window, cx| {
                 let stroke = &event.keystroke;
-                if keyboard
-                    && shown.is_some()
-                    && stroke.key == "left"
-                    && stroke.modifiers.alt
-                    && !stroke.modifiers.control
-                    && !stroke.modifiers.shift
-                {
-                    back_key(
-                        &ClickEvent::Keyboard(skaera::KeyboardClickEvent::default()),
-                        window,
-                        cx,
-                    );
+                let held = stroke.modifiers;
+                if !keyboard || !held.alt || held.control || held.shift {
+                    return;
+                }
+                let to = match stroke.key.as_str() {
+                    "left" if shown.is_some() => Some(&back_key),
+                    "right" if shown.is_none() => forward_key.as_ref(),
+                    _ => None,
+                };
+                if let Some(to) = to {
+                    to(&ClickEvent::Keyboard(skaera::KeyboardClickEvent::default()), window, cx);
                 }
             })
             .on_mouse_down(

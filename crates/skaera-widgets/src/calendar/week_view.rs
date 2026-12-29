@@ -1070,7 +1070,7 @@ impl WeekPage {
                     .relative()
                     .text_size(size.px())
                     .line_height(size.line_px())
-                    .font_weight(FontWeight::BOLD)
+                    .font_weight(FontWeight::SEMIBOLD)
                     .text_color(if today { red } else { quiet })
                     .child(number),
             );

@@ -487,7 +487,7 @@ impl Button {
                 style.destructive,
                 style.destructive_hover,
                 style.destructive_hover,
-                style.on_accent,
+                crate::style::ink_on(style.destructive),
             ),
             // Tinted red, its words in red in a dialog: it stands out without
             // shouting louder than the way back.

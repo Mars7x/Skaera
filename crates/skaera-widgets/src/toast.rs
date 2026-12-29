@@ -849,7 +849,7 @@ fn leading(toast: &Toast, style: &Style, window: &mut Window, cx: &mut App) -> O
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(icon(glyph, 10.).text_color(style.on_accent))
+                .child(icon(glyph, 10.).text_color(crate::style::ink_on(colour(outcome))))
         });
         return Some(
             div()
@@ -872,7 +872,12 @@ fn leading(toast: &Toast, style: &Style, window: &mut Window, cx: &mut App) -> O
             .into()
         })
     })?;
-    let tint: Hsla = toast.outcome.map_or(style.muted, colour);
+    // On the toast itself a failure is in the red of an error, which reads there.
+    let tint: Hsla = match toast.outcome {
+        None => style.muted,
+        Some(Outcome::Failure) => style.error,
+        Some(Outcome::Success) => style.success,
+    };
     Some(icon(name, 20.).text_color(tint).into_any_element())
 }
 

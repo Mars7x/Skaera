@@ -91,7 +91,7 @@ impl Render for Gallery {
                     this.said = "Refreshed".into();
                 })),
             )
-            .child(icon_button("more", "view-more", "More Options"))
+            .child(icon_button("more", "view-more", "More options"))
             .child(icon_button("about", "help-about", "About"));
 
         let banner = Banner::new(
@@ -259,7 +259,7 @@ impl Render for Gallery {
                     .suffix(
                         Button::new("free-space")
                             .size(ButtonSize::Small)
-                            .label("Free Up Space")
+                            .label("Free up space")
                             .build(&style),
                     )
                     .build(&style, cx),
@@ -289,9 +289,9 @@ impl Render for Gallery {
                 Button::new("fill")
                     .size(ButtonSize::Small)
                     .label(if self.empty {
-                        "Show Files"
+                        "Show files"
                     } else {
-                        "Hide Files"
+                        "Hide files"
                     })
                     .on_click(Self::set(cx, |this| this.empty = !this.empty))
                     .build(&style),
