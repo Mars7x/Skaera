@@ -63,7 +63,7 @@ pub const HIT_WIDTH: f32 = 12.;
 pub const TOUCH_WIDTH: f32 = 44.;
 /// How far in from the edge a finger has the thumb as it lands: nearer than one that
 /// scrolls the page goes down.
-const TOUCH_AT_ONCE: f32 = 20.;
+const TOUCH_AT_ONCE: f32 = 32.;
 const TOUCH_LENGTH: f32 = 56.;
 /// Content that moved this lately is still moving, to a finger put down.
 const MOVING: Duration = Duration::from_millis(60);
@@ -368,7 +368,7 @@ impl Bar {
 
     /// Whether it's wide: under the pointer, dragged, or held by a finger.
     fn is_wide(&self) -> bool {
-        self.hovered || self.drag.is_some() || self.is_held()
+        self.hovered || self.drag.is_some() || self.finger.is_some_and(|f| f.at_once || f.holds)
     }
 
     /// The finger went. What it had hold of lingers before it fades.
@@ -389,7 +389,10 @@ impl Bar {
             _ => 0.,
         };
         self.fade.head_for(target, animate);
-        self.width.retarget(wide, animate);
+        // Show a finger it can drag on the very first frame. A quick tap
+        // can still reach the row until the finger rests or pulls.
+        let grabbed = self.finger.is_some_and(|f| f.at_once || f.holds);
+        self.width.retarget(wide, animate && !grabbed);
     }
 
     /// The range to draw the thumb with: `now`, eased to from the last,
@@ -644,7 +647,7 @@ fn follow_finger<S: Scrolled>(
             // One that stops the page may be about to scroll it on.
             let stopped = bar.moved.is_some_and(moving);
             let edge = reach.bounds.right() - event.position.x;
-            let at_once = on_it && !stopped && edge <= px(TOUCH_AT_ONCE);
+            let at_once = on_it && edge <= px(TOUCH_AT_ONCE);
             bar.finger = on_it.then_some(Finger {
                 stopped,
                 holds: false,
@@ -653,6 +656,7 @@ fn follow_finger<S: Scrolled>(
             });
             if at_once {
                 window.take_finger();
+                window.refresh();
             }
         } else if bar.finger.is_some_and(|finger| finger.stopped) {
             // Stopped here, and not by the area, whose finger could do no more.
@@ -669,17 +673,23 @@ fn follow_finger<S: Scrolled>(
             return;
         };
         match event.phase {
-            // On the bar, it presses nothing under it.
-            TouchHold::Touched | TouchHold::Rested | TouchHold::Opened => {
-                if finger.at_once && event.phase == TouchHold::Rested {
-                    finger.holds = true;
-                    window.haptic_of(Haptic::Lift, 0.6);
-                    window.refresh();
-                }
+            // One lift when the finger rests or pulls. A later hold or the
+            // intercepted context click must not play another one.
+            TouchHold::Rested if finger.at_once && !finger.holds => {
+                finger.holds = true;
+                window.haptic_of(Haptic::Lift, 0.6);
+                window.refresh();
                 return cx.stop_propagation();
             }
-            TouchHold::Held => finger.holds = true,
-            TouchHold::Pulled => (finger.holds, finger.sets_off) = (true, true),
+            TouchHold::Held if !finger.holds => finger.holds = true,
+            TouchHold::Pulled => {
+                if !finger.holds {
+                    window.haptic_of(Haptic::Lift, 0.6);
+                }
+                (finger.holds, finger.sets_off) = (true, true);
+            }
+            TouchHold::Opened => {}
+            _ => return cx.stop_propagation(),
         }
         window.prevent_default();
         cx.stop_propagation();
@@ -805,14 +815,16 @@ fn paint_bar<S: Scrolled>(
     let (moved, released, handle) = (state.clone(), state.clone(), scrolled.clone());
     window.on_mouse_event(move |event: &MouseMoveEvent, _, window, _| {
         let mut bar = moved.borrow_mut();
-        if let Some((pointer, start)) = bar.drag {
+        if let Some((mut pointer, start)) = bar.drag {
             if let Some(finger) = bar.finger.as_mut() {
                 // Said to have come, or the finger would let go of it.
                 window.prevent_default();
-                // Off from where it is by now, so the thumb doesn't jump.
+                // Ignore the small movement that distinguishes a pull from a
+                // tap, but keep any extra travel in a fast first sample.
                 if std::mem::take(&mut finger.sets_off) {
-                    bar.drag = Some((f32::from(event.position.y), start));
-                    return;
+                    let dy = f32::from(event.position.y) - pointer;
+                    pointer += dy.clamp(-10., 10.);
+                    bar.drag = Some((pointer, start));
                 }
             }
             let delta = f32::from(event.position.y) - pointer;

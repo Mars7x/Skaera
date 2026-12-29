@@ -3,6 +3,14 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.6
+
+### Fixed
+
+- On a touchscreen, a visible scrollbar widens as you touch it, even while the
+  page is moving. A quick drag follows the first movement and picking up the thumb
+  gives one gentle pulse, even if you keep holding it.
+
 ## 0.2.5
 
 ### Fixed

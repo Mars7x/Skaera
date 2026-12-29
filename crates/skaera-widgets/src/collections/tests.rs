@@ -997,7 +997,7 @@ fn a_finger_held_on_the_scrollbar_drags_it(cx: &mut TestAppContext) {
     let bar = files.read_with(window, |files, _| files.bar.clone());
     let strip = window.debug_bounds("area-scrollbar").expect("a scrollbar");
     // Beside the thumb, over the rows: a finger isn't exact.
-    let at = point(strip.right() - px(24.), strip.top() + px(20.));
+    let at = point(strip.right() - px(38.), strip.top() + px(20.));
     let none = Modifiers::default();
     let scroll = |window: &mut VisualTestContext, touch_phase, dy: f32| {
         window.simulate_event(ScrollWheelEvent {
@@ -1078,7 +1078,7 @@ fn a_finger_right_on_the_scrollbar_drags_it_at_once(cx: &mut TestAppContext) {
     use skaera::{TouchHold, TouchHoldEvent, TouchPhase};
     let (files, window) = open(cx, Shown::List, 500, false);
     let strip = window.debug_bounds("area-scrollbar").expect("a scrollbar");
-    let at = point(strip.right() - px(16.), strip.top() + px(20.));
+    let at = point(strip.right() - px(28.), strip.top() + px(20.));
     let none = Modifiers::default();
     let touch = |window: &mut VisualTestContext, touch_phase, dy: f32| {
         window.simulate_event(ScrollWheelEvent {
@@ -1109,19 +1109,33 @@ fn a_finger_right_on_the_scrollbar_drags_it_at_once(cx: &mut TestAppContext) {
 
     touch(window, TouchPhase::Started, 0.);
     assert!(hold(window, TouchHold::Touched), "it has it as it lands");
+    let bar = files.read_with(window, |files, _| files.bar.clone());
+    assert!(bar.is_wide(), "wide on the first frame, before the rest timer");
+    assert!(window.haptics().is_empty(), "no buzz just for touching");
     window.simulate_click(at, none);
     window.simulate_event(MouseExitEvent::default());
     assert_eq!(chosen(window, &files).len(), 1, "a tap is the row's");
+
+    window.haptics();
+    touch(window, TouchPhase::Started, 0.);
+    assert!(hold(window, TouchHold::Touched));
+    hold(window, TouchHold::Rested);
+    assert_eq!(window.haptics(), [skaera::Haptic::Lift]);
+    // Space events beyond the haptic coalescing interval.
+    std::thread::sleep(std::time::Duration::from_millis(45));
+    hold(window, TouchHold::Held);
+    hold(window, TouchHold::Opened);
+    assert!(window.haptics().is_empty());
+    window.simulate_event(MouseExitEvent::default());
 
     let before = offset(window);
     touch(window, TouchPhase::Started, 0.);
     assert!(hold(window, TouchHold::Touched));
     assert!(hold(window, TouchHold::Pulled));
     window.simulate_mouse_down(at, MouseButton::Left, none);
-    for dy in [10., 60.] {
-        window.simulate_mouse_move(at + point(px(0.), px(dy)), MouseButton::Left, none);
-        redraw(window);
-    }
+    window.simulate_mouse_move(at + point(px(0.), px(60.)), MouseButton::Left, none);
+    redraw(window);
+    assert_eq!(window.haptics(), [skaera::Haptic::Lift]);
     assert!(offset(window) < before - px(1000.));
 }
 
@@ -1167,6 +1181,8 @@ fn a_finger_takes_hold_of_a_moving_scrollbar(cx: &mut TestAppContext) {
         !window.update(|window, _| window.default_prevented()),
         "the finger isn't spent on stopping it"
     );
+    window.simulate_event(TouchHoldEvent { position: at, phase: TouchHold::Touched });
+    assert!(window.update(|window, _| window.default_prevented()), "grab during a fling");
     redraw(window);
     let stopped = offset(window);
     wait(window);

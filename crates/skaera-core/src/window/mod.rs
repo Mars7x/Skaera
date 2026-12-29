@@ -5556,7 +5556,7 @@ impl Window {
                 crate::TouchHold::Held if self.default_prevented => {
                     self.haptic_of(Haptic::Lift, 0.6)
                 }
-                crate::TouchHold::Opened => self.haptic(Haptic::Lift),
+                crate::TouchHold::Opened if !self.default_prevented => self.haptic(Haptic::Lift),
                 _ => {}
             },
             PlatformInput::MouseUp(_) if dragged => self.haptic(Haptic::Drop),

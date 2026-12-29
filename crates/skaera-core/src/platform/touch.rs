@@ -368,6 +368,7 @@ impl Touch {
     pub fn rest(&mut self, now: Instant) -> Option<Gesture> {
         let finger = self.finger.as_ref()?;
         let resting = !finger.panning
+            && !finger.dragging
             && self.pinch.is_none()
             && !finger.done
             && !finger.caught
@@ -382,6 +383,7 @@ impl Touch {
     pub fn hold(&mut self, now: Instant) -> Option<Gesture> {
         let finger = self.finger.as_ref()?;
         let held = !finger.panning
+            && !finger.dragging
             && self.pinch.is_none()
             && !finger.done
             && !finger.caught
@@ -699,6 +701,18 @@ mod tests {
         t.down(2, p, now);
         t.motion(2, point(px(40.), px(90.)));
         assert_eq!(t.long_press(now + LONG_PRESS), None);
+    }
+
+    #[test]
+    fn timers_do_not_move_an_immediate_drag_back_to_its_start() {
+        let at = |x, y| point(px(x), px(y));
+        let mut touch = Touch::default();
+        let now = Instant::now();
+        touch.down(0, at(10., 10.), now);
+        touch.grab();
+        assert!(matches!(touch.motion(0, at(10., 70.)), Some(Gesture::Pull { .. })));
+        assert_eq!(touch.rest(now + REST), None);
+        assert_eq!(touch.hold(now + HOLD), None);
     }
 
     #[test]
