@@ -339,7 +339,11 @@ impl PipelineCache {
 
     const USUAL: gpu::SurfaceInfo = gpu::SurfaceInfo {
         format: FrameFormat::Bgra8.texture_format(),
-        alpha: gpu::AlphaMode::PreMultiplied,
+        // An iPhone's window is never see-through.
+        alpha: match cfg!(target_os = "ios") {
+            true => gpu::AlphaMode::Ignored,
+            false => gpu::AlphaMode::PreMultiplied,
+        },
     };
 
     /// Waits for the pipelines [`start`](Self::start) began, if they
@@ -1500,6 +1504,8 @@ impl BladeRenderer {
         }
         // An image the compositor isn't holding; with none, the
         // frame waits for the next request.
+        #[cfg(target_os = "ios")]
+        self.surface.copied_from(scene.has_backdrops());
         let Some(index) = self.surface.acquire() else {
             return;
         };

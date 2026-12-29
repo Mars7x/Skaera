@@ -362,6 +362,12 @@ impl BladeAtlasState {
     fn flush(&mut self, encoder: &mut gpu::CommandEncoder) {
         self.flush_initializations(encoder);
 
+        // Nothing new to draw with, as in most frames: no pass for it.
+        if self.uploads.is_empty() {
+            let left = self.staged.drain(..).map(|buffer| (buffer, None));
+            self.copying.extend(left);
+            return;
+        }
         let mut transfers = encoder.transfer("atlas");
         for upload in self.uploads.drain(..) {
             let texture = &self.storage[upload.id];

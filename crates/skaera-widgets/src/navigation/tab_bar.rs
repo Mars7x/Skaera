@@ -36,7 +36,7 @@ use crate::slide::Slide;
 use crate::style::{Style, radius, size, text};
 use skaera::prelude::*;
 use skaera::{
-    App, Context, Div, DragMoveEvent, FontWeight, HasPopup, MouseButton, MouseUpEvent, Role,
+    App, Context, Div, DragMoveEvent, FontWeight, Haptic, HasPopup, MouseButton, MouseUpEvent, Role,
     ScrollHandle, SharedString, Stateful, Window, WindowOptions, canvas, deferred, div, fill, linear_color_stop,
     linear_gradient, point, px, size as extent,
 };
@@ -835,6 +835,7 @@ impl TabBar {
                         let name = spots.order.remove(from);
                         spots.order.insert(to, name);
                         drop(kept);
+                        window.haptic(Haptic::Tick);
                         act(&(from, to), window, cx);
                         show(to);
                     }

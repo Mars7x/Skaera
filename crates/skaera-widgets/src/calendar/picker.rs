@@ -6,7 +6,8 @@ use super::*;
 use crate::button::{Button, ButtonSize};
 use crate::focus::Ring;
 use crate::navigation::PagerState;
-use skaera::{AnyElement, FocusHandle, Role, relative};
+use crate::press::{Drawn, drawn_press_fill};
+use skaera::{AnyElement, FocusHandle, Haptic, Role, relative};
 
 type OnDate = Rc<dyn Fn(&Date, &mut Window, &mut App)>;
 type HasEvents = Rc<dyn Fn(Date) -> bool>;
@@ -645,10 +646,9 @@ impl Calendar {
             Some(crate::motion::reveal_still(chosen, selected, circle).pops().into_any_element())
         };
         let number = div().relative().child(date.day().to_string());
-        let number = match swiped {
-            true => number.text_color(ink).into_any_element(),
-            false => crate::press::ink(format!("{id}-fill"), ink, ink, number).into_any_element(),
-        };
+        // Swiped, it's still the ink that's told, so that it doesn't fade from what it was before
+        // the swipe once that's over: the number was gone for a moment.
+        let number = crate::press::ink(format!("{id}-fill"), ink, ink, number).at_once(swiped);
         div()
             .id(id.clone())
             .debug_selector(move || selector.to_string())
@@ -663,6 +663,9 @@ impl Calendar {
             .flex()
             .justify_center()
             .on_click(move |_, window, cx| {
+                if !selected {
+                    window.haptic(Haptic::Click);
+                }
                 if let Some(on_cursor) = &on_cursor {
                     on_cursor(&date, window, cx);
                 }
@@ -679,7 +682,7 @@ impl Calendar {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(press_fill(
+                    .child(drawn_press_fill(
                         format!("{id}-fill"),
                         Fill {
                             rest: if on_it { style.hover } else { style.hover.opacity(0.) },
@@ -691,6 +694,8 @@ impl Calendar {
                             radius: self.day_size / 2.,
                             spring: false,
                         },
+                        // What's felt is its circle coming.
+                        Drawn { unfelt: true, ..Drawn::default() },
                     ))
                     // Over it, so it goes with the number and not after it.
                     .children(circle)
@@ -849,6 +854,51 @@ mod tests {
         assert_eq!(turned(day(2026, 12, 21), 0, -36), day(1990, 12, 21));
         assert_eq!(turned(day(2024, 2, 29), 0, 1), day(2025, 2, 28));
         assert_eq!(turned(day(2026, 12, 21), 0, 9000), day(9999, 12, 21));
+    }
+
+    /// A strip with this day of January chosen, so far along its way there.
+    struct Strip(i8, f32);
+
+    impl skaera::Render for Strip {
+        fn render(&mut self, window: &mut Window, cx: &mut skaera::Context<Self>) -> impl IntoElement {
+            let style = cx.global::<Style>().clone();
+            let day = Date::constant(2027, 1, self.0);
+            let strip = Calendar::new("days", day)
+                .selected(Some(day))
+                .going(self.1)
+                .day_size(34.)
+                .heading(false)
+                .weekdays(false)
+                .one_week(true);
+            div().w(px(420.)).child(strip.build(&style, window, cx))
+        }
+    }
+
+    /// The number of the day a swipe ends on has its circle's ink from the first frame there.
+    #[skaera::test]
+    fn a_day_a_swipe_ends_on_keeps_its_number(cx: &mut skaera::TestAppContext) {
+        let accent = crate::style::DEFAULT_ACCENT;
+        cx.update(|cx| {
+            cx.set_animations_enabled(true);
+            cx.set_global(Style::for_scheme("Inter".into(), false, accent));
+        });
+        crate::motion::freeze_clock(Some(crate::motion::now()));
+        let (strip, window) = cx.add_window_view(|_, _| Strip(5, 0.));
+        let mut ink = |day, going| {
+            strip.update(window, |strip, cx| {
+                *strip = Strip(day, going);
+                cx.notify();
+            });
+            window.run_until_parked();
+            let day = format!("{}-fill", day_id(Date::constant(2027, 1, day)));
+            crate::press::INKED.with_borrow(|inked| inked[&day].l)
+        };
+        let there = ink(5, 0.);
+        assert!(ink(6, 0.) > there + 0.3, "pressed, it fades to it");
+        assert!(ink(7, -0.5) > there + 0.2, "on its way");
+        ink(7, -0.01);
+        assert!((ink(7, 0.) - there).abs() < 0.02, "it's there");
+        crate::motion::freeze_clock(None);
     }
 
     #[test]

@@ -224,7 +224,7 @@ impl RenderOnce for Banner {
         });
         let (t, moving) = state.read(cx).track.sample();
         if moving {
-            motion::next_frame(window);
+            motion::moving_frame(window);
         }
         if t == 0. && !revealed {
             // Closed: nothing drawn, and nothing for a test to find.

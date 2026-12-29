@@ -96,6 +96,10 @@ pub fn drop_glow<T: 'static>(
             window.on_mouse_event(move |_: &skaera::MouseMoveEvent, phase, window, cx| {
                 let now = cx.is_dragging::<T>() && hitbox.is_hovered(window);
                 if phase.bubble() && now != over {
+                    // It lights up: let go here, it'd be taken.
+                    if now {
+                        window.haptic(skaera::Haptic::Tick);
+                    }
                     window.refresh();
                 }
             });

@@ -111,6 +111,8 @@ pub struct WindowInner {
     beat: Cell<Beat>,
     /// The last frame asked for another, as something was moving.
     following: Cell<bool>,
+    /// When something last moved.
+    moved: Cell<Instant>,
     pointer: Cell<Point<Pixels>>,
     fingers: RefCell<Fingers>,
 }
@@ -389,6 +391,10 @@ impl WindowInner {
 /// How late a timer comes only where the app was busy, and how long that then waits for
 /// the touches there were meanwhile.
 const LATE: Duration = Duration::from_millis(30);
+
+/// How long the display link goes on once nothing moves. One movement often follows another, and
+/// let go again, the link's first frame is one or two late. Nothing is drawn meanwhile.
+const READY: Duration = Duration::from_millis(150);
 
 /// Where the app is on the screen.
 #[derive(Clone, Copy, PartialEq)]
@@ -797,6 +803,7 @@ impl IosWindow {
             refresh: Duration::from_secs_f32(1. / rate),
             beat: Cell::default(),
             following: Cell::new(false),
+            moved: Cell::new(Instant::now()),
             pointer: Cell::default(),
             fingers: RefCell::default(),
         });
@@ -1024,7 +1031,10 @@ impl PlatformWindow for IosWindow {
 
     fn completed_frame(&self, wants_another: bool) {
         self.0.following.set(wants_another);
-        let idle = !wants_another && !self.0.keyboard.moving.get();
+        if wants_another || self.0.keyboard.moving.get() {
+            self.0.moved.set(Instant::now());
+        }
+        let idle = self.0.moved.get().elapsed() > READY;
         self.0.link.setPaused(idle || self.0.background.get());
     }
 

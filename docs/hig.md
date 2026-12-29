@@ -684,12 +684,12 @@ What a control does under a press depends on what it is.
   Escape puts it back.
 - A switch's knob can be slid across, as far as the finger goes, and turns over if it's
   let go past the middle. It doesn't stretch: with two places, that would be fussy.
-- What a tab shows comes in from the side the tab is on, 28 points. What was there goes the
-  other way first and is gone in 100 ms, so that two pages are never read over each other
-  (`Crossfade::along`). The groups of a page of settings come one after another, 50 ms apart. After the
-  fourth, the rest come together, so that a long page
-  is there as soon as a short one. A page that's one thing, such as a grid of pictures, comes
-  whole.
+- What a tab shows slides in from the side the tab is on, and what was there slides out beside
+  it, so that two pages are never read over each other (`Crossfade::along`). The groups of a
+  page of settings string out behind the first, each 60 points further back and 25 ms later.
+  After the fourth, the rest come together, so that a long page is there as soon as a short
+  one. A page that's one thing, such as a grid of pictures, comes whole. The title is in a bar
+  that stays, so it goes 24 points and fades.
 - Views of the same thing have no side. They fade, and a nearer one also grows into its
   place from 96.5% of its size, such as a month's days, and one further off settles back
   into its own (`Crossfade::near`). What's the same in both, such as a month's name and the
@@ -714,18 +714,21 @@ platform chooses how that feels. iOS has all of these, and Linux none yet.
 
 | Named | Feels | For |
 | --- | --- | --- |
-| `Tick` | Crisp and faint | One of several going by: a wheel's row, a page, a tab that's slid over, a slider's mark, a row's new place |
-| `Press` | Soft | A button going in, as the finger lands |
-| `Click` | Light and clear | What changes over: a switch, a tick box, a toggle, the tab that's shown |
+| `Tick` | Crisp and faint | One of several going by: a wheel's row, a page, a tab that's slid over, a slider's mark, a row's new place, a letter as text is selected, somewhere that takes what's dragged |
+| `Press` | Soft | A button going in as the finger lands, and fainter as it comes back if it was held. A slider that thickens |
+| `Click` | Light and clear | What changes over: a switch, a tick box, a toggle, the tab that's shown, a day that's chosen, a menu's item that's turned on or off |
 | `Lift` | Firm | Something coming up into the hand. A menu that a hold opens is firmer than a row that can now be dragged |
-| `Drop` | Full and soft | That being set down, a slid tab landing, a sheet pulled away |
+| `Drop` | Full and soft | That being set down, a slid tab landing, a sheet pulled away, a page swiped back |
 | `Stop` | Dull | Going no further: a slider's end, a pill or tabs pushed past theirs |
 | `Success`, `Warning`, `Failure` | iOS's own | How something turned out. A dialog that asks before deleting warns as it comes |
 
 - Only a finger feels anything: nothing plays once a mouse was used.
 - It's felt as it's seen: a switch as its knob goes over, not once it's let go.
+- It's as strong as it looks. A wide button is felt more than an icon's.
 - One thing is felt once. A tick box clicks as it changes, so its press isn't felt, and a tab
   is the same.
+- What snaps to a place ticks, and what flows doesn't: days that turn do, and a month's weeks
+  don't.
 - Rows, cards, links and scrolling aren't felt. They're touched most, and by accident.
 - What moves by itself isn't felt, but for a wheel or page that a finger set going.
 - Two closer than 32 ms are one, unless the second matters more. Ticks that come fast are

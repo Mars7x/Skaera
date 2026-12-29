@@ -249,18 +249,32 @@ impl Press {
     }
 }
 
-/// Presses it in, unless a finger resting on it has already; `felt`, for the finger to feel it.
-fn press_down(state: &Cell<Option<Press>>, felt: bool, window: &mut Window) {
+/// Presses it in, unless a finger resting on it has already; `felt`, how strongly the finger
+/// feels it, if at all.
+fn press_down(state: &Cell<Option<Press>>, felt: Option<f32>, window: &mut Window) {
     if state.get().is_none_or(|press| press.release.is_some()) {
         state.set(Some(Press {
             down: motion::now(),
             release: None,
         }));
-        if felt {
-            window.haptic(Haptic::Press);
+        if let Some(strength) = felt {
+            window.haptic_of(Haptic::Press, strength);
         }
         window.refresh();
     }
+}
+
+/// A finger lifted: a press that lasted is felt to spring back too, though less than going in. A
+/// tap is over too soon for two.
+fn lifted(state: &Cell<Option<Press>>, felt: Option<f32>, window: &mut Window) {
+    const LASTED: Duration = Duration::from_millis(180);
+    let held = |press: Press| {
+        press.release.is_none() && motion::now().saturating_duration_since(press.down) > LASTED
+    };
+    if let Some(strength) = felt.filter(|_| state.get().is_some_and(held)) {
+        window.haptic_of(Haptic::Press, strength * 0.5);
+    }
+    let_go(state, window);
 }
 
 /// Lets go of a press. One that never showed is forgotten.
@@ -500,7 +514,9 @@ pub(crate) fn drawn_press_fill(
             let shape = under.size;
             let at_once = fill.spring || beside || shape.width <= shape.height * 1.5;
             // A button is felt to go in. A row isn't, as a list is mostly scrolled.
-            let felt = at_once && !pointer_only && !unfelt && fill.pressed != fill.rest;
+            // A wide one has more to it than an icon's.
+            let felt = (at_once && !pointer_only && !unfelt && fill.pressed != fill.rest)
+                .then(|| (f32::from(shape.width) / 160.).clamp(0.75, 1.));
             let (down, held) = (state.clone(), hitbox);
             window.on_mouse_event(move |event: &MouseDownEvent, phase, window, _| {
                 if phase.bubble()
@@ -536,7 +552,7 @@ pub(crate) fn drawn_press_fill(
             let up = state.clone();
             window.on_mouse_event(move |event: &MouseUpEvent, phase, window, _| {
                 if phase.bubble() && event.button == MouseButton::Left {
-                    let_go(&up, window);
+                    lifted(&up, felt, window);
                 }
             });
 
@@ -695,10 +711,17 @@ pub(crate) fn ink(
         rest,
         hover,
         underline: false,
+        at_once: false,
         covered: None,
         over: None,
         child: child.into_any_element(),
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The colour each button's ink was last drawn in, as a test's window has no letters.
+    pub(crate) static INKED: RefCell<std::collections::HashMap<String, Hsla>> = RefCell::default();
 }
 
 /// See [`ink`].
@@ -707,6 +730,7 @@ pub(crate) struct Ink {
     rest: Hsla,
     hover: Hsla,
     underline: bool,
+    at_once: bool,
     /// How far something sliding over it lights it, 0 to 1, and whether that's
     /// still changing.
     covered: Option<Rc<dyn Fn() -> (f32, bool)>>,
@@ -739,6 +763,13 @@ impl Ink {
         self
     }
 
+    /// In its colour at once while `at_once`, as something else moves that along. It's then
+    /// where the next fade sets off from.
+    pub fn at_once(mut self, at_once: bool) -> Self {
+        self.at_once = at_once;
+        self
+    }
+
     /// Lit too as far as `covered` says, 0 to 1, while it says it's still
     /// changing. It's asked as this is painted.
     pub fn covered(mut self, covered: impl Fn() -> (f32, bool) + 'static) -> Self {
@@ -756,8 +787,10 @@ impl Ink {
     fn now(&self, window: &mut Window, cx: &App) -> impl Fn() -> (Hsla, bool) + 'static {
         let state = button_state(&self.id, window);
         state.underlined.set(self.underline);
-        let (own_rest, hover, animate) = (self.rest, self.hover, motion::animate(cx));
+        let (own_rest, hover, animate) = (self.rest, self.hover, motion::animate(cx) && !self.at_once);
         let covered = self.covered.clone();
+        #[cfg(test)]
+        let id = self.id.clone();
         move || {
             let lit = state.lit.get();
             let target = if lit { hover } else { own_rest };
@@ -774,6 +807,8 @@ impl Ink {
             fade.retarget_over(target, seconds);
             let (colour, fading) = fade.sample();
             state.ink.set(Some((fade, own_rest)));
+            #[cfg(test)]
+            INKED.with_borrow_mut(|inked| inked.insert(id.clone(), colour));
             match &covered {
                 Some(covered) => {
                     let (over, moving) = covered();

@@ -544,8 +544,7 @@ impl RenderOnce for OverlaySplitView {
         });
         if moving {
             // What's in the sidebar only moves.
-            window.set_moving();
-            motion::next_frame(window);
+            motion::moving_frame(window);
         }
         let beside = match self.show_sidebar && shown >= 1. {
             true => (Beside::Grown(away), self.split.collapsed),

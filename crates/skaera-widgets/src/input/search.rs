@@ -312,6 +312,7 @@ pub struct SearchBar {
     end: Vec<AnyElement>,
     inset: f32,
     slide: Option<SearchSlide>,
+    making: Option<motion::Room>,
 }
 
 impl SearchBar {
@@ -324,6 +325,7 @@ impl SearchBar {
             end: Vec::new(),
             inset: 12.,
             slide: None,
+            making: None,
         }
     }
 
@@ -346,6 +348,12 @@ impl SearchBar {
         self
     }
 
+    /// Tells what's under it how much more there'll be for it ([`motion::steady`]).
+    pub fn making_room(mut self, room: &motion::Room) -> Self {
+        self.making = Some(room.clone());
+        self
+    }
+
     /// The room at its sides, to line up with the page under it (12 by
     /// default).
     pub fn inset(mut self, inset: f32) -> Self {
@@ -363,6 +371,7 @@ impl RenderOnce for SearchBar {
             end,
             inset,
             slide,
+            making,
         } = self;
         let slide = match slide {
             Some(slide) => slide,
@@ -375,12 +384,17 @@ impl RenderOnce for SearchBar {
                     *slide
                 });
                 if slide.drawn.1 {
-                    motion::next_frame(window);
+                    motion::moving_frame(window);
                 }
                 slide
             }
         };
         let (room, moving) = slide.drawn;
+        // On whole pixels, so the page's text keeps its place in it.
+        let height = crate::pixels::whole(px(BAR_HEIGHT * room), window);
+        if let Some(making) = making {
+            making.takes(height.into(), if open { BAR_HEIGHT } else { 0. });
+        }
         if room <= 0. && !open {
             return div().id(id);
         }
@@ -407,8 +421,7 @@ impl RenderOnce for SearchBar {
             .flex_none()
             .relative()
             .w_full()
-            // On whole pixels, so the page's text keeps its place in it.
-            .h(crate::pixels::whole(px(BAR_HEIGHT * room), window))
+            .h(height)
             .child(match moving {
                 // Whole, over the page still making room for it.
                 true => skaera::deferred(field).into_any_element(),

@@ -430,7 +430,9 @@ impl PreferencesDialog {
             true => skaera::Axis::Horizontal,
             false => skaera::Axis::Vertical,
         };
-        let title = motion::crossfade(format!("{id}-title-comes"), shown, style.main, title).along(shown, axis);
+        let title = motion::crossfade(format!("{id}-title-comes"), shown, style.main, title)
+            .along(shown, axis)
+            .title();
         let page_header = div()
             .flex_none()
             .h(px(header))

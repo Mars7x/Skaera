@@ -34,6 +34,11 @@ pub struct Scene {
 }
 
 impl Scene {
+    /// Whether anything in it shows what's behind it, blurred.
+    pub fn has_backdrops(&self) -> bool {
+        !self.backdrops.is_empty()
+    }
+
     pub(crate) fn clear(&mut self) {
         self.paint_operations.clear();
         self.unseen = 0;

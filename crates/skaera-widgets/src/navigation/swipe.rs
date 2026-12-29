@@ -31,7 +31,7 @@ use crate::motion;
 use crate::slide::has_finger;
 use skaera::prelude::*;
 use skaera::{
-    App, Canvas, DispatchPhase, EntityId, Hitbox, HitboxBehavior, Pixels, Point, ScrollDelta,
+    App, Canvas, DispatchPhase, EntityId, Haptic, Hitbox, HitboxBehavior, Pixels, Point, ScrollDelta,
     ScrollWheelEvent, SharedString, TouchPhase, Window, canvas,
 };
 use std::cell::RefCell;
@@ -435,6 +435,13 @@ impl SwipeState {
                     };
                     if !taken {
                         return;
+                    }
+                    // Lifted, with another page coming or gone: it's set down, as a sheet is.
+                    let turns = |goal: Option<f32>| goal.is_some_and(|goal| goal != 0.);
+                    if event.touch_phase == TouchPhase::Ended
+                        && (go.is_some() || turns(state.0.borrow().goal))
+                    {
+                        window.haptic(Haptic::Drop);
                     }
                     if was != Swipe::Ours && state.0.borrow().swipe == Swipe::Ours {
                         window.take_from_scrolling(cx);

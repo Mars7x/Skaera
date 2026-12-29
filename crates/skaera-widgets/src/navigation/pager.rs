@@ -610,7 +610,14 @@ impl PagerState {
     fn turned(&self, by: i32, window: &mut Window, cx: &mut App) {
         let on_turn = self.0.borrow().on_turn.clone();
         if let Some(on_turn) = on_turn.filter(|_| by != 0) {
-            window.haptic(Haptic::Tick);
+            // Rows that flow by stop nowhere, so there's nothing to feel, as in any scrolling.
+            let flows = {
+                let motion = self.0.borrow();
+                motion.rows && !motion.snaps
+            };
+            if !flows {
+                window.haptic(Haptic::Tick);
+            }
             on_turn(&by, window, cx);
         }
     }

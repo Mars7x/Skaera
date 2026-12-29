@@ -1,7 +1,8 @@
 //! Rows that come and go in a form or a dialog: a new one opens as tall as it is, and the
 //! room of one that has gone closes. What they're in grows and shrinks with them.
 
-use super::{Glide, animate, next_frame, now};
+use super::{Glide, Room, animate, moving_frame, now};
+use crate::pixels;
 use skaera::prelude::*;
 use skaera::{AnyElement, App, ElementId, Window, canvas, div, px};
 use std::cell::Cell;
@@ -26,6 +27,7 @@ pub struct OpeningRows {
     id: ElementId,
     gap: f32,
     rows: Vec<(ElementId, AnyElement)>,
+    room: Option<Room>,
 }
 
 impl OpeningRows {
@@ -34,12 +36,19 @@ impl OpeningRows {
             id: id.into(),
             gap: 0.,
             rows: Vec::new(),
+            room: None,
         }
     }
 
     /// The room between one and the next, which opens and closes with them.
     pub fn gap(mut self, gap: f32) -> Self {
         self.gap = gap;
+        self
+    }
+
+    /// Tells what's under them how much more there'll be for it ([`super::steady`]).
+    pub fn making_room(mut self, room: &Room) -> Self {
+        self.room = Some(room.clone());
         self
     }
 
@@ -104,6 +113,11 @@ impl RenderOnce for OpeningRows {
                 moving |= on_its_way;
                 let stays = share > 0. || on_its_way || row.open.target() > 0.;
                 if stays {
+                    if let Some(room) = &self.room {
+                        let tall = row.height.get();
+                        let now = pixels::whole(px(tall * share), window);
+                        room.takes(now.into(), tall * row.open.target());
+                    }
                     open.push((row.id.clone(), row.height.clone(), share, row.gone));
                 }
                 stays
@@ -111,7 +125,7 @@ impl RenderOnce for OpeningRows {
             *kept = Some(rows);
         });
         if moving {
-            next_frame(window);
+            moving_frame(window);
         }
         let gap = self.gap;
         let (all, mut rows) = (self.id, self.rows);
@@ -119,13 +133,15 @@ impl RenderOnce for OpeningRows {
             let name = format!("{all:?}-{id:?}");
             let own = rows.iter().position(|(row, _)| *row == id);
             let tall = height.get();
+            // On whole pixels, so the text under it keeps its place in what it's in.
+            let seen = pixels::whole(px(tall * share), window);
             // Its own height still, seen as far as it has opened.
             let part = || {
                 div()
                     .relative()
                     .flex_none()
                     .w_full()
-                    .h(px(tall * share))
+                    .h(seen)
                     .overflow_hidden()
                     .opacity(share.clamp(0., 1.))
             };

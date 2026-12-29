@@ -46,6 +46,8 @@ pub struct Frames {
     config: gpu::SurfaceConfig,
     /// The one being drawn into.
     lent: Option<gpu::Frame>,
+    /// Whether a frame has been copied from yet.
+    copied: bool,
 }
 
 impl Frames {
@@ -63,6 +65,7 @@ impl Frames {
             surface,
             config,
             lent: None,
+            copied: false,
         };
         frames.configure();
         Ok(frames)
@@ -70,9 +73,21 @@ impl Frames {
 
     fn configure(&mut self) {
         let mut config = self.config;
-        // A backdrop's blur copies from the frame.
-        config.usage |= gpu::TextureUsage::COPY;
+        // Only where it's needed: images that are drawn to and shown, and nothing else, are
+        // kept packed by the GPU, which has less to write and read.
+        if self.copied {
+            config.usage |= gpu::TextureUsage::COPY;
+        }
         self.gpu.reconfigure_surface(&mut self.surface, config);
+    }
+
+    /// Said before a frame is taken: whether it'll be copied from, as a backdrop's blur does.
+    /// Once one is, all are, rather than have new images each time a blur comes or goes.
+    pub fn copied_from(&mut self, copied: bool) {
+        if copied && !self.copied {
+            self.copied = true;
+            self.configure();
+        }
     }
 
     /// Whether HDR (16-bit float) frames can be made: not yet.

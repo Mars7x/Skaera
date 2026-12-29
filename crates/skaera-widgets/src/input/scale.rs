@@ -541,7 +541,6 @@ impl Scale {
         let scale = a11y_steps(scale.track_focus(&focus), adjustment, change.clone());
         let place = {
             let change = change.clone();
-            let stops = stops.clone();
             move |x: Pixels, window: &mut Window, cx: &mut App| {
                 if let Some(bounds) = track.get() {
                     let before = over.get();
@@ -575,6 +574,8 @@ impl Scale {
                 let (focus, dragging, place) = &pressed;
                 window.focus(focus);
                 dragging.set(true);
+                // As it thickens.
+                window.haptic(Haptic::Press);
                 place(event.position.x, window, cx);
                 window.refresh();
             })

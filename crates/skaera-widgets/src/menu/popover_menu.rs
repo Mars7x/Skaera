@@ -31,6 +31,7 @@ use crate::style::{Style, text};
 use skaera::prelude::*;
 use skaera::{
     AnyElement, AnyWindowHandle, App, Bounds, Context, Div, Entity, FocusHandle, Font, FontWeight,
+    Haptic,
     KeyDownEvent, ObjectFit, Pixels, Point, ScrollHandle, SharedString, Stateful, TextRun, Window,
     WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowHandle, WindowKind,
     WindowOptions, div, img, px,
@@ -346,7 +347,8 @@ fn step_into(
     enum Choice {
         Back,
         Enter,
-        Item(Option<Activate>),
+        /// What it does, and whether that turns it on or off.
+        Item(Option<Activate>, bool),
         Nothing,
     }
     let choice = state.update(cx, |state, _| {
@@ -354,14 +356,22 @@ fn step_into(
         match level_rows(level, opener).get(at) {
             Some(Row::Back(_)) => Choice::Back,
             Some(Row::Item(item, Some(_))) if !item.disabled => Choice::Enter,
-            Some(Row::Item(item, None)) if !item.disabled => Choice::Item(item.on_activate.clone()),
+            Some(Row::Item(item, None)) if !item.disabled => {
+                let turns = matches!(item.kind, ItemKind::Check(_) | ItemKind::Radio(false));
+                Choice::Item(item.on_activate.clone(), turns)
+            }
             _ => Choice::Nothing,
         }
     });
     match choice {
         Choice::Back => state.update(cx, |state, cx| state.back(keyboard, window, cx)),
         Choice::Enter => state.update(cx, |state, cx| state.enter(menu, at, keyboard, window, cx)),
-        Choice::Item(activate) => return Some(activate),
+        Choice::Item(activate, turns) => {
+            if turns {
+                window.haptic(Haptic::Click);
+            }
+            return Some(activate);
+        }
         Choice::Nothing => {}
     }
     None

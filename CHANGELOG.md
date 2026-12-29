@@ -10,16 +10,27 @@ middle number goes up when an app may have to change, and the last one when it d
 - Haptics on iPhones: buttons, tabs, switches, tick boxes, sliders, wheels, pages and rows that
   are moved are felt as they're used, with nothing for an app to do. `Window::haptic` is for
   what only the app knows, such as how something turned out.
+- `motion::steady` with a `motion::Room`: a page under a `SearchBar` or `OpeningRows` is laid out
+  once for all of their way, and slides. `motion::moving_frame` is for what moves the page round
+  it.
 
 ### Changed
 
+- A tab's page slides in beside the one that goes, with its groups strung out behind the first.
+  They faded over each other, 28 points apart.
 - A press on a tab or toggle lights its words, and only the highlight that slides is a fill.
   Tapped fast, each tab had a fading one of its own as well.
+- A search, a row, a banner or an expander that opens no longer has the rest of the window made
+  again for each frame: what's `kept` in it is painted as it was.
+- iOS: less for the GPU to do in each frame, and the first frame of a movement that follows
+  another isn't late. An app also starts without making its shaders twice.
 
 ### Fixed
 
-- A tab's page goes before the next one comes, and that one's groups come further apart. The
-  two showed over each other, and the groups looked to come together.
+- The number of the day a swipe ends on no longer goes blank for a moment.
+- What's under a row that opens keeps to whole pixels. Its text shook on the way.
+- What a tab's page keeps isn't started again as it slides in and once it's there. An app's own
+  animation in it could play again at the next press.
 - iOS: what opens along with the keyboard, such as a search or a sheet, moves without a stop.
   Its first step showed, and then nothing until the keyboard was ready.
 

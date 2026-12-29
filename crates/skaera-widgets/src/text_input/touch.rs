@@ -10,7 +10,7 @@ use crate::motion::{self, Glide, Phase, Track};
 use crate::style::Style;
 use skaera::prelude::*;
 use skaera::{
-    AnyElement, App, Bounds, Context, DispatchPhase, Entity, Focusable, Hitbox, MouseButton,
+    AnyElement, App, Bounds, Context, DispatchPhase, Entity, Focusable, Haptic, Hitbox, MouseButton,
     MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollWheelEvent,
     ShapedLine, Spring, TouchHold, TouchHoldEvent, TouchPhase, Window, canvas, div, point, px,
 };
@@ -263,7 +263,15 @@ pub(super) fn listen(input: &Entity<TextInput>, hitbox: &Hitbox, window: &mut Wi
         if phase == DispatchPhase::Capture && pulls && event.pressed_button.is_some() {
             // It came with the finger.
             window.prevent_default();
-            field.update(cx, |field, cx| field.drag_to(event.position, cx));
+            let went = field.update(cx, |field, cx| {
+                let before = field.selected_range.clone();
+                field.drag_to(event.position, cx);
+                field.selected_range != before
+            });
+            // A letter gone by.
+            if went {
+                window.haptic_of(Haptic::Tick, 0.7);
+            }
         }
     });
     let field = input.clone();

@@ -69,6 +69,11 @@ impl Haptics {
         let _: () = unsafe {
             msg_send![&*self.impacts[made as usize], impactOccurredWithIntensity: strong]
         };
+        // More ticks may come long after the finger landed, as from a wheel that was flung. The
+        // engine would rest by then, and each be late.
+        if what == Haptic::Tick {
+            let _: () = unsafe { msg_send![&*self.impacts[made as usize], prepare] };
+        }
     }
 
     fn tell(&self, outcome: isize) {

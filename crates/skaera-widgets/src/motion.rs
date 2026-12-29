@@ -30,10 +30,12 @@ use std::time::Instant;
 mod joins;
 mod places;
 mod rows;
+mod steady;
 mod turns;
 pub use joins::{Joined, Joining, Joins, gap};
 pub use places::{Placed, Places};
 pub use rows::OpeningRows;
+pub use steady::{Room, Steady, steady};
 pub use turns::{InTurn, in_turn};
 
 /// How long a colour or opacity takes to change in place.
@@ -108,6 +110,14 @@ pub use skaera::Spring;
 pub fn next_frame(window: &Window) {
     FRAMES.with(|frames| frames.set(frames.get() + 1));
     window.request_animation_frame();
+}
+
+/// [`next_frame`], for what moves the page round it: what's [`skaera::kept`] in that and stays as
+/// it was is painted as it was, and not made again.
+pub fn moving_frame(window: &mut Window) {
+    FRAMES.with(|frames| frames.set(frames.get() + 1));
+    window.set_moving();
+    window.request_moving_frame();
 }
 
 /// Paints shapes that change by themselves for a while, drawing nothing else
@@ -1230,6 +1240,7 @@ pub fn crossfade(
         backing,
         near: 0,
         along: None,
+        title: false,
         child: child.into_any_element(),
     }
 }
@@ -1246,6 +1257,7 @@ pub struct Crossfade {
     backing: Hsla,
     near: i32,
     along: Option<(usize, skaera::Axis)>,
+    title: bool,
     child: AnyElement,
 }
 
@@ -1256,6 +1268,13 @@ impl Crossfade {
     /// at a time.
     pub fn along(mut self, at: usize, axis: skaera::Axis) -> Self {
         self.along = Some((at, axis));
+        self
+    }
+
+    /// It's the title of a page that comes [`along`](Self::along): it goes only a short way, and
+    /// fades.
+    pub(crate) fn title(mut self) -> Self {
+        self.title = true;
         self
     }
 
@@ -1296,11 +1315,11 @@ impl RenderOnce for Crossfade {
         };
         if let Some((_, axis)) = along {
             // What comes later is on the right, or below.
-            let turn = turns::Turn::new(since, axis, from <= 1.);
+            let turn = turns::Turn::new(since, axis, from <= 1., self.title);
             let was = place().child(skaera::last_shown(self.id, since, div()).at_any_size());
             return stack
                 .child(layer(was).carried(turn.going()))
-                .child(turn.whole(place().child(self.child)));
+                .child(turn.whole(place().child(self.child).into_any_element()));
         }
         let coming = Rc::new(move || {
             let (opacity, moving) = progress(since, ENTER);

@@ -29,7 +29,7 @@ use crate::navigation::floating;
 use crate::style::{Style, radius};
 use skaera::prelude::*;
 use skaera::{
-    BorderStyle, Bounds, DispatchPhase, Div, Hitbox, HitboxBehavior, Hsla, MouseButton,
+    BorderStyle, Bounds, DispatchPhase, Div, Haptic, Hitbox, HitboxBehavior, Hsla, MouseButton,
     MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, ScrollHandle, ScrollWheelEvent,
     SharedString, Stateful, TouchHold, TouchHoldEvent, TouchPhase, canvas, div, point, px, quad,
     size, transparent_black,
@@ -673,6 +673,7 @@ fn follow_finger<S: Scrolled>(
             TouchHold::Touched | TouchHold::Rested | TouchHold::Opened => {
                 if finger.at_once && event.phase == TouchHold::Rested {
                     finger.holds = true;
+                    window.haptic_of(Haptic::Lift, 0.6);
                     window.refresh();
                 }
                 return cx.stop_propagation();

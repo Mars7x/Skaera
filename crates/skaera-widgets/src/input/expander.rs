@@ -160,7 +160,7 @@ impl ExpanderRow {
         });
         let (t, moving) = state.read(cx).track.sample();
         if moving {
-            motion::next_frame(window);
+            motion::moving_frame(window);
         }
         let measured = state.read(cx).height.clone();
         let header_id = SharedString::from(format!("{id}-header"));
