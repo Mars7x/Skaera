@@ -1268,6 +1268,8 @@ pub struct Window {
 struct Recordings {
     /// The next frame is of something moving ([`Window::set_moving`]).
     moving: bool,
+    /// Animations driven by callbacks already scheduled before drawing.
+    animating: usize,
     /// How many were painted in the frame being drawn, and in the last.
     painted: usize,
     shown: usize,
@@ -2590,10 +2592,16 @@ impl Window {
         start..self.text_system.layout_index()
     }
 
-    /// How many frames have been asked for so far, for whether something
-    /// asked for one as it was drawn.
-    pub(crate) fn frames_asked(&self) -> usize {
-        RefCell::borrow(&self.next_frame_callbacks).len()
+    /// Keep enclosing [`crate::kept`] recordings live when an animation
+    /// already has its next frame scheduled. This asks for no extra frame.
+    pub fn mark_animating(&mut self) {
+        self.recordings.animating = self.recordings.animating.wrapping_add(1);
+    }
+
+    /// Whether a child requested a frame or marked itself as animating
+    /// while it was drawn is detected by comparing these before and after.
+    pub(crate) fn frames_asked(&self) -> (usize, usize) {
+        (RefCell::borrow(&self.next_frame_callbacks).len(), self.recordings.animating)
     }
 
     /// The pointer, if it's in the window and what's being drawn isn't

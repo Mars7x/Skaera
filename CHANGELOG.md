@@ -28,6 +28,9 @@ middle number goes up when an app may have to change, and the last one when it d
 
 ### Fixed
 
+- A list scrolls as soon as you move it, even while its tab is sliding into place.
+- A pager inside a `kept` view finishes turning. It could stop partway through a page
+  until the pointer moved.
 - The highlight of tabs, a toggle group or a switch stays pressed for as long as a finger holds
   it. It sprang back after half a second, as if the finger had lifted.
 - A dialog that opens again as it closes takes the keyboard back. Pressing Enter as it

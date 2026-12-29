@@ -646,6 +646,10 @@ impl PagerState {
             },
             move |_, hitbox, window, _| {
                 let view = window.current_view();
+                // The last tick may already have booked the next one.
+                if state.is_moving() {
+                    window.mark_animating();
+                }
                 state.tick(view, window);
                 window.press_after_rest(hitbox.id);
                 window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
@@ -1335,6 +1339,41 @@ mod tests {
                 .fold(pager, |pager, at| pager.page(at, div().size_full()))
                 .build(window)
         }
+    }
+
+    #[skaera::test]
+    fn a_kept_pager_finishes_during_motion(cx: &mut TestAppContext) {
+        struct Panel(PagerState, bool);
+        impl Render for Panel {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let state = self.0.clone();
+                skaera::kept("panel", self.1, move |window, _| {
+                    Pager::new("pages", &state)
+                        .page(0, div().size_full().debug_selector(|| "current".into()))
+                        .build(window)
+                        .into_any_element()
+                }).size_full()
+            }
+        }
+        cx.disable_accessibility();
+        cx.update(|cx| cx.set_animations_enabled(true));
+        motion::freeze_clock(Some(motion::now()));
+        let (panel, window) = cx.add_window_view(|_, _| Panel(PagerState::default(), false));
+        window.simulate_resize(size(px(WIDTH), px(300.)));
+        window.run_until_parked();
+        panel.update(window, |panel, cx| {
+            panel.1 = true;
+            panel.0.slide(1);
+            cx.notify();
+        });
+        window.run_until_parked();
+        for _ in 0..60 {
+            motion::advance(Duration::from_millis(16));
+            window.update(|window, cx| window.run_next_frame(cx));
+            window.run_until_parked();
+        }
+        motion::freeze_clock(None);
+        assert_eq!(window.debug_bounds("current").unwrap().left(), px(0.));
     }
 
     #[skaera::test]

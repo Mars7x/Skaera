@@ -265,9 +265,15 @@ impl Window {
         let mut slides = self.next_frame.slides.iter();
         let found = slides.position(|slide| Rc::ptr_eq(&slide.scrolling.offset, offset));
         let aside = self.pictures_open > 0 || self.scenes_aside > 0 || self.element_zoom.is_some();
-        let Some(ix) = found.filter(|_| !aside) else {
+        let Some(ix) = found else {
             return f(self);
         };
+        if aside {
+            // The enclosing picture owns these pixels. There will be no
+            // separate picture for slide_one to move with the hitboxes.
+            self.next_frame.slides[ix].ready = false;
+            return f(self);
+        }
         self.content_mask_stack
             .push(self.next_frame.slides[ix].painted());
         self.sliding = Some(ix);

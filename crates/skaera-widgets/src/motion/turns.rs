@@ -295,6 +295,46 @@ mod tests {
         })
     }
 
+    #[skaera::test]
+    fn a_tab_scrolls_during_motion(cx: &mut skaera::TestAppContext) {
+        use skaera::{ScrollDelta, ScrollWheelEvent, size};
+        struct Tabs(usize);
+        impl skaera::Render for Tabs {
+            fn render(&mut self, _: &mut Window, _: &mut skaera::Context<Self>) -> impl IntoElement {
+                let row = div().w_full().h(px(500.)).bg(skaera::rgb(PARTS[self.0]));
+                let page = div().id("scroll").size_full().overflow_y_scroll().child(row);
+                crossfade("tabs", self.0, skaera::black(), page).along(self.0, Axis::Horizontal)
+            }
+        }
+        cx.disable_accessibility();
+        cx.update(|cx| cx.set_animations_enabled(true));
+        freeze_clock(Some(now()));
+        let (tabs, window) = cx.add_window_view(|_, _| Tabs(0));
+        window.simulate_resize(size(px(300.), px(200.)));
+        window.run_until_parked();
+        tabs.update(window, |tabs, cx| {
+            tabs.0 = 1;
+            cx.notify();
+        });
+        window.run_until_parked();
+        places(window, 180);
+        for step in 1..=5 {
+            window.simulate_event(ScrollWheelEvent {
+                position: point(px(150.), px(100.)),
+                delta: ScrollDelta::Pixels(point(px(0.), px(-10.))),
+                ..Default::default()
+            });
+            places(window, 10);
+            let top = window.update(|window, _| {
+                let colour = Hsla::from(skaera::rgb(PARTS[1]));
+                let (bounds, _) = window.rendered_scene().fills().find(|(_, c)| c.l == colour.l).unwrap();
+                bounds.top().0 / window.scale_factor()
+            });
+            assert!((top + 10. * step as f32).abs() < 1., "step {step}: {top}");
+        }
+        freeze_clock(None);
+    }
+
     /// A page that comes in by itself too the first time it's drawn.
     struct Once(usize);
 
