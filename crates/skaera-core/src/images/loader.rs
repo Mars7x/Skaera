@@ -906,6 +906,10 @@ impl Prepared {
     }
 }
 
+/// A paint request replayed when a cached subtree skips its image elements.
+#[derive(Clone)]
+pub(crate) struct FrameImage(LoadSource, Bucket, Requester);
+
 /// The app's image loader.
 pub(crate) struct ImageLoader {
     state: Arc<Mutex<LoaderState>>,
@@ -1028,10 +1032,11 @@ impl ImageLoader {
     pub(crate) fn request(
         source: &LoadSource,
         bucket: Bucket,
-        window: &Window,
+        window: &mut Window,
         cx: &mut App,
     ) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
         let requester = requester(window);
+        window.next_frame.images.push(FrameImage(source.clone(), bucket, requester));
         let loader = Self::global(cx);
         let found = loader.state().request(source, bucket, requester);
         if found.is_none() {
@@ -1079,6 +1084,25 @@ impl ImageLoader {
     ) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
         let window = window.window_handle().window_id();
         Self::global(cx).state().stand_in(source.key(), window)
+    }
+
+    pub(crate) fn replay(images: &[FrameImage], cx: &mut App) {
+        if images.is_empty() {
+            return;
+        }
+        let loader = Self::global(cx);
+        let mut state = loader.state();
+        let mut pending = false;
+        for FrameImage(source, bucket, requester) in images {
+            if state.request(source, *bucket, *requester).is_none() {
+                let _ = state.stand_in(source.key(), requester.window);
+                pending = true;
+            }
+        }
+        drop(state);
+        if pending {
+            loader.pump();
+        }
     }
 
     /// Called at the end of each window's frame.
@@ -1519,6 +1543,39 @@ mod tests {
                 };
                 div().size_full().child(picture)
             }
+        }
+
+        #[skaera::test]
+        fn cached_views_keep_visible_pictures_even_over_budget(cx: &mut TestAppContext) {
+            use crate::{AnyView, AppContext, Entity, StyleRefinement};
+            struct Page(Option<Entity<Picture>>);
+            impl Render for Page {
+                fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                    let mut style = StyleRefinement::default();
+                    style.size.width = Some(px(100.).into());
+                    style.size.height = Some(px(100.).into());
+                    div().size_full().children(self.0.clone().map(|v| AnyView::from(v).cached(style)))
+                }
+            }
+            let path = big_png("cached");
+            let (page, cx) = cx.add_window_view(|_, cx| {
+                Page(Some(cx.new(|_| Picture { path: path.clone(), width: Some(px(100.)) })))
+            });
+            cx.run_until_parked();
+            cx.update(|_, cx| cx.set_image_memory_budget(1));
+            for _ in 0..3 {
+                page.update(cx, |_, cx| cx.notify());
+                cx.run_until_parked();
+                let stats = cx.update(|_, cx| cx.image_loader_stats());
+                assert_eq!((stats.images, stats.decoded), (1, 1));
+            }
+            page.update(cx, |page, cx| {
+                page.0 = None;
+                cx.notify();
+            });
+            cx.run_until_parked();
+            assert_eq!(cx.update(|_, cx| cx.image_loader_stats()).images, 0);
+            std::fs::remove_dir_all(path.parent().unwrap()).ok();
         }
 
         #[skaera::test]

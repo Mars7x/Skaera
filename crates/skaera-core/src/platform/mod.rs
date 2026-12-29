@@ -168,6 +168,10 @@ pub trait Platform: 'static {
     fn read_from_primary(&self) -> Option<ClipboardItem>;
     /// The clipboard's contents.
     fn read_from_clipboard(&self) -> Option<ClipboardItem>;
+    /// Reads clipboard data without waiting on the UI thread on Wayland.
+    fn read_from_clipboard_async(&self) -> crate::Task<Option<ClipboardItem>> {
+        crate::Task::ready(self.read_from_clipboard())
+    }
 
     /// The keyboard layout in use.
     fn keyboard_layout(&self) -> Box<dyn PlatformKeyboardLayout>;
@@ -528,6 +532,10 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn on_display_colour_changed(&self, _callback: Box<dyn FnMut()>) {}
     /// Draws a frame of the scene.
     fn draw(&self, scene: &Scene);
+    /// Whether drawing failed permanently and the app must shut down.
+    fn graphics_failed(&self) -> bool {
+        false
+    }
     /// Called at the end of each frame [`PlatformWindow::on_request_frame`]
     /// asked for, whether it drew or not. `wants_another`: the window wants
     /// the next frame too (an animation, or it was dirtied after it drew);

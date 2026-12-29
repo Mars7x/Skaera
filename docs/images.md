@@ -152,19 +152,15 @@ and stay in that cache.
 
 ## Known limits and workarounds
 
-- JPEG and JPEG XL are decoded at full size, then scaled. Decoding a photo takes
-  about three times its full size in memory. This can go when the decoders can
+- JPEG and JPEG XL are decoded at full size, then scaled. RGB thumbnails skip the full-size RGBA copy,
+  but large pictures can still take considerable memory. This can go when the decoders can
   scale as they read (zune-image#434, libjxl/jxl-rs#857).
 - Animation frames that ask for 10 ms or less are shown for 100 ms, as browsers
   do.
 - An SVG can't show other files. Only pictures inside it, as `data:` URLs, are
   drawn, so a picture from the web can't read your files.
-- A PNG's EXIF orientation is ignored.
 - Grey and CMYK colour profiles are ignored.
 - Pictures with wide colours, such as Display P3, are converted to sRGB.
-- A view reused with `AnyView::cached` doesn't count its pictures as shown, so
-  they can be dropped from the cache while it's on screen. Give such an app a
-  larger budget.
 
 ## Tests and benchmark
 

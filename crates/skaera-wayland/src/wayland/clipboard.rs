@@ -3,6 +3,7 @@ use std::{
     fs::File,
     io::{ErrorKind, Write},
     os::fd::{AsRawFd, BorrowedFd, OwnedFd},
+    sync::{Arc, OnceLock},
     time::Instant,
 };
 
@@ -12,12 +13,21 @@ use wayland_client::{Connection, protocol::wl_data_offer::WlDataOffer};
 use wayland_protocols::wp::primary_selection::zv1::client::zwp_primary_selection_offer_v1::ZwpPrimarySelectionOfferV1;
 
 use crate::{ReadLimits, WaylandClientStatePtr, read_fd};
-use skaera_core::{ClipboardItem, Image, ImageFormat};
+use skaera_core::{BackgroundExecutor, ClipboardItem, Image, ImageFormat, Task};
 
 /// Text mime types that we'll offer to other programs.
 pub(crate) const TEXT_MIME_TYPES: [&str; 3] =
     ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];
 pub(crate) const FILE_LIST_MIME_TYPE: &str = "text/uri-list";
+
+pub(crate) const KDE_CUT: &str = "application/x-kde-cutselection";
+pub(crate) const PORTAL_FILES: &str = "application/vnd.portal.filetransfer";
+
+/// Only KDE's exact affirmative marker means move. A missing or unreadable
+/// marker must leave a file list as a copy.
+fn kde_cut(marker: Option<&[u8]>) -> bool {
+    marker == Some(b"1")
+}
 
 /// Text mime types that we'll accept from other programs.
 pub(crate) const ALLOWED_TEXT_MIME_TYPES: [&str; 2] = ["text/plain;charset=utf-8", "UTF8_STRING"];
@@ -32,7 +42,7 @@ pub(crate) struct Clipboard {
     primary_contents: Option<ClipboardItem>,
 
     // External clipboard
-    cached_read: Option<ClipboardItem>,
+    cached_read: Arc<OnceLock<ClipboardItem>>,
     current_offer: Option<DataOffer<WlDataOffer>>,
     cached_primary_read: Option<ClipboardItem>,
     current_primary_offer: Option<DataOffer<ZwpPrimarySelectionOfferV1>>,
@@ -81,7 +91,7 @@ impl<T: ReceiveData> DataOffer<T> {
         self.mime_types.iter().any(|t| t == mime_type)
     }
 
-    /// A paste starts, on the UI thread: all it reads has
+    /// A paste starts: all it reads has
     /// [`ReadLimits::PASTE`]'s time between it.
     fn start_reading(&self) {
         self.until.set(Some(Instant::now() + ReadLimits::PASTE.total));
@@ -148,7 +158,9 @@ impl<T: ReceiveData> DataOffer<T> {
                 }
                 (action.trim() == "cut", uris.to_string())
             } else {
-                (false, text)
+                let cut = self.has_mime_type(KDE_CUT)
+                    && kde_cut(self.read_bytes(connection, KDE_CUT).as_deref());
+                (cut, text)
             };
             if mime == FILE_LIST_MIME_TYPE && text.lines().filter(|l| !l.is_empty() && !l.starts_with('#')).any(|l| !l.starts_with("file:")) { continue; }
             return Some(ClipboardItem::new_string_with_metadata(
@@ -162,6 +174,15 @@ impl<T: ReceiveData> DataOffer<T> {
             ));
         }
         None
+    }
+
+    fn read_item(&self, connection: &Connection) -> Option<ClipboardItem> {
+        self.start_reading();
+        self.read_files(connection)
+            .or_else(|| self.read_image(connection))
+            .or_else(|| self.read_text(connection))
+            .or_else(|| self.read_html(connection))
+            .or_else(|| self.read_uri_text(connection))
     }
 
     fn read_uri_text(&self, connection: &Connection) -> Option<ClipboardItem> {
@@ -230,7 +251,7 @@ impl Clipboard {
             contents: None,
             primary_contents: None,
 
-            cached_read: None,
+            cached_read: Arc::default(),
             current_offer: None,
             cached_primary_read: None,
             current_primary_offer: None,
@@ -238,7 +259,7 @@ impl Clipboard {
     }
 
     pub fn set(&mut self, item: ClipboardItem) {
-        self.cached_read = None;
+        self.cached_read = Arc::default();
         self.current_offer = None;
         self.contents = Some(item);
     }
@@ -255,7 +276,7 @@ impl Clipboard {
         if data_offer.is_none() {
             self.contents = None;
         }
-        self.cached_read = None;
+        self.cached_read = Arc::default();
         self.current_offer = data_offer;
     }
 
@@ -272,8 +293,11 @@ impl Clipboard {
         if let Some(contents) = &self.contents
             && let Some(text) = contents.text()
         {
-            let text = if mime_type == "x-special/gnome-copied-files" {
-                let action = if contents.metadata().is_some_and(|m| m == "skaera:files:cut") {
+            let cut = contents.metadata().is_some_and(|m| m == "skaera:files:cut");
+            let text = if mime_type == KDE_CUT {
+                u8::from(cut).to_string()
+            } else if mime_type == "x-special/gnome-copied-files" {
+                let action = if cut {
                     "cut"
                 } else {
                     "copy"
@@ -300,7 +324,7 @@ impl Clipboard {
         let Some(offer) = self.current_offer.as_ref() else {
             return self.contents.clone();
         };
-        if let Some(cached) = self.cached_read.clone() {
+        if let Some(cached) = self.cached_read.get().cloned() {
             return Some(cached);
         }
 
@@ -308,16 +332,29 @@ impl Clipboard {
             return self.contents.clone();
         }
 
-        offer.start_reading();
-        let item = offer
-            .read_files(&self.connection)
-            .or_else(|| offer.read_image(&self.connection))
-            .or_else(|| offer.read_text(&self.connection))
-            .or_else(|| offer.read_html(&self.connection))
-            .or_else(|| offer.read_uri_text(&self.connection))?;
+        let item = offer.read_item(&self.connection)?;
+        Some(self.cached_read.get_or_init(|| item).clone())
+    }
 
-        self.cached_read = Some(item.clone());
-        Some(item)
+    /// Snapshot the offer while it is current, then do all pipe I/O
+    /// off the UI thread. A later selection owns its own cache.
+    pub(super) fn read_async(&self, executor: &BackgroundExecutor) -> Task<Option<ClipboardItem>> {
+        let Some(offer) = self.current_offer.as_ref() else {
+            return Task::ready(self.contents.clone());
+        };
+        if let Some(item) = self.cached_read.get().cloned() {
+            return Task::ready(Some(item));
+        }
+        if offer.has_mime_type(&self.self_mime) {
+            return Task::ready(self.contents.clone());
+        }
+        let offer = offer.clone();
+        let connection = self.connection.clone();
+        let cache = self.cached_read.clone();
+        executor.spawn(async move {
+            let item = offer.read_item(&connection)?;
+            Some(cache.get_or_init(|| item).clone())
+        })
     }
 
     pub fn read_primary(&mut self) -> Option<ClipboardItem> {
@@ -374,5 +411,18 @@ impl Clipboard {
                 },
             )
             .log_err();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::kde_cut;
+
+    #[test]
+    fn kde_only_moves_on_an_explicit_cut() {
+        assert!(kde_cut(Some(b"1")));
+        for marker in [None, Some(&b"0"[..]), Some(b""), Some(b"1x"), Some(b"true")] {
+            assert!(!kde_cut(marker));
+        }
     }
 }

@@ -1035,11 +1035,24 @@ impl TextInput {
         self.edit(range, "", EditKind::Other, cx);
     }
 
-    fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<'_, Self>) {
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            let text = self.fitted(&text);
-            self.edit(self.selected_range.clone(), &text, EditKind::Other, cx);
-        }
+    fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let read = cx.read_from_clipboard_async();
+        let content = self.content.clone();
+        let selection = self.selected_range.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(text) = read.await.and_then(|item| item.text()) else {
+                return;
+            };
+            let _ = this.update_in(cx, |input, window, cx| {
+                // A slow clipboard owner may answer after the user has moved on.
+                if input.content == content && input.selected_range == selection
+                    && input.focus_handle.is_focused(window) && input.marked_range.is_none()
+                {
+                    let text = input.fitted(&text);
+                    input.edit(selection, &text, EditKind::Other, cx);
+                }
+            });
+        }).detach();
     }
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<'_, Self>) {
@@ -3112,6 +3125,20 @@ mod tests {
         // And keeps no history.
         cx.simulate_keystrokes("ctrl-z");
         assert_eq!(state(&input, cx).0, "");
+    }
+
+    #[skaera::test]
+    fn a_late_paste_does_not_replace_new_typing(cx: &mut TestAppContext) {
+        let (input, cx) = field("initial", cx);
+        cx.write_to_clipboard(ClipboardItem::new_string("late".into()));
+        cx.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                input.paste(&Paste, window, cx);
+                input.set_text("new", cx);
+            });
+        });
+        cx.run_until_parked();
+        assert_eq!(state(&input, cx).0, "new");
     }
 
     #[skaera::test]

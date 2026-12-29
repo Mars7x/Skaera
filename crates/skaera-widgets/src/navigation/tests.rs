@@ -2275,13 +2275,14 @@ fn what_scrolls_under_a_floating_bar_ends_clear_of_it(cx: &mut TestAppContext) {
     assert_eq!(outer, px(2100. + room) - page.size.height);
     // Once: what scrolls inside it isn't under the bar's.
     assert_eq!(inner, px(200.));
-    // Nor does the scrollbar run on under it, or into the fade over it.
+    // The track leaves the same small inset above the bar as at a window edge.
     let feet = |window: &mut VisualTestContext| {
         view.update(window, |view, _| (px(view.outer.1.foot()), px(view.inner.1.foot())))
     };
     let (outer, inner) = feet(window);
-    assert_eq!(outer, px(room - crate::style::space::L + 42.));
-    assert!(outer > page.bottom() - bar.top());
+    assert_eq!(outer, px(room - crate::style::space::L));
+    assert!(outer >= page.bottom() - bar.top());
+    assert!(outer - (page.bottom() - bar.top()) <= px(6.));
     assert_eq!(inner, px(0.));
     // A wheel over the bar scrolls the page under it.
     window.simulate_event(skaera::ScrollWheelEvent {

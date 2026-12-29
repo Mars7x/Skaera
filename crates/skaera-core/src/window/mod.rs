@@ -779,6 +779,7 @@ pub(crate) struct Frame {
     /// What in it can be away from its page.
     pub(crate) loose: Vec<(crate::Loose, shown::Place)>,
     pub(crate) hitboxes: Vec<Hitbox>,
+    pub(crate) images: Vec<crate::images::loader::FrameImage>,
     pub(crate) window_control_hitboxes: Vec<(WindowControlArea, Hitbox)>,
     pub(crate) deferred_draws: Vec<DeferredDraw>,
     pub(crate) input_handlers: Vec<Option<PlatformInputHandler>>,
@@ -865,6 +866,7 @@ pub(crate) struct PrepaintStateIndex {
 
 #[derive(Clone, Default)]
 pub(crate) struct PaintIndex {
+    images_index: usize,
     scene_index: usize,
     mouse_listeners_index: usize,
     input_handlers_index: usize,
@@ -892,6 +894,7 @@ impl Frame {
             shown: Vec::new(),
             moved: false,
             hitboxes: Vec::new(),
+            images: Vec::new(),
             window_control_hitboxes: Vec::new(),
             deferred_draws: Vec::new(),
             input_handlers: Vec::new(),
@@ -924,6 +927,7 @@ impl Frame {
         self.tooltip_requests.clear();
         self.cursor_styles.clear();
         self.hitboxes.clear();
+        self.images.clear();
         self.window_control_hitboxes.clear();
         self.deferred_draws.clear();
         self.tab_stops.clear();
@@ -1523,7 +1527,7 @@ impl Window {
                         handle
                             .update(&mut cx, |_, window, cx| {
                                 let arena_clear_needed = window.draw(cx);
-                                window.present();
+                                window.present(cx);
                                 // drop the arena elements after present to reduce latency
                                 arena_clear_needed.clear();
                             })
@@ -1531,7 +1535,7 @@ impl Window {
                     })
                 } else if needs_present {
                     handle
-                        .update(&mut cx, |_, window, _| window.present())
+                        .update(&mut cx, |_, window, cx| window.present(cx))
                         .log_err();
                 }
 
@@ -3425,8 +3429,13 @@ impl Window {
         self.invalidator.replace_views(views);
     }
 
-    fn present(&self) {
+    fn present(&self, cx: &App) {
         self.platform_window.draw(&self.rendered_frame.scene);
+        if self.platform_window.graphics_failed() {
+            // Run the normal quit observers, including pending writes.
+            cx.quit();
+            return;
+        }
         self.needs_present.set(false);
         crate::mark_startup(crate::util::FIRST_FRAME);
     }
@@ -3659,7 +3668,7 @@ impl Window {
                     element.paint(window, cx);
                 })
             } else {
-                self.reuse_paint(deferred_draw.paint_range.clone());
+                self.reuse_paint(deferred_draw.paint_range.clone(), cx);
             }
             let paint_end = self.paint_index();
             deferred_draw.paint_range = paint_start..paint_end;
@@ -3735,6 +3744,7 @@ impl Window {
 
     pub(crate) fn paint_index(&self) -> PaintIndex {
         PaintIndex {
+            images_index: self.next_frame.images.len(),
             scene_index: self.next_frame.scene.len(),
             mouse_listeners_index: self.next_frame.mouse_listeners.len(),
             input_handlers_index: self.next_frame.input_handlers.len(),
@@ -3746,7 +3756,10 @@ impl Window {
         }
     }
 
-    pub(crate) fn reuse_paint(&mut self, range: Range<PaintIndex>) {
+    pub(crate) fn reuse_paint(&mut self, range: Range<PaintIndex>, cx: &mut App) {
+        let images = &self.rendered_frame.images[range.start.images_index..range.end.images_index];
+        crate::images::loader::ImageLoader::replay(images, cx);
+        self.next_frame.images.extend_from_slice(images);
         self.next_frame.cursor_styles.extend(
             self.rendered_frame.cursor_styles
                 [range.start.cursor_styles_index..range.end.cursor_styles_index]

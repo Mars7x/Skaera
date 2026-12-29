@@ -88,8 +88,7 @@ fn jpeg(pixels: &RgbaImage, icc: Option<Vec<u8>>) -> Vec<u8> {
     out
 }
 
-/// A JPEG with an EXIF orientation tag, put in after its start marker.
-fn with_exif_orientation(jpeg: &[u8], orientation: u16) -> Vec<u8> {
+fn exif_orientation(orientation: u16) -> Vec<u8> {
     let mut exif = b"Exif\0\0MM\0\x2a\0\0\0\x08".to_vec();
     exif.extend_from_slice(&1u16.to_be_bytes()); // One entry:
     exif.extend_from_slice(&0x0112u16.to_be_bytes()); // orientation,
@@ -98,6 +97,27 @@ fn with_exif_orientation(jpeg: &[u8], orientation: u16) -> Vec<u8> {
     exif.extend_from_slice(&orientation.to_be_bytes());
     exif.extend_from_slice(&[0, 0]);
     exif.extend_from_slice(&0u32.to_be_bytes()); // and no next IFD.
+    exif
+}
+
+#[test]
+fn png_orientation_agrees_with_the_probe_and_thumbnail() {
+    let mut bytes = Vec::new();
+    let mut encoder = PngEncoder::new(&mut bytes);
+    encoder.set_exif_metadata(exif_orientation(6)[6..].to_vec()).unwrap();
+    encoder.write_image(&halves(64, 32, RED, BLUE), 64, 32, image::ExtendedColorType::Rgba8).unwrap();
+    let info = probe_image(&bytes).unwrap();
+    assert_eq!((info.width, info.height), (32, 64));
+    let decoded = decode_image(&bytes, DecodeTarget::ORIGINAL).unwrap();
+    assert_eq!(decoded.size(), (32, 64));
+    assert_eq!(rgba(&decoded, 0, 16, 4), RED);
+    assert_eq!(rgba(&decoded, 0, 16, 60), BLUE);
+    assert_eq!(decode_first_frame(&bytes, fit(16, 16)).unwrap().size(), (8, 16));
+}
+
+/// A JPEG with an EXIF orientation tag, put in after its start marker.
+fn with_exif_orientation(jpeg: &[u8], orientation: u16) -> Vec<u8> {
+    let exif = exif_orientation(orientation);
     let mut out = jpeg[..2].to_vec();
     out.extend_from_slice(&[0xff, 0xe1]);
     out.extend_from_slice(&(exif.len() as u16 + 2).to_be_bytes());

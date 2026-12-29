@@ -68,6 +68,10 @@ pub trait LinuxClient {
     fn write_to_clipboard(&self, item: ClipboardItem);
     fn read_from_primary(&self) -> Option<ClipboardItem>;
     fn read_from_clipboard(&self) -> Option<ClipboardItem>;
+    /// Reads clipboard data without waiting on the UI thread on Wayland.
+    fn read_from_clipboard_async(&self) -> skaera_core::Task<Option<ClipboardItem>> {
+        skaera_core::Task::ready(self.read_from_clipboard())
+    }
     fn active_window(&self) -> Option<AnyWindowHandle>;
     fn window_stack(&self) -> Option<Vec<AnyWindowHandle>>;
     fn run(&self);
@@ -349,6 +353,10 @@ impl<C: LinuxClient + 'static> Platform for LinuxPlatform<C> {
 
     fn read_from_clipboard(&self) -> Option<ClipboardItem> {
         self.0.read_from_clipboard()
+    }
+
+    fn read_from_clipboard_async(&self) -> skaera_core::Task<Option<ClipboardItem>> {
+        self.0.read_from_clipboard_async()
     }
 }
 

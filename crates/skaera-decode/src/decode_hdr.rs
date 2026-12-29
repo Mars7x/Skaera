@@ -213,6 +213,16 @@ pub(crate) fn decode_png_hdr(
         }
     }
     drop(buffer);
+    let orientation = reader.info().exif_metadata.as_deref()
+        .and_then(image::metadata::Orientation::from_exif_chunk)
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
+    let rgba = image::Rgba32FImage::from_raw(width, height, pixels)
+        .ok_or_else(|| DecodeError::Invalid("PNG: incomplete frame".into()))?;
+    let mut upright = image::DynamicImage::ImageRgba32F(rgba);
+    upright.apply_orientation(orientation);
+    let rgba = upright.into_rgba32f();
+    let (width, height) = rgba.dimensions();
+    let mut pixels = rgba.into_raw();
     let peak = source.linearize(&mut pixels);
     let info = ImageInfo {
         width,

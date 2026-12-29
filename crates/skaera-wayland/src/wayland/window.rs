@@ -1915,17 +1915,18 @@ impl PlatformWindow for WaylandWindow {
         }
         state.renderer.draw(scene);
         if state.renderer.device_lost() {
-            // Nothing can be drawn again on this GPU, and a window that
-            // stops drawing looks hung: say why and stop, as when there's
-            // no GPU at startup.
-            log::error!("the GPU was lost (device lost); Skaera can't draw any more and stops");
-            eprintln!("error: the GPU was lost (device lost); the app can't draw any more");
-            std::process::exit(1);
+            log::error!("the GPU was lost, shutting down");
+            eprintln!("error: the GPU was lost, saving and closing the app");
+            return;
         }
         // Only what changed since the last frame is recomposed.
         let damage = state.renderer.take_damage();
         state.attach_drawn(Damage::Rects(&damage));
         self.0.pacing.presented.set(true);
+    }
+
+    fn graphics_failed(&self) -> bool {
+        self.borrow().renderer.device_lost()
     }
 
     fn completed_frame(&self, wants_another: bool) {

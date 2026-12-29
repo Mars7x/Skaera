@@ -1,7 +1,6 @@
 use std::{
     cell::{RefCell, RefMut},
     hash::Hash,
-    os::fd::{AsRawFd, BorrowedFd},
     path::PathBuf,
     rc::{Rc, Weak},
     time::{Duration, Instant},
@@ -78,7 +77,7 @@ use wayland_protocols::xdg::toplevel_drag::v1::client::xdg_toplevel_drag_manager
 use wayland_protocols_plasma::blur::client::{org_kde_kwin_blur, org_kde_kwin_blur_manager};
 
 use super::{
-    clipboard::{Clipboard, DataOffer, FILE_LIST_MIME_TYPE, TEXT_MIME_TYPES},
+    clipboard::{Clipboard, DataOffer, FILE_LIST_MIME_TYPE, KDE_CUT, PORTAL_FILES, TEXT_MIME_TYPES},
     cursor::Cursor,
     cursor_shape,
     display::WaylandDisplay,
@@ -413,6 +412,7 @@ pub(crate) struct WaylandClientState {
 }
 
 pub struct DragState {
+    mime: &'static str,
     ready: bool,
     drop_pending: bool,
     data_offer: Option<wl_data_offer::WlDataOffer>,
@@ -466,7 +466,7 @@ fn set_drop_acceptance(state: &mut WaylandClientState, data_offer: &wl_data_offe
     }
     state.drag.accepting = accept;
     if accept {
-        data_offer.accept(state.drag.serial, Some(FILE_LIST_MIME_TYPE.into()));
+        data_offer.accept(state.drag.serial, Some(state.drag.mime.into()));
         let preferred = if state.native_drag.is_some() {
             DndAction::Move
         } else {
@@ -549,7 +549,7 @@ impl WaylandClientStatePtr {
         };
         let source = manager.create_data_source(&state.globals.qh, ());
         source.offer(FILE_LIST_MIME_TYPE.into());
-        source.offer("application/vnd.portal.filetransfer".into());
+        source.offer(PORTAL_FILES.into());
         source.offer("text/plain;charset=utf-8".into());
         source.offer("text/plain".into());
         // Move as well as copy, so a drop on Jellyfiche itself can settle on a
@@ -1050,6 +1050,7 @@ impl WaylandClient {
             keymap_state: None,
             compose_state: None,
             drag: DragState {
+                mime: FILE_LIST_MIME_TYPE,
                 ready: false,
                 drop_pending: false,
                 data_offer: None,
@@ -1323,6 +1324,7 @@ impl LinuxClient for WaylandClient {
             if files {
                 data_source.offer(FILE_LIST_MIME_TYPE.into());
                 data_source.offer("x-special/gnome-copied-files".into());
+                data_source.offer(KDE_CUT.into());
             }
             data_source.offer(state.clipboard.self_mime());
             data_device.set_selection(Some(&data_source), serial);
@@ -1335,6 +1337,11 @@ impl LinuxClient for WaylandClient {
 
     fn read_from_clipboard(&self) -> Option<skaera_core::ClipboardItem> {
         self.0.borrow_mut().clipboard.read()
+    }
+
+    fn read_from_clipboard_async(&self) -> skaera_core::Task<Option<skaera_core::ClipboardItem>> {
+        let state = self.0.borrow();
+        state.clipboard.read_async(&state.common.background_executor)
     }
 
     fn active_window(&self) -> Option<AnyWindowHandle> {
@@ -2980,24 +2987,24 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                         return;
                     };
 
-                    if !state
+                    let Some(mime) = state
                         .data_offers
                         .iter()
-                        .any(|o| o.inner == data_offer && o.has_mime_type(FILE_LIST_MIME_TYPE))
-                    {
+                        .find(|o| o.inner == data_offer)
+                        .and_then(|offer| {
+                            [FILE_LIST_MIME_TYPE, PORTAL_FILES]
+                                .into_iter()
+                                .find(|mime| offer.has_mime_type(mime))
+                        })
+                    else {
                         data_offer.accept(serial, None);
                         state.forget_offer(&data_offer);
                         return;
-                    }
+                    };
+                    state.drag.mime = mime;
                     state.drag.serial = serial;
                     state.drag.accepting = false;
                     set_drop_acceptance(&mut state, &data_offer);
-
-                    let (fd, write) = std::io::pipe().unwrap();
-                    data_offer.receive(FILE_LIST_MIME_TYPE.to_string(), unsafe {
-                        BorrowedFd::borrow_raw(write.as_raw_fd())
-                    });
-                    drop(write);
 
                     if let Some(old) = state.drag.data_offer.take() {
                         state.data_offers.retain(|o| o.inner != old);
@@ -3008,83 +3015,11 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                     state.drag.position = Point::new(x.into(), y.into());
                     state.drag.ready = false;
                     state.drag.drop_pending = false;
-                    let read_task = state.common.background_executor.spawn(async {
-                        let buffer = unsafe { read_fd(fd.into(), crate::ReadLimits::BACKGROUND)? };
-                        let text = String::from_utf8(buffer)?;
-                        anyhow::Ok(text)
-                    });
-
-                    let this = this.clone();
-                    state
-                        .common
-                        .foreground_executor
-                        .spawn(async move {
-                            let result = read_task.await.and_then(|file_list| {
-                                if file_list.len() > 1024 * 1024 {
-                                    anyhow::bail!("File offer exceeds byte budget");
-                                }
-                                let mut paths = Vec::new();
-                                for line in file_list
-                                    .lines()
-                                    .filter(|l| !l.is_empty() && !l.starts_with('#'))
-                                {
-                                    if paths.len() == 1024 {
-                                        anyhow::bail!("File offer exceeds item budget");
-                                    }
-                                    let path = skaera_portal::uri::to_path(line)
-                                        .context("Only local file URIs are supported")?;
-                                    paths.push(path);
-                                }
-                                if paths.is_empty() {
-                                    anyhow::bail!("Empty file offer");
-                                }
-                                Ok(paths)
-                            });
-                            let client = this.get_client();
-                            let mut state = client.borrow_mut();
-                            // Leave/new Enter invalidates the in-flight URI read.
-                            if state.drag.data_offer.as_ref() != Some(&data_offer) {
-                                return;
-                            }
-                            let paths = match result {
-                                Ok(paths) => paths,
-                                Err(err) => {
-                                    log::error!("file offer rejected: {err}");
-                                    state.drag.data_offer.take();
-                                    state.data_offers.retain(|o| o.inner != data_offer);
-                                    data_offer.destroy();
-                                    state.drag.window = None;
-                                    drop(state);
-                                    drag_window.handle_input(PlatformInput::FileDrop(
-                                        FileDropEvent::Exited,
-                                    ));
-                                    return;
-                                }
-                            };
-                            let position = state.drag.position;
-                            state.drag.ready = true;
-                            let submit = state.drag.drop_pending;
-                            if submit {
-                                data_offer.finish();
-                                state.data_offers.retain(|o| o.inner != data_offer);
-                                data_offer.destroy();
-                                state.drag.data_offer = None;
-                                state.drag.window = None;
-                            }
-                            drop(state);
-                            drag_window.handle_input(PlatformInput::FileDrop(
-                                FileDropEvent::Entered {
-                                    position,
-                                    paths: paths.into_iter().collect(),
-                                },
-                            ));
-                            if submit {
-                                drag_window.handle_input(PlatformInput::FileDrop(
-                                    FileDropEvent::Submit { position },
-                                ));
-                            }
-                        })
-                        .detach();
+                    // Portal keys may be single-use. Hovering over a window
+                    // must not consume the key intended for another app.
+                    if mime != PORTAL_FILES {
+                        read_drag_offer(this, &mut state, data_offer, drag_window);
+                    }
                 }
             }
             wl_data_device::Event::Motion { x, y, .. } => {
@@ -3121,6 +3056,12 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
             }
             wl_data_device::Event::Drop => {
                 if !state.drag.ready && state.drag.window.is_some() {
+                    if state.drag.mime == PORTAL_FILES && !state.drag.drop_pending
+                        && let (Some(offer), Some(window)) =
+                            (state.drag.data_offer.clone(), state.drag.window.clone())
+                    {
+                        read_drag_offer(this, &mut state, offer, window);
+                    }
                     state.drag.drop_pending = true;
                     return;
                 }
@@ -3197,7 +3138,7 @@ impl Dispatch<wl_data_source::WlDataSource, ()> for WaylandClientStatePtr {
         {
             match event {
                 wl_data_source::Event::Send { mime_type, fd } => {
-                    if mime_type == "application/vnd.portal.filetransfer" {
+                    if mime_type == PORTAL_FILES {
                         let drag = state.native_drag.as_mut().unwrap();
                         if drag.portal_requested {
                             return;
@@ -3405,5 +3346,148 @@ impl Dispatch<zwp_primary_selection_source_v1::ZwpPrimarySelectionSourceV1, ()>
             }
             _ => {}
         }
+    }
+}
+
+/// Ask for the offered data on the event thread. Both the pipe and any
+/// document portal call are read in the background.
+fn read_drag_offer(
+    this: &WaylandClientStatePtr,
+    state: &mut WaylandClientState,
+    data_offer: WlDataOffer,
+    drag_window: WaylandWindowStatePtr,
+) {
+    use std::os::fd::AsFd;
+    let mime = state.drag.mime;
+    let reader = std::io::pipe().map(|(fd, write)| {
+        data_offer.receive(mime.into(), write.as_fd());
+        fd
+    });
+    let read_task = state.common.background_executor.spawn(async move {
+        let buffer = unsafe { read_fd(reader?.into(), crate::ReadLimits::BACKGROUND)? };
+        let text = String::from_utf8(buffer)?;
+        anyhow::ensure!(text.len() <= 1024 * 1024, "File offer exceeds byte budget");
+        if mime == PORTAL_FILES {
+            let key = text.strip_suffix('\0').unwrap_or(&text);
+            anyhow::ensure!(
+                !key.is_empty() && key.len() <= 4096 && !key.contains('\0'),
+                "Invalid transfer key"
+            );
+            let files = futures_lite::future::race(
+                async { anyhow::Ok(skaera_portal::Transfer::retrieve(key).await?) },
+                async {
+                    async_io::Timer::after(crate::ReadLimits::BACKGROUND.total).await;
+                    anyhow::bail!("File transfer timed out")
+                },
+            )
+            .await?;
+            return dropped_paths(files.iter().map(String::as_str), true);
+        }
+        dropped_paths(
+            text.lines()
+                .filter(|l| !l.is_empty() && !l.starts_with('#')),
+            false,
+        )
+    });
+
+    let this = this.clone();
+    state
+        .common
+        .foreground_executor
+        .spawn(async move {
+            let result = read_task.await;
+            let client = this.get_client();
+            let mut state = client.borrow_mut();
+            // Leave/new Enter invalidates the in-flight URI read.
+            if state.drag.data_offer.as_ref() != Some(&data_offer) {
+                return;
+            }
+            let paths = match result {
+                Ok(paths) => paths,
+                Err(err) => {
+                    log::error!("file offer rejected: {err}");
+                    state.drag.data_offer.take();
+                    state.data_offers.retain(|o| o.inner != data_offer);
+                    data_offer.destroy();
+                    state.drag.window = None;
+                    drop(state);
+                    drag_window.handle_input(PlatformInput::FileDrop(FileDropEvent::Exited));
+                    return;
+                }
+            };
+            let position = state.drag.position;
+            state.drag.ready = true;
+            let submit = state.drag.drop_pending;
+            if submit {
+                data_offer.finish();
+                state.data_offers.retain(|o| o.inner != data_offer);
+                data_offer.destroy();
+                state.drag.data_offer = None;
+                state.drag.window = None;
+            }
+            drop(state);
+            drag_window.handle_input(PlatformInput::FileDrop(FileDropEvent::Entered {
+                position,
+                paths: paths.into_iter().collect(),
+            }));
+            if submit {
+                drag_window
+                    .handle_input(PlatformInput::FileDrop(FileDropEvent::Submit { position }));
+            }
+        })
+        .detach();
+}
+
+fn dropped_paths<'a>(
+    files: impl Iterator<Item = &'a str>,
+    from_portal: bool,
+) -> anyhow::Result<Vec<PathBuf>> {
+    let mut paths = Vec::new();
+    let mut bytes = 0;
+    for file in files {
+        bytes += file.len();
+        anyhow::ensure!(bytes <= 1024 * 1024, "File offer exceeds byte budget");
+        anyhow::ensure!(paths.len() < 1024, "File offer exceeds item budget");
+        let path = if from_portal {
+            let path = PathBuf::from(file);
+            anyhow::ensure!(
+                path.is_absolute() && !file.contains('\0'),
+                "Invalid portal path"
+            );
+            path
+        } else {
+            skaera_portal::uri::to_path(file).context("Only local file URIs are supported")?
+        };
+        paths.push(path);
+    }
+    anyhow::ensure!(!paths.is_empty(), "Empty file offer");
+    Ok(paths)
+}
+
+#[cfg(test)]
+mod drop_tests {
+    use super::*;
+
+    #[test]
+    fn portal_paths_are_literal_and_uri_lists_are_decoded() {
+        assert_eq!(
+            dropped_paths(["/tmp/a%20b"].into_iter(), true).unwrap(),
+            [PathBuf::from("/tmp/a%20b")]
+        );
+        assert_eq!(
+            dropped_paths(["file:///tmp/a%20b"].into_iter(), false).unwrap(),
+            [PathBuf::from("/tmp/a b")]
+        );
+        assert!(dropped_paths(["file:///tmp/a"].into_iter(), true).is_err());
+        assert!(dropped_paths(["relative"].into_iter(), true).is_err());
+        assert!(dropped_paths(["/tmp/a\0b"].into_iter(), true).is_err());
+        assert!(dropped_paths(["file://server/share"].into_iter(), false).is_err());
+    }
+
+    #[test]
+    fn portal_lists_have_the_same_limits_as_local_lists() {
+        assert!(dropped_paths(std::iter::empty(), true).is_err());
+        assert!(dropped_paths(std::iter::repeat_n("/a", 1025), true).is_err());
+        assert!(dropped_paths(std::iter::once("/a".repeat(600000).as_str()), true).is_err());
     }
 }

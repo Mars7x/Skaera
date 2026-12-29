@@ -262,16 +262,14 @@ impl Element for Over {
     }
 }
 
-/// How much of what's being laid out is faded away at its foot, under a floating bar and a
-/// little over it.
-pub(crate) fn faded() -> f32 {
-    faded_with(ROOM.get())
+/// The bar itself. The gradient above it can cover the page, but a scrollbar
+/// already has its own inset and should reach into that gradient.
+pub(crate) fn bar_reach() -> f32 {
+    bar_reach_with(ROOM.get())
 }
 
-/// The same for a page that leaves `room` itself.
-pub(crate) fn faded_with(room: f32) -> f32 {
-    let reach = (room - space::L).max(0.);
-    reach + FADE.min(reach)
+pub(crate) fn bar_reach_with(room: f32) -> f32 {
+    (room - space::L).max(0.)
 }
 
 /// Room at the end of a page for the bar that floats over it, and none where no bar does:

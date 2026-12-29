@@ -278,7 +278,7 @@ struct Finger {
 
 /// A bar's state between frames.
 struct Bar {
-    /// How much of the area's foot the track stops short of, where the page fades under a
+    /// How much of the area's foot the track stops short of, above a
     /// floating bar: as it's laid out, or as the area's view says.
     foot: f32,
     foot_said: f32,
@@ -479,7 +479,7 @@ impl ScrollBar {
 
     /// Keeps the track clear of a floating bar the page leaves `room` for itself.
     pub(crate) fn leave(&self, room: f32) {
-        self.0.borrow_mut().foot_said = floating::faded_with(room);
+        self.0.borrow_mut().foot_said = floating::bar_reach_with(room);
     }
 
     /// The bar for the area `scrolled` scrolls, to lay over the right edge
@@ -597,13 +597,13 @@ impl ScrollBar {
     }
 }
 
-/// Notes how much of the area's foot is faded, which is known once it's laid out.
+/// Notes the floating bar's reach, which is known once it's laid out.
 #[derive(IntoElement)]
 struct Foot(Rc<RefCell<Bar>>);
 
 impl RenderOnce for Foot {
     fn render(self, _: &mut skaera::Window, _: &mut skaera::App) -> impl IntoElement {
-        self.0.borrow_mut().foot = floating::faded();
+        self.0.borrow_mut().foot = floating::bar_reach();
         div()
     }
 }

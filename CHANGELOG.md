@@ -10,6 +10,14 @@ middle number goes up when an app may have to change, and the last one when it d
 - A list scrolls as soon as you move it, even while its tab is sliding into place.
 - A pager inside a `kept` view finishes turning. It could stop partway through a page
   until the pointer moved.
+- A scrollbar reaches down to the floating controls, even where the page fades out.
+- PNG pictures turn the right way up. Large RGB photos take less memory to shrink.
+- Pictures in a cached view stay loaded while they're on screen.
+- On Wayland a text field stays responsive while another app sends a paste.
+  Moving to another field or typing in the meantime leaves the new text alone.
+- Files cut in KDE and files dropped through the desktop portal reach the app.
+- NVIDIA uses shared memory for finished frames. If the GPU is lost on Wayland,
+  apps get a chance to save before they close.
 
 ## 0.2.3
 

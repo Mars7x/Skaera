@@ -65,7 +65,9 @@ impl BladeContext {
 
     /// Whether frames can be exported as dma-bufs.
     pub fn supports_dma_buf(&self) -> bool {
-        self.gpu.supports_dma_buf()
+        // Until we negotiate explicit sync, use completed shared-memory
+        // frames on NVIDIA instead of handing over an implicit fence.
+        self.gpu.supports_dma_buf() && implicit_sync_supported(&self.gpu.device_information().driver_name)
     }
 
     /// Whether the GPU was lost (or hung for longer than ten seconds):
@@ -74,6 +76,17 @@ impl BladeContext {
     pub fn device_lost(&self) -> bool {
         self.lost.load(Ordering::Relaxed)
     }
+}
+
+fn implicit_sync_supported(driver: &str) -> bool {
+    !driver.to_ascii_lowercase().contains("nvidia")
+}
+
+#[test]
+fn nvidia_uses_completed_frames_without_explicit_sync() {
+    assert!(!implicit_sync_supported("NVIDIA"));
+    assert!(!implicit_sync_supported("Nvidia proprietary"));
+    assert!(implicit_sync_supported("radv"));
 }
 
 /// How long the CPU waits for the GPU to reach a sync point before the

@@ -298,12 +298,13 @@ fn decode_raster(
             }
             let mut decoder = PngDecoder::new(cursor)?;
             let icc = decoder.icc_profile().ok().flatten();
+            let orientation = decoder.orientation().unwrap_or(ExifOrientation::NoTransforms);
             if every_frame && decoder.is_apng()? {
                 let (width, height) = decoder.dimensions();
                 let info = raster_info(width, height);
-                animation(decoder.apng()?.into_frames(), info, icc, target)
+                animation(decoder.apng()?.into_frames(), info, icc, target, orientation)
             } else {
-                still(decoder, icc, ExifOrientation::NoTransforms, target)
+                still(decoder, icc, orientation, target)
             }
         }
         ImageFormat::Jpeg => {
@@ -322,7 +323,7 @@ fn decode_raster(
                 decoder.set_background_color(image::Rgba([0, 0, 0, 0]))?;
                 let (width, height) = decoder.dimensions();
                 let info = raster_info(width, height);
-                animation(decoder.into_frames(), info, icc, target)
+                animation(decoder.into_frames(), info, icc, target, ExifOrientation::NoTransforms)
             } else {
                 let orientation = decoder
                     .orientation()
@@ -337,7 +338,7 @@ fn decode_raster(
             }
             let (width, height) = decoder.dimensions();
             let info = raster_info(width, height);
-            animation(decoder.into_frames(), info, None, target)
+            animation(decoder.into_frames(), info, None, target, ExifOrientation::NoTransforms)
         }
         format => {
             let decoder = image::ImageReader::with_format(cursor, format).into_decoder()?;
@@ -368,14 +369,17 @@ fn still(
     crate::within_memory_limit(wide as usize, high as usize, pixel)?;
     let (width, height) = upright((wide, high), orientation);
     let info = raster_info(width, height);
-    let pixels = DynamicImage::from_decoder(decoder)?.into_rgba8();
+    let pixels = DynamicImage::from_decoder(decoder)?;
 
     // Scale first, then turn upright and convert the colours, so the last
     // two run over the (usually much) smaller picture.
     let (out_width, out_height) = target.size_for(&info);
     let (scaled_width, scaled_height) = upright((out_width, out_height), orientation);
-    let scaled = resize::resize_rgba(&pixels, scaled_width, scaled_height, opaque);
-    drop(pixels);
+    let scaled = match pixels {
+        image if (wide, high) == (scaled_width, scaled_height) => image.into_rgba8(),
+        DynamicImage::ImageRgb8(rgb) => resize::resize_rgb(&rgb, scaled_width, scaled_height),
+        image => resize::resize_rgba(&image.into_rgba8(), scaled_width, scaled_height, opaque),
+    };
     let mut upright_pixels = DynamicImage::ImageRgba8(scaled);
     upright_pixels.apply_orientation(orientation);
     let pixels = finish(upright_pixels.into_rgba8(), icc.as_deref());
@@ -412,20 +416,26 @@ fn animation(
     info: ImageInfo,
     icc: Option<Vec<u8>>,
     target: DecodeTarget,
+    orientation: ExifOrientation,
 ) -> Result<DecodedImage, DecodeError> {
     // Each frame is made the size of the whole canvas, which a header of a
     // few bytes can say is 65535 by 65535.
     crate::within_memory_limit(info.width as usize, info.height as usize, 4)?;
+    let (wide, high) = upright((info.width, info.height), orientation);
+    let info = raster_info(wide, high);
     let (width, height) = target.size_for(&info);
+    let (scaled_width, scaled_height) = upright((width, height), orientation);
     let mut decoded = SmallVec::new();
     for frame in frames {
         let frame = frame?;
         let delay = frame_delay(frame.delay());
         // Each frame comes composed onto the whole canvas, so frames are
         // scaled one at a time and the full-size ones never pile up.
-        let pixels = resize::resize_rgba(frame.buffer(), width, height, false);
+        let scaled = resize::resize_rgba(frame.buffer(), scaled_width, scaled_height, false);
+        let mut pixels = DynamicImage::ImageRgba8(scaled);
+        pixels.apply_orientation(orientation);
         decoded.push(Frame::from_parts(
-            finish(pixels, icc.as_deref()),
+            finish(pixels.into_rgba8(), icc.as_deref()),
             0,
             0,
             delay,

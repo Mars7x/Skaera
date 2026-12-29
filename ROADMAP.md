@@ -21,7 +21,8 @@ promise.
 - Rotating with two fingers, and pen input.
 - Dropping text and links from other apps. Only files can be dropped.
 - Changing a window's smallest and largest size after it opens.
-- Pasting without making the window wait for the other app.
+- Move remaining synchronous clipboard and primary selection reads to background tasks.
+  Text fields now paste asynchronously on Wayland.
 
 ## Text
 
@@ -37,14 +38,14 @@ promise.
 ## Wayland and rendering
 
 - Haptics on phones and touchpads that have them. Only `PlatformWindow::haptic` is missing.
-- Explicit sync, which NVIDIA's driver needs.
+- Explicit sync for NVIDIA. Until then its frames use shared memory.
 - Choosing the GPU the compositor uses, on laptops with two.
 - Frame timing from the compositor.
 - Taking the desktop's own shortcuts, such as for a game or a remote desktop.
 - Window icons, restoring windows after a restart, and the desktop's bell.
 - Redrawing only what changed. Today each frame is drawn whole, though only
   the changed parts are sent.
-- Carrying on after the GPU is lost. Today the app stops with a message.
+- Carrying on after the GPU is lost. On Wayland the app saves and closes.
 - HDR for photos with gain maps, and for video ([HDR](docs/hdr.md#known-limits)).
 
 ## Project

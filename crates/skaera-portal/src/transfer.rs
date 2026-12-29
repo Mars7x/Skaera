@@ -31,6 +31,13 @@ impl Transfer {
         Ok(Transfer { key })
     }
 
+    /// Resolve a key offered by another app into local paths granted by
+    /// the document portal. A one-shot key is consumed on retrieval.
+    pub async fn retrieve(key: &str) -> Result<Vec<String>> {
+        let reply = call("RetrieveFiles", &(key, Options::new())).await?;
+        Ok(reply.body().deserialize()?)
+    }
+
     /// What another app takes the files with.
     pub fn key(&self) -> &str {
         &self.key

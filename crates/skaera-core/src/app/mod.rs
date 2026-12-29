@@ -774,6 +774,11 @@ impl App {
         self.platform.read_from_clipboard()
     }
 
+    /// Reads the clipboard without blocking the window on another Wayland client.
+    pub fn read_from_clipboard_async(&self) -> Task<Option<ClipboardItem>> {
+        self.platform.read_from_clipboard_async()
+    }
+
     /// Directs the platform's default browser to open the given URL.
     pub fn open_url(&self, url: &str) {
         self.platform.open_url(url);

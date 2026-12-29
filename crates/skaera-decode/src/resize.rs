@@ -33,15 +33,29 @@ pub(crate) fn resize_rgba_raw(
     if (source_width, source_height) == (width, height) {
         return RgbaImage::from_raw(width, height, source.to_vec()).expect("sized");
     }
+    resize_channels::<4>(source, (source_width, source_height), (width, height), opaque)
+}
+
+/// Scale RGB directly without expanding the whole photo.
+pub(crate) fn resize_rgb(source: &image::RgbImage, width: u32, height: u32) -> RgbaImage {
+    resize_channels::<3>(source.as_raw(), source.dimensions(), (width, height), true)
+}
+
+fn resize_channels<const N: usize>(
+    source: &[u8],
+    (source_width, source_height): (u32, u32),
+    (width, height): (u32, u32),
+    opaque: bool,
+) -> RgbaImage {
     let mut output = RgbaImage::new(width.max(1), height.max(1));
     let from = (source_width as usize, source_height as usize);
     let to = (output.width() as usize, output.height() as usize);
     let (linear, encoded) = (&*LINEAR, &**ENCODED);
     let encode = |value: f32| encoded[((value * STEPS as f32 + 0.5) as usize).min(STEPS)];
     let read = |y: usize, row: &mut [[f32; 4]]| {
-        let (source, _) = source[y * from.0 * 4..].as_chunks::<4>();
+        let (source, _) = source[y * from.0 * N..].as_chunks::<N>();
         for (out, pixel) in row.iter_mut().zip(source) {
-            let alpha = if opaque { 1. } else { f32::from(pixel[3]) / 255. };
+            let alpha = if opaque || N == 3 { 1. } else { f32::from(pixel[N - 1]) / 255. };
             *out = [
                 linear[usize::from(pixel[0])] * alpha,
                 linear[usize::from(pixel[1])] * alpha,
@@ -230,6 +244,13 @@ fn scale(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn resizing_rgb_directly_matches_expanding_first() {
+        let rgb = image::RgbImage::from_fn(97, 53, |x, y| image::Rgb([x as u8, y as u8, (x * y) as u8]));
+        let rgba = image::DynamicImage::ImageRgb8(rgb.clone()).into_rgba8();
+        assert_eq!(super::resize_rgb(&rgb, 27, 19), super::resize_rgba(&rgba, 27, 19, true));
+    }
+
     use super::*;
     use image::Rgba;
 
