@@ -3,7 +3,7 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
-## Unreleased
+## 0.2.2
 
 ### Added
 
