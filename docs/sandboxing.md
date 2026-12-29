@@ -4,6 +4,9 @@ A picture from the web or a downloaded file can be built to attack the program
 that opens it. Skaera decodes such pictures in separate, locked-down helper
 processes called workers, so a bad one can't reach the app or your files.
 
+That's on Linux. iOS doesn't let an app start processes, so there pictures are decoded in
+the app, which iOS keeps apart from other apps and their files.
+
 - [What an app needs to do](#what-an-app-needs-to-do)
 - [Flatpak](#flatpak)
 - [What it protects against](#what-it-protects-against)

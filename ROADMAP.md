@@ -17,8 +17,7 @@ promise.
 
 ## Input
 
-- Dragging sliders, scroll bars, text selections and windows with a finger. A
-  finger's drag only scrolls.
+- Dragging windows with a finger.
 - Rotating with two fingers, and pen input.
 - Dropping text and links from other apps. Only files can be dropped.
 - Changing a window's smallest and largest size after it opens.
@@ -28,6 +27,13 @@ promise.
 
 - Telling screen readers where each character is on screen.
 - Using the desktop's own interface font.
+
+## iOS
+
+- VoiceOver, through AccessKit.
+- Opening an app's own kind of file from Files or Mail.
+- iOS's own text size setting.
+- Haptics, in a way that suits Linux too.
 
 ## Wayland and rendering
 

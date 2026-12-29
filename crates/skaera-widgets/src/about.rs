@@ -11,7 +11,7 @@
 //!     .icon("app.svg")
 //!     .name("Jellyfiche")
 //!     .version(env!("CARGO_PKG_VERSION"))
-//!     .tagline("A file browser for Linux")
+//!     .tagline("A file manager")
 //!     .release_notes(about::recent_changes(include_str!("../CHANGELOG.md"), 8, 1))
 //!     .system_details(about::system_details("Jellyfiche 1.0", window, cx))
 //!     .credits(credits)
@@ -271,7 +271,7 @@ pub fn system_details(
 const CHANGE_KINDS: [&str; 6] = ["Added", "Changed", "Deprecated", "Removed", "Fixed", "Security"];
 
 /// Headings in a release with nothing that's new under them. They're for the
-/// release's page, which `scripts/release-notes.py` writes.
+/// release's page, which `tools/release-notes` writes.
 const NOT_CHANGES: [&str; 2] = ["Moving to this release", "Known problems"];
 
 /// The releases in a changelog in Markdown, newest first, as it lists them.

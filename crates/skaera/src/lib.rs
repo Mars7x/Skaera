@@ -22,13 +22,13 @@ pub use skaera_wayland::guess_compositor;
 pub use skaera_widgets as widgets;
 
 /// A Skaera app before it starts: the core's
-/// [`Application`](skaera_core::Application) on Skaera's Wayland platform,
+/// [`Application`](skaera_core::Application) on Skaera's platform,
 /// configured in `main` and started with [`run`](Self::run).
 pub struct Application(skaera_core::Application);
 
 impl Application {
     /// An app on Wayland, or headless where there's no compositor (or with
-    /// `SKAERA_HEADLESS` set).
+    /// `SKAERA_HEADLESS` set). On iOS, one on UIKit.
     #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
         sandbox::warn_unless_dispatched();

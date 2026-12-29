@@ -3,7 +3,7 @@ name = "skaera"
 version = "0.2.0"
 edition = "2024"
 rust-version.workspace = true
-description = "Skaera, a Wayland UI toolkit: the core and the widget set behind one name"
+description = "Skaera, a UI toolkit for Linux and iOS: the core and the widget set behind one name"
 license = "MIT OR Apache-2.0"
 publish = false
 

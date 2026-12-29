@@ -7,18 +7,18 @@
 
 <h1 align="center">Skaera</h1>
 
-<p align="center">A toolkit for building Linux apps in Rust.</p>
+<p align="center">A toolkit for building Linux and iOS apps in Rust.</p>
 
 Skaera draws an app's windows, buttons, menus and everything else you see. It
 comes with a full set of ready-made widgets that fit a desktop, a laptop or a
-phone-sized screen.
+phone.
 
-Skaera is written in Rust and runs on Linux with Wayland, and on iOS. These apps are built
-with it:
+Skaera is written in Rust. It runs on Linux with Wayland and on iOS, from the same code
+and with the same look. These apps are built with it:
 
 - [Jellyfiche](https://github.com/Mars7x/Jellyfiche), a file manager
 - [Cubby](https://github.com/Mars7x/Cubby), a game launcher
-- [Henday](https://github.com/Mars7x/Henday), a calendar
+- [Henday](https://github.com/Mars7x/Henday), a calendar, on Linux and iPhones
 - [Frogspawn](https://github.com/Mars7x/Frogspawn), a Minecraft launcher
 
 ## Features
@@ -26,22 +26,24 @@ with it:
 - Widgets for a whole app: header bars, sidebars, tabs, buttons, text fields, menus,
   dialogs, lists, grids, calendars, settings pages and more
 - Layouts that change from desktop to phone size on their own
-- Light and dark styles that follow the desktop, with its accent colour
+- Light and dark styles that follow the system, with the desktop's accent colour
+- Touch, with text selection, swipes and sheets, and iOS's own keyboard and file picker
 - Full keyboard use, and names and roles for screen readers
 - Text in every language, including right-to-left scripts and colour emoji
 - Pictures in PNG, JPEG, WebP, GIF, SVG, ICO and JPEG XL, with harmful files kept
   away from the app
-- HDR pictures on HDR displays
+- HDR pictures on HDR displays, on Linux
 - An icon set of its own, Skaera Icons
 
 ## Install
 
 You need:
 
-- a Wayland desktop
-- a graphics card with a Vulkan driver
 - [Rust](https://rustup.rs) 1.98 or later
-- `pkg-config` and the XKB keyboard data, which most desktops have
+- for Linux, a Wayland desktop, a graphics card with a Vulkan driver, `pkg-config` and the
+  XKB keyboard data, which most desktops have
+- for iOS, an iPhone with iOS 15 or later, and a Mac to build on. GitHub's are free for
+  public projects ([Building without a Mac](docs/ios.md#building-without-a-mac))
 
 Add the [latest release](https://github.com/Mars7x/Skaera/releases/latest) to your
 app's `Cargo.toml`:
@@ -133,20 +135,23 @@ What the parts do:
 - `skaera::sandbox::dispatch()` comes first in `main`. It lets Skaera open
   pictures in separate, locked-down processes.
 - `with_assets` gives the app the widgets' icons.
-- `skaera::widgets::init` reads the desktop's style and keeps following it.
+- `skaera::widgets::init` reads the system's style and keeps following it.
 - `Counter` is a view: something that knows how to draw itself. Its `render`
   returns what the window shows.
 - `cx.notify()` says the view changed, so the window is drawn again.
 
 ## Examples
 
-Each example opens one window. To run one:
+Each example opens one window. To run one on Linux:
 
 ```sh
 git clone https://github.com/Mars7x/Skaera
 cd Skaera
 cargo run -p skaera-examples --example hello
 ```
+
+`hello`, `text_input` and `calendar` are built for iPhones too, by
+[a workflow](.github/workflows/ios.yml) you can copy for your own app.
 
 | Example | Shows |
 | --- | --- |
@@ -172,9 +177,9 @@ cargo run -p skaera-examples --example hello
 
 ## Good to know
 
-- Skaera is made for Linux with Wayland. It runs on [iOS](docs/ios.md) too, looking the
-  same, for apps you install on your own devices. VoiceOver can't read them yet.
-- There's no X11, macOS or Windows version.
+- On [iOS](docs/ios.md) Skaera is new. It's for apps you install on your own devices, not
+  for the App Store so far, and VoiceOver can't read them yet.
+- There's no X11, macOS, Windows or Android version.
 - A new release may change how something is called. The [changelog](CHANGELOG.md)
   says what's different.
 - Skaera started from [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui)

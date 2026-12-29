@@ -2,7 +2,7 @@
 //! layout, text, the scene a frame paints into, input, and the seam a
 //! platform and renderer plug into ([`platform`]). Apps depend on the
 //! `skaera` crate, which re-exports all of this at the same paths and wires
-//! in the Wayland platform (`skaera-wayland`) and the renderer
+//! in the platform (`skaera-wayland`, or `skaera-ios`) and the renderer
 //! (`skaera-render`).
 #![deny(missing_docs)]
 #![allow(clippy::type_complexity)] // Not useful, Skaera makes heavy use of callbacks

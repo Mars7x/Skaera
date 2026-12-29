@@ -1,7 +1,7 @@
 # HDR
 
 How Skaera shows HDR pictures, which are brighter than ordinary white, and what
-an app can do with them.
+an app can do with them. It's for Linux: on iOS they're shown in ordinary brightness.
 
 - [What an app needs to do](#what-an-app-needs-to-do)
 - [Turning HDR on or off](#turning-hdr-on-or-off)

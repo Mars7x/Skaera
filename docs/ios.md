@@ -1,13 +1,14 @@
-# iOS: a plan
+# Skaera on iOS
 
-Skaera's `hello`, `text_input` and `calendar` run on a phone with iOS 27.2, drawn with
-Metal, and text is typed with iOS's own keyboard. So does Henday, the calendar app. Points marked *not verified*
-are expected from reading, not tried.
+Skaera draws apps on iPhones with Metal, looking as they do on Linux, and text is typed with
+iOS's own keyboard. The examples `hello`, `text_input` and `calendar` run there, and so does
+[Henday](https://github.com/Mars7x/Henday), a whole app. It's been used with iOS 27.2.
+Points marked *not verified* are expected from reading, not tried.
 
 - [Goal](#goal)
 - [Scope](#scope)
 - [Rules](#rules)
-- [What would change](#what-would-change)
+- [How it differs from Linux](#how-it-differs-from-linux)
 - [Building without a Mac](#building-without-a-mac)
 - [Stages](#stages)
 - [Risks](#risks)
@@ -61,36 +62,27 @@ The focus ring and hover stay as they are. They show only with a keyboard or poi
 - The platform is picked when an app is built, never as it runs.
 - Checks for iOS sit where crates join, not in widgets or apps.
 
-## What would change
+## How it differs from Linux
 
-| Part | Now | With iOS | On Linux |
-| --- | --- | --- | --- |
-| Platform | `skaera-wayland` implements the traits in `skaera::platform` | A `skaera-ios` crate implements them with UIKit | Not compiled |
-| Touch | Gestures are read in `skaera-wayland`'s `touch.rs` | Moved to `skaera-core`, for both | Same behaviour |
-| Desktop settings | `skaera-widgets` asks the portal | It asks the platform. iOS gives text size, contrast and reduced motion | Must still be read early in the start |
-| Fonts | Found through fontconfig. Inter comes with the widgets | iOS's own fonts for other scripts and emoji | None |
-| Pictures | Decoded in sandboxed worker processes | Decoded in the app, as iOS apps can't start processes | The sandbox stays as strict |
-| Window edges | None | Safe areas for the camera and home bar, and room for the keyboard | Always zero |
-| Keyboard | Wayland's text input | Shown and hidden with the focused field, and told what kind of field it is | None |
-| Drawing | Blade with Vulkan, into images for the compositor | Blade with Metal, into the screen's layer | See below |
-| Accessibility | `accesskit_unix` | AccessKit's iOS adapter | None |
-| Saving | As an app quits | As it leaves the screen too, as iOS may end it without warning | None |
+| Part | On Linux | On iOS |
+| --- | --- | --- |
+| Platform | `skaera-wayland` implements the traits in `skaera::platform` | `skaera-ios` implements them with UIKit |
+| Touch | Gestures are read in `skaera-core` | The same |
+| Settings | `skaera-widgets` asks the portal | It asks the platform |
+| Fonts | Found through fontconfig. Inter comes with the widgets | iOS's own fonts for other scripts and emoji |
+| Pictures | Decoded in sandboxed worker processes | Decoded in the app, as iOS apps can't start processes |
+| Window edges | None | Safe areas for the camera and home bar, and room for the keyboard |
+| Keyboard | Wayland's text input | Shown and hidden with the focused field, and told what kind of field it is |
+| Drawing | Blade with Vulkan, into images for the compositor | Blade with Metal, into the screen's layer |
+| Accessibility | `accesskit_unix` | None yet |
+| Saving | As an app quits | As it leaves the screen too, as iOS may end it without warning |
 
 ### Drawing
 
-This is the largest change to code that Linux uses.
-
-- `BladeRenderer` owns the images it hands to the compositor (`frames.rs`). Drawing a
-  scene has to be separated from where the frame goes.
-- Buffers shared by other programs (dma-buf, `SharedImage`) are imported in the same
-  `draw`. They would be left out on iOS.
-- Blade's Metal backend was removed from `vendor/`. It's in the tag
-  `upstream/gpui-0.2.2`, about 2,700 lines. It lacks what Skaera's copy has gained,
-  such as shaders compiled ahead of time and bindings used again.
-- The shaders are WGSL. The build script would write Metal's language as well, with
-  `naga`.
-
-`scroll_bench` is run before and after. If Linux is slower, the change doesn't merge.
+- Buffers shared by other programs (dma-buf, `SharedImage`) are left out on iOS.
+- The shaders are WGSL, for both.
+- Run `scroll_bench` before and after a change to drawing. If Linux is slower, the change
+  doesn't merge.
 
 ### Henday
 

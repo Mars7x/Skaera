@@ -1,7 +1,7 @@
 //! The seam between Skaera's core and the platform it runs on: the traits a
 //! platform backend implements, and what the core hands it to draw.
 //!
-//! The core (`skaera-core`) knows nothing of Wayland or of the GPU. It
+//! The core (`skaera-core`) knows nothing of Wayland, UIKit or the GPU. It
 //! drives an app through these traits:
 //!
 //! - [`Platform`]: the app's side of the desktop: its event loop and
@@ -21,8 +21,8 @@
 //!   [`DisplayColour`]: whether it's drawn in HDR.
 //!
 //! Skaera's own backends are crates of their own: `skaera-wayland` (the
-//! Wayland platform, with a headless fallback) and `skaera-render` (the
-//! Blade/Vulkan renderer the Wayland windows draw with). The `skaera`
+//! Wayland platform, with a headless fallback), `skaera-ios` (UIKit) and
+//! `skaera-render` (the Blade renderer both draw with). The `skaera`
 //! facade wires them in, so apps never name them. The test platform, which
 //! `TestAppContext` runs on, is here in the core, as is
 //! [`CosmicTextSystem`], the text system any platform can use.

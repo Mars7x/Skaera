@@ -10,6 +10,7 @@ members = [
     "crates/skaera-wayland",
     "crates/skaera-widgets",
     "examples",
+    "tools/release-notes",
     "vendor/blade-graphics",
     "vendor/blade-macros",
     "vendor/blade-util",

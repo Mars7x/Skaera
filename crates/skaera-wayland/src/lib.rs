@@ -1,4 +1,4 @@
-//! Skaera's platform: Wayland windows, input, the clipboard, drag and drop
+//! Skaera's platform on Linux: Wayland windows, input, the clipboard, drag and drop
 //! and colour management, the desktop portal (appearance, file choosers,
 //! links), and a headless fallback where there's no compositor. It implements `skaera-core`'s platform traits
 //! (`skaera::platform`), and draws with `skaera-render`.

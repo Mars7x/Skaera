@@ -16,8 +16,8 @@ How to build, test and change Skaera, and how its parts fit together.
 
 ## Building and testing
 
-You need Rust, `pkg-config` and the XKB keyboard data. The tests also need a
-system font. On Ubuntu:
+Skaera is worked on from Linux. You need Rust, `pkg-config` and the XKB keyboard data. The
+tests also need a system font. On Ubuntu:
 
 ```sh
 sudo apt-get install pkg-config xkb-data fonts-dejavu-core
@@ -100,13 +100,13 @@ never move or delete one.
    entry out as [below](#the-releases-page).
 3. Push, and wait for CI to pass.
 4. Tag that commit, such as `v0.1.0`, and publish a GitHub release named `Skaera 0.1.0`
-   with what `scripts/release-notes.py v0.1.0` writes.
+   with what `cargo run -p release-notes v0.1.0` writes.
 5. Move each app to the new tag, and test it.
 
 ### The release's page
 
-`scripts/release-notes.py` writes the page of a release, for Skaera and for every app. An
-app's workflow fetches it from the Skaera the app is built with. It takes what's new from
+`tools/release-notes` writes the page of a release, for Skaera and for every app. An
+app's workflow fetches its one file, `src/main.rs`, and builds it with `rustc`. It takes what's new from
 these parts of the release's entry in `CHANGELOG.md`:
 
 | Part | What it's for |
@@ -118,7 +118,7 @@ these parts of the release's entry in `CHANGELOG.md`:
 | `### Known problems` | What's still wrong |
 
 Anything under another heading stays in the changelog, and the page links to it. The rest
-comes from `README.md`, `Cargo.toml` and Git's tags, as the top of the script says.
+comes from `README.md`, `Cargo.toml` and Git's tags, as the top of that file says.
 
 ## How the code is organised
 
@@ -127,15 +127,16 @@ comes from `README.md`, `Cargo.toml` and Git's tags, as the top of the script sa
 | `skaera` | What apps depend on: everything below behind one name |
 | `skaera-core` | App state, windows, elements, layout, text, input and accessibility |
 | `skaera-widgets` | The widgets, at `skaera::widgets` ([Widgets](widgets.md)) |
-| `skaera-wayland` | The platform: Wayland windows and input, and the desktop's portals |
-| `skaera-ios` | The platform on iOS, an experiment so far ([iOS](ios.md)) |
-| `skaera-render` | The renderer, which draws with Vulkan, or Metal on iOS |
+| `skaera-wayland` | The platform on Linux: Wayland windows and input, and the desktop's portals |
+| `skaera-ios` | The platform on iOS: a UIKit window, touches, the keyboard and Files ([iOS](ios.md)) |
+| `skaera-render` | The renderer, which draws with Vulkan on Linux and Metal on iOS |
 | `skaera-decode` | Picture decoding, and the workers it runs in ([Sandboxing](sandboxing.md)) |
-| `skaera-portal` | The desktop's portals: files, links, settings, the camera and notifications |
+| `skaera-portal` | The Linux desktop's portals: files, links, settings, the camera and notifications |
 | `skaera-macros` | Macros such as `#[derive(IntoElement)]` and `#[skaera::test]` |
 
-`skaera-core` knows nothing about Wayland or the GPU. `skaera-wayland` depends
-on the core and the renderer, and `skaera` joins them all.
+`skaera-core` knows nothing about Wayland, UIKit or the GPU. `skaera-wayland` and
+`skaera-ios` depend on the core and the renderer, and `skaera` joins them all. An app is
+built with one of the two, picked by what it's built for.
 
 ### Inside skaera-core
 
@@ -160,7 +161,7 @@ on the core and the renderer, and `skaera` joins them all.
 
 ## The platform and the renderer
 
-The core reaches the desktop through traits in `skaera::platform`:
+The core reaches the system through traits in `skaera::platform`:
 
 | Trait | For |
 | --- | --- |
@@ -170,14 +171,15 @@ The core reaches the desktop through traits in `skaera::platform`:
 | `PlatformTextSystem` | Fonts and shaping. The core has one, `CosmicTextSystem` |
 | `PlatformAtlas` | The texture holding glyphs, icons and pictures, which decoders put theirs in from their own threads |
 
-`skaera::Application::new` picks the platform: Wayland where there's a
+`skaera::Application::new` starts the platform. On Linux that's Wayland where there's a
 compositor (the program that puts windows on screen), otherwise a headless one
-that opens no windows. Tests use the core's test platform through
+that opens no windows. On iOS it's UIKit. Tests use the core's test platform through
 `TestAppContext`.
 
-There's no trait between `skaera-wayland` and `skaera-render`, as there is only
-one renderer. Each window owns a `BladeRenderer`, hands it the scene and
-attaches the finished frame to its Wayland surface.
+There's no trait between a platform and `skaera-render`, as there is only
+one renderer. Each window owns a `BladeRenderer` and hands it the scene. On Linux the
+finished frame is attached to the window's Wayland surface. On iOS it goes to the screen's
+Metal layer.
 
 | In `skaera-wayland` | What's in it |
 | --- | --- |
@@ -205,11 +207,11 @@ How a change in an app's state reaches the screen:
 3. taffy lays the tree out. Each element then prepares (`prepaint`) and paints,
    adding boxes, shadows, text and pictures to the `Scene`.
 4. The renderer draws the scene into one of the window's three images.
-5. The image goes to the compositor as a dma-buf, a GPU buffer shared without
+5. On Linux the image goes to the compositor as a dma-buf, a GPU buffer shared without
    copying, or through shared memory where that isn't possible. Skaera tells the
-   compositor which parts changed.
+   compositor which parts changed. On iOS it's drawn straight into the screen's layer.
 
-Input comes the other way. The platform turns Wayland events into
+Input comes the other way. The platform turns Wayland's events, or UIKit's, into
 `PlatformInput`. The window finds what's under the pointer, and sends keys to
 the focused element.
 
