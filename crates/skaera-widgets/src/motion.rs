@@ -30,9 +30,11 @@ use std::time::Instant;
 mod joins;
 mod places;
 mod rows;
+mod turns;
 pub use joins::{Joined, Joining, Joins, gap};
 pub use places::{Placed, Places};
 pub use rows::OpeningRows;
+pub use turns::{InTurn, in_turn};
 
 /// How long a colour or opacity takes to change in place.
 pub const QUICK: f32 = 0.16;
@@ -1227,6 +1229,7 @@ pub fn crossfade(
         key: hasher.hash_one(key),
         backing,
         near: 0,
+        along: None,
         child: child.into_any_element(),
     }
 }
@@ -1242,10 +1245,20 @@ pub struct Crossfade {
     key: u64,
     backing: Hsla,
     near: i32,
+    along: Option<(usize, skaera::Axis)>,
     child: AnyElement,
 }
 
 impl Crossfade {
+    /// Its tab's place among the others, which are in a line along `axis`: it comes in from
+    /// the side its tab is on, as the highlight goes, and what was there goes the other way.
+    /// A page made of parts ([`in_turn`]), as a [`crate::PreferencesPage`] is, comes a part
+    /// at a time.
+    pub fn along(mut self, at: usize, axis: skaera::Axis) -> Self {
+        self.along = Some((at, axis));
+        self
+    }
+
     /// How closely `child` looks at what's shown, for views of the same thing: one that's
     /// nearer than the last grows into its place as it fades in, such as a month's days,
     /// and one further off settles back into its own. As near, it only fades.
@@ -1258,7 +1271,9 @@ impl Crossfade {
 impl RenderOnce for Crossfade {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let animate = animate(cx);
-        let (key, near) = (self.key, self.near);
+        let (key, along) = (self.key, self.along);
+        let near = along.map_or(self.near, |(at, _)| at as i32);
+        let lasts = if along.is_some() { turns::LASTS } else { ENTER };
         let begun = |_: &mut Window, _: &mut Context<_>| ((key, near), None::<(Instant, f32)>);
         let state = window.use_window_state(self.id.clone(), cx, begun);
         let since = state.update(cx, |(shown, since), _| {
@@ -1271,7 +1286,7 @@ impl RenderOnce for Crossfade {
                 };
                 *since = Some((now(), from));
             }
-            *since = since.filter(|(since, _)| animate && progress(*since, ENTER).1);
+            *since = since.filter(|(since, _)| animate && progress(*since, lasts).1);
             *since
         });
         let place = || div().absolute().inset_0().flex().flex_col();
@@ -1279,6 +1294,14 @@ impl RenderOnce for Crossfade {
         let Some((since, from)) = since else {
             return stack.child(place().child(skaera::shown(self.id, self.child)));
         };
+        if let Some((_, axis)) = along {
+            // What comes later is on the right, or below.
+            let turn = turns::Turn::new(since, axis, from <= 1.);
+            let was = place().child(skaera::last_shown(self.id, since, div()).at_any_size());
+            return stack
+                .child(layer(was).carried(turn.going()))
+                .child(turn.whole(place().child(self.child)));
+        }
         let coming = Rc::new(move || {
             let (opacity, moving) = progress(since, ENTER);
             Float {

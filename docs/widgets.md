@@ -1495,7 +1495,8 @@ Widgets animate themselves. For an app's own content, use `widgets::motion`. The
 | Call | What it does |
 | --- | --- |
 | `appear(id, key, child)` | Fades something in at first and whenever `key` changes. `rise` lifts it too |
-| `crossfade(id, key, backing, child)` | Fades what a tab shows in over what was there. The header stays. `near` says how much closer a look the new one is, and it grows or settles in to match |
+| `crossfade(id, key, backing, child)` | Fades what a tab shows in over what was there. The header stays. `near` says how much closer a look the new one is, and it grows or settles in to match. `along` says where its tab is among the others, and it comes in from that side |
+| `in_turn(child)` | A part of a page that `along` brings in one part after another, as `PreferencesPage` does its groups |
 | `arrive(id, ready, child)` | Fades in content once it has loaded |
 | `reveal(id, shown, child)` | Eases something in and out, such as a name under the pointer |
 | `Presence`, `Phase` | Keep a closed dialog until it has faded out |

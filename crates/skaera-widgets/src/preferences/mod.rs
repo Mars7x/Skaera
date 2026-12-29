@@ -41,6 +41,7 @@ pub use rows::{
     ActionRow, Anchor, ButtonRow, ComboRow, EntryRow, PasswordEntryRow, SwitchRow, row_fill, row_value,
 };
 
+use crate::motion;
 use crate::navigation::floating;
 use crate::style::{Style, radius, text};
 use skaera::prelude::*;
@@ -414,10 +415,13 @@ impl PreferencesPage {
         let id = self.id.clone();
         let footnote = self
             .footnote
-            .map(|footnote| div().px(px(4.)).child(footnote.build(style)));
-        let children = self.children.into_iter().map(|child| match child {
-            Child::Group(group) => group.build(style).into_any_element(),
-            Child::Other(child) => floating::clear(child).into_any_element(),
+            .map(|footnote| motion::in_turn(div().px(px(4.)).child(footnote.build(style))));
+        // As its tab brings it, they come one after another.
+        let children = self.children.into_iter().map(|child| {
+            motion::in_turn(match child {
+                Child::Group(group) => group.build(style).into_any_element(),
+                Child::Other(child) => floating::clear(child).into_any_element(),
+            })
         });
         div()
             .id(self.id)

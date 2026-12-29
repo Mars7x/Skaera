@@ -672,8 +672,12 @@ What a control does under a press depends on what it is.
   Escape puts it back.
 - A switch's knob can be slid across, as far as the finger goes, and turns over if it's
   let go past the middle. It doesn't stretch: with two places, that would be fussy.
-- What a tab shows fades out as what the next one shows fades in. It doesn't slide: the
-  fill says which way. Between views of the same thing, a nearer one also grows into its
+- What a tab shows comes in from the side the tab is on, 28 points, as what was there goes
+  the other way and fades (`Crossfade::along`). The groups of a page of settings come one
+  after another, 30 ms apart. After the fourth, the rest come together, so that a long page
+  is there as soon as a short one. A page that's one thing, such as a grid of pictures, comes
+  whole.
+- Views of the same thing have no side. They fade, and a nearer one also grows into its
   place from 96.5% of its size, such as a month's days, and one further off settles back
   into its own (`Crossfade::near`). What's the same in both, such as a month's name and the
   weekdays, is over them and stays still.

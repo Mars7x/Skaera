@@ -8,6 +8,8 @@ middle number goes up when an app may have to change, and the last one when it d
 ### Added
 
 - `Button::floating`, a round button over a phone's page by itself, beside a `ButtonPill`
+- `Crossfade::along`: what a tab shows comes in from the side its tab is on. Give it the tab's
+  place among the others. `motion::in_turn` has the parts of a page come one after another.
 
 ### Changed
 
@@ -15,6 +17,7 @@ middle number goes up when an app may have to change, and the last one when it d
   `ButtonPill`, `ActionBar::pill` and `Button::floating`
 - `ViewSwitcherBar::action` is its pill: a press darkens and shrinks all of it, edge and shadow
   too. It moved a highlight inside a pill that stayed still.
+- The pages of a `PreferencesDialog` come in from their tab's side, a group at a time
 
 ### Fixed
 

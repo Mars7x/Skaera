@@ -420,8 +420,13 @@ impl PreferencesDialog {
         let title = div().size_full().flex().items_center().justify_center().child(
             crate::navigation::page_title(format!("{id}-page-title"), page_title, style),
         );
-        // Another page fades in over the last, and its title with it.
-        let title = motion::crossfade(format!("{id}-title-comes"), shown, style.main, title);
+        // Another page comes from the side its tab is on, or its place in the list, and its
+        // title with it.
+        let axis = match self.sheet {
+            true => skaera::Axis::Horizontal,
+            false => skaera::Axis::Vertical,
+        };
+        let title = motion::crossfade(format!("{id}-title-comes"), shown, style.main, title).along(shown, axis);
         let page_header = div()
             .flex_none()
             .h(px(header))
@@ -435,7 +440,8 @@ impl PreferencesDialog {
             toolbar = toolbar.scroll(scroll);
         }
         if let Some(content) = self.content.take() {
-            let content = motion::crossfade(format!("{id}-page-comes"), shown, style.main, content);
+            let content = motion::crossfade(format!("{id}-page-comes"), shown, style.main, content)
+                .along(shown, axis);
             toolbar = toolbar.content(content);
         }
         if self.sheet {
