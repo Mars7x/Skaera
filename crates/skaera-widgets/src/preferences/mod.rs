@@ -41,6 +41,7 @@ pub use rows::{
     ActionRow, Anchor, ButtonRow, ComboRow, EntryRow, PasswordEntryRow, SwitchRow, row_fill, row_value,
 };
 
+use crate::navigation::floating;
 use crate::style::{Style, radius, text};
 use skaera::prelude::*;
 use skaera::{
@@ -416,7 +417,7 @@ impl PreferencesPage {
             .map(|footnote| div().px(px(4.)).child(footnote.build(style)));
         let children = self.children.into_iter().map(|child| match child {
             Child::Group(group) => group.build(style).into_any_element(),
-            Child::Other(child) => child,
+            Child::Other(child) => floating::clear(child).into_any_element(),
         });
         div()
             .id(self.id)
@@ -434,7 +435,7 @@ impl PreferencesPage {
                     .children(children)
                     .children(footnote),
             )
-            .child(crate::navigation::floating::Room)
+            .child(floating::FloatingRoom)
     }
 }
 

@@ -1143,9 +1143,12 @@ impl RenderOnce for Dialog {
                         .rounded_b(px(if sheet { window_radius } else { radius::SURFACE }))
                         .overflow_hidden()
                         .child(
-                            ScrolledWindow::new(format!("{}-content", self.id), &scroll, &bar)
-                                .child(content)
-                                .build(&style),
+                            // Whatever bar the page under the dialog has isn't over this.
+                            crate::navigation::floating::clear(
+                                ScrolledWindow::new(format!("{}-content", self.id), &scroll, &bar)
+                                    .child(content)
+                                    .build(&style),
+                            ),
                         )
                         .into_any_element(),
                 ))

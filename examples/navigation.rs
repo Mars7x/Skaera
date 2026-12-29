@@ -9,7 +9,7 @@
 //!
 //! `cargo run -p skaera-examples --example navigation`
 
-use skaera::widgets::navigation::{breakpoints, floating_room, path_bar};
+use skaera::widgets::navigation::{FloatingRoom, breakpoints, path_bar};
 use skaera::widgets::{
     Clamp, InlineViewSwitcher, NavigationPage, NavigationSplitView, NavigationView, PathBar,
     PathSegment, Sidebar, SidebarItem, SidebarSection, Style, TextInput, ViewSwitcher,
@@ -310,8 +310,8 @@ impl Render for Gallery {
                     .size_full()
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
-                    .when(at_foot, |page| page.pb(px(floating_room(window))))
-                    .child(body),
+                    .child(body)
+                    .child(FloatingRoom),
             );
         div()
             .id("gallery")

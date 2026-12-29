@@ -242,7 +242,8 @@ NavigationView::new("pages")
 - A page with its own header (`header`) puts `navigation::back_button` in it.
   `no_header` leaves the header out, and `bottom_bar` adds a bar along the foot.
 - `floating_bar` lays a narrow window's tabs over the page's foot, as a pill. The page runs
-  on under it and fades away. Leave `floating_room(window)` at the end of what scrolls.
+  on under it and fades away. A `ScrolledWindow` or `PreferencesPage` leaves
+  room for it at its end. Put a `FloatingRoom` last in anything else that scrolls.
   `WeekView` and `MonthView` take it as `room_below`. Toasts come up over the bar.
 
 Keys: Alt+Left, Escape and the mouse's back button go back. Alt+Right and the

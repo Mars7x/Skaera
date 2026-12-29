@@ -104,7 +104,7 @@ impl ToolbarView {
     /// The bar that floats over the content's foot, as a phone's tabs do
     /// ([`ViewSwitcherBar`](super::ViewSwitcherBar), or an [`ActionBar`](super::ActionBar)
     /// that is a [`pill`](super::ActionBar::pill)). The content runs on under it and
-    /// fades away, so what scrolls keeps [`floating_room`](super::floating_room) at its end.
+    /// fades away. What scrolls leaves room for it at its end ([`FloatingRoom`](super::FloatingRoom)).
     pub fn floating_bar(mut self, bar: impl IntoElement) -> Self {
         self.floating = Some(bar.into_any_element());
         self
@@ -268,7 +268,10 @@ impl ToolbarView {
         let within = |mark: skaera::Canvas<()>| mark.absolute().inset_0();
         body = body
             .child(within(Cast::over_what_follows(cast, content_top)))
-            .children(content)
+            .children(content.map(|content| match floating {
+                Some(_) => super::floating::over(content).into_any_element(),
+                None => content,
+            }))
             .child(within(Cast::ends()));
         let bottom_shadow = bottom_shadow
             .or_else(|| scroll.map(EdgeShadow::Scroll))

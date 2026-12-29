@@ -159,14 +159,33 @@ thread_local! {
     static ROOM: std::cell::Cell<f32> = const { std::cell::Cell::new(0.) };
 }
 
-/// `child`, which a floating bar lies over: a [`Room`] anywhere in it is as high as the
-/// bar needs. An app builds what's in a preferences dialog before the dialog knows whether
-/// it's a sheet with a bar, so it can't leave the room itself.
+/// `child`, which a floating bar lies over: a [`FloatingRoom`] anywhere in it is as high as
+/// the bar needs. It's built before the page knows whether it has a bar, as a preferences
+/// dialog's is before that is a sheet.
 pub(crate) fn over(child: AnyElement) -> Over {
-    Over(child)
+    Over { child, room: true }
 }
 
-pub(crate) struct Over(AnyElement);
+/// `child`, in which there's no room to leave: what's round it leaves that already.
+pub(crate) fn clear(child: impl IntoElement) -> Over {
+    Over { child: child.into_any_element(), room: false }
+}
+
+pub(crate) struct Over {
+    child: AnyElement,
+    room: bool,
+}
+
+impl Over {
+    /// Lays `child` out with its room.
+    fn with<R>(&mut self, window: &mut Window, lay: impl FnOnce(&mut AnyElement, &mut Window) -> R) -> R {
+        let room = if self.room { floating_room(window) } else { 0. };
+        let before = ROOM.replace(room);
+        let laid = lay(&mut self.child, window);
+        ROOM.set(before);
+        laid
+    }
+}
 
 impl IntoElement for Over {
     type Element = Self;
@@ -190,10 +209,7 @@ impl Element for Over {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, ()) {
-        let before = ROOM.replace(floating_room(window));
-        let id = self.0.request_layout(window, cx);
-        ROOM.set(before);
-        (id, ())
+        (self.with(window, |child, window| child.request_layout(window, cx)), ())
     }
 
     fn prepaint(
@@ -204,7 +220,8 @@ impl Element for Over {
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.0.prepaint(window, cx);
+        // Some of it is only built now, once its size is known.
+        self.with(window, |child, window| child.prepaint(window, cx));
     }
 
     fn paint(
@@ -216,15 +233,17 @@ impl Element for Over {
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.0.paint(window, cx);
+        self.child.paint(window, cx);
     }
 }
 
-/// Room at a page's end for the bar that floats over it, if one does ([`over`]).
+/// Room at the end of a page for the bar that floats over it, and none where no bar does:
+/// the last child of an area the app scrolls itself. A [`ScrolledWindow`](crate::ScrolledWindow)
+/// and a [`PreferencesPage`](crate::PreferencesPage) leave it by themselves.
 #[derive(IntoElement)]
-pub(crate) struct Room;
+pub struct FloatingRoom;
 
-impl RenderOnce for Room {
+impl RenderOnce for FloatingRoom {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         div().flex_none().h(px(ROOM.get()))
     }

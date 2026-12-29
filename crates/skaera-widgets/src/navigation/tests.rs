@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::a11y_tests::{all, find, focused};
+use crate::collections::{ScrollBar, ScrolledWindow};
 use crate::motion;
 use crate::style::Style;
 use skaera::prelude::*;
@@ -2105,4 +2106,56 @@ fn a_floating_bar_lies_over_the_page_and_a_toast_comes_up_over_it(cx: &mut TestA
     window.run_until_parked();
     let toast = window.debug_bounds("toast-live").unwrap();
     assert_eq!(page.bottom() - toast.bottom(), px(24.));
+}
+
+/// A page of one tall thing, in a scrolled area inside another, under tabs or not.
+struct Scrolls {
+    outer: (ScrollHandle, ScrollBar),
+    inner: (ScrollHandle, ScrollBar),
+    tabs: bool,
+}
+
+impl Render for Scrolls {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        let tall = |height: f32| div().flex_none().h(px(height));
+        let inner = ScrolledWindow::new("inner", &self.inner.0, &self.inner.1).child(tall(300.));
+        let outer = ScrolledWindow::new("outer", &self.outer.0, &self.outer.1)
+            .child(tall(2000.))
+            .child(tall(100.).child(inner.build(&style)));
+        let bar = ViewSwitcherBar::new("bar").item(ViewSwitcherItem::new("one", "One"));
+        ToolbarView::new("scrolls")
+            .content(outer.build(&style))
+            .when(self.tabs, |view| view.floating_bar(bar.build(&style)))
+            .build(&style)
+    }
+}
+
+#[skaera::test]
+fn what_scrolls_under_a_floating_bar_ends_clear_of_it(cx: &mut TestAppContext) {
+    let (view, window) = open(cx, 360., |_, _| Scrolls {
+        outer: Default::default(),
+        inner: Default::default(),
+        tabs: true,
+    });
+    let ranges = |window: &mut VisualTestContext| {
+        view.update(window, |view, _| {
+            let range = |scroll: &ScrollHandle| scroll.max_offset().height;
+            (range(&view.outer.0), range(&view.inner.0))
+        })
+    };
+    let (outer, inner) = ranges(window);
+    let room = window.update(|window, _| floating_room(window));
+    let bar = window.debug_bounds("bar").unwrap();
+    let page = window.debug_bounds("outer").unwrap();
+    assert!(px(room) > page.bottom() - bar.top());
+    assert_eq!(outer, px(2100. + room) - page.size.height);
+    // Once: what scrolls inside it isn't under the bar's.
+    assert_eq!(inner, px(200.));
+    view.update(window, |view, cx| {
+        view.tabs = false;
+        cx.notify();
+    });
+    window.run_until_parked();
+    assert_eq!(ranges(window), (px(2100.) - page.size.height, px(200.)));
 }

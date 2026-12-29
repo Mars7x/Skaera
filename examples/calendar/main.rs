@@ -1227,7 +1227,6 @@ impl Diary {
         words: &str,
         phone: bool,
         style: &Style,
-        window: &Window,
         cx: &Context<Self>,
     ) -> AnyElement {
         let days = self.agenda_days(words);
@@ -1261,8 +1260,7 @@ impl Diary {
                 .children(groups)
                 .into_any_element()
         });
-        let below = if self.floats() { floating_room(window) } else { space::XL };
-        self.listed(groups.fits().w_full(), below, style).into_any_element()
+        self.listed(groups.fits().w_full(), style).into_any_element()
     }
 
     /// A month's events from the cursor's day on, or those a search found.
@@ -1277,14 +1275,14 @@ impl Diary {
     }
 
     /// Rows down the middle of the page, scrolled.
-    fn listed(&self, rows: impl IntoElement, below: f32, style: &Style) -> Stateful<Div> {
+    fn listed(&self, rows: impl IntoElement, style: &Style) -> Stateful<Div> {
         let column = div()
             .w_full()
             .max_w(px(632.))
             .mx_auto()
             .px(px(space::L))
             .pt(px(space::S))
-            .pb(px(below))
+            .pb(px(space::XL))
             .child(rows);
         div()
             .id("list-section")
@@ -1398,8 +1396,8 @@ impl Diary {
                 .into_any_element()
         };
         let page = match self.view {
-            _ if found => self.agenda(&words, phone, style, window, cx),
-            View::Agenda => self.agenda("", phone, style, window, cx),
+            _ if found => self.agenda(&words, phone, style, cx),
+            View::Agenda => self.agenda("", phone, style, cx),
             View::Week => section(self.hours(room, self.events(), style, window, cx)),
             View::Month => section(self.month(self.events(), phone, style, window, cx)),
         };

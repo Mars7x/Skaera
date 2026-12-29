@@ -10,11 +10,10 @@ touch is mended on both. On a phone the tabs float over the page in a pill.
 
 ### Moving to this release
 
-- Put a `ViewSwitcherBar` in `floating_bar` rather than `bottom_bar`, and leave
-  `floating_room` at the end of what scrolls under it.
-- Leave `floating_room` at the end of a settings page that scrolls by itself when
-  its `PreferencesDialog` is a sheet, as its tabs float too. A `PreferencesPage`
-  leaves it by itself.
+- Put a `ViewSwitcherBar` in `floating_bar` rather than `bottom_bar`.
+- Put a `FloatingRoom` last in an area you scroll yourself, on a page with a
+  `floating_bar` or in a `PreferencesDialog`, whose tabs float too. A
+  `ScrolledWindow` or `PreferencesPage` leaves that room by itself.
 
 ### Known problems
 
@@ -41,7 +40,8 @@ touch is mended on both. On a phone the tabs float over the page in a pill.
 - `Window::take_finger`, for something small that a finger drags as soon as it lands
 - `paint_spread` on a line of text, which draws its letters at different sizes
 - `NavigationPage::floating_bar` and `ToolbarView::floating_bar`, for a bar that floats over
-  the page's foot in a narrow window. Toasts come up over it.
+  the page's foot in a narrow window. Toasts come up over it. A `ScrolledWindow` or
+  `PreferencesPage` under it leaves room for it, and `FloatingRoom` does in anything else.
 - `ViewSwitcherBar::action`, something to do beside the tabs in a pill of its own, such as
   going to today
 - An event that moves in a `MonthView` or a `WeekView` glides to its new time, and a new one

@@ -9,7 +9,7 @@
 //! and right along the tabs), Home and End move to another.
 //! Escape closes the dialog.
 
-use crate::navigation::{ViewSwitcherBar, ViewSwitcherItem, floating};
+use crate::navigation::{ViewSwitcherBar, ViewSwitcherItem};
 use crate::dialog::{Dialog, SHEET_GAP};
 use crate::focus::Ring;
 use crate::icons::icon;
@@ -436,11 +436,7 @@ impl PreferencesDialog {
         }
         if let Some(content) = self.content.take() {
             let content = motion::crossfade(format!("{id}-page-comes"), shown, style.main, content);
-            let content = content.into_any_element();
-            toolbar = match self.sheet {
-                true => toolbar.content(floating::over(content)),
-                false => toolbar.content(content),
-            };
+            toolbar = toolbar.content(content);
         }
         if self.sheet {
             toolbar = toolbar.floating_bar(self.tabs(style, wrap));

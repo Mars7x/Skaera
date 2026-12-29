@@ -35,7 +35,7 @@ pub use breakpoints::Layout;
 pub use button_pill::ButtonPill;
 pub use clamp::Clamp;
 pub(crate) use floating::reach;
-pub use floating::{floating_palette, floating_room};
+pub use floating::{FloatingRoom, floating_palette, floating_room};
 pub use grow::{GrowEnd, PictureSpot};
 pub use navigation_view::{
     NavigationPage, NavigationView, PageTransition, back_button, is_back_key, is_forward_key,

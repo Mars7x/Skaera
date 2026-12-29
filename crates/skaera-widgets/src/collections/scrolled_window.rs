@@ -23,6 +23,7 @@
 //! handle).
 
 use super::scrollbar::{ScrollBar, Scrolled};
+use crate::navigation::floating;
 use crate::style::Style;
 use skaera::prelude::*;
 use skaera::{
@@ -170,7 +171,8 @@ impl ScrolledWindow {
                 .overflow_y_scroll()
                 .when(horizontal, |area| area.overflow_x_scroll())
                 .track_scroll(&scroll)
-                .children(children)
+                .children(children.into_iter().map(floating::clear))
+                .child(floating::FloatingRoom)
                 .into_any_element(),
             Content::List(list) => list,
         };

@@ -6,7 +6,7 @@ use crate::collections::{ScrollBar, ScrolledWindow, reveal};
 use crate::focus::Ring;
 use crate::island::island;
 use crate::motion::Places;
-use crate::navigation::PagerState;
+use crate::navigation::{PagerState, floating};
 use skaera::{Axis, DefiniteLength, ElementId, FocusHandle, Role, ScrollHandle, kept, relative};
 use std::cell::OnceCell;
 
@@ -870,7 +870,7 @@ impl Week {
                 .child(div().flex_none().h(px(self.view.room_below)))
                 .build(&self.style)
                 .size_full();
-        div().flex_1().min_h_0().child(island(hours).size_full())
+        div().flex_1().min_h_0().child(floating::clear(island(hours).size_full()))
     }
 }
 
