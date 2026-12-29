@@ -3,6 +3,13 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.5
+
+### Fixed
+
+- On Wayland, dropping files from another app asks for a copy. The other app
+  can no longer mistake receipt of the file names for a completed move.
+
 ## 0.2.4
 
 ### Fixed

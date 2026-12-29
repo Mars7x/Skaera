@@ -454,6 +454,16 @@ pub(crate) enum PendingActivation {
 #[derive(Clone)]
 pub struct WaylandClientStatePtr(Weak<RefCell<WaylandClientState>>);
 
+// We finish an external offer when its paths arrive, before the app copies
+// anything. Negotiating Move would tell the source it can delete the originals.
+fn drop_actions(internal: bool) -> (DndAction, DndAction) {
+    if internal {
+        (DndAction::Copy | DndAction::Move, DndAction::Move)
+    } else {
+        (DndAction::Copy, DndAction::Copy)
+    }
+}
+
 /// Accepts the offer or declines it where the pointer is. Jellyfiche's own drag
 /// settles on a move, keeping the plain cursor (the app decides whether it
 /// moves or copies); a drag from another application stays a copy. Only the
@@ -467,12 +477,8 @@ fn set_drop_acceptance(state: &mut WaylandClientState, data_offer: &wl_data_offe
     state.drag.accepting = accept;
     if accept {
         data_offer.accept(state.drag.serial, Some(state.drag.mime.into()));
-        let preferred = if state.native_drag.is_some() {
-            DndAction::Move
-        } else {
-            DndAction::Copy
-        };
-        data_offer.set_actions(DndAction::Copy | DndAction::Move, preferred);
+        let (supported, preferred) = drop_actions(state.native_drag.is_some());
+        data_offer.set_actions(supported, preferred);
     } else {
         data_offer.accept(state.drag.serial, None);
         data_offer.set_actions(DndAction::empty(), DndAction::empty());
@@ -3467,6 +3473,12 @@ fn dropped_paths<'a>(
 #[cfg(test)]
 mod drop_tests {
     use super::*;
+
+    #[test]
+    fn only_internal_drops_can_negotiate_a_move() {
+        assert_eq!(drop_actions(false), (DndAction::Copy, DndAction::Copy));
+        assert_eq!(drop_actions(true), (DndAction::Copy | DndAction::Move, DndAction::Move));
+    }
 
     #[test]
     fn portal_paths_are_literal_and_uri_lists_are_decoded() {
