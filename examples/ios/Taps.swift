@@ -351,9 +351,16 @@ final class Taps: XCTestCase {
                 keyboard.keys["space"].tap()
                 continue
             }
-            // Its keys are capitals at a sentence's start.
+            // Its keys are capitals at a sentence's start. As it goes from one to the other
+            // it can be asked at a moment when it has neither.
             let small = keyboard.keys[String(letter)]
-            let key = small.exists ? small : keyboard.keys[letter.uppercased()]
+            let large = keyboard.keys[letter.uppercased()]
+            var tries = 0
+            while !small.exists && !large.exists && tries < 10 {
+                usleep(300_000)
+                tries += 1
+            }
+            let key = small.exists ? small : large
             XCTAssertTrue(key.exists, "no key for \(letter)")
             if key.exists { key.tap() }
         }
