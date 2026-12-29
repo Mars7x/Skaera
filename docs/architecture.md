@@ -101,7 +101,7 @@ never move or delete one.
 3. Push, and wait for CI to pass.
 4. Tag that commit, such as `v0.1.0`, and publish a GitHub release named `Skaera 0.1.0`
    with what `cargo run -p release-notes v0.1.0` writes.
-5. Move each app to the new tag, and test it.
+5. Move each app to the new tag, run `flatpak-sources` in it, and test it.
 
 ### The release's page
 
@@ -133,6 +133,14 @@ comes from `README.md`, `Cargo.toml` and Git's tags, as the top of that file say
 | `skaera-decode` | Picture decoding, and the workers it runs in ([Sandboxing](sandboxing.md)) |
 | `skaera-portal` | The Linux desktop's portals: files, links, settings, the camera and notifications |
 | `skaera-macros` | Macros such as `#[derive(IntoElement)]` and `#[skaera::test]` |
+
+Two tools for Skaera and its apps are in `tools/`. Each is one file that needs nothing but
+Rust:
+
+| Tool | What it does |
+| --- | --- |
+| `release-notes` | Writes [a release's page](#the-releases-page) |
+| `flatpak-sources` | Brings an app's `packaging/flatpak/cargo-sources.json` in line with its `Cargo.lock`. Install it with `cargo install --git https://github.com/Mars7x/Skaera flatpak-sources` |
 
 `skaera-core` knows nothing about Wayland, UIKit or the GPU. `skaera-wayland` and
 `skaera-ios` depend on the core and the renderer, and `skaera` joins them all. An app is
