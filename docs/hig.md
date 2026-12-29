@@ -193,9 +193,9 @@ edges, and a floating window has 18 points round it for its shadow.
 | `radius::SHEET` | 20 | A sheet's top corners |
 | `radius::PILL` | round | Avatars, dots and radio buttons |
 
-Buttons are rounded rectangles. The one exception is a view's main action, which
-may be a capsule (`Button::pill`), such as Cubby's Play. Use at most one in a
-view.
+Buttons are rounded rectangles, with two exceptions. A view's main action may be a
+capsule (`Button::pill`), such as Cubby's Play: use at most one in a view. What floats over
+a phone's page is round (`ButtonPill`, `Button::floating`).
 
 A toast is a rounded rectangle at every size: it grows wider or taller, and its corners
 stay the same. At phone width, what sits in the bottom bar's place is a pill, such as
