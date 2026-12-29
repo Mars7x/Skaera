@@ -1712,3 +1712,94 @@ fn what_scrolls_bounces_at_its_ends(cx: &mut TestAppContext) {
     scroll(window, 100., -60., TouchPhase::Moved);
     assert_eq!(window.debug_bounds("inside").unwrap().bottom(), px(300.));
 }
+
+/// A tap sinks a grid's picture as a click does, and one that rested there has sunk before it
+/// lifts. A tap on a list's row shows nothing: what it opens is its answer.
+#[skaera::test]
+fn a_tap_sinks_a_grids_picture_and_no_row(cx: &mut TestAppContext) {
+    use crate::motion::{self, advance, freeze_clock};
+    use skaera::{MouseExitEvent, ScrollWheelEvent, TouchHold, TouchHoldEvent, TouchPhase};
+    use std::time::{Duration, Instant};
+
+    /// Red squares to choose in place, in a grid or a list.
+    struct Skins(bool, UniformListScrollHandle);
+    impl Render for Skins {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let style = cx.global::<Style>().clone();
+            let red = skaera::hsla(0., 1., 0.5, 1.);
+            let item = move |_, _: &mut Window, _: &mut skaera::App| {
+                Item::new("skin", div().size(px(CELL)).bg(red))
+            };
+            let view = if self.0 {
+                GridView::new("skins", &self.1, 1, GridLayout::fixed(1, CELL, CELL, GAP), item)
+                    .mode(SelectionMode::None)
+                    .single_click_activate(true)
+                    .on_activate(|_, _, _| {})
+                    .build(&style, window, cx)
+            } else {
+                ListView::new("skins", &self.1, 1, CELL, item)
+                    .mode(SelectionMode::None)
+                    .single_click_activate(true)
+                    .on_activate(|_, _, _| {})
+                    .build(&style, window, cx)
+            };
+            div().size_full().child(view)
+        }
+    }
+
+    set_style(cx, false, true);
+    let at = point(px(CELL / 2.), px(CELL / 2.));
+    for grid in [true, false] {
+        freeze_clock(Some(Instant::now()));
+        let (_, window) = cx.add_window_view(|_, _| Skins(grid, Default::default()));
+        // Frames `ms` later: how wide the square is drawn.
+        let after = |window: &mut VisualTestContext, ms: u64| {
+            for _ in 0..ms / 10 {
+                advance(Duration::from_millis(10));
+                redraw(window);
+            }
+            window.update(|window, _| {
+                let mut fills = window.rendered_scene().fills();
+                let red = fills.find(|(_, colour)| colour.s == 1. && colour.l == 0.5);
+                red.expect("the square").0.size.width.0
+            })
+        };
+        let lands = |window: &mut VisualTestContext| {
+            window.simulate_event(ScrollWheelEvent {
+                position: at,
+                touch_phase: TouchPhase::Started,
+                ..Default::default()
+            });
+        };
+        let lifts = |window: &mut VisualTestContext| {
+            window.simulate_click(at, Modifiers::default());
+            window.simulate_event(MouseExitEvent {
+                position: point(px(-10000.), px(-10000.)),
+                pressed_button: None,
+                modifiers: Modifiers::default(),
+            });
+        };
+        redraw(window);
+        let rests = after(window, 20);
+
+        lands(window);
+        lifts(window);
+        let tapped = after(window, 50);
+        assert_eq!(tapped < rests - 1., grid, "a tap: {tapped} of {rests}");
+        assert_eq!(after(window, 600), rests, "and back");
+
+        lands(window);
+        window.simulate_event(TouchHoldEvent {
+            position: at,
+            phase: TouchHold::Rested,
+        });
+        let held = after(window, 50);
+        assert_eq!(held < rests - 1., grid, "a finger resting: {held} of {rests}");
+        lifts(window);
+        assert_eq!(after(window, 600), rests, "and back");
+        let before = motion::frames_requested();
+        redraw(window);
+        assert_eq!(motion::frames_requested(), before, "then still");
+        freeze_clock(None);
+    }
+}

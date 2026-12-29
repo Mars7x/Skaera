@@ -48,9 +48,9 @@ use crate::window::{self, Look, close_button};
 use self::sheet::SheetSwipe;
 use skaera::prelude::*;
 use skaera::{
-    AnyElement, App, Bounds, BoxShadow, ContentMask, Corners, Display, Div, Element, ElementId,
-    Float, FocusHandle, FontWeight, GlobalElementId, LayoutId, Pixels, Position, ScrollHandle,
-    SharedString, StyleRefinement, Window, canvas, div, point, px, relative,
+    AnyElement, App, BorderStyle, Bounds, BoxShadow, ContentMask, Corners, Display, Div, Element,
+    ElementId, Float, FocusHandle, FontWeight, GlobalElementId, LayoutId, Pixels, Position,
+    ScrollHandle, SharedString, Size, StyleRefinement, Window, canvas, div, point, px, relative,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -397,12 +397,25 @@ struct Kept {
     rise: Rc<Cell<Rise>>,
     /// How tall it is, as a sheet.
     tall: Rc<Cell<f32>>,
-    /// How tall the sheet it took the place of was, and how much of the difference is left.
-    grows: Rc<Cell<Option<(f32, Glide)>>>,
+    /// Where it is, as a card.
+    place: Rc<Cell<Bounds<Pixels>>>,
+    /// How large the one it took the place of was, and how much of the difference is left.
+    grows: Rc<Cell<Option<(Size<Pixels>, Glide)>>>,
 }
 
-/// The sheet last drawn, and how tall it is.
-type LastSheet = Rc<RefCell<Option<(SharedString, f32)>>>;
+/// The dialog last drawn, how large it is, and whether it's a sheet.
+type LastDialog = Rc<RefCell<Option<(SharedString, Size<Pixels>, bool)>>>;
+
+/// The shape a card at `place` has with `left` of the way still to go from the size it `was`,
+/// about its middle, by whole pixels.
+fn between(was: Size<Pixels>, place: Bounds<Pixels>, left: f32, scale: f32) -> Bounds<Pixels> {
+    let whole = |distance: Pixels| crate::pixels::whole_at(distance, scale);
+    let by = point(
+        whole((place.size.width - was.width) * left / 2.),
+        whole((place.size.height - was.height) * left / 2.),
+    );
+    Bounds::from_corners(place.origin + by, place.bottom_right() - by)
+}
 
 /// The action in a form dialog's header: its label, how it looks, and
 /// whether it can be taken yet.
@@ -896,30 +909,39 @@ impl RenderOnce for Dialog {
             swipe: SheetSwipe::default(),
             rise: Rc::default(),
             tall: Rc::default(),
+            place: Rc::default(),
             grows: Rc::default(),
         });
         let swipe = kept.read(cx).swipe.clone();
         let rise = kept.read(cx).rise.clone();
         let (tall, grows) = (kept.read(cx).tall.clone(), kept.read(cx).grows.clone());
-        let last = sheet.then(|| {
-            let last = window.use_keyed_state("last-sheet", cx, |_, _| LastSheet::default());
-            last.read(cx).clone()
-        });
+        let place = kept.read(cx).place.clone();
+        let last = window.use_keyed_state("last-dialog", cx, |_, _| LastDialog::default());
+        let last = last.read(cx).clone();
         let (focus, focused, scroll, bar) = {
             let kept = kept.read(cx);
             let (scroll, bar) = (kept.scroll.clone(), kept.bar.clone());
             (kept.focus.clone(), kept.focused, scroll, bar)
         };
         // One that's there at once, where another was, takes its place: it grows or shrinks
-        // from that one's height, and what's in it fades in.
+        // from that one's size, and what's in it fades in.
         if !focused && !phase.leaving && !phase.moving() && motion::animate(cx) {
-            let last = last.as_ref().and_then(|last| last.borrow().clone());
-            if let Some((_, was)) = last.filter(|(last, _)| *last != self.id) {
+            let last = last.borrow().clone();
+            if let Some((_, was, _)) = last.filter(|(id, _, was)| *id != self.id && *was == sheet) {
                 let mut left = Glide::new(1.);
                 left.head_for(0., true);
                 grows.set(Some((was, left)));
             }
         }
+        let left = move || {
+            let Some((was, mut left)) = grows.get() else {
+                return (Size::default(), 0., false);
+            };
+            let (at, moving) = left.sample(motion::now());
+            grows.set(moving.then_some((was, left)));
+            (was, at, moving)
+        };
+        let fresh = left().2;
         // Closed, it gives the focus back to what opened it.
         if !phase.leaving {
             window.return_focus_after(&focus);
@@ -1009,6 +1031,14 @@ impl RenderOnce for Dialog {
             card.gap(px(space::L)).p(px(PADDING))
         };
         let wanted_height = self.content_height;
+        let measure = {
+            let (tall, place, id) = (tall.clone(), place.clone(), self.id.clone());
+            move |bounds: Bounds<Pixels>, _: &mut Window, _: &mut App| {
+                tall.set(f32::from(bounds.size.height));
+                place.set(bounds);
+                *last.borrow_mut() = Some((id, bounds.size, sheet));
+            }
+        };
         card = if sheet {
             // A sheet has no outline: across the window's width, in the
             // window's own colour, lifted off the page dimmed behind it by a
@@ -1026,15 +1056,7 @@ impl RenderOnce for Dialog {
                 .when_some(self.on_close.clone().filter(|_| !phase.leaving), |card, close| {
                     card.child(swipe.listen(0., close))
                 })
-                .children(last.map(|last| {
-                    let (tall, id) = (tall.clone(), self.id.clone());
-                    let measure = move |bounds: Bounds<Pixels>, _: &mut Window, _: &mut App| {
-                        let height = f32::from(bounds.size.height);
-                        tall.set(height);
-                        *last.borrow_mut() = Some((id, height));
-                    };
-                    canvas(measure, |_, _, _, _| {}).absolute().inset_0()
-                }))
+                .child(canvas(measure, |_, _, _, _| {}).absolute().inset_0())
                 .child(sheet_backing(
                     window_radius,
                     style.main,
@@ -1050,10 +1072,39 @@ impl RenderOnce for Dialog {
                 })
                 .rounded(px(radius::SURFACE))
                 .shadow(vec![shadow(&style)]);
+            // Round its edge, which is where it's as large as it's drawn.
+            let card = card.child(canvas(measure, |_, _, _, _| {}).absolute().inset(px(-1.)));
             // The raised palette's page: a step above the one behind.
             card.bg(style.main).border_1().border_color(style.edge)
         };
         card.style().refine(&self.refinement);
+        if fresh && !sheet {
+            // Painted by itself as it grows or shrinks, under what's in it.
+            let look = card.style();
+            let colour = look.background.take().and_then(|fill| fill.color());
+            let edge = look.border_color.replace(skaera::transparent_black());
+            let shadows = look.box_shadow.take().unwrap_or_default();
+            let (left, place) = (left.clone(), place.clone());
+            let backing = move |_: Bounds<Pixels>, _: (), window: &mut Window, _: &mut App| {
+                let scale = window.scale_factor();
+                motion::paint_moving(window, move |shapes| {
+                    let (was, left, moving) = left();
+                    let shape = between(was, place.get(), left, scale);
+                    let corners = Corners::all(px(radius::SURFACE));
+                    shapes.paint_shadows(shape, corners, &shadows);
+                    shapes.paint_quad(skaera::quad(
+                        shape,
+                        corners,
+                        colour.unwrap_or_default(),
+                        px(1.),
+                        edge.unwrap_or_default(),
+                        BorderStyle::Solid,
+                    ));
+                    moving
+                });
+            };
+            card = card.child(canvas(|_, _, _| {}, backing).absolute().inset_0());
+        }
         let (on_close, on_enter) = (self.on_close.clone(), self.on_enter.clone());
         let own = focus;
         let alert = self.alert;
@@ -1095,20 +1146,19 @@ impl RenderOnce for Dialog {
                 _ => window.keep_arrows_within(&own),
             }
         });
-        let left = move || {
-            let Some((was, mut left)) = grows.get() else {
-                return (0., 0., false);
-            };
-            let (at, moving) = left.sample(motion::now());
-            grows.set(moving.then_some((was, left)));
-            (was, at, moving)
-        };
-        let fresh = left().2;
         let fades = left.clone();
+        let scale = window.scale_factor();
         let fades: Rc<dyn Fn() -> Float> = Rc::new(move || {
-            let (_, left, moving) = fades();
+            let (was, left, moving) = fades();
+            // In a card it keeps to the top of that, and inside its edge.
+            let shape = (!sheet && moving).then(|| between(was, place.get(), left, scale));
             Float {
                 opacity: (1. - left).clamp(0., 1.),
+                offset: shape.map_or(Float::REST.offset, |shape| {
+                    point(px(0.), shape.top() - place.get().top())
+                }),
+                clip: shape.map(|shape| shape.dilate(px(-1.))),
+                clip_corners: px(radius::SURFACE - 1.),
                 moving,
                 ..Float::REST
             }
@@ -1226,7 +1276,7 @@ impl RenderOnce for Dialog {
                     (kept - f32::from(now)).max((SHEET_GAP + tall.get() - height).min(0.))
                 });
                 let (was, left, grows) = left();
-                let grown = if grows { (tall.get() - was) * left } else { 0. };
+                let grown = if grows { (tall.get() - f32::from(was.height)) * left } else { 0. };
                 Float {
                     offset: skaera::point(px(0.), px(sunk * room + slid.unwrap_or(0.) + grown)),
                     moving: moving || slid.is_some() || grows,

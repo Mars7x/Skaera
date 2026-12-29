@@ -1136,6 +1136,8 @@ pub struct Window {
     pub(crate) reveal_focus: bool,
     /// Whether the focus is being moved by the keyboard ([`Window::focus_visible`]).
     focus_visible: bool,
+    /// Whether it showed before the key now being pressed, until that moves the focus.
+    focus_showed: Option<bool>,
     /// Hides it once no key has come for a while. None until the next draw
     /// where it was only just shown.
     focus_idle: Option<Task<()>>,
@@ -1679,6 +1681,7 @@ impl Window {
             section_focus: FxHashMap::default(),
             reveal_focus: false,
             focus_visible: false,
+            focus_showed: None,
             focus_idle: None,
             focus_by_keys: false,
             focus_was_by_keys: false,
@@ -2124,6 +2127,7 @@ impl Window {
         }
 
         self.focus = Some(handle.id);
+        self.focus_showed = None;
         self.heading_to_end = None;
         self.focus_arrival = None;
         self.clear_pending_keystrokes();
@@ -2225,7 +2229,7 @@ impl Window {
     }
 
     /// Whether the focus is being moved by the keyboard: on with any key
-    /// but Escape, off with a press of the pointer, or once no key has come
+    /// but Escape and typing ([`Window::typed`]), off with a press of the pointer, or once no key has come
     /// for three seconds. While it's on, the focused control shows its ring
     /// and its hover state. The focus itself stays where it is.
     pub fn focus_visible(&self) -> bool {
@@ -2246,10 +2250,22 @@ impl Window {
     /// it on keeps it for three seconds more.
     pub fn set_focus_visible(&mut self, visible: bool) {
         self.focus_by_keys = visible;
+        self.focus_showed = None;
         // The next draw starts the wait.
         self.focus_idle = None;
         if visible || self.focus_visible {
             self.focus_visible = visible;
+            self.refresh();
+        }
+    }
+
+    /// The key being pressed was typing: it wrote in the field that has the focus, or moved
+    /// its caret. That doesn't show the focus, as any other key does: it stays shown or
+    /// hidden, as it was. For what takes text to call as it takes a key.
+    pub fn typed(&mut self) {
+        if self.focus_showed.take() == Some(false) && self.focus_visible {
+            self.focus_visible = false;
+            self.focus_idle = None;
             self.refresh();
         }
     }
@@ -5345,6 +5361,7 @@ impl Window {
         {
             self.focus_was_by_keys = self.focus_by_keys;
             self.focus_by_keys = true;
+            self.focus_showed = Some(self.focus_visible);
             self.focus_visible = true;
             self.hide_idle_focus(cx);
         }
@@ -5377,6 +5394,7 @@ impl Window {
                 self.mouse_used();
                 self.press_moved_window.set(false);
                 self.focus_visible = false;
+                self.focus_showed = None;
                 self.focus_idle = None;
                 self.focus_by_keys = false;
                 self.focus_was_by_keys = false;

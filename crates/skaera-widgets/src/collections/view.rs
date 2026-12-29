@@ -33,7 +33,7 @@ use skaera::{
 use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// How far the pointer moves from a press on empty space before it's a
 /// rubber band.
@@ -384,6 +384,12 @@ impl Config {
     /// Whether a drag on empty space draws a rubber band.
     fn band(&self) -> bool {
         self.rubber_band && self.mode == SelectionMode::Multiple && self.on_select.is_some()
+    }
+
+    /// Whether a press sinks an item's picture. An app that takes the presses itself
+    /// sinks its own.
+    fn sinks(&self) -> bool {
+        matches!(self.kind, Kind::Grid) && self.presses()
     }
 
     /// Whether presses on items are the view's to answer.
@@ -1027,8 +1033,8 @@ fn item_element(
     let presses = config.presses();
     let dropping = mark_strength(state, (index, Mark::Drop), drop_target, window);
     let playing = mark_strength(state, (index, Mark::Current), current, window);
-    // An app that takes the presses itself sinks its own pictures.
-    let sinking = (matches!(config.kind, Kind::Grid) && presses)
+    let sinking = config
+        .sinks()
         .then(|| {
             let pressed = state.borrow().shows_pressed(index);
             mark_strength(state, (index, Mark::Press), pressed, window)
@@ -1227,6 +1233,7 @@ pub(crate) fn paint_fill(
 fn pointer_events(config: &Rc<Config>, state: &Shared) -> Option<AnyElement> {
     let fill = config.fill_radius.is_some();
     let presses = config.presses();
+    let sinks = config.sinks();
     let band = config.band();
     if !fill && !presses && !band {
         return None;
@@ -1265,14 +1272,20 @@ fn pointer_events(config: &Rc<Config>, state: &Shared) -> Option<AnyElement> {
                 });
                 let held = state.clone();
                 window.on_mouse_event(move |event: &MouseDownEvent, phase, window, _| {
-                    // A tap is answered by what it opens.
+                    // A tap on a row is answered by what it opens. A picture sinks.
+                    let finger = window.pointer_is_finger();
                     if fill
                         && phase == DispatchPhase::Capture
                         && event.button == MouseButton::Left
-                        && !window.pointer_is_finger()
+                        && (sinks || !finger)
                     {
                         let mut state = held.borrow_mut();
-                        state.pressed = state.item_under_pointer(window);
+                        let item = state.item_under_pointer(window);
+                        if finger && item.is_some() && state.pressed == item {
+                            // It sank as the finger rested on it.
+                            return;
+                        }
+                        state.pressed = item;
                         state.pressed_at = state.pressed.map(|item| (item, motion::now()));
                         if state.pressed.is_some() {
                             window.refresh();
@@ -1289,7 +1302,8 @@ fn pointer_events(config: &Rc<Config>, state: &Shared) -> Option<AnyElement> {
                     match event.phase {
                         TouchHold::Rested => {
                             state.pressed = state.item_under_pointer(window);
-                            let shows = motion::now() + press::ROW_RESTS;
+                            let rests = if sinks { Duration::ZERO } else { press::ROW_RESTS };
+                            let shows = motion::now() + rests;
                             state.pressed_at = state.pressed.map(|item| (item, shows));
                             if state.pressed.is_some() {
                                 cx.stop_propagation();

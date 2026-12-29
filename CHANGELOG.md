@@ -3,6 +3,17 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## Unreleased
+
+### Fixed
+
+- A tap on a `GridView`'s item sinks it as a click does, and so does a finger that has rested
+  on it for 60 ms, as on any picture. A tap showed nothing.
+- Typing in a field no longer brings back the focus ring once it has hidden. A field of your
+  own can call `Window::typed` for the same.
+- A `Dialog` that takes another's place grows or shrinks from that one's size on a wide window
+  too, as a sheet does. It jumped.
+
 ## 0.2.1
 
 ### Fixed

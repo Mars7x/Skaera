@@ -586,6 +586,8 @@ use to the next, and `Spring` can't be made any other way.
   its size (`GROW_FROM`). A menu, a popover or a pill in a corner grows from 60%
   (`SPROUT_FROM`), out of the pointer, the button or the corner it belongs to, and
   goes back into it.
+- A dialog that takes another's place, such as a form after a choice, grows or shrinks from
+  that one's size about its middle, and what's in it fades in.
 - The focus ring has timings of its own ([The focus ring](#the-focus-ring)).
 - Never use `bouncy` for anything larger than a button. A page that makes room for
   something, such as a search bar, glides there and stops (`Glide`), and the field drops into its
@@ -650,6 +652,7 @@ What a control does under a press depends on what it is.
   scrolls or can be swiped wait until the finger has rested for 60 ms, so that scrolling
   doesn't flash what it starts on. A row waits 150 ms, so that a tap doesn't flash all of it.
   Lifting it clicks, and moving off lets go without a click.
+- A tap sinks a picture as a click does.
 - The keyboard's focus lights a control as the pointer does.
 - If a click anywhere on a row works, the whole row lights. A `ComboRow` lights only its
   button, which its menu opens from.
@@ -761,7 +764,8 @@ Everything can be reached from the keyboard.
   corners at its ends.
 - The ring shows only while the keyboard is in use. It hides after 3 seconds with
   no key pressed, and at a press of the pointer, fading over 250 ms. The focus stays
-  where it was, and the next key shows the ring again. Escape doesn't bring it back.
+  where it was, and the next key shows the ring again. Escape doesn't bring it back, nor
+  does typing or moving the caret in a field.
 - It doesn't travel. It is on the new item at once, at full strength, and its gap
   opens from the side it came in by over 150 ms. The old one fades in 70 ms.
 - A long jump starts with a thicker line, up to 4.5 points. A key held down makes

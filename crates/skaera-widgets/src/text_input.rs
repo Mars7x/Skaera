@@ -392,6 +392,17 @@ impl EventEmitter<TextInputEvent> for TextInput {}
 struct KeysBound;
 impl Global for KeysBound {}
 
+/// `takes`, for a key that writes or moves the caret: that isn't moving about the window, so
+/// it doesn't bring the focus ring ([`Window::typed`]).
+fn typing<A>(
+    takes: fn(&mut TextInput, &A, &mut Window, &mut Context<'_, TextInput>),
+) -> impl Fn(&mut TextInput, &A, &mut Window, &mut Context<'_, TextInput>) {
+    move |input, action, window, cx| {
+        window.typed();
+        takes(input, action, window, cx);
+    }
+}
+
 /// Binds the field's keys, once.
 fn bind_keys(cx: &mut App) {
     if cx.has_global::<KeysBound>() {
@@ -1687,9 +1698,10 @@ impl EntityInputHandler for TextInput {
         &mut self,
         range_utf16: Option<Range<usize>>,
         new_text: &str,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        window.typed();
         let composed = self.marked_range.is_some();
         let range = range_utf16
             .as_ref()
@@ -1734,9 +1746,10 @@ impl EntityInputHandler for TextInput {
         range_utf16: Option<Range<usize>>,
         new_text: &str,
         new_selected_range_utf16: Option<Range<usize>>,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        window.typed();
         if self.marked_range.is_none() {
             self.remember(EditKind::Other);
         }
@@ -1904,15 +1917,15 @@ impl Render for TextInput {
                     .items_start()
                     .key_context(format!("{TEXT_INPUT_CONTEXT} {TEXT_LINES_CONTEXT}").as_str())
                     .on_scroll_wheel(cx.listener(Self::on_wheel))
-                    .on_action(cx.listener(Self::new_line))
-                    .on_action(cx.listener(Self::up))
-                    .on_action(cx.listener(Self::down))
-                    .on_action(cx.listener(Self::select_up))
-                    .on_action(cx.listener(Self::select_down))
-                    .on_action(cx.listener(Self::row_start))
-                    .on_action(cx.listener(Self::row_end))
-                    .on_action(cx.listener(Self::select_row_start))
-                    .on_action(cx.listener(Self::select_row_end)),
+                    .on_action(cx.listener(typing(Self::new_line)))
+                    .on_action(cx.listener(typing(Self::up)))
+                    .on_action(cx.listener(typing(Self::down)))
+                    .on_action(cx.listener(typing(Self::select_up)))
+                    .on_action(cx.listener(typing(Self::select_down)))
+                    .on_action(cx.listener(typing(Self::row_start)))
+                    .on_action(cx.listener(typing(Self::row_end)))
+                    .on_action(cx.listener(typing(Self::select_row_start)))
+                    .on_action(cx.listener(typing(Self::select_row_end))),
                 None => input
                     .h_full()
                     .items_center()
@@ -1920,28 +1933,28 @@ impl Render for TextInput {
             })
             .track_focus(&self.focus_handle(cx))
             .cursor(CursorStyle::IBeam)
-            .on_action(cx.listener(Self::backspace))
-            .on_action(cx.listener(Self::delete))
-            .on_action(cx.listener(Self::delete_word_left))
-            .on_action(cx.listener(Self::delete_word_right))
-            .on_action(cx.listener(Self::left))
-            .on_action(cx.listener(Self::right))
-            .on_action(cx.listener(Self::word_left))
-            .on_action(cx.listener(Self::word_right))
-            .on_action(cx.listener(Self::home))
-            .on_action(cx.listener(Self::end))
-            .on_action(cx.listener(Self::select_left))
-            .on_action(cx.listener(Self::select_right))
-            .on_action(cx.listener(Self::select_word_left))
-            .on_action(cx.listener(Self::select_word_right))
-            .on_action(cx.listener(Self::select_home))
-            .on_action(cx.listener(Self::select_end))
-            .on_action(cx.listener(Self::select_all_action))
-            .on_action(cx.listener(Self::paste))
-            .on_action(cx.listener(Self::cut))
-            .on_action(cx.listener(Self::copy))
-            .on_action(cx.listener(Self::undo_action))
-            .on_action(cx.listener(Self::redo_action))
+            .on_action(cx.listener(typing(Self::backspace)))
+            .on_action(cx.listener(typing(Self::delete)))
+            .on_action(cx.listener(typing(Self::delete_word_left)))
+            .on_action(cx.listener(typing(Self::delete_word_right)))
+            .on_action(cx.listener(typing(Self::left)))
+            .on_action(cx.listener(typing(Self::right)))
+            .on_action(cx.listener(typing(Self::word_left)))
+            .on_action(cx.listener(typing(Self::word_right)))
+            .on_action(cx.listener(typing(Self::home)))
+            .on_action(cx.listener(typing(Self::end)))
+            .on_action(cx.listener(typing(Self::select_left)))
+            .on_action(cx.listener(typing(Self::select_right)))
+            .on_action(cx.listener(typing(Self::select_word_left)))
+            .on_action(cx.listener(typing(Self::select_word_right)))
+            .on_action(cx.listener(typing(Self::select_home)))
+            .on_action(cx.listener(typing(Self::select_end)))
+            .on_action(cx.listener(typing(Self::select_all_action)))
+            .on_action(cx.listener(typing(Self::paste)))
+            .on_action(cx.listener(typing(Self::cut)))
+            .on_action(cx.listener(typing(Self::copy)))
+            .on_action(cx.listener(typing(Self::undo_action)))
+            .on_action(cx.listener(typing(Self::redo_action)))
             .on_action(cx.listener(Self::submit))
             .on_action(cx.listener(Self::cancel))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
@@ -2968,6 +2981,31 @@ mod tests {
         // An edit after undoing leaves nothing to redo.
         cx.simulate_keystrokes("ctrl-z backspace ctrl-y");
         assert_eq!(state(&input, cx).0, "hello");
+    }
+
+    /// Hidden, the focus ring stays so while a field is typed in, or its caret moves. What the
+    /// field has no use for brings it, and it isn't taken away by typing.
+    #[skaera::test]
+    fn typing_leaves_the_focus_ring_as_it_was(cx: &mut TestAppContext) {
+        let (input, cx) = field("ab", cx);
+        let seen = |cx: &mut VisualTestContext| cx.update(|window, _| window.focus_visible());
+        assert!(!seen(cx));
+        for keys in ["c", "space", "backspace", "left", "shift-right", "home", "ctrl-a", "ctrl-z"] {
+            cx.simulate_keystrokes(keys);
+            assert!(!seen(cx), "{keys}");
+        }
+        assert_eq!(state(&input, cx).0, "abc ", "it was all heard");
+        // Such as an arrow in a search, which moves about the list under it.
+        cx.simulate_keystrokes("down");
+        assert!(seen(cx));
+        cx.simulate_keystrokes("c left");
+        assert!(seen(cx));
+        // Hidden once no key has come for a while, it isn't back for the next letter.
+        cx.executor().advance_clock(std::time::Duration::from_millis(3100));
+        cx.run_until_parked();
+        assert!(!seen(cx));
+        cx.simulate_keystrokes("d");
+        assert!(!seen(cx));
     }
 
     #[skaera::test]

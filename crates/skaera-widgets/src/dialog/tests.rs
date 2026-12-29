@@ -1015,16 +1015,19 @@ fn a_sheet_goes_with_the_keyboard_without_being_drawn(cx: &mut TestAppContext) {
     assert_eq!(foot(window), px(500.));
 }
 
-/// One sheet, and then a taller one in its place.
-struct Swaps(bool);
+/// One dialog, and then a taller one in its place: a sheet, or a card.
+struct Swaps {
+    second: bool,
+    sheet: bool,
+}
 
 impl Render for Swaps {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let sheet = |id: &'static str, tall: f32| {
             let words = div().flex_none().h(px(tall)).child(id);
-            Dialog::new(id).title("Event").sheet(true).child(words)
+            Dialog::new(id).title("Event").sheet(self.sheet).child(words)
         };
-        div().relative().size_full().child(match self.0 {
+        div().relative().size_full().child(match self.second {
             false => sheet("read", 100.),
             true => sheet("edited", 300.),
         })
@@ -1037,7 +1040,7 @@ fn a_sheet_grows_from_the_one_it_takes_the_place_of(cx: &mut TestAppContext) {
     cx.update(|cx| {
         cx.set_global(Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT));
     });
-    let (view, window) = cx.add_window_view(|_, _| Swaps(false));
+    let (view, window) = cx.add_window_view(|_, _| Swaps { second: false, sheet: true });
     window.simulate_resize(size(px(390.), px(766.)));
     window.run_until_parked();
     let top = |window: &mut VisualTestContext| {
@@ -1050,7 +1053,7 @@ fn a_sheet_grows_from_the_one_it_takes_the_place_of(cx: &mut TestAppContext) {
     let read = top(window);
     crate::motion::freeze_clock(Some(std::time::Instant::now()));
     view.update(window, |view, cx| {
-        view.0 = true;
+        view.second = true;
         cx.notify();
     });
     window.run_until_parked();
@@ -1065,4 +1068,50 @@ fn a_sheet_grows_from_the_one_it_takes_the_place_of(cx: &mut TestAppContext) {
     crate::motion::freeze_clock(None);
     assert!(tops[3] < read && tops[3] > read - 199., "on its way: {tops:?}");
     assert_eq!(tops.last(), Some(&(read - 200.)));
+}
+
+/// On a wide window too, about its middle, and the window isn't drawn again for each step.
+#[skaera::test]
+fn a_card_grows_from_the_one_it_takes_the_place_of(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT));
+    });
+    let (view, window) = cx.add_window_view(|_, _| Swaps { second: false, sheet: false });
+    window.simulate_resize(size(px(1000.), px(766.)));
+    window.run_until_parked();
+    // The card's top and foot, as it's painted.
+    let card = |window: &mut VisualTestContext| {
+        window.update(|window, _| {
+            let scale = window.scale_factor();
+            let quads = &window.rendered_scene().quads();
+            let mut cards = quads.iter().filter(|quad| {
+                let edged = quad.border_widths.top.0 > 0. && quad.border_color.a > 0.;
+                edged && quad.bounds.size.width.0 > 300. * scale
+            });
+            let bounds = cards.next().expect("the card").bounds;
+            // At rest its outline is painted a side at a time.
+            assert!(cards.all(|quad| quad.bounds == bounds), "one card");
+            (bounds.top().0 / scale, bounds.bottom().0 / scale)
+        })
+    };
+    let read = card(window);
+    crate::motion::freeze_clock(Some(std::time::Instant::now()));
+    view.update(window, |view, cx| {
+        view.second = true;
+        cx.notify();
+    });
+    window.run_until_parked();
+    assert_eq!(card(window), read, "from where it was");
+    let mut seen = Vec::new();
+    for _ in 0..90 {
+        crate::motion::advance(std::time::Duration::from_millis(16));
+        window.update(|window, cx| window.run_next_frame(cx));
+        window.run_until_parked();
+        seen.push(card(window));
+    }
+    crate::motion::freeze_clock(None);
+    let (top, foot) = seen[3];
+    assert!(top < read.0 && top > read.0 - 99., "on its way: {seen:?}");
+    assert!((read.0 - top - (foot - read.1)).abs() <= 1., "about its middle: {seen:?}");
+    assert_eq!(seen.last(), Some(&(read.0 - 100., read.1 + 100.)));
 }
