@@ -85,6 +85,9 @@ All sizes are in points, which the desktop's scale turns into pixels.
 - Beside a sidebar, the window buttons are shared: those at the start go in the
   sidebar's header, those at the end in the page's.
 - A header is solid, never frosted.
+- At phone width the buttons in a page's header float over it. One alone at its side, such
+  as Back, is a circle (`Button::floating`), and those side by side share a pill
+  (`ButtonPill`). The window's own buttons, and those in a sheet, stay as they are.
 
 ### Pages
 

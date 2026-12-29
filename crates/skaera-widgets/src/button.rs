@@ -551,7 +551,8 @@ impl Button {
         let (fill, ink) = self.colours(style);
         let (mut height, padding) = self.size.metrics(self.touch);
         if self.floats {
-            height += 2. * BUTTON_PILL_INSET;
+            // As high with words on it as with an icon alone, and as the pill beside it.
+            height = ButtonSize::Icon.metrics(self.touch).0 + 2. * BUTTON_PILL_INSET;
         }
         let icon_only = self.size == ButtonSize::Icon || self.circular;
         let icon_size = if self.circular && self.size == ButtonSize::Large {

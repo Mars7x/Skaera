@@ -72,6 +72,7 @@ pub struct MenuButton {
     circular: Option<ButtonSize>,
     pill: bool,
     in_pill: bool,
+    floating: bool,
     indicator: Option<skaera::Hsla>,
 }
 
@@ -99,6 +100,7 @@ impl MenuButton {
             circular: None,
             pill: false,
             in_pill: false,
+            floating: false,
             indicator: None,
         }
     }
@@ -119,6 +121,13 @@ impl MenuButton {
     /// One of those in a [`crate::ButtonPill`], as [`Button::in_pill`].
     pub fn in_pill(mut self) -> Self {
         self.in_pill = true;
+        self
+    }
+
+    /// One floating over a phone's page by itself, as [`Button::floating`]: a main menu alone
+    /// at a header's end. Build it in the page's style.
+    pub fn floating(mut self) -> Self {
+        self.floating = true;
         self
     }
 
@@ -289,7 +298,9 @@ impl MenuButton {
         if let Some(size) = self.circular {
             button = button.circular().size(size);
         }
-        if self.in_pill {
+        if self.floating {
+            button = button.floating();
+        } else if self.in_pill {
             button = button.in_pill();
         } else if self.pill {
             button = button.pill();

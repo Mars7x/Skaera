@@ -425,8 +425,45 @@ mod tests {
             let alone = button("alone").floating().build(&style).debug_selector(|| "alone".into());
             let shared = ButtonPill::new("shared").button(button("add").in_pill().build(&style));
             div().size_full().child(
-                HeaderBar::new("header").start(alone).title(div()).end(shared.build(&style)),
+                HeaderBar::new("header")
+                    .start(alone)
+                    .title(div())
+                    .end(MenuButton::new("menu").floating().icon("open-menu").label("Menu").menu(Menu::new()))
+                    .end(shared.build(&style)),
             )
+        }
+    }
+
+    /// A menu's button floats with an icon alone, or with words and its arrow, as high as the
+    /// pill beside it.
+    #[skaera::test]
+    fn a_floating_menu_button_is_as_high_as_the_pill_beside_it(cx: &mut TestAppContext) {
+        struct Menus(bool);
+        impl Render for Menus {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                use crate::{Button, ButtonPill, ButtonSize};
+                let style = cx.global::<Style>().clone();
+                let add = Button::new("add").size(ButtonSize::Icon).touch(self.0).icon("list-add").label("Add");
+                let menu = |id: &'static str| MenuButton::new(id).touch(self.0).floating().menu(Menu::new());
+                div().size_full().child(
+                    HeaderBar::new("header")
+                        .start(menu("words").label("Somebody"))
+                        .title(div())
+                        .end(menu("icon").icon("open-menu").label("Menu"))
+                        .end(ButtonPill::new("shared").button(add.in_pill().build(&style)).build(&style)),
+                )
+            }
+        }
+        open(cx, "appmenu:close");
+        for touch in [false, true] {
+            let (_, window) = cx.add_window_view(|_, _| Menus(touch));
+            window.run_until_parked();
+            let size = |window: &mut VisualTestContext, id| window.debug_bounds(id).unwrap().size;
+            let shared = size(window, "shared");
+            let (words, icon) = (size(window, "words"), size(window, "icon"));
+            assert_eq!((words.height, icon.height), (shared.height, shared.height), "touch {touch}");
+            assert_eq!(icon.width, icon.height, "a circle");
+            assert!(words.width > words.height, "its words are kept");
         }
     }
 
@@ -436,7 +473,7 @@ mod tests {
         open(cx, "appmenu:close");
         let (_, window) = cx.add_window_view(|_, _| Floats);
         window.run_until_parked();
-        for pill in ["alone", "shared"] {
+        for pill in ["alone", "menu", "shared"] {
             let at = window.debug_bounds(pill).unwrap().center();
             drag(window, at);
             assert!(actions(window).is_empty(), "{pill}");

@@ -7,7 +7,8 @@ middle number goes up when an app may have to change, and the last one when it d
 
 ### Added
 
-- `Button::floating`, a round button over a phone's page by itself, beside a `ButtonPill`
+- `Button::floating`, a round button over a phone's page by itself, beside a `ButtonPill`, and
+  `MenuButton::floating` for one that opens a menu
 - `Crossfade::along`: what a tab shows comes in from the side its tab is on. Give it the tab's
   place among the others. `motion::in_turn` has the parts of a page come one after another.
 
