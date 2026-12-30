@@ -267,10 +267,12 @@ impl PreferencesGroup {
                 }
             })
             .overflow_hidden()
-            .bg(style.sidebar)
+            .relative()
+            .child(motion::turns::heading(div().absolute().inset_0().bg(style.sidebar)
+                .rounded(px(if inset { INSET_CARD_RADIUS } else { radius::SURFACE }))))
             .flex()
             .flex_col()
-            .children(rows);
+            .children(rows.into_iter().map(motion::in_turn));
         // A list for screen readers, named by its heading; without one it
         // has no name to be told by, and its rows stand alone.
         let card = match heading_label {
@@ -284,7 +286,7 @@ impl PreferencesGroup {
             .flex()
             .flex_col()
             .gap(px(8.))
-            .children(head)
+            .children(head.map(motion::turns::heading))
             .child(card)
     }
 }
@@ -418,10 +420,10 @@ impl PreferencesPage {
             .map(|footnote| motion::in_turn(div().px(px(4.)).child(footnote.build(style))));
         // As its tab brings it, they come one after another.
         let children = self.children.into_iter().map(|child| {
-            motion::in_turn(match child {
-                Child::Group(group) => group.build(style).into_any_element(),
-                Child::Other(child) => floating::clear(child).into_any_element(),
-            })
+            match child {
+                Child::Group(group) => motion::turns::group(group.build(style)),
+                Child::Other(child) => motion::in_turn(floating::clear(child)),
+            }
         });
         div()
             .id(self.id)

@@ -150,6 +150,7 @@ pub(super) enum What {
         centre: Point<ScaledPixels>,
         now: Rc<dyn Fn() -> Float>,
         view: EntityId,
+        retained: bool,
     },
     /// Shapes painted afresh.
     Shapes(Rc<dyn Fn(&mut Shapes) -> bool>),
@@ -612,9 +613,32 @@ impl Window {
         cx: &mut App,
         f: impl FnOnce(&mut Window, &mut App),
     ) {
+        self.paint_float(centre, now, false, cx, f)
+    }
+
+    /// Keep a stationary part in a page snapshot so it can move independently
+    /// when the page leaves. This does not itself schedule another frame.
+    pub fn paint_on_departure(
+        &mut self,
+        centre: Point<Pixels>,
+        now: Rc<dyn Fn() -> Float>,
+        cx: &mut App,
+        f: impl FnOnce(&mut Window, &mut App),
+    ) {
+        self.paint_float(centre, now, true, cx, f)
+    }
+
+    fn paint_float(
+        &mut self,
+        centre: Point<Pixels>,
+        now: Rc<dyn Fn() -> Float>,
+        retained: bool,
+        cx: &mut App,
+        f: impl FnOnce(&mut Window, &mut App),
+    ) {
         let float = now();
         // One in something scaled, or recorded, is a part of that.
-        if !float.moving || self.element_zoom.is_some() || self.scenes_aside > 0 {
+        if (!retained && !float.moving) || self.element_zoom.is_some() || self.scenes_aside > 0 {
             if float.moving {
                 self.request_animation_frame();
             }
@@ -649,6 +673,7 @@ impl Window {
             picture,
             centre: centre.scale(self.scale_factor()),
             now,
+            retained,
             view: self.current_view(),
         };
         self.paint_moving_thing(what);
@@ -802,7 +827,7 @@ impl Window {
             What::Follows(offset, _) => !inside && self.slides(offset),
             _ => thing.slide.is_some(),
         };
-        if moving || follows || thing.is_live() {
+        if moving || follows || thing.is_live() || matches!(thing.what, What::Floats { retained: true, .. }) {
             self.next_frame.moving.push(thing);
         }
         if moving && !inside {
@@ -846,14 +871,14 @@ impl Window {
             let moving = thing.paint(&mut scene, None, 1.);
             thing.range = start..scene.len();
             still_moving |= moving;
-            if let What::Floats { view, .. } = thing.what
+            if let What::Floats { view, retained: false, .. } = thing.what
                 && !moving
             {
                 cx.notify(view);
             } else if moving
                 || thing.is_live()
                 || thing.slide.is_some()
-                || matches!(thing.what, What::Follows(..))
+                || matches!(thing.what, What::Follows(..) | What::Floats { retained: true, .. })
             {
                 self.rendered_frame.moving.push(thing);
             }

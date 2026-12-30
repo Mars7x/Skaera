@@ -1,6 +1,6 @@
 //! A page that comes in from its tab's side, a part of it at a time.
 
-use super::{ENTER, Layer, Spring, ease_out, elapsed, layer, progress};
+use super::{ENTER, Layer, Spring, ease_out, elapsed, layer, now, progress};
 use skaera::{
     Along, AnyElement, App, Axis, Bounds, Element, ElementId, Float, GlobalElementId, IntoElement,
     LayoutId, Pixels, Window, div, point, prelude::*, px,
@@ -27,6 +27,90 @@ const SHORT: f32 = 24.;
 const GO: f32 = 0.09;
 const NEXT: f32 = 0.06;
 
+/// Rank only visible parts. A heading borrows the rank of the following row.
+#[derive(Clone, Copy, Default)]
+enum Kind {
+    #[default]
+    Row,
+    Heading,
+    GridHeading,
+    Group,
+    Tile(usize, usize),
+}
+
+#[derive(Clone, Copy, Default)]
+struct Part {
+    order: usize,
+    rank: f32,
+    lead: f32,
+    mirrored_lead: f32,
+    tile: bool,
+}
+
+impl Part {
+    fn tile(order: usize, row: usize, column: usize, columns: usize, side: f32) -> Self {
+        let across = column as f32 / columns.saturating_sub(1).max(1) as f32;
+        let across = if columns <= 1 || side > 0. { across } else { 1. - across };
+        Self {
+            order,
+            rank: (row as f32 * 0.9 + across * 1.2).min(3.),
+            lead: ((1.2 - row as f32 * 0.6).max(0.) + (1. - across) * 1.8).min(3.),
+            mirrored_lead: (1.2 - row as f32 * 0.6).max(0.) + across * 1.8,
+            tile: true,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Exit {
+    start: Instant,
+    side: f32,
+    reverse: bool,
+}
+
+fn remaining(t: f32) -> f32 {
+    if t >= LASTS { 0. } else { SPRING.after(1., 0., t.max(0.)).0 }
+}
+
+/// Only two pages are kept. Sample into plain distances when reversing so
+/// repeated taps never accumulate closures referring to earlier transitions.
+pub(super) struct Tabs {
+    index: usize,
+    current: Turn,
+    previous: Option<(usize, Turn)>,
+}
+
+impl Tabs {
+    pub fn new(index: usize) -> Self {
+        let mut current = Turn::new(now(), Axis::Horizontal, true, false);
+        current.idle = true;
+        Self { index, current, previous: None }
+    }
+
+    pub fn show(&mut self, index: usize, animate: bool) -> Turn {
+        if !animate || (!self.current.idle && elapsed(self.current.since).as_secs_f32() >= LASTS) {
+            *self = Self::new(if animate { self.index } else { index });
+        }
+        if index != self.index {
+            let mut next = Turn::new(now(), Axis::Horizontal, index > self.index, false);
+            if let Some((old, departing)) = &self.previous && *old == index {
+                let width = f32::from(departing.place.get().size.width);
+                let offset = next.side * width * (1. - remaining(elapsed(self.current.since).as_secs_f32()));
+                next.resume = Some(Rc::new(departing.parts.borrow().iter()
+                    .map(|part| offset + departing.distance(*part)).collect()));
+            }
+            self.current.exit.set(Some(Exit {
+                start: next.since,
+                side: next.side,
+                reverse: next.resume.is_some(),
+            }));
+            self.previous = Some((self.index, std::mem::replace(&mut self.current, next)));
+            self.index = index;
+        }
+        self.current.clone()
+    }
+}
+
 thread_local! {
     /// The page that's being laid out as it comes in.
     static TURN: RefCell<Option<Turn>> = const { RefCell::new(None) };
@@ -45,6 +129,12 @@ pub(super) struct Turn {
     place: Rc<Cell<Bounds<Pixels>>>,
     /// How many of its parts have been given a turn.
     taken: Rc<Cell<usize>>,
+    idle: bool,
+    parts: Rc<RefCell<Vec<Part>>>,
+    exit: Rc<Cell<Option<Exit>>>,
+    resume: Option<Rc<Vec<f32>>>,
+    first_grid_row: Rc<Cell<Option<usize>>>,
+    rows: Rc<Cell<usize>>,
 }
 
 impl Turn {
@@ -56,6 +146,12 @@ impl Turn {
             short,
             place: Rc::default(),
             taken: Rc::default(),
+            idle: false,
+            parts: Rc::default(),
+            exit: Rc::default(),
+            resume: None,
+            first_grid_row: Rc::default(),
+            rows: Rc::default(),
         }
     }
 
@@ -73,6 +169,78 @@ impl Turn {
             within: (moving && !self.short).then_some(place),
             ..Float::REST
         }
+    }
+
+    pub fn active(&self) -> Option<Instant> {
+        (!self.idle).then_some(self.since)
+    }
+
+    fn assign(&self, kind: Kind) -> Part {
+        let order = self.taken.replace(self.taken.get() + 1);
+        let rank = self.rows.get();
+        let part = match kind {
+            Kind::GridHeading => {
+                self.first_grid_row.set(None);
+                Part { order, ..Part::default() }
+            }
+            Kind::Tile(index, columns) => {
+                let row = index / columns;
+                let first = self.first_grid_row.get().unwrap_or(row);
+                self.first_grid_row.set(Some(first));
+                Part::tile(order, row.saturating_sub(first), index % columns, columns, self.side)
+            }
+            Kind::Heading | Kind::Row | Kind::Group => {
+                if matches!(kind, Kind::Row) {
+                    self.rows.set(rank + 1);
+                }
+                Part { order, rank: (rank as f32 * (5.1 / 9.)).min(5.1), ..Part::default() }
+            }
+        };
+        self.parts.borrow_mut().push(part);
+        part
+    }
+
+    fn distance(&self, part: Part) -> f32 {
+        let exit = self.exit.get();
+        let t = exit.map_or_else(now, |exit| exit.start)
+            .saturating_duration_since(self.since).as_secs_f32();
+        let width = f32::from(self.place.get().size.width);
+        let mut x = if self.idle || t >= LASTS {
+            0.
+        } else if let Some(start) = &self.resume {
+            start.get(part.order).or_else(|| start.first()).copied().unwrap_or(self.side * width)
+                * remaining(t)
+        } else {
+            let (gap, delay) = if part.tile { (12., 0.023) } else { (10., 0.011) };
+            self.side * (width + gap * part.rank) * remaining(t - delay * part.rank)
+        };
+        if let Some(exit) = exit {
+            let rest = remaining(elapsed(exit.start).as_secs_f32());
+            x *= rest;
+            if part.tile && !exit.reverse {
+                let lead = if exit.side == self.side { part.lead } else {
+                    // Mirror across the columns on the return trip.
+                    part.mirrored_lead
+                };
+                x -= exit.side * 16. * lead * 4. * rest * (1. - rest);
+            }
+        }
+        x
+    }
+
+    fn sample(&self, part: Part) -> Float {
+        if self.axis == Axis::Vertical || self.short {
+            return self.part(part.order);
+        }
+        if self.idle && self.exit.get().is_none() {
+            return Float::REST;
+        }
+        let mut value = self.at(self.distance(part) * self.side, 1., true);
+        value.moving = self.exit.get().map_or_else(
+            || elapsed(self.since).as_secs_f32() < LASTS,
+            |exit| elapsed(exit.start).as_secs_f32() < LASTS,
+        );
+        value
     }
 
     /// The part `at` in line, as it comes.
@@ -114,7 +282,7 @@ impl Turn {
     pub fn whole(&self, page: AnyElement) -> impl IntoElement + use<> {
         let turn = self.clone();
         let now = move || match turn.taken.get() {
-            0 => turn.part(0),
+            0 => turn.sample(Part::default()),
             _ => Float::REST,
         };
         let page = Laid { turn: self.clone(), page };
@@ -163,9 +331,15 @@ impl Element for Laid {
     ) {
         self.turn.place.set(bounds);
         self.turn.taken.set(0);
+        self.turn.rows.set(0);
+        self.turn.parts.borrow_mut().clear();
+        self.turn.first_grid_row.set(None);
         let around = TURN.replace(Some(self.turn.clone()));
         self.page.prepaint(window, cx);
         TURN.set(around);
+        if self.turn.taken.get() == 0 {
+            self.turn.parts.borrow_mut().push(Part::default());
+        }
     }
 
     fn paint(
@@ -185,11 +359,29 @@ impl Element for Laid {
 /// ([`super::Crossfade::along`]), its parts come in from the tab's side one after another. At
 /// any other time it's only `child`.
 pub fn in_turn(child: impl IntoElement) -> InTurn {
-    InTurn(layer(child))
+    InTurn(layer(child), Kind::Row, false)
+}
+
+pub(crate) fn group(child: impl IntoElement) -> InTurn {
+    InTurn(layer(child), Kind::Group, false)
+}
+
+/// A heading that travels with the leading cell of the next grid.
+pub fn grid_heading(child: impl IntoElement) -> InTurn {
+    InTurn(layer(child), Kind::GridHeading, false)
+}
+
+pub(crate) fn heading(child: impl IntoElement) -> InTurn {
+    InTurn(layer(child), Kind::Heading, false)
+}
+
+/// A custom grid cell, including its caption. Pass the zero-based item index and column count.
+pub fn tile(index: usize, columns: usize, child: impl IntoElement) -> InTurn {
+    InTurn(layer(child), Kind::Tile(index, columns.max(1)), false)
 }
 
 /// See [`in_turn`].
-pub struct InTurn(Layer);
+pub struct InTurn(Layer, Kind, bool);
 
 impl IntoElement for InTurn {
     type Element = Self;
@@ -225,10 +417,20 @@ impl Element for InTurn {
         cx: &mut App,
     ) -> bool {
         // One in another comes with that.
+        if matches!(self.1, Kind::Group)
+            && TURN.with_borrow(|turn| turn.as_ref().is_some_and(|t| t.axis == Axis::Horizontal))
+        {
+            return self.0.prepaint(id, bounds, state, window, cx);
+        }
         let turn = TURN.take();
-        if let Some(turn) = turn.clone() {
-            let at = turn.taken.replace(turn.taken.get() + 1);
-            self.0.now = Some(Rc::new(move || turn.part(at)));
+        if let Some(turn) = turn.clone()
+            && bounds.intersects(&turn.place.get())
+        {
+            let part = turn.assign(self.1);
+            if part.tile && turn.idle {
+                self.2 = true;
+            }
+            self.0.now = Some(Rc::new(move || turn.sample(part)));
         }
         let moving = self.0.prepaint(id, bounds, state, window, cx);
         TURN.set(turn);
@@ -244,7 +446,13 @@ impl Element for InTurn {
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.0.paint(id, bounds, state, moving, window, cx);
+        if self.2 && let Some(now) = self.0.now.take() {
+            window.paint_on_departure(bounds.center(), now, cx, |window, cx| {
+                self.0.paint(id, bounds, state, moving, window, cx)
+            });
+        } else {
+            self.0.paint(id, bounds, state, moving, window, cx);
+        }
     }
 }
 
@@ -414,8 +622,8 @@ mod tests {
             let wide = window.update(|window, _| f32::from(window.viewport_size().width));
             assert!(far[0] > 0. && far[0] < wide, "on its way: {far:?}");
             if parts {
-                assert!(far.windows(2).take(MOST - 1).all(|two| two[0] < two[1]), "{far:?}");
-                assert!(far[3] == far[4] && far[4] == far[5], "the rest together: {far:?}");
+                assert!(far.windows(2).all(|two| two[0] < two[1]), "{far:?}");
+
             } else {
                 assert!(far.iter().all(|x| *x == far[0]), "all at once: {far:?}");
             }
@@ -424,6 +632,92 @@ mod tests {
             assert!((far[0] - went - wide).abs() < 1.5, "{went} {far:?}");
             assert_eq!(places(window, 800), [0.; 6], "in its place");
         }
+        freeze_clock(None);
+    }
+
+    #[test]
+    fn tight_ranks_pair_headings_and_bound_long_pages() {
+        let turn = Turn::new(now(), Axis::Horizontal, true, false);
+        for i in 0..100 {
+            let heading = turn.assign(Kind::Heading);
+            let first = turn.assign(Kind::Row);
+            let next = turn.assign(Kind::Row);
+            assert_eq!(heading.rank, first.rank);
+            assert!(next.rank <= 5.1);
+            if i < 4 {
+                assert!(first.rank < next.rank);
+            }
+        }
+        let grid = turn.assign(Kind::GridHeading);
+        let first = turn.assign(Kind::Tile(200, 2));
+        assert_eq!(grid.rank, first.rank);
+        for side in [1., -1.] {
+            for columns in 2..8 {
+                let first = Part::tile(0, 0, 0, columns, side);
+                let last = Part::tile(0, 0, columns - 1, columns, side);
+                assert_eq!(first.rank < last.rank, side > 0.);
+                assert_eq!(first.lead > last.lead, side > 0.);
+                assert!(Part::tile(0, 50000, 1, columns, side).rank <= 3.);
+            }
+        }
+    }
+
+    struct Mixed(usize);
+    impl skaera::Render for Mixed {
+        fn render(&mut self, _: &mut Window, _: &mut skaera::Context<Self>) -> impl IntoElement {
+            let mut page = div().size_full().flex().flex_col();
+            for (index, colour) in PARTS.into_iter().enumerate() {
+                let item = div().w_full().h(px(20.)).bg(skaera::rgb(colour));
+                page = page.child(if self.0 == 0 {
+                    tile(index, 2, item)
+                } else if index == 1 {
+                    heading(item)
+                } else {
+                    in_turn(item)
+                });
+            }
+            crossfade("mixed", self.0, skaera::black(), page).along(self.0, Axis::Horizontal)
+        }
+    }
+
+    #[skaera::test]
+    fn rows_and_tiles_follow_the_reference_and_reverse_in_place(cx: &mut skaera::TestAppContext) {
+        cx.disable_accessibility();
+        cx.update(|cx| cx.set_animations_enabled(true));
+        freeze_clock(Some(now()));
+        let (page, window) = cx.add_window_view(|_, _| Mixed(0));
+        window.simulate_resize(skaera::size(px(360.), px(600.)));
+        window.run_until_parked();
+        let switch = |window: &mut VisualTestContext, index| {
+            page.update(window, |page, cx| {
+                page.0 = index;
+                cx.notify();
+            });
+            window.run_until_parked();
+        };
+        switch(window, 1);
+        let list = places(window, 120);
+        assert!(list[0] < list[1] && list[1] == list[2] && list[2] < list[3], "{list:?}");
+        let outgoing = lefts(window).0;
+        let rest = remaining(0.120);
+        assert!((outgoing + 360. * (1. - rest) + 48. * 4. * rest * (1. - rest)).abs() < 1.5, "{outgoing}");
+        switch(window, 0);
+        let resumed = places(window, 0);
+        assert!((resumed[0] - outgoing).abs() <= 1., "{resumed:?} vs {outgoing}");
+        places(window, 60);
+        let old = lefts(window).0;
+        switch(window, 1);
+        assert!((places(window, 0)[0] - old).abs() <= 1.);
+        places(window, 820);
+        switch(window, 0);
+        let grid = places(window, 120);
+        for (x, j) in grid.into_iter().zip([1.2, 0., 2.1, 0.9, 3., 1.8]) {
+            let expected = -(360. + 12. * j) * remaining(0.120 - 0.023 * j);
+            assert!((x - expected).abs() < 1., "{x} vs {expected}");
+        }
+        window.update(|_, cx| cx.set_animations_enabled(false));
+        switch(window, 1);
+        assert_eq!(places(window, 0), [0.; 6]);
         freeze_clock(None);
     }
 }

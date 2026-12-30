@@ -316,12 +316,12 @@ impl Sidebar {
                 .flex()
                 .flex_col()
                 .gap(px(2.))
-                .children(rows);
+                .children(rows.into_iter().map(crate::motion::in_turn));
             div()
                 .flex_none()
                 .flex()
                 .flex_col()
-                .children(title.map(|title| heading(&id, index, title, style)))
+                .children(title.map(|title| crate::motion::turns::heading(heading(&id, index, title, style))))
                 .child(list)
         };
         let body: Vec<Div> = sections

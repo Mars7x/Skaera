@@ -31,12 +31,12 @@ mod joins;
 mod places;
 mod rows;
 mod steady;
-mod turns;
+pub(crate) mod turns;
 pub use joins::{Joined, Joining, Joins, gap};
 pub use places::{Placed, Places};
 pub use rows::OpeningRows;
 pub use steady::{Room, Steady, steady};
-pub use turns::{InTurn, in_turn};
+pub use turns::{InTurn, grid_heading as turn_grid_heading, in_turn, tile as turn_tile};
 
 /// How long a colour or opacity takes to change in place.
 pub const QUICK: f32 = 0.16;
@@ -1300,6 +1300,18 @@ impl RenderOnce for Crossfade {
         let (key, along) = (self.key, self.along);
         let near = along.map_or(self.near, |(at, _)| at as i32);
         let lasts = if along.is_some() { turns::LASTS } else { ENTER };
+        if let Some((at, skaera::Axis::Horizontal)) = along && !self.title {
+            let state = window.use_window_state(SharedString::from(format!("{}-turn", self.id)), cx, |_, _| turns::Tabs::new(at));
+            let turn = state.update(cx, |tabs, _| tabs.show(at, animate));
+            let place = || div().absolute().inset_0().flex().flex_col();
+            let mut stack = div().relative().size_full().overflow_hidden();
+            if let Some(since) = turn.active() {
+                let was = place().child(skaera::last_shown(self.id.clone(), since, div()).at_any_size());
+                stack = stack.child(layer(was).carried(turn.going()));
+            }
+            let next = turn.whole(place().child(self.child).into_any_element());
+            return stack.child(skaera::shown(self.id, next));
+        }
         let begun = |_: &mut Window, _: &mut Context<_>| ((key, near), None::<(Instant, f32)>);
         let state = window.use_window_state(self.id.clone(), cx, begun);
         let since = state.update(cx, |(shown, since), _| {

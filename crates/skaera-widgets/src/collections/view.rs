@@ -940,19 +940,19 @@ fn row_element(
                 .gap(px(layout.column_gap))
                 .children((first..end).map(|index| {
                     let item = item_element(config, state, style, index, row, window, cx);
-                    places.holds(index, item.mx(inset))
+                    motion::turns::tile(index, columns, places.holds(index, item.mx(inset)))
                 }))
                 .into_any_element()
         }
         // Rows without room between them are the items themselves.
         Kind::List | Kind::Table { .. } if layout.row_gap <= 0. => {
-            item_element(config, state, style, first, row, window, cx).into_any_element()
+            motion::in_turn(item_element(config, state, style, first, row, window, cx)).into_any_element()
         }
         Kind::List | Kind::Table { .. } => div()
             .w_full()
             .h(px(layout.pitch()))
             .pb(px(layout.row_gap))
-            .child(item_element(config, state, style, first, row, window, cx))
+            .child(motion::in_turn(item_element(config, state, style, first, row, window, cx)))
             .into_any_element(),
     }
 }
