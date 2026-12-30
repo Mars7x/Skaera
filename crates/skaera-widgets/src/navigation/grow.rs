@@ -116,11 +116,30 @@ impl PictureSpot {
         self.at.get()
     }
 
+    // As in a card-to-page transition, carry the existing header shadow
+    // over the moving picture until it clears its original scroll view.
+    fn header_shadow(&self, progress: f32) -> Option<(Bounds<Pixels>, skaera::Background)> {
+        let cast = self.cast.borrow();
+        let cast = cast.as_ref()?;
+        let opacity = cast.strength() * (1. - motion::stage(progress, 0., HALF));
+        (opacity > 0.).then(|| (cast.at, cast.gradient.opacity(opacity)))
+    }
+
     /// Reveal a full-size child of an expanding picture from the portion
     /// visible in its scroll view. Keep the original crop, even under a header.
     pub fn reveal(&self, progress: f32, content: impl IntoElement) -> AnyElement {
         let Some(full) = self.bounds() else { return content.into_any_element() };
         let seen = self.seen.get();
+        let content = match self.header_shadow(progress) {
+            Some((at, gradient)) if at.intersects(&seen) => {
+                let shadow = canvas(|_, _, _| {}, move |_, _, window, _| {
+                    window.paint_quad(skaera::fill(at, gradient));
+                }).absolute().inset_0();
+                div().absolute().inset_0().overflow_hidden().child(content).child(shadow)
+                    .into_any_element()
+            }
+            _ => content.into_any_element(),
+        };
         if full == seen || progress >= 1. {
             return content.into_any_element();
         }
@@ -1042,6 +1061,24 @@ mod tests {
         way.card.spot.cast.replace(Some(Cast { scroll, gradient, at }));
         assert_eq!(way.float(at, Piece { page: false, is: Is::Cast }).opacity, 0.);
         motion::freeze_clock(None);
+    }
+
+    #[skaera::test]
+    fn an_expanding_picture_fades_the_header_shadow_in_both_directions(cx: &mut skaera::TestAppContext) {
+        let _window = cx.add_empty_window();
+        let spot = PictureSpot::default();
+        let at = Bounds::new(point(px(0.), px(50.)), size(px(800.), px(14.)));
+        let scroll = ScrollHandle::new();
+        scroll.set_offset(point(px(0.), px(-60.)));
+        let gradient = ShadowEdge::Top.gradient(skaera::black().opacity(0.19));
+        spot.cast.replace(Some(Cast { scroll: scroll.clone(), gradient, at }));
+        for progress in [0., 0.25, 0.5, 1., 0.5, 0.25, 0.] {
+            let opacity = 1. - motion::stage(progress, 0., HALF);
+            let expected = (opacity > 0.).then(|| (at, gradient.opacity(opacity)));
+            assert_eq!(spot.header_shadow(progress), expected);
+        }
+        scroll.set_offset(point(px(0.), px(0.)));
+        assert!(spot.header_shadow(0.).is_none());
     }
 
     #[skaera::test]

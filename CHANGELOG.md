@@ -3,6 +3,12 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.18
+
+### Fixed
+
+- When a picture expands from under a header, the shadow fades out and returns smoothly as the picture settles back.
+
 ## 0.2.17
 
 ### Fixed

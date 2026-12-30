@@ -1,6 +1,6 @@
 [package]
 name = "skaera-decode"
-version = "0.2.17"
+version = "0.2.18"
 edition = "2024"
 rust-version.workspace = true
 description = "Skaera's picture decoding, with no UI dependencies, and the sandboxed worker processes it runs in"
