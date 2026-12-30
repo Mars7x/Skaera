@@ -3,6 +3,12 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.19
+
+### Changed
+
+- Settings tabs sit in the title bar on desktop and stay at the bottom on phones. Pages slide horizontally in tab order in both layouts.
+
 ## 0.2.18
 
 ### Fixed

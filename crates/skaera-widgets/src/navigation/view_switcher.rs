@@ -104,6 +104,8 @@ struct Switcher {
     on_activate: Option<ActivateHandler>,
     touch: bool,
     action: Option<(ViewSwitcherItem, ActionHandler)>,
+    icons_only: bool,
+    keyboard: bool,
 }
 
 impl Switcher {
@@ -116,6 +118,8 @@ impl Switcher {
             on_activate: None,
             touch: false,
             action: None,
+            icons_only: false,
+            keyboard: true,
         }
     }
 
@@ -133,6 +137,8 @@ impl Switcher {
             on_activate,
             touch,
             action,
+            icons_only,
+            keyboard,
         } = self;
         let floating = (look == Look::Bar).then(|| floating::floating_palette(style));
         let style = floating.as_ref().unwrap_or(style);
@@ -194,7 +200,7 @@ impl Switcher {
                 Tuck::before(
                     SharedString::from(format!("{name}-icon")),
                     symbol.clone(),
-                    8.,
+                    if icons_only { 0. } else { 8. },
                     move |symbol| {
                         let symbol = icon(symbol, 16.).relative();
                         inks.icon_ink(index, named, rest, lit, symbol)
@@ -279,7 +285,7 @@ impl Switcher {
                     });
                     div().relative().flex_none().child(symbol).children(count)
                 }))
-                .child(inked(
+                .when(!icons_only, |tab| tab.child(inked(
                     div()
                         .relative()
                         .min_w_0()
@@ -298,19 +304,19 @@ impl Switcher {
                             _ => label.flex_none().whitespace_nowrap(),
                         })
                         .child(label),
-                ))
+                )))
                 .children(counted);
             if disabled {
                 tab = tab.opacity(0.5).aria_disabled(true);
             } else {
-                tab = tab.tab_index(0);
+                if keyboard { tab = tab.tab_index(0); }
                 if let Some(activate) = on_activate.clone() {
                     let slide = slide.clone();
                     let rank = enabled.iter().position(|&i| i == index).unwrap_or(0);
                     let last = enabled.len().saturating_sub(1);
                     tab = tab
                         .on_click(move |event, window, cx| {
-                            if slide.clicked(event) {
+                            if (keyboard || !event.is_keyboard()) && slide.clicked(event) {
                                 if !slide.is_on(index) {
                                     window.haptic(Haptic::Click);
                                 }
@@ -321,7 +327,7 @@ impl Switcher {
                             // They move along the tabs, and Enter or Space
                             // opens the one they're on: passing one by would
                             // turn the page under it.
-                            if event.keystroke.modifiers.modified() {
+                            if !keyboard || event.keystroke.modifiers.modified() {
                                 return;
                             }
                             // Past either end the arrow goes on, to what's
@@ -345,6 +351,7 @@ impl Switcher {
             .id(id)
             .debug_selector(move || selector.to_string())
             .role(skaera::Role::TabList)
+            .aria_orientation(skaera::Orientation::Horizontal)
             .when_some(label, |list, label| list.aria_label(label))
             .relative()
             .flex()
@@ -547,6 +554,14 @@ switcher!(
     InlineViewSwitcher,
     Look::Inline
 );
+
+impl ViewSwitcher {
+    pub(crate) fn in_dialog(mut self, icons_only: bool, keyboard: bool) -> Self {
+        self.switcher.icons_only = icons_only;
+        self.switcher.keyboard = keyboard;
+        self
+    }
+}
 
 impl ViewSwitcherBar {
     /// Something to do from any of the views, such as going to today: `item` in a pill of

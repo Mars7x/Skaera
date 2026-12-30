@@ -14,8 +14,8 @@
 //! - [`Footnote`]: a line of muted small print, with a link after it.
 //! - [`PreferencesPage`]: groups in a centred, scrolling column no wider
 //!   than [`CONTENT_MAX`].
-//! - [`PreferencesDialog`]: pages listed down a dialog's side (or as tabs
-//!   along a sheet's foot, at phone width), the chosen one beside them.
+//! - [`PreferencesDialog`]: tabs centred in the title bar (or floating
+//!   along a sheet's foot, at phone width).
 //!
 //! Rows keep no app state: they take plain data and callbacks. An app with
 //! its own focus ring or key handling wraps what `build` returns.

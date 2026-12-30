@@ -395,18 +395,18 @@ fn a_preferences_dialogs_pages_are_tabs_the_arrows_move_between(cx: &mut TestApp
     );
     find(&nodes, Role::Button, "Close");
 
-    // Tab reaches the pages; the arrows move down the list, and Enter shows
+    // Tab reaches the pages; the arrows move along the title bar, and Enter shows
     // one.
     window.simulate_keystrokes("tab");
     assert_eq!(focused(window), Some((Role::Tab, "General".into())));
-    window.simulate_keystrokes("down");
+    window.simulate_keystrokes("right");
     assert_eq!(view.read_with(window, |d, _| d.shown), 0);
     assert_eq!(focused(window), Some((Role::Tab, "Display".into())));
     window.simulate_keystrokes("enter");
     assert_eq!(view.read_with(window, |d, _| d.shown), 1);
     window.simulate_keystrokes("end enter");
     assert_eq!(view.read_with(window, |d, _| d.shown), 2);
-    window.simulate_keystrokes("up enter");
+    window.simulate_keystrokes("left enter");
     assert_eq!(view.read_with(window, |d, _| d.shown), 1);
     window.simulate_keystrokes("home enter");
     assert_eq!(view.read_with(window, |d, _| d.shown), 0);
@@ -414,6 +414,34 @@ fn a_preferences_dialogs_pages_are_tabs_the_arrows_move_between(cx: &mut TestApp
     assert_eq!(find(&nodes, Role::Tab, "General").is_selected(), Some(true));
     window.simulate_keystrokes("escape");
     assert_eq!(view.read_with(window, |d, _| d.closes), 1);
+}
+
+#[skaera::test]
+fn settings_tabs_stay_centred_and_clear_of_both_ends(cx: &mut TestAppContext) {
+    for dark in [false, true] {
+        cx.update(|cx| {
+            cx.set_global(Style::for_scheme("Inter".into(), dark, crate::style::DEFAULT_ACCENT));
+            cx.set_animations_enabled(false);
+        });
+        let (_, window) = cx.add_window_view(|_, _| Dialogue {
+            sheet: false,
+            shown: 0,
+            closes: 0,
+            scroll: ScrollHandle::new(),
+        });
+        for width in [450., 550., 1100.] {
+            window.simulate_resize(skaera::size(px(width), px(700.)));
+            window.run_until_parked();
+            let dialog = window.debug_bounds("settings").unwrap();
+            let title = window.debug_bounds("settings-title").unwrap();
+            let tabs = window.debug_bounds("settings-nav").unwrap();
+            let close = window.debug_bounds("settings-close").unwrap();
+            assert!(title.right() <= tabs.left() && tabs.right() <= close.left(),
+                "{title:?} {tabs:?} {close:?}");
+            assert!((tabs.center().x - dialog.center().x).abs() <= px(1.), "{tabs:?} {dialog:?}");
+            assert!(tabs.top() <= title.center().y && title.center().y <= tabs.bottom());
+        }
+    }
 }
 
 #[skaera::test]

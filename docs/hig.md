@@ -325,8 +325,9 @@ A form for adding something quickly starts small and grows:
   along the foot. If an answer can't be undone, the keyboard starts on Cancel.
 - A sheet has a handle at the top and closes with a swipe down. A toast closes with one
   too.
-- Settings is a `PreferencesDialog`, with its pages down the side, or as tabs
-  that float over the foot of a sheet.
+- Settings is a `PreferencesDialog`, with tabs centred between the title and
+  the close button. Show icons with labels when they fit, and icons with
+  tooltips when space is tight. On a sheet the tabs float over its foot.
 - Keyboard shortcuts is a `ShortcutsDialog`, opened from the main menu and with
   Ctrl+?.
 
@@ -697,10 +698,11 @@ What a control does under a press depends on what it is.
   let go past the middle. It stretches symmetrically through the middle and
   settles without overshoot. Keep both ends inside the track.
 - What a tab shows slides in from the side the tab is on, and what was there slides out beside
-  it, so that two pages are never read over each other (`Crossfade::along`). The groups of a
-  page of settings string out behind the first, each 60 points further back and 25 ms later.
-  After the fourth, the rest come together, so that a long page is there as soon as a short
-  one. A page that's one thing, such as a grid of pictures, comes whole. The title is in a bar
+  it, so that two pages are never read over each other (`Crossfade::along`). Settings pages slide
+  horizontally in tab order, both in a window and on a sheet. Rows within a
+  group and tiles within a grid follow one another closely. Keep a heading with
+  its first row and a caption with its tile. Limit the delay so long pages
+  settle as quickly as short ones. The title is in a bar
   that stays, so it goes 24 points and fades.
 - Views of the same thing have no side. They fade, and a nearer one also grows into its
   place from 96.5% of its size, such as a month's days, and one further off settles back

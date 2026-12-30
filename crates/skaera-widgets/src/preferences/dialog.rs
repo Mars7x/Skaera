@@ -1,36 +1,27 @@
-//! A dialog of preference pages: their list down its side, the chosen page's
-//! title and groups beside it. At phone width it's a sheet, its pages as tabs
-//! in a pill over its foot.
-//!
-//! Screen readers hear a modal dialog called by its title, holding a tab
-//! list (its pages, each saying whether it's shown and its place among
-//! them) beside the shown page. Each page in the list is a Tab stop; Enter
-//! and Space show it, and the arrow keys (up and down the side list, left
-//! and right along the tabs), Home and End move to another.
-//! Escape closes the dialog.
+//! Preferences pages with centred title bar tabs on desktop and floating
+//! tabs at the foot of a phone sheet. Left and Right, Home and End move
+//! focus along the tabs. Enter or Space selects one. Escape closes the dialog.
 
-use crate::navigation::{ViewSwitcherBar, ViewSwitcherItem};
+use crate::navigation::{ViewSwitcher, ViewSwitcherBar, ViewSwitcherItem};
 use crate::dialog::{Dialog, SHEET_GAP};
 use crate::focus::Ring;
-use crate::icons::icon;
 use crate::motion::{self, Phase};
-use crate::press::{Fill, press_fill};
-use crate::style::{Style, radius, size, space, text};
+use crate::style::{Style, radius, size, text};
 use crate::window::{DIALOG_CLOSE_INSET, Look, close_button};
 use skaera::prelude::*;
 use skaera::{
-    AnyElement, App, ClickEvent, Div, SharedString, Stateful, Window, div, px,
+    AnyElement, App, Div, FontWeight, SharedString, Stateful, Window, div, px,
 };
 use std::rc::Rc;
 
 /// How wide the dialog is, where the window has room.
 pub const WIDTH: f32 = 720.;
-/// The side list's width; narrow, it shows its pages' icons alone, this
-/// wide.
-pub const SIDE_WIDTH: f32 = 200.;
-pub const SIDE_WIDTH_COMPACT: f32 = 56.;
-/// A dialog narrower than this has the narrow side list.
+// Still available to callers that also support older versions of the dialog.
+pub const SIDE_WIDTH: f32 = 0.;
+pub const SIDE_WIDTH_COMPACT: f32 = 0.;
 pub const COMPACT_BELOW: f32 = 560.;
+const TAB_PAD: f32 = 9.;
+const END_ROOM: f32 = 92.;
 /// How far the dialog keeps from the window's sides.
 const MARGIN: f32 = 12.;
 
@@ -39,26 +30,17 @@ pub fn width(window: f32) -> f32 {
     (window - 2. * MARGIN).min(WIDTH)
 }
 
-/// How wide a page's content is in a window `window` wide: the dialog's
-/// width less its side list, or the whole window for a sheet. An app's
-/// [`PreferencesPage`](super::PreferencesPage) inside it is given this.
+/// The page spans the whole dialog or sheet.
 pub fn content_width(window: f32, sheet: bool) -> f32 {
-    if sheet {
-        window
-    } else if compact(window) {
-        width(window) - SIDE_WIDTH_COMPACT
-    } else {
-        width(window) - SIDE_WIDTH
-    }
+    if sheet { window } else { width(window) }
 }
 
-/// Whether the dialog, in a window `width` wide, has the narrow side list.
+/// A hint for custom dialog bodies. The standard dialog measures its labels.
 pub fn compact(window: f32) -> bool {
     width(window) < COMPACT_BELOW
 }
 
-/// The header both the side list and the page start with: as tall as the
-/// close button and its inset, so their titles sit level with it.
+/// Height of the title bar including the close button and its insets.
 pub fn header_height(touch: bool) -> f32 {
     DIALOG_CLOSE_INSET * 2. + size::control_height(touch)
 }
@@ -124,19 +106,10 @@ impl PageTab {
 type PageHandler = Rc<dyn Fn(&usize, &mut Window, &mut App) + 'static>;
 type Handler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
 
-/// A dialog of preference pages, [`WIDTH`] wide: the pages listed down its
-/// side in [`Style::sidebar`], the shown one filled, and beside them its
-/// title and content ([`PreferencesDialog::content`]: the app's groups, in
-/// whatever scrolls them). At phone width ([`PreferencesDialog::sheet`]) a
-/// sheet, its pages as tabs along its foot.
-///
-/// As an element it's a [`Dialog`] over the dimmed window, with a close
-/// button in its corner. An app with a dialog of its own puts
-/// [`PreferencesDialog::build_body`] in it instead.
-///
-/// Debug selectors, for an `id` of `settings`: `settings-side` (the side
-/// list), `settings-nav` (the list of pages, or the tabs),
-/// `settings-page-title`, and each page's own id.
+/// Settings tabs above the page, or over its foot on a phone sheet.
+/// The application provides the scrolling page and keeps its controls.
+/// Selectors include the dialog id followed by `-nav`, `-title` (desktop)
+/// or `-page-title` (sheet), and each tab's own id.
 #[derive(IntoElement)]
 pub struct PreferencesDialog {
     id: SharedString,
@@ -158,7 +131,7 @@ pub struct PreferencesDialog {
 }
 
 impl PreferencesDialog {
-    /// The dialog called `id`, titled `title` at the head of its side list.
+    /// The dialog called `id`, titled `title` in its title bar.
     pub fn new(id: impl Into<SharedString>, title: impl Into<SharedString>) -> Self {
         PreferencesDialog {
             id: id.into(),
@@ -233,7 +206,7 @@ impl PreferencesDialog {
         self
     }
 
-    /// The narrow side list, icons alone ([`compact`]). An element works
+    /// Show just the tab icons ([`compact`]). An element works
     /// this out from the window itself.
     pub fn compact(mut self, compact: bool) -> Self {
         self.compact = compact;
@@ -303,142 +276,65 @@ impl PreferencesDialog {
         })
     }
 
-    /// An entry for each page in the side list. Each is passed through `wrap` (for an app's
-    /// focus ring) with its place in the list.
-    fn entries(
+    /// Desktop uses the same focus, drag and sliding highlight as window tabs.
+    fn title_bar(
         &self,
         style: &Style,
         mut wrap: impl FnMut(usize, Stateful<Div>) -> Stateful<Div>,
-    ) -> Vec<Stateful<Div>> {
-        let (touch, compact, keyboard) = (self.touch, self.compact, self.keyboard);
-        let count = self.pages.len();
-        // The side list lies on the sidebar's shade.
-        let style = &style.on(style.sidebar);
-        self.pages
-            .iter()
-            .enumerate()
-            .map(|(index, page)| {
-                let chosen = index == self.shown;
-                let selector = page.id.clone();
-                // The shown page filled, fading as it's chosen; others lit
-                // under the pointer. Rows concentric with the dialog's
-                // corners, as a sidebar's.
-                let fill = Fill {
-                    rest: if chosen {
-                        style.selected
-                    } else {
-                        style.selected.opacity(0.)
-                    },
-                    hover: if chosen { style.pressed } else { style.hover },
-                    pressed: style.pressed,
-                    radius: radius::ROW,
-                    spring: false,
-                };
-                let mut entry = div()
-                    .id(page.id.clone())
-                    .debug_selector(move || selector.to_string())
-                    .role(skaera::Role::Tab)
-                    .aria_label(page.title.clone())
-                    .aria_selected(chosen)
-                    .aria_position_in_set(index + 1)
-                    .aria_size_of_set(count)
-                    .relative()
-                    .flex()
-                    .items_center()
-                    .rounded(px(radius::ROW))
-                    .h(px(size::control_height(touch)))
-                    .gap(px(space::S))
-                    .px(px(if compact { space::M } else { space::S }))
-                    .child(press_fill(format!("{}-fill", page.id), fill))
-                    .child(icon(page.icon.clone(), 16.).relative().text_color(style.muted))
-                    .when(!compact, |entry| {
-                        entry.child(
-                            div()
-                                .relative()
-                                .text_size(text::BODY.px())
-                                .child(page.title.clone()),
-                        )
-                    });
-                if let Some(on_page) = self.on_page.clone() {
-                    entry = entry.on_click(move |event: &ClickEvent, window, cx| {
-                        cx.stop_propagation();
-                        if keyboard || !event.is_keyboard() {
-                            on_page(&index, window, cx)
-                        }
-                    });
-                    if keyboard {
-                        entry = entry.tab_index(0).on_key_down(move |event, window, cx| {
-                            if event.keystroke.modifiers.modified() {
-                                return;
-                            }
-                            let last = count.saturating_sub(1);
-                            let to = match event.keystroke.key.as_str() {
-                                "up" => index.saturating_sub(1),
-                                "down" => (index + 1).min(last),
-                                "home" => 0,
-                                "end" => last,
-                                _ => return,
-                            };
-                            // At an end the arrow goes on, to what's beside
-                            // the list (`Window::focus_toward`).
-                            if to == index {
-                                return;
-                            }
-                            cx.stop_propagation();
-                            // The pages are Tab stops one after another.
-                            crate::navigation::move_focus(index, to, window);
-                        });
-                    }
-                }
-                // Without its name beside it, its icon says it there.
-                if compact {
-                    entry = crate::feedback::Tooltip::new(page.title.clone()).attach(entry);
-                }
-                wrap(index, entry)
-            })
-            .collect()
+    ) -> Div {
+        let bar = ViewSwitcher::new(format!("{}-nav", self.id))
+            .label(self.title.clone())
+            .active(self.shown)
+            .touch(self.touch)
+            .in_dialog(self.compact, self.keyboard);
+        let mut bar = self.pages.iter().fold(bar, |bar, page| {
+            bar.item(ViewSwitcherItem::new(page.id.clone(), page.title.clone()).icon(page.icon.clone()))
+        });
+        if let Some(on_page) = self.on_page.clone() {
+            bar = bar.on_activate(move |at, window, cx| on_page(at, window, cx));
+        }
+        let tabs = bar.build_with(style, |at, tab| {
+            let selector = self.pages[at].id.clone();
+            let tab = tab.debug_selector(move || selector.to_string())
+                .text_size(text::SECONDARY.px()).px(px(TAB_PAD));
+            let tab = if self.compact {
+                crate::feedback::Tooltip::new(self.pages[at].title.clone()).attach(tab.w(px(44.)))
+            } else { tab };
+            wrap(at, tab)
+        });
+        let title = crate::navigation::page_title(format!("{}-title", self.id), self.title.clone(), style);
+        div().flex_none().flex().items_center().h(px(header_height(self.touch)))
+            .px(px(16.))
+            .child(div().flex_1().min_w_0().flex().child(title))
+            .child(tabs.flex_none())
+            .child(div().flex_1())
     }
 
-    /// What goes inside the dialog's card: the side list (or the tabs) and
-    /// the shown page, its header room on the right kept for a close
-    /// button. Each page's entry is passed through `wrap` (for an app's
-    /// focus ring) with its place in the list.
+    /// Wrap each tab for the application's focus ring. The close button
+    /// is supplied separately by the dialog.
     pub fn build_body_with(
         mut self,
         style: &Style,
         wrap: impl FnMut(usize, Stateful<Div>) -> Stateful<Div>,
     ) -> Div {
         let header = header_height(self.touch);
-        let close = size::control_height(self.touch);
         let id = self.id.clone();
         let height = self.height;
-        let page_title = self
-            .pages
-            .get(self.shown)
-            .map(|page| page.title.clone())
-            .unwrap_or_default();
-        // The page's header as every header: its title centred, the same
-        // room each side (the close button's), and the standard shadow
-        // over the page once it's scrolled under it (`ToolbarView`).
         let shown = self.shown;
-        let title = div().size_full().flex().items_center().justify_center().child(
-            crate::navigation::page_title(format!("{id}-page-title"), page_title, style),
-        );
-        // Another page comes from the side its tab is on, or its place in the list, and its
-        // title with it.
-        let axis = match self.sheet {
-            true => skaera::Axis::Horizontal,
-            false => skaera::Axis::Vertical,
+        let axis = skaera::Axis::Horizontal;
+        let (page_header, bottom) = if self.sheet {
+            let name = self.pages.get(shown).map(|page| page.title.clone()).unwrap_or_default();
+            let title = div().size_full().flex().items_center().justify_center().child(
+                crate::navigation::page_title(format!("{id}-page-title"), name, style),
+            );
+            let title = motion::crossfade(format!("{id}-title-comes"), shown, style.main, title)
+                .along(shown, axis).title();
+            let head = div().flex_none().h(px(header))
+                .px(px(size::control_height(self.touch) + DIALOG_CLOSE_INSET)).child(title);
+            (head, Some(self.tabs(style, wrap)))
+        } else {
+            (self.title_bar(style, wrap), None)
         };
-        let title = motion::crossfade(format!("{id}-title-comes"), shown, style.main, title)
-            .along(shown, axis)
-            .title();
-        let page_header = div()
-            .flex_none()
-            .h(px(header))
-            .px(px(close + DIALOG_CLOSE_INSET))
-            .child(title);
-        let nav_selector = format!("{id}-nav");
         let mut toolbar = crate::navigation::ToolbarView::new(format!("{id}-page"))
             .palette(style)
             .top_bar(page_header);
@@ -450,76 +346,12 @@ impl PreferencesDialog {
                 .along(shown, axis);
             toolbar = toolbar.content(content);
         }
-        if self.sheet {
-            toolbar = toolbar.floating_bar(self.tabs(style, wrap));
-            return div()
-                .relative()
-                .flex()
-                .flex_col()
-                .min_h_0()
-                .when_some(height, |body, height| body.h(px(height + header)))
-                .child(toolbar.build(style).flex_1().min_h_0());
+        if let Some(bottom) = bottom {
+            toolbar = toolbar.floating_bar(bottom);
         }
-        let entries = self.entries(style, wrap);
-        let page = div()
-            .relative()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .h_full()
-            .flex()
-            .flex_col()
-            .child(toolbar.build(style).flex_1().min_h_0());
-        let list = div()
-            .id(SharedString::from(nav_selector.clone()))
-            .debug_selector(move || nav_selector)
-            .role(skaera::Role::TabList)
-            .aria_label(self.title.clone())
-            .aria_orientation(skaera::Orientation::Vertical)
-            .flex()
-            .flex_col()
-            .gap(px(2.))
-            .children(entries);
-        let side_selector = format!("{id}-side");
-        let side = div()
-            .debug_selector(move || side_selector)
-            .flex_none()
-            .w(px(if self.compact {
-                SIDE_WIDTH_COMPACT
-            } else {
-                SIDE_WIDTH
-            }))
-            .h_full()
-            .bg(style.sidebar)
-            .rounded_l(px(radius::SURFACE))
-            .px(px(space::S))
-            .flex()
-            .flex_col()
-            .child(
-                // The side list's header as every sidebar's: its title
-                // centred, as the page's is.
-                div()
-                    .flex_none()
-                    .h(px(header))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .when(!self.compact, |head| {
-                        head.child(crate::navigation::page_title(
-                            format!("{id}-title"),
-                            self.title.clone(),
-                            style,
-                        ))
-                    }),
-            )
-            .child(list);
-        div()
-            .relative()
-            .flex()
-            .min_h_0()
+        div().relative().flex().flex_col().min_h_0()
             .when_some(height, |body, height| body.h(px(height + header)))
-            .child(side)
-            .child(page)
+            .child(toolbar.build(style).flex_1().min_h_0())
     }
 }
 
@@ -537,7 +369,18 @@ impl RenderOnce for PreferencesDialog {
             f32::from(viewport.width) - 2. * inset,
             f32::from(viewport.height) - 2. * inset,
         );
-        self.compact = compact(across);
+        if !self.sheet {
+            // Reserve matching ends to keep the tabs centred even when
+            // Settings is wider than Close. Leave room for pixel rounding.
+            let measure = |label: &str, size| crate::menu::popover_menu::measure(
+                label, size, FontWeight::SEMIBOLD, &style, window,
+            ).ceil();
+            let ends = END_ROOM.max(24. + measure(&self.title, text::BODY.px()));
+            let tabs: f32 = self.pages.iter().map(|page| {
+                measure(&page.title, text::SECONDARY.px()) + 24. + 2. * TAB_PAD + 4.
+            }).sum();
+            self.compact |= width(across) < tabs + 2. * ends;
+        }
         if self.height.is_none() {
             self.height = Some(page_height(tall, self.sheet, self.touch));
         }
@@ -561,7 +404,7 @@ impl RenderOnce for PreferencesDialog {
             }
         });
         let ids: Vec<SharedString> = self.pages.iter().map(|page| page.id.clone()).collect();
-        let corners = if sheet { radius::PILL } else { radius::ROW };
+        let corners = if sheet { radius::PILL } else { radius::BUTTON };
         let body = self
             .build_body_with(&style, |index, entry| match &ring {
                 Some(ring) => ring.control(entry, ids[index].clone().into(), corners, cx),
