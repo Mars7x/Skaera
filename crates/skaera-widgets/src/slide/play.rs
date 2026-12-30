@@ -28,7 +28,7 @@ const HELD: [Spring; 2] = [Spring::settle(85.), Spring::lively(25.)];
 const FREE: [Spring; 2] = [Spring::lively(36.), Spring::lively(21.)];
 /// How much of its height it loses at full speed, and full speed, held and
 /// let go, in points a second.
-const THINS: f32 = 0.34;
+const THINS: f32 = 0.18;
 const FULL_SPEED: [f32; 2] = [1100., 700.];
 /// Its height's spring, thinning and filling back out: it pops as it lands,
 /// by a point or two.

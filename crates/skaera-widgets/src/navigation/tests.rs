@@ -2383,10 +2383,12 @@ impl Render for GlassControls {
         let style = cx.global::<Style>();
         let panel = crate::menu::on_surface(div().size(px(48.)), style, true);
         let button = crate::Button::new("play").label("Play").glass().build(style);
+        let circle = crate::Button::new("back").floating().icon("chevron-left").build(style);
+        let pill = ButtonPill::new("tools").button(div().size(px(32.))).build(style);
         ToolbarView::new("glass")
             .top_bar(div().h(px(56.)).w_full())
             .frosted(true)
-            .content(div().flex().gap(px(8.)).pt(px(80.)).child(panel).child(button))
+            .content(div().flex().gap(px(8.)).pt(px(80.)).child(panel).child(button).child(circle).child(pill))
             .build(style)
     }
 }
@@ -2411,7 +2413,7 @@ fn buttons_panels_and_toolbars_use_the_same_frost_as_tabs(cx: &mut TestAppContex
                     }
                 }
             }
-            assert_eq!(count, if contrast { 0 } else { 3 });
+            assert_eq!(count, if contrast { 0 } else { 5 });
         });
     }
 }
@@ -2422,7 +2424,7 @@ fn pointing_at_a_floating_tab_or_its_action_keeps_the_page_visible(cx: &mut Test
         let (_, window) = open(cx, 360., |_, _| FloatingTabs(calendar));
         for light in [false, true] {
             let style = Style::for_scheme("Inter".into(), light, crate::style::DEFAULT_ACCENT);
-            let tabs = floating::tab_palette(&style);
+            let tabs = floating::floating_palette(&style);
             window.update(|window, cx| {
                 cx.set_global(style);
                 window.refresh();

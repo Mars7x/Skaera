@@ -755,7 +755,7 @@ impl Element for SlidingFill {
 pub(crate) struct Knob(Rc<RefCell<Kept>>);
 
 /// How far a knob goes, in points.
-pub(crate) const KNOB_TRAVEL: f32 = 20.;
+pub(crate) const KNOB_TRAVEL: f32 = 18.;
 
 impl Knob {
     pub fn new() -> Knob {

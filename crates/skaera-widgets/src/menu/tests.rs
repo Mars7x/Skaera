@@ -221,6 +221,28 @@ fn at_a_phones_width_a_menu_fits_the_window(cx: &mut TestAppContext) {
 }
 
 #[skaera::test]
+fn in_window_menus_blur_the_page_unless_contrast_is_high(cx: &mut TestAppContext) {
+    let (_, _, window) = header(cx, 390., 20.);
+    click(window, "main");
+    for light in [false, true] {
+        for contrast in [false, true] {
+            window.update(|window, cx| {
+                let style = Style::for_scheme("Inter".into(), light, crate::style::DEFAULT_ACCENT);
+                cx.set_global(style.with_high_contrast(contrast));
+                window.refresh();
+            });
+            window.run_until_parked();
+            window.update(|window, _| {
+                let blurred = window.rendered_scene().batches().any(|batch| {
+                    matches!(batch, skaera::platform::PrimitiveBatch::Backdrops(_))
+                });
+                assert_eq!(blurred, !contrast);
+            });
+        }
+    }
+}
+
+#[skaera::test]
 fn choosing_an_item_closes_the_menu_and_does_it(cx: &mut TestAppContext) {
     let (_, log, window) = header(cx, 800., 20.);
     click(window, "main");

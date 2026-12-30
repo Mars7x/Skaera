@@ -1,10 +1,7 @@
 //! On/off switches.
 //!
-//! A switch is a 48 × 28 track with a 20-point knob kept 4 points from every
-//! edge. When it changes, the knob slides along on a spring
-//! ([`SwitchSpring`]: firm, barely past its end) while the track and
-//! knob blend between their off and on colours: off, [`Style::switch_off`]
-//! and [`Style::knob_off`]; on, the muted accent and [`Style::knob_on`].
+//! The thumb stretches through the middle of a 56 × 28 track.
+//! Both ends follow one critically damped spring, including on reversal.
 //! Under the pointer, on the switch or anywhere on its row
 //! ([`Switch::row_hover`]), the track takes a faint tint of the text colour;
 //! the row itself stays plain.
@@ -73,6 +70,14 @@ fn redraw_on_hover_change(hitbox: skaera::Hitbox, hovered: bool, window: &mut Wi
             window.refresh();
         }
     });
+}
+
+// Stretch equally about the travelling centre. The rounded peak keeps
+// the trailing edge continuous when the thumb crosses halfway.
+fn thumb(progress: f32) -> (f32, f32) {
+    let rounding = 8. / 63.;
+    let half = KNOB_TRAVEL * (0.5_f32.hypot(rounding) - (progress - 0.5).hypot(rounding));
+    (4. + KNOB_TRAVEL * progress - half, 30. + 2. * half)
 }
 
 type ToggleHandler = Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
@@ -147,10 +152,12 @@ impl Switch {
             on_slide,
         } = self;
         let slides = on_slide.or_else(|| on_toggle.clone());
-        let (track_off, knob_off) = (style.switch_off, style.knob_off);
-        let (track_on, knob_on, text) = (style.accent, style.knob_on, style.text);
+        let track_off = style.switch_off;
+        let raised = !style.high_contrast;
+        let knob_off = if raised { skaera::white() } else { style.knob_off };
+        let (track_on, knob_on, text) = (style.accent, if raised { skaera::white() } else { style.knob_on }, style.text);
         let spring_id = ElementId::from(SharedString::from(format!("{id}-spring")));
-        let switch = div().id(id).w(px(48.)).h(px(28.)).flex_none().child(
+        let switch = div().id(id).w(px(56.)).h(px(28.)).flex_none().child(
             canvas(
                 |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
                 move |bounds, hitbox, window, cx| {
@@ -190,13 +197,8 @@ impl Switch {
                     }
                     let scale = window.scale_factor();
                     motion::paint_moving(window, move |shapes| {
-                        // From where it was last changed, so it's the same however
-                    // often it's asked.
-                    let (travel, active) = { spring }.sample(motion::now());
+                        let (progress, active) = { spring }.sample(motion::now());
                         let (tint, tinting) = tint.sample();
-                        // The knob goes barely past its end; the colours don't.
-                        let travel = travel.clamp(-0.1, 1.1);
-                        let progress = travel.clamp(0., 1.);
                         // Both ends on device pixels, or the right end loses its
                         // last, antialiased column and looks cut.
                         let snap = |v: Pixels| px((f32::from(v) * scale).round() / scale);
@@ -223,10 +225,19 @@ impl Switch {
                             let tint = HOVER_TINT * motion::ease_out(tint);
                             shapes.paint_quad(fill(bounds, 14., text.opacity(tint)));
                         }
+                        let (x, width) = thumb(progress);
                         let knob = Bounds::new(
-                            bounds.origin + point(px(4. + KNOB_TRAVEL * travel), px(4.)),
-                            size(px(20.), px(20.)),
+                            bounds.origin + point(px(x), px(4.)),
+                            size(px(width), px(20.)),
                         );
+                        if raised {
+                            shapes.paint_shadows(knob, skaera::Corners::all(px(10.)), &[skaera::BoxShadow {
+                                color: skaera::black().opacity(0.16),
+                                offset: point(px(0.), px(1.)),
+                                blur_radius: px(2.),
+                                spread_radius: px(0.),
+                            }]);
+                        }
                         shapes.paint_quad(fill(knob, 10., motion::mix(knob_off, knob_on, progress)));
                         active || tinting
                     });
@@ -263,6 +274,19 @@ impl RenderOnce for Switch {
 mod tests {
     use super::*;
     use skaera::{Context, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Render, TestAppContext};
+
+    #[test]
+    fn thumb_stretches_symmetrically_inside_the_track() {
+        assert_eq!(thumb(0.), (4., 30.));
+        assert_eq!(thumb(1.), (22., 30.));
+        assert!((thumb(0.5).1 - 44.).abs() < 0.001);
+        for step in 0..=100 {
+            let p = step as f32 / 100.;
+            let (left, width) = thumb(p);
+            assert!(left >= 4. && left + width <= 52.);
+            assert!((left + width + thumb(1. - p).0 - 56.).abs() < 0.001);
+        }
+    }
 
     /// A window holding one switch, which turns itself over and notes each
     /// time it's told to.
@@ -307,7 +331,7 @@ mod tests {
         });
         window.run_until_parked();
         let at = window.debug_bounds("wifi").unwrap().center();
-        assert_eq!(window.debug_bounds("wifi").unwrap().size, skaera::size(px(48.), px(28.)));
+        assert_eq!(window.debug_bounds("wifi").unwrap().size, skaera::size(px(56.), px(28.)));
         for _ in 0..2 {
             window.simulate_event(MouseDownEvent {
                 button: MouseButton::Left,

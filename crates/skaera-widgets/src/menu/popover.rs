@@ -70,7 +70,7 @@ impl Popover {
             anchor: Anchor::Point(Point::default()),
             align: Align::End,
             beside: false,
-            glass: false,
+            glass: true,
             held: false,
             initial_focus: None,
             open: true,
@@ -107,7 +107,7 @@ impl Popover {
         self
     }
 
-    /// On a picture or a video: it's glass, with what's behind it blurred.
+    /// Blur the page behind the panel when supported (on by default).
     /// What's in it is drawn with [`Style::on_glass`].
     pub fn glass(mut self, glass: bool) -> Self {
         self.glass = glass;
@@ -173,7 +173,8 @@ impl RenderOnce for Popover {
             .palette
             .clone()
             .unwrap_or_else(|| cx.global::<Style>().clone());
-        let style = if self.glass { style.on_glass() } else { style.raised() };
+        let glass = self.glass && window.allows_backdrop() && !style.high_contrast;
+        let style = if glass { style.on_glass() } else { style.raised() };
         let state = window.use_keyed_state(self.id.clone(), cx, |_, cx| {
             super::bind_escape(cx);
             PopoverState {
@@ -266,7 +267,7 @@ impl RenderOnce for Popover {
         let keys_close = close.clone();
         let own = focus.clone();
         let selector = self.id.clone();
-        let card = on_surface(div(), &style, self.glass)
+        let card = on_surface(div(), &style, glass)
             .id(self.id.clone())
             .debug_selector(move || selector.to_string())
             .role(skaera::Role::Dialog)

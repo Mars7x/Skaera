@@ -134,7 +134,7 @@ impl Switcher {
             touch,
             action,
         } = self;
-        let floating = (look == Look::Bar).then(|| floating::tab_palette(style));
+        let floating = (look == Look::Bar).then(|| floating::floating_palette(style));
         let style = floating.as_ref().unwrap_or(style);
         let count = items.len();
         // Where each tab is among those that take the focus, for the arrows.

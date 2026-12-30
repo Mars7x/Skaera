@@ -1480,7 +1480,7 @@ mod tests {
     fn floating_tab_labels_read_over_extreme_backdrops() {
         for light in [false, true] {
             let style = Style::for_scheme("Inter".into(), light, DEFAULT_ACCENT);
-            let tabs = crate::navigation::floating::tab_palette(&style);
+            let tabs = crate::navigation::floating::floating_palette(&style);
             for colour in [0, 0xffffff, 0xff0000, 0x00ff00, 0x0000ff] {
                 let bar = hsla(colour).blend(tabs.menu_over_dialog);
                 assert!(contrast(bar, tabs.muted) >= 4.5);

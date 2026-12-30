@@ -54,13 +54,7 @@ pub fn floating_room(window: &Window) -> f32 {
 
 /// The palette of what's in a floating bar.
 pub fn floating_palette(style: &Style) -> Style {
-    style.on(style.menu_over_dialog)
-}
-
-/// Keep the ink legible even over a black picture in the light scheme
-/// or a white page in the dark scheme.
-pub(crate) fn tab_palette(style: &Style) -> Style {
-    let mut tabs = floating_palette(style);
+    let mut tabs = style.on(style.menu_over_dialog);
     if !style.high_contrast {
         let light = style.light;
         let tint: skaera::Hsla = skaera::rgb(if light { 0xfafafc } else { 0x26272a }).into();
@@ -68,7 +62,7 @@ pub(crate) fn tab_palette(style: &Style) -> Style {
         tabs.border = if light { skaera::black() } else { skaera::white() }.opacity(0.08);
         tabs.text = skaera::rgb(if light { 0x151515 } else { 0xffffff }).into();
         tabs.muted = skaera::rgb(if light { 0x414147 } else { 0xdedee2 }).into();
-        // The tab group already blurs the page. A second opaque surface
+        // The floating surface already blurs the page. A second opaque surface
         // would hide that colour wherever the pointer goes.
         let ink = if light { skaera::black() } else { skaera::white() };
         tabs.hover = ink.opacity(if light { 0.045 } else { 0.055 });
@@ -91,7 +85,8 @@ pub(crate) fn pill(bar: Stateful<Div>, height: f32) -> Stateful<Div> {
 /// What the pill called `id` is made of: first in it, for the rest to lie on. It gives as
 /// it's pushed.
 pub(crate) fn surface(id: String, style: &Style, give: Give) -> impl IntoElement + use<> {
-    let (colour, edge, shadow) = (style.menu_over_dialog, style.border, shadow(style));
+    let palette = floating_palette(style);
+    let (colour, edge, shadow) = (palette.menu_over_dialog, palette.border, shadow(style));
     canvas(
         |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
         move |bounds, reach, window, cx| {

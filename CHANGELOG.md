@@ -3,6 +3,15 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.11
+
+### Changed
+
+- Floating toolbar buttons and in-window menus share the tabs’ blur.
+  Their highlights let the page colour show through.
+- Switches stretch smoothly through the middle and settle without bouncing.
+  Sliding highlights stay taller as they move between choices.
+
 ## 0.2.10
 
 ### Fixed

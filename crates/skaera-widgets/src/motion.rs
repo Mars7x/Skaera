@@ -248,7 +248,7 @@ pub struct SwitchSpring {
 }
 
 /// A knob's spring, sent on its way and held in a hand.
-const KNOB: Spring = Spring::lively(31.);
+const KNOB: Spring = Spring::settle(31.);
 const HELD_KNOB: Spring = Spring::settle(90.);
 
 impl SwitchSpring {
@@ -296,8 +296,8 @@ impl SwitchSpring {
         self.velocity = 0.;
     }
 
-    /// Where the knob is at `now`, and whether it's still moving. It may go
-    /// barely past either end.
+    /// Where the knob is at `now`, and whether it's still moving. Keep
+    /// momentum from a fast reversal within the track.
     pub fn sample(&mut self, now: Instant) -> (f32, bool) {
         let dt = now.saturating_duration_since(self.updated).as_secs_f32();
         self.updated = now;
@@ -309,7 +309,7 @@ impl SwitchSpring {
         if !active {
             self.settle();
         }
-        (self.position.clamp(-0.15, 1.15), active)
+        (self.position.clamp(0., 1.), active)
     }
 }
 
@@ -1903,14 +1903,14 @@ mod tests {
     }
 
     #[test]
-    fn switches_bounce_past_their_end_and_settle() {
+    fn switches_settle_without_overshoot() {
         let mut spring = SwitchSpring::new(false);
         spring.retarget(true, true);
         let start = spring.updated;
         let peak = (1..60)
             .map(|ms| spring.sample(start + Duration::from_millis(ms * 5)).0)
             .fold(0f32, f32::max);
-        assert!(peak > 1.01 && peak < 1.02, "{peak}");
+        assert!(peak > 0.99 && peak <= 1., "{peak}");
         let (end, active) = spring.sample(start + Duration::from_secs(2));
         assert_eq!((end, active), (1., false));
     }

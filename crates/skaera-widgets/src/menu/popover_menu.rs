@@ -1095,7 +1095,7 @@ impl PopoverMenu {
             open: true,
             keyboard: false,
             palette: None,
-            glass: false,
+            glass: true,
             on_close: None,
             on_popup: None,
         }
@@ -1135,7 +1135,7 @@ impl PopoverMenu {
         self
     }
 
-    /// On a picture or a video: it's glass, with what's behind it blurred. A
+    /// Blur the page behind the panel when supported (on by default). A
     /// native popup stays solid, as it can't blur what's under it.
     pub fn glass(mut self, glass: bool) -> Self {
         self.glass = glass;
@@ -1313,7 +1313,8 @@ impl RenderOnce for PopoverMenu {
             .palette
             .clone()
             .unwrap_or_else(|| cx.global::<Style>().clone());
-        let style = if self.glass { style.on_glass() } else { style.menu() };
+        let glass = self.glass && window.allows_backdrop() && !style.high_contrast;
+        let style = if glass { style.on_glass() } else { style.menu() };
         let state = window.use_keyed_state(self.config.id.clone(), cx, |_, cx| MenuState::new(cx));
         let animate = motion::animate(cx);
         let focused = window.focused(cx);
@@ -1403,7 +1404,7 @@ impl RenderOnce for PopoverMenu {
         let panel = on_surface(
             panel(&self.config, &state, &style, finish, window, cx),
             &style,
-            self.glass,
+            glass,
         )
         .font_family(style.font.clone())
         .w(placed.bounds.size.width)

@@ -517,8 +517,8 @@ least 4.5:1.
 
 ### Surfaces
 
-- Keep floating surfaces solid except for floating view tabs and controls over
-  pictures or video, including the menus and popovers those controls open.
+- Use translucent surfaces for floating pills, floating buttons, in-window menus
+  and popovers. Keep docked controls, window buttons and native popups solid.
   Use the same 16-point blur and 70% saturation throughout (`style::frost`).
   Give controls over artwork enough tint to read over any picture. Use
   `Style::on_glass` for the content. High contrast keeps the surfaces solid.
@@ -571,7 +571,7 @@ use to the next, and `Spring` can't be made any other way.
 | Spring | Damping | Goes past its place | For |
 | --- | --- | --- | --- |
 | `Spring::settle` | 1 | Never | What moves because something else did: panels, pages, sheets, tabs making room for a new one |
-| `Spring::lively` | 0.8 | By a sixty-fifth of the way | What the user moves, what makes room for that, and what opens: dragged tabs and rows, highlights, a switch's knob, dialogs, menus |
+| `Spring::lively` | 0.8 | By a sixty-fifth of the way | What the user moves, what makes room for that, and what opens: dragged tabs and rows, highlights, dialogs, menus |
 | `Spring::bouncy` | 0.5 | By a sixth of the way | Something small: a button let go, an icon that's knocked, the circle on a day that's chosen, a view switcher's highlight popping as it lands |
 
 - What follows a finger or the pointer keeps as close to it as it can: either exactly,
@@ -690,7 +690,8 @@ What a control does under a press depends on what it is.
   while the fill is held. Names stay still. The choice changes only once it's let go, and
   Escape puts it back.
 - A switch's knob can be slid across, as far as the finger goes, and turns over if it's
-  let go past the middle. It doesn't stretch: with two places, that would be fussy.
+  let go past the middle. It stretches symmetrically through the middle and
+  settles without overshoot. Keep both ends inside the track.
 - What a tab shows slides in from the side the tab is on, and what was there slides out beside
   it, so that two pages are never read over each other (`Crossfade::along`). The groups of a
   page of settings string out behind the first, each 60 points further back and 25 ms later.

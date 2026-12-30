@@ -518,7 +518,13 @@ impl Button {
                 } else {
                     style.muted
                 };
-                (rest, hover, style.pressed, ink)
+                if self.floats && !style.high_contrast {
+                    let base = style.menu_over_dialog;
+                    let rest = if lit { base.blend(style.selected) } else { base };
+                    (rest, base.blend(hover), base.blend(style.pressed), ink)
+                } else {
+                    (rest, hover, style.pressed, ink)
+                }
             }
         };
         let fill = if self.disabled {
@@ -682,6 +688,7 @@ impl Button {
                 Drawn {
                     rim,
                     shadow: self.floats.then(|| shadow(style)),
+                    frosted: self.floats && self.role == ButtonRole::Flat && !style.high_contrast,
                     give: self.floats.then(Give::default),
                     within: self.within,
                     ..Drawn::default()
@@ -793,7 +800,9 @@ mod tests {
             let (fill, _) = Button::new("x").floating().size(ButtonSize::Icon).colours(&style);
             assert!(fill.spring && fill.radius == ROUND);
             assert_eq!(fill.rest, style.menu_over_dialog);
-            assert!(fill.pressed.a == 1. && fill.pressed != fill.rest);
+            assert!(fill.rest.a < 1. && fill.pressed != fill.rest);
+            assert_eq!(fill.hover.a, fill.rest.a);
+            assert_eq!(fill.pressed.a, fill.rest.a);
         }
     }
 
