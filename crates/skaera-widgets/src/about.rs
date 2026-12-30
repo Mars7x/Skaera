@@ -232,7 +232,7 @@ pub fn details_text(details: &[(SharedString, SharedString)]) -> String {
 }
 
 /// What a bug report wants to know: the app and its version (`app`, such
-/// as "Jellyfiche 1.0"), the desktop and session, the system and its kernel, the
+/// as "Jellyfiche 1.0"), the Skaera version, desktop and session, system and kernel, the
 /// window's scale, and light or dark.
 pub fn system_details(
     app: impl Into<SharedString>,
@@ -263,6 +263,7 @@ pub fn system_details(
     let light = cx.try_global::<Style>().is_some_and(|style| style.light);
     vec![
         ("Version".into(), app.into()),
+        ("Skaera".into(), env!("CARGO_PKG_VERSION").into()),
         ("Desktop".into(), desktop.into()),
         ("System".into(), os.into()),
         ("Kernel".into(), kernel.into()),

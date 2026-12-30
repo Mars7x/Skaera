@@ -3,6 +3,21 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.14
+
+### Changed
+
+- Mobile menus fold back more gently. Labels fade in at full size once they fit.
+
+### Added
+
+- System details in About shows the Skaera version and includes it when copied.
+
+### Fixed
+
+- On iOS, search and other transitions opening a field wait briefly for the
+  keyboard to start moving, so their opening frames stay together.
+
 ## 0.2.13
 
 ### Fixed

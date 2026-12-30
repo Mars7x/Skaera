@@ -106,6 +106,7 @@ pub struct WindowInner {
     present: Cell<bool>,
     /// The last frame was kept off the screen ([`WindowInner::keeps_off`]).
     kept_off: Cell<bool>,
+    keyboard_requested: Cell<Option<Instant>>,
     /// How long the display shows a frame for, and the times they were drawn for.
     refresh: Duration,
     beat: Cell<Beat>,
@@ -182,6 +183,7 @@ impl WindowInner {
     /// While the display link is still awake after motion, a key would
     /// otherwise wait a full beat even though nothing is animating.
     pub fn edited(&self) {
+        self.keyboard_requested.set(None);
         if !self.following.get() && !self.keyboard.moving.get() {
             self.request_early_frame();
         }
@@ -213,6 +215,15 @@ impl WindowInner {
         }
         let moving = self.look_again();
         self.keyboard.moving.set(moving);
+        // Keep the display link running, but don't advance an opening
+        // animation for a frame or two before UIKit is ready to move.
+        if skaera_core::platform::keyboard_top::waiting_for_slide(
+            self.keyboard_requested.get(), Instant::now(), moving, self.following.get(),
+        ) {
+            self.wake();
+            return;
+        }
+        self.keyboard_requested.set(None);
         let options = RequestFrameOptions {
             require_presentation: self.present.take(),
         };
@@ -234,11 +245,14 @@ impl WindowInner {
     /// the keyboard is asked as soon as it's over. That takes iOS a few frames, in which
     /// nothing else is done. What opens along with the field, such as a search or a sheet, would
     /// show its first step and stand still. It sets off once the keyboard does instead, as
-    /// motion's time is held meanwhile ([`clock::frame_time`]). Never two frames in a row.
+    /// motion's time is held meanwhile ([`clock::frame_time`]). Only skip one draw.
     fn keeps_off(&self) -> bool {
         let keeps = !self.kept_off.get()
             && self.input_handler.borrow().is_some()
             && self.typing.brings_keyboard();
+        if keeps {
+            self.keyboard_requested.set(Some(Instant::now()));
+        }
         self.kept_off.set(keeps);
         keeps
     }
@@ -820,6 +834,7 @@ impl IosWindow {
             background: Cell::new(false),
             present: Cell::new(true),
             kept_off: Cell::new(false),
+            keyboard_requested: Cell::new(None),
             refresh: Duration::from_secs_f32(1. / rate),
             beat: Cell::default(),
             following: Cell::new(false),

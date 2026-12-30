@@ -104,6 +104,7 @@ pub(crate) struct MenuState {
     moved: bool,
     /// A submenu sliding in (forward) or its menu coming back, since when.
     slide: Option<(Instant, bool)>,
+    header: super::HeaderMotion,
     track: Track,
     open: bool,
     /// What had the focus before the menu opened, given back as it closes.
@@ -136,6 +137,7 @@ impl MenuState {
             pointer: None,
             moved: false,
             slide: None,
+            header: super::HeaderMotion::new(),
             track: Track::new(motion::SNAP, motion::EXIT, 0.),
             open: false,
             restore: None,
@@ -632,9 +634,33 @@ pub(crate) fn height(config: &Config, path: &[usize]) -> f32 {
     level_height(&level_rows(level, opener), config.touch)
 }
 
+/// Rows keep their final type size. Leave room for both ends of the
+/// label, including the rounded corners, before fading the row in.
+#[derive(Clone, Copy)]
+struct Reveal {
+    progress: f32,
+    missing_width: f32,
+    height: f32,
+}
+
+impl Reveal {
+    fn opacity(self, index: usize, bottom: f32) -> f32 {
+        let smooth = |x: f32| {
+            let x = x.clamp(0., 1.);
+            x * x * (3. - 2. * x)
+        };
+        let stagger = (index as f32 * 0.045).min(0.195);
+        let time = smooth((self.progress - 0.59 - stagger) / 0.215);
+        let across = smooth(1. - self.missing_width / (2. * ROW_PADDING));
+        let below = smooth((self.height - bottom) / PADDING);
+        time * across * below
+    }
+}
+
 /// The menu's panel: its rows in a column that scrolls, the keys, and the
 /// pointer. `finish` closes it, doing what was chosen.
-pub(crate) fn panel(
+fn panel(
+    reveal: Option<Reveal>,
     config: &Config,
     state: &Entity<MenuState>,
     style: &Style,
@@ -676,6 +702,7 @@ pub(crate) fn panel(
         let handles: Vec<FocusHandle> = (0..rows.len())
             .map(|at| state.update(cx, |state, cx| state.row_focus(at, cx)))
             .collect();
+        let mut bottom = PADDING + reveal.map_or(0., |_| f32::from(scroll.offset().y));
         rows.iter()
             .enumerate()
             .map(|(at, row)| {
@@ -683,7 +710,7 @@ pub(crate) fn panel(
                     position += 1;
                 }
                 let lit = highlight == Some(at);
-                draw_row(
+                let drawn = draw_row(
                     config,
                     row,
                     at,
@@ -699,7 +726,14 @@ pub(crate) fn panel(
                     &finish,
                     style,
                     window,
-                )
+                );
+                if let Some(reveal) = reveal {
+                    bottom += height_of(row, config.touch);
+                    let alpha = reveal.opacity(at, bottom);
+                    motion::layer(drawn).opacity(alpha).inert(alpha == 0.).into_any_element()
+                } else {
+                    drawn
+                }
             })
             .collect()
     };
@@ -1370,7 +1404,13 @@ impl RenderOnce for PopoverMenu {
             window.return_focus_after(&state.read(cx).focus.clone());
         }
         let track = state.read(cx).track;
-        let t = track.sample().0;
+        let anchor = self.anchor.bounds();
+        let header = self.header_icon.filter(|_| !anchor.is_empty());
+        let (t, moving) = if header.is_some() {
+            state.update(cx, |state, _| state.header.follow(open, animate))
+        } else {
+            track.sample()
+        };
         if t == 0. && !open {
             return div().into_any_element();
         }
@@ -1380,8 +1420,6 @@ impl RenderOnce for PopoverMenu {
         let path = state.read(cx).path.clone();
         let width = width(&self.config, &style, window);
         let height = height(&self.config, &path);
-        let anchor = self.anchor.bounds();
-        let header = self.header_icon.filter(|_| !anchor.is_empty());
         let mut start = anchor;
         if header.is_some() {
             start.size.height = px(0.);
@@ -1415,7 +1453,16 @@ impl RenderOnce for PopoverMenu {
         });
         let leaving = !open;
         let dismiss = finish.clone();
-        let panel = panel(&self.config, &state, &style, finish, window, cx)
+        let to = placed.bounds;
+        let between = |a: Pixels, b: Pixels| a + (b - a) * t;
+        let width = between(anchor.size.width, to.size.width);
+        let height = between(anchor.size.height, to.size.height);
+        let reveal = (header.is_some() && moving).then_some(Reveal {
+            progress: t,
+            missing_width: f32::from(to.size.width - width),
+            height: f32::from(height),
+        });
+        let panel = panel(reveal, &self.config, &state, &style, finish, window, cx)
         .font_family(style.font.clone())
         .w(placed.bounds.size.width)
         .h(placed.bounds.size.height)
@@ -1426,12 +1473,10 @@ impl RenderOnce for PopoverMenu {
         });
         let (origin, body) = if let Some(name) = header {
             // Only the clip grows. The rows keep their final layout throughout.
-            if track.sample().1 {
+            if moving {
                 motion::next_frame(window);
             }
-            let p = motion::ease_in_out(t);
-            let to = placed.bounds;
-            let between = |a: Pixels, b: Pixels| a + (b - a) * p;
+            let p = t;
             let x = between(anchor.left(), to.left());
             let y = between(anchor.top(), to.top());
             let radius = between(anchor.size.height * 0.5, px(RADIUS));
@@ -1442,16 +1487,14 @@ impl RenderOnce for PopoverMenu {
                 .occlude()
                 .overflow_hidden()
                 .rounded(radius)
-                .w(between(anchor.size.width, to.size.width))
-                .h(between(anchor.size.height, to.size.height))
-                .child(panel.absolute()
-                    .left(to.left() - x).top(to.top() - y)
-                    .opacity(motion::stage(p, 0.22, 0.85)))
-                .when(p < 0.25, |surface| surface.child(
+                .w(width)
+                .h(height)
+                .child(panel.absolute().left((width - to.size.width) * 0.5).top_0())
+                .when(p < 0.44, |surface| surface.child(
                     icon(name, 16.).absolute().text_color(style.text)
                         .left(anchor.center().x - x - px(8.))
                         .top(anchor.center().y - y - px(8.))
-                        .opacity(1. - motion::stage(p, 0., 0.25))
+                        .opacity(1. - motion::ease_in_out(p / 0.44))
                 ));
             (skaera::point(x, y), motion::layer(surface).inert(leaving))
         } else {
@@ -1574,7 +1617,7 @@ impl Render for MenuPopup {
             window.resize(skaera::size(width, px(height)));
         }
         framed(
-            panel(&self.config, &self.state, &style, finish, window, cx),
+            panel(None, &self.config, &self.state, &style, finish, window, cx),
             &style,
         )
         .w_full()
@@ -1606,5 +1649,21 @@ mod tests {
             assert!(there == 1. && !moving);
         });
         motion::freeze_clock(None);
+    }
+}
+
+#[cfg(test)]
+mod reveal_tests {
+    use super::*;
+
+    #[test]
+    fn labels_fade_before_the_moving_edge_reaches_them() {
+        let mut reveal = Reveal { progress: 0.99, missing_width: 0., height: 160. };
+        assert_eq!(reveal.opacity(3, 161.), 0.);
+        assert_eq!(reveal.opacity(3, 160.), 0.);
+        assert!(reveal.opacity(3, 157.) > 0.);
+        assert_eq!(reveal.opacity(3, 150.), 1.);
+        reveal.missing_width = 2. * ROW_PADDING;
+        assert_eq!(reveal.opacity(0, 40.), 0.);
     }
 }

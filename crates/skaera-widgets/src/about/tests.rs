@@ -454,3 +454,15 @@ fn a_problem_is_reported_from_the_system_details(cx: &mut TestAppContext) {
     click(window, "about-report");
     assert_eq!(window.opened_url().as_deref(), Some("https://example.com/problems"));
 }
+
+#[skaera::test]
+fn system_details_show_and_copy_the_linked_skaera_version(cx: &mut TestAppContext) {
+    let window = cx.add_empty_window();
+    let rows = window.update(|window, cx| system_details("Example 1.0", window, cx));
+    let version = env!("CARGO_PKG_VERSION");
+    assert_eq!(rows[0], ("Version".into(), "Example 1.0".into()));
+    assert_eq!(rows[1], ("Skaera".into(), version.into()));
+    let report = details_text(&rows);
+    assert_eq!(report.lines().filter(|line| line.starts_with("Skaera: ")).count(), 1);
+    assert!(report.contains(&format!("Skaera: {version}\n")));
+}

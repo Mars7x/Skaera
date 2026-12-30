@@ -1494,7 +1494,7 @@ fn header_glass_follows_the_button_both_ways(cx: &mut TestAppContext) {
         if !opening {
             window.simulate_keystrokes("escape");
         }
-        for frame in 0..=if opening { 19 } else { 8 } {
+        for frame in 0..=if opening { 19 } else { 13 } {
             if frame > 0 {
                 motion::advance(std::time::Duration::from_millis(16));
             }
