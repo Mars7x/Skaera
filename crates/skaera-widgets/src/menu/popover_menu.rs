@@ -531,12 +531,77 @@ fn shortcut_of<'a>(item: &'a MenuItem, window: &Window) -> Option<&'a SharedStri
     item.shortcut.as_ref().filter(|_| !window.types_on_screen())
 }
 
+const FRAME: f32 = 2. * (ROW_PADDING + PADDING + 1.);
+
+/// Measure the keys separately so a long shortcut never delays the label.
+fn row_width(row: &Row<'_>, indicators: bool, style: &Style, window: &Window) -> (f32, f32) {
+    let body = text::BODY.px();
+    let caption = text::CAPTION.px();
+    let start = if indicators { INDICATOR + ROW_GAP } else { 0. };
+    let content = match row {
+        Row::Back(item) => {
+            start + measure(&item.label, body, FontWeight::SEMIBOLD, style, window)
+        }
+        Row::Heading(label) => {
+            measure(label, caption, FontWeight::SEMIBOLD, style, window)
+        }
+        Row::Separator => 0.,
+        Row::Item(item, sub) => {
+            let weight = if item.default {
+                FontWeight::SEMIBOLD
+            } else {
+                FontWeight::MEDIUM
+            };
+            // The detail's box is always there, empty or
+            // not, pushing what follows to the end: the gap
+            // before it counts either way.
+            // A subtitle sits under the label, so the
+            // wider of the two counts.
+            let label = measure(&item.label, body, weight, style, window);
+            let subtitle = item.subtitle.as_ref().map_or(0., |subtitle| {
+                measure(subtitle, caption, FontWeight::NORMAL, style, window)
+            });
+            start
+                + label.max(subtitle)
+                + ROW_GAP
+                + item.detail.as_ref().map_or(0., |detail| {
+                    measure(
+                        detail,
+                        text::SECONDARY.px(),
+                        FontWeight::NORMAL,
+                        style,
+                        window,
+                    )
+                })
+                + if sub.is_some() {
+                    ROW_GAP + INDICATOR
+                } else {
+                    0.
+                }
+        }
+    };
+    let keys = match row {
+        Row::Item(item, _) => shortcut_of(item, window).map_or(0., |shortcut| {
+                    2. * ROW_GAP
+                        + shortcut_label::width(shortcut, true, |key| {
+                            measure(
+                                key,
+                                caption,
+                                FontWeight::SEMIBOLD,
+                                style,
+                                window,
+                            )
+                        })
+                }),
+        _ => 0.,
+    };
+    (content, keys)
+}
+
 /// How wide the menu is: its widest row whole, at any level, so it keeps
 /// its width as submenus slide in; within its least width and
 /// [`MAX_WIDTH`].
 pub(crate) fn width(config: &Config, style: &Style, window: &Window) -> f32 {
-    let body = text::BODY.px();
-    let caption = text::CAPTION.px();
     let widest = config
         .menu
         .levels()
@@ -547,68 +612,14 @@ pub(crate) fn width(config: &Config, style: &Style, window: &Window) -> f32 {
             let indicators = has_indicators(&rows);
             rows.iter()
                 .map(|row| {
-                    let start = if indicators { INDICATOR + ROW_GAP } else { 0. };
-                    match row {
-                        Row::Back(item) => {
-                            start + measure(&item.label, body, FontWeight::SEMIBOLD, style, window)
-                        }
-                        Row::Heading(label) => {
-                            measure(label, caption, FontWeight::SEMIBOLD, style, window)
-                        }
-                        Row::Separator => 0.,
-                        Row::Item(item, sub) => {
-                            let weight = if item.default {
-                                FontWeight::SEMIBOLD
-                            } else {
-                                FontWeight::MEDIUM
-                            };
-                            // The detail's box is always there, empty or
-                            // not, pushing what follows to the end: the gap
-                            // before it counts either way.
-                            // A subtitle sits under the label, so the
-                            // wider of the two counts.
-                            let label = measure(&item.label, body, weight, style, window);
-                            let subtitle = item.subtitle.as_ref().map_or(0., |subtitle| {
-                                measure(subtitle, caption, FontWeight::NORMAL, style, window)
-                            });
-                            start
-                                + label.max(subtitle)
-                                + ROW_GAP
-                                + item.detail.as_ref().map_or(0., |detail| {
-                                    measure(
-                                        detail,
-                                        text::SECONDARY.px(),
-                                        FontWeight::NORMAL,
-                                        style,
-                                        window,
-                                    )
-                                })
-                                + shortcut_of(item, window).map_or(0., |shortcut| {
-                                    2. * ROW_GAP
-                                        + shortcut_label::width(shortcut, true, |key| {
-                                            measure(
-                                                key,
-                                                caption,
-                                                FontWeight::SEMIBOLD,
-                                                style,
-                                                window,
-                                            )
-                                        })
-                                })
-                                + if sub.is_some() {
-                                    ROW_GAP + INDICATOR
-                                } else {
-                                    0.
-                                }
-                        }
-                    }
+                    let (content, keys) = row_width(row, indicators, style, window);
+                    content + keys
                 })
                 .fold(0., f32::max)
         })
         .fold(0., f32::max);
     // The rows' own padding, and the menu's room and outline either side.
-    let frame = 2. * ROW_PADDING + 2. * (PADDING + 1.);
-    (frame + widest)
+    (FRAME + widest)
         .ceil()
         .clamp(config.min_width.min(MAX_WIDTH), MAX_WIDTH)
 }
@@ -639,28 +650,40 @@ pub(crate) fn height(config: &Config, path: &[usize]) -> f32 {
 #[derive(Clone, Copy)]
 struct Reveal {
     progress: f32,
-    missing_width: f32,
-    height: f32,
+    width: f32,
+    missing_height: f32,
 }
 
 impl Reveal {
-    fn opacity(self, index: usize, bottom: f32) -> f32 {
+    fn opacity(self, index: usize, needed: f32, full: f32) -> f32 {
         let smooth = |x: f32| {
             let x = x.clamp(0., 1.);
             x * x * (3. - 2. * x)
         };
         let stagger = (index as f32 * 0.045).min(0.195);
         let time = smooth((self.progress - 0.59 - stagger) / 0.215);
-        let across = smooth(1. - self.missing_width / (2. * ROW_PADDING));
-        let below = smooth((self.height - bottom) / PADDING);
-        time * across * below
+        // The end padding leaves space for the seven point entrance.
+        let fit = smooth((self.width - needed.min(full) + ROW_PADDING) / ROW_PADDING);
+        time * fit
     }
+
+    fn shift(self, top: f32, span: f32, alpha: f32) -> Point<Pixels> {
+        let fraction = (top / span.max(1.)).clamp(0., 1.);
+        skaera::point(px(7. * (1. - alpha)), px(-fraction * self.missing_height))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct HeaderLayout {
+    width: f32,
+    height: f32,
+    reveal: Option<Reveal>,
 }
 
 /// The menu's panel: its rows in a column that scrolls, the keys, and the
 /// pointer. `finish` closes it, doing what was chosen.
 fn panel(
-    reveal: Option<Reveal>,
+    header: Option<HeaderLayout>,
     config: &Config,
     state: &Entity<MenuState>,
     style: &Style,
@@ -698,11 +721,12 @@ fn panel(
             .iter()
             .filter(|row| matches!(row, Row::Item(..)))
             .count();
-        let mut position = 0;
+        let mut position: usize = 0;
         let handles: Vec<FocusHandle> = (0..rows.len())
             .map(|at| state.update(cx, |state, cx| state.row_focus(at, cx)))
             .collect();
-        let mut bottom = PADDING + reveal.map_or(0., |_| f32::from(scroll.offset().y));
+        let reveal = header.and_then(|h| h.reveal);
+        let mut top = reveal.map_or(0., |_| f32::from(scroll.offset().y));
         rows.iter()
             .enumerate()
             .map(|(at, row)| {
@@ -710,6 +734,30 @@ fn panel(
                     position += 1;
                 }
                 let lit = highlight == Some(at);
+                let mut keys = Some((0., 1.));
+                let mut movement = None;
+                if let Some(layout) = header {
+                    let (label, shortcut) = row_width(row, indicators, style, window);
+                    let all = FRAME + label + shortcut;
+                    if all.ceil() > layout.width {
+                        keys = None;
+                    }
+                    if let Some(reveal) = reveal {
+                        let height = height_of(row, config.touch);
+                        let span = layout.height - 2. * (PADDING + 1.) - height;
+                        let index = position.saturating_sub(1);
+                        let alpha = reveal.opacity(index, FRAME + label, layout.width);
+                        let offset = reveal.shift(top, span, alpha);
+                        movement = Some((offset, alpha));
+                        if keys.is_some() {
+                            keys = Some((
+                                reveal.width - layout.width - f32::from(offset.x),
+                                reveal.opacity(index, all, layout.width),
+                            ));
+                        }
+                        top += height;
+                    }
+                }
                 let drawn = draw_row(
                     config,
                     row,
@@ -720,6 +768,7 @@ fn panel(
                         lit,
                         ring: lit && keyboard,
                         indicators,
+                        keys,
                         focus: handles[at].clone(),
                     },
                     state,
@@ -727,10 +776,8 @@ fn panel(
                     style,
                     window,
                 );
-                if let Some(reveal) = reveal {
-                    bottom += height_of(row, config.touch);
-                    let alpha = reveal.opacity(at, bottom);
-                    motion::layer(drawn).opacity(alpha).inert(alpha == 0.).into_any_element()
+                if let Some((offset, alpha)) = movement {
+                    motion::layer(drawn).shifted(offset).opacity(alpha).inert(alpha == 0.).into_any_element()
                 } else {
                     drawn
                 }
@@ -810,6 +857,7 @@ fn panel(
 
 /// Where a row stands among its level's.
 struct RowPlace {
+    keys: Option<(f32, f32)>,
     position: usize,
     items: usize,
     lit: bool,
@@ -981,8 +1029,8 @@ fn draw_row(
                             .text_color(style.muted)
                             .children(item.detail.clone()),
                     )
-                    .children(shortcut.map(|shortcut| {
-                        div().pl(px(ROW_GAP)).child(
+                    .children(shortcut.zip(place.keys).map(|(shortcut, (x, alpha))| {
+                        div().relative().left(px(x)).opacity(alpha).pl(px(ROW_GAP)).child(
                             ShortcutLabel::new(shortcut)
                                 .compact(true)
                                 .muted(true)
@@ -1418,7 +1466,17 @@ impl RenderOnce for PopoverMenu {
         window.hold_keyboard();
 
         let path = state.read(cx).path.clone();
-        let width = width(&self.config, &style, window);
+        let area = placement::area(window);
+        let mut width = width(&self.config, &style, window);
+        if header.is_some() {
+            // Keep the trigger's outside edge fixed beside window controls.
+            let room = match self.align {
+                Align::End => f32::from(anchor.right() - area.left()) - placement::MARGIN,
+                Align::Start => f32::from(area.right() - anchor.left()) - placement::MARGIN,
+                Align::Center => width,
+            };
+            width = width.min(room.max(160.));
+        }
         let height = height(&self.config, &path);
         let mut start = anchor;
         if header.is_some() {
@@ -1427,7 +1485,7 @@ impl RenderOnce for PopoverMenu {
         let placed = placement::place(
             start,
             skaera::size(px(width), px(height)),
-            placement::area(window),
+            area,
             self.align,
             if header.is_some() { 0. } else { self.anchor.gap() },
         );
@@ -1457,12 +1515,16 @@ impl RenderOnce for PopoverMenu {
         let between = |a: Pixels, b: Pixels| a + (b - a) * t;
         let width = between(anchor.size.width, to.size.width);
         let height = between(anchor.size.height, to.size.height);
-        let reveal = (header.is_some() && moving).then_some(Reveal {
-            progress: t,
-            missing_width: f32::from(to.size.width - width),
-            height: f32::from(height),
+        let layout = header.as_ref().map(|_| HeaderLayout {
+            width: to.size.width.into(),
+            height: to.size.height.into(),
+            reveal: moving.then_some(Reveal {
+                progress: t,
+                width: width.into(),
+                missing_height: (to.size.height - height).into(),
+            }),
         });
-        let panel = panel(reveal, &self.config, &state, &style, finish, window, cx)
+        let panel = panel(layout, &self.config, &state, &style, finish, window, cx)
         .font_family(style.font.clone())
         .w(placed.bounds.size.width)
         .h(placed.bounds.size.height)
@@ -1472,7 +1534,7 @@ impl RenderOnce for PopoverMenu {
             })))
         });
         let (origin, body) = if let Some(name) = header {
-            // Only the clip grows. The rows keep their final layout throughout.
+            // Keep the layout stable while the rows travel with the glass.
             if moving {
                 motion::next_frame(window);
             }
@@ -1489,7 +1551,7 @@ impl RenderOnce for PopoverMenu {
                 .rounded(radius)
                 .w(width)
                 .h(height)
-                .child(panel.absolute().left((width - to.size.width) * 0.5).top_0())
+                .child(panel.absolute().left_0().top_0())
                 .when(p < 0.44, |surface| surface.child(
                     icon(name, 16.).absolute().text_color(style.text)
                         .left(anchor.center().x - x - px(8.))
@@ -1657,13 +1719,28 @@ mod reveal_tests {
     use super::*;
 
     #[test]
-    fn labels_fade_before_the_moving_edge_reaches_them() {
-        let mut reveal = Reveal { progress: 0.99, missing_width: 0., height: 160. };
-        assert_eq!(reveal.opacity(3, 161.), 0.);
-        assert_eq!(reveal.opacity(3, 160.), 0.);
-        assert!(reveal.opacity(3, 157.) > 0.);
-        assert_eq!(reveal.opacity(3, 150.), 1.);
-        reveal.missing_width = 2. * ROW_PADDING;
-        assert_eq!(reveal.opacity(0, 40.), 0.);
+    fn labels_enter_in_sequence_before_shortcuts_and_leave_in_reverse() {
+        for step in (0..=100).chain((0..100).rev()) {
+            let progress = step as f32 / 100.;
+            let reveal = Reveal {
+                progress,
+                width: 44. + 224. * progress,
+                missing_height: 106. * (1. - progress),
+            };
+            let first = reveal.opacity(0, 112., 268.);
+            let second = reveal.opacity(1, 190., 268.);
+            let keys = reveal.opacity(1, 264., 268.);
+            assert!(first >= second && second >= keys);
+            if step == 70 {
+                assert!(first > 0.5 && second > 0.15 && keys == 0.);
+            }
+            if keys > 0. {
+                assert!(reveal.width > 264. - ROW_PADDING);
+            }
+            assert_eq!(reveal.shift(102., 102., first).y, px(-reveal.missing_height));
+            if step == 100 {
+                assert_eq!(keys, 1.);
+            }
+        }
     }
 }

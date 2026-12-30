@@ -3,6 +3,13 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.15
+
+### Fixed
+
+- Header menus keep clear of nearby controls at narrow widths. Labels enter in sequence as the menu grows, with shortcut keys following once they fit.
+- Closing Search while header rows return no longer lays out the page at the wrong height for one frame.
+
 ## 0.2.14
 
 ### Changed

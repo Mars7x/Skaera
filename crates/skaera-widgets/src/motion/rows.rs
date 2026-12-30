@@ -113,7 +113,7 @@ impl RenderOnce for OpeningRows {
                 moving |= on_its_way;
                 let stays = share > 0. || on_its_way || row.open.target() > 0.;
                 if stays {
-                    if let Some(room) = &self.room {
+                    if let Some(room) = &self.room && row.gone.is_some() {
                         let tall = row.height.get();
                         let now = pixels::whole(px(tall * share), window);
                         room.takes(now.into(), tall * row.open.target());
@@ -151,13 +151,22 @@ impl RenderOnce for OpeningRows {
                 let was = div().absolute().top_0().left_0().w_full().h(px(tall)).children(was);
                 return part().child(was);
             };
+            let room = self.room.clone();
             let row = div()
                 .relative()
                 .w_full()
                 .pt(px(if at > 0 { gap } else { 0. }))
                 .child(
                     canvas(
-                        move |bounds, _, _| height.set(f32::from(bounds.size.height)),
+                        move |bounds, _, _| {
+                            let measured = f32::from(bounds.size.height);
+                            height.set(measured);
+                            // Account for a returning row before the page below
+                            // is laid out, even on its first (zero-share) frame.
+                            if share < 1. && let Some(room) = room {
+                                room.takes(seen.into(), measured);
+                            }
+                        },
                         |_, _, _, _| {},
                     )
                     .absolute()

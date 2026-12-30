@@ -860,6 +860,11 @@ impl Layer {
         self
     }
 
+    pub(crate) fn shifted(mut self, offset: Point<Pixels>) -> Self {
+        self.offset = offset;
+        self
+    }
+
     /// Risen `eased` of the way up from [`RISE`] below.
     pub fn rise(mut self, eased: f32) -> Self {
         self.offset.y = px(RISE * (1. - eased));

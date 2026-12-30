@@ -75,8 +75,9 @@ impl Element for Steady {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let left = self.room.0.get();
-        let left = if left < -UNSEEN { 0. } else { left };
+        // Stay continuous across the allowance. Switching from zero to
+        // -UNSEEN in one frame resized an entire month mid-transition.
+        let left = self.room.0.get().max(-UNSEEN);
         let whole = size(bounds.size.width, bounds.size.height + px(left));
         window.with_content_mask(Some(ContentMask::new(bounds)), |window| {
             let whole = whole.map(AvailableSpace::Definite);
@@ -148,6 +149,51 @@ mod tests {
             motion::advance(Duration::from_millis(16));
             window.update(|window, cx| window.run_next_frame(cx));
             window.run_until_parked();
+        }
+        motion::freeze_clock(None);
+    }
+
+    #[skaera::test]
+    fn closing_search_counts_returning_rows_on_the_first_frame(cx: &mut TestAppContext) {
+        struct Search(bool);
+        impl Render for Search {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let room = Room::default();
+                let bar = crate::SearchBar::new("search", self.0).making_room(&room);
+                let mut rows = OpeningRows::new("rows").making_room(&room);
+                if !self.0 {
+                    rows = rows.row("month", div().h(px(40.))).row("days", div().h(px(28.)));
+                }
+                let grid = div().size_full().debug_selector(|| "grid".into());
+                div().h(px(600.)).w(px(360.)).flex().flex_col()
+                    .child(bar)
+                    .child(div().flex_none().child(rows))
+                    .child(div().flex_1().min_h_0().child(steady(&room, grid)))
+            }
+        }
+        cx.update(|cx| cx.set_animations_enabled(true));
+        motion::freeze_clock(Some(motion::now()));
+        let (view, window) = cx.add_window_view(|_, _| Search(true));
+        window.run_until_parked();
+        for open in [false, true, false, true, false] {
+            view.update(window, |view, cx| {
+                view.0 = open;
+                cx.notify();
+            });
+            window.run_until_parked();
+            let mut last = px(536.);
+            for frame in 0..36 {
+                let height = window.debug_bounds("grid").unwrap().size.height;
+                if open {
+                    assert_eq!(height, px(544.));
+                } else {
+                    assert!((height - last).abs() <= px(3.), "frame {frame}: {last:?} to {height:?}");
+                    last = height;
+                }
+                motion::advance(Duration::from_millis(16));
+                window.update(|window, cx| window.run_next_frame(cx));
+                window.run_until_parked();
+            }
         }
         motion::freeze_clock(None);
     }

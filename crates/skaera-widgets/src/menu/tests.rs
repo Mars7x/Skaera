@@ -1473,17 +1473,32 @@ fn the_keyboard_stays_for_a_menu(cx: &mut TestAppContext) {
 
 #[skaera::test]
 fn header_glass_follows_the_button_both_ways(cx: &mut TestAppContext) {
+    for narrow in [false, true] {
+        check_header_frames(cx, narrow);
+    }
+}
+
+fn check_header_frames(cx: &mut TestAppContext, narrow: bool) {
     use crate::motion;
-    struct Mobile;
+    struct Mobile(bool);
     impl Render for Mobile {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().size_full().child(div().absolute().right(px(16.)).top(px(6.)).child(
+            let menu = if self.0 {
+                Menu::new()
+                    .item(MenuItem::new("list", "List view").icon("view-list"))
+                    .item(MenuItem::new("keys", "Keyboard shortcuts").shortcut("ctrl-?"))
+                    .item(MenuItem::new("about", "About Jellyfiche"))
+                    .item(MenuItem::new("settings", "Settings").shortcut("ctrl-,"))
+            } else {
+                main_menu(&Log::default())
+            };
+            div().size_full().child(div().absolute().right(px(48.)).top(px(6.)).child(
                 MenuButton::new("more").mobile_header().icon("open-menu").label("More")
-                    .menu(main_menu(&Log::default())),
+                    .min_width(300.).menu(menu),
             ))
         }
     }
-    let (_, window) = open(cx, 390., 600., |_, _| Mobile);
+    let (_, window) = open(cx, if narrow { 316. } else { 390. }, 600., |_, _| Mobile(narrow));
     window.update(|_, cx| cx.set_animations_enabled(true));
     motion::freeze_clock(Some(motion::now()));
     let button = window.debug_bounds("more").unwrap();
@@ -1504,6 +1519,11 @@ fn header_glass_follows_the_button_both_ways(cx: &mut TestAppContext) {
             let menu = window.debug_bounds("more-menu").unwrap();
             assert_eq!(*layout.get_or_insert(menu.size), menu.size);
             assert!(surface.contains(&button.center()));
+            assert!((surface.right() - button.right()).abs() <= px(1.));
+            assert!((menu.left() - surface.left()).abs() <= px(1.));
+            if narrow && opening && frame == 19 {
+                assert!(window.debug_bounds("more-menu-settings-shortcut").is_some());
+            }
             if opening {
                 assert!(surface.size.width >= last.size.width);
                 if frame == 0 { assert_eq!(surface, button); }
