@@ -1484,6 +1484,11 @@ mod tests {
             for colour in [0, 0xffffff, 0xff0000, 0x00ff00, 0x0000ff] {
                 let bar = hsla(colour).blend(tabs.menu_over_dialog);
                 assert!(contrast(bar, tabs.muted) >= 4.5);
+                assert!(contrast(bar.blend(tabs.hover), tabs.muted) >= 4.5);
+                for overlay in [tabs.hover, tabs.pressed] {
+                    let action = tabs.menu_over_dialog.blend(overlay);
+                    assert!(contrast(hsla(colour).blend(action), tabs.muted) >= 4.5);
+                }
                 assert!(contrast(bar.blend(tabs.selected), tabs.text) >= 4.5);
             }
         }

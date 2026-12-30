@@ -2415,3 +2415,40 @@ fn buttons_panels_and_toolbars_use_the_same_frost_as_tabs(cx: &mut TestAppContex
         });
     }
 }
+
+#[skaera::test]
+fn pointing_at_a_floating_tab_or_its_action_keeps_the_page_visible(cx: &mut TestAppContext) {
+    for calendar in [false, true] {
+        let (_, window) = open(cx, 360., |_, _| FloatingTabs(calendar));
+        for light in [false, true] {
+            let style = Style::for_scheme("Inter".into(), light, crate::style::DEFAULT_ACCENT);
+            let tabs = floating::tab_palette(&style);
+            window.update(|window, cx| {
+                cx.set_global(style);
+                window.refresh();
+            });
+            window.run_until_parked();
+            let check = |window: &mut VisualTestContext, id, expected: skaera::Hsla| {
+                let target = window.debug_bounds(id).unwrap();
+                window.simulate_mouse_move(target.center(), None, Modifiers::default());
+                window.run_until_parked();
+                window.update(|window, _| {
+                    let target = target.scale(window.scale_factor());
+                    let scene = window.rendered_scene();
+                    let fill = scene.fills().find(|(bounds, colour)| {
+                        // The fill snaps its two edges to device pixels.
+                        bounds.contains(&target.center())
+                            && (bounds.size.width.0 - target.size.width.0).abs() <= 1.
+                            && colour.a > 0.
+                    }).unwrap_or_else(|| panic!("{id}: {target:?} in {:?}", scene.fills().collect::<Vec<_>>())).1;
+                    assert!(fill.a < 1.);
+                    assert!((fill.a - expected.a).abs() < 0.001);
+                });
+            };
+            check(window, "target-1", tabs.hover);
+            if calendar {
+                check(window, "target-3", tabs.menu_over_dialog);
+            }
+        }
+    }
+}

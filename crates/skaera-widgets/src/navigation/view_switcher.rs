@@ -395,6 +395,11 @@ fn beside_tabs(
     style: &Style,
 ) -> Stateful<Div> {
     let ViewSwitcherItem { name, label, icon: symbol, disabled, .. } = item;
+    // This action is its own surface. Tint it in place so that hover and
+    // press keep the same amount of the blurred page as at rest.
+    let tinted = |overlay| {
+        if style.high_contrast { overlay } else { style.menu_over_dialog.blend(overlay) }
+    };
     let selector = name.clone();
     let corners = height / 2.;
     let stacked = symbol.is_some();
@@ -420,8 +425,8 @@ fn beside_tabs(
             format!("{name}-press"),
             Fill {
                 rest: style.menu_over_dialog,
-                hover: style.hover,
-                pressed: style.pressed,
+                hover: tinted(style.hover),
+                pressed: tinted(style.pressed),
                 radius: corners,
                 spring: true,
             },

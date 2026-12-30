@@ -67,7 +67,12 @@ pub(crate) fn tab_palette(style: &Style) -> Style {
         tabs.menu_over_dialog = tint.opacity(if light { 0.76 } else { 0.80 });
         tabs.border = if light { skaera::black() } else { skaera::white() }.opacity(0.08);
         tabs.text = skaera::rgb(if light { 0x151515 } else { 0xffffff }).into();
-        tabs.muted = skaera::rgb(if light { 0x48484e } else { 0xccccd0 }).into();
+        tabs.muted = skaera::rgb(if light { 0x414147 } else { 0xdedee2 }).into();
+        // The tab group already blurs the page. A second opaque surface
+        // would hide that colour wherever the pointer goes.
+        let ink = if light { skaera::black() } else { skaera::white() };
+        tabs.hover = ink.opacity(if light { 0.045 } else { 0.055 });
+        tabs.pressed = ink.opacity(if light { 0.08 } else { 0.09 });
         tabs.selected = skaera::white().opacity(if light { 0.48 } else { 0.15 });
         tabs.rim = Some(if light { skaera::black().opacity(0.047) } else { skaera::white().opacity(0.07) });
     }

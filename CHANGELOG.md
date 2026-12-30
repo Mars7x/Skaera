@@ -3,6 +3,13 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.10
+
+### Fixed
+
+- Pointing at a floating tab or pressing the button beside it keeps the
+  colour of the page visible through the highlight.
+
 ## 0.2.9
 
 ### Changed
