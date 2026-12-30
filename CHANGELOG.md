@@ -3,6 +3,12 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.22
+
+### Added
+
+- Picture viewers can fill the window. Swipe between pictures at fit, double-click or pinch to zoom and drag to pan.
+
 ## 0.2.21
 
 ### Fixed

@@ -481,6 +481,7 @@ pub struct Dialog {
     on_action: Option<Handler>,
     close_button: bool,
     flush: bool,
+    full_window: bool,
     alert: bool,
     refinement: StyleRefinement,
     children: Vec<AnyElement>,
@@ -512,6 +513,7 @@ impl Dialog {
             on_action: None,
             close_button: false,
             flush: false,
+            full_window: false,
             alert: false,
             refinement: StyleRefinement::default(),
             children: Vec::new(),
@@ -652,6 +654,13 @@ impl Dialog {
     /// [`Dialog::on_close`]. A sheet has none: it's swiped down.
     pub fn close_button(mut self, shown: bool) -> Self {
         self.close_button = shown;
+        self
+    }
+
+    /// Fill the client area, keeping the modal focus scope and header on phones too.
+    pub fn full_window(mut self) -> Self {
+        self.full_window = true;
+        self.flush = true;
         self
     }
 
@@ -907,7 +916,7 @@ impl RenderOnce for Dialog {
         };
         let style = content_palette(&style);
         let phase = self.phase;
-        let sheet = self.sheet.unwrap_or_else(|| is_sheet(window));
+        let sheet = !self.full_window && self.sheet.unwrap_or_else(|| is_sheet(window));
         let floating = window::floating(window);
         let kept = window.use_keyed_state(self.id.clone(), cx, |_, cx| Kept {
             focus: cx.focus_handle(),
@@ -1073,7 +1082,13 @@ impl RenderOnce for Dialog {
                 *last.borrow_mut() = Some((id, bounds.size, sheet));
             }
         };
-        card = if sheet {
+        card = if self.full_window {
+            card.w(px(width))
+                .max_w(px(width))
+                .h(px(height))
+                .rounded(px(window_radius))
+                .bg(style.main)
+        } else if sheet {
             // A sheet has no outline: across the window's width, in the
             // window's own colour, lifted off the page dimmed behind it by a
             // soft shadow, with a handle on top.

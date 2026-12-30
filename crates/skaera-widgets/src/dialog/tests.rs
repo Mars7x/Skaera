@@ -1281,3 +1281,27 @@ fn a_sheet_reveals_the_field_when_the_keyboard_rises_and_when_focus_moves(cx: &m
     window.run_until_parked();
     assert!(window.debug_bounds("notes").unwrap().bottom() <= px(500.));
 }
+
+struct Viewer;
+
+impl Render for Viewer {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        Dialog::new("viewer").full_window().title("Picture").close_button(true)
+    }
+}
+
+#[skaera::test]
+fn viewer_fills_the_client_area_even_at_sheet_widths(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT));
+        cx.set_animations_enabled(false);
+    });
+    let (_, window) = cx.add_window_view(|_, _| Viewer);
+    for width in [390., 1100.] {
+        let viewport = size(px(width), px(700.));
+        window.simulate_resize(viewport);
+        window.run_until_parked();
+        assert_eq!(window.debug_bounds("viewer").unwrap().size, viewport);
+        assert!(window.debug_bounds("sheet-handle").is_none());
+    }
+}

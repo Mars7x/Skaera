@@ -99,6 +99,7 @@ pub mod navigation;
 pub mod pixels;
 pub mod preferences;
 pub mod press;
+pub mod picture;
 pub mod progress;
 pub mod scrim;
 pub mod shortcut_label;
