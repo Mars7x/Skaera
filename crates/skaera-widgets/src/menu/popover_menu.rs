@@ -1161,6 +1161,7 @@ pub struct PopoverMenu {
 }
 
 enum HeaderMark {
+    Context,
     Icon(SharedString),
     Picture(skaera::ImageSource, SharedString),
 }
@@ -1171,6 +1172,7 @@ impl HeaderMark {
             .left(anchor.left() - x).top(anchor.top() - y)
             .w(anchor.size.width).h(anchor.size.height).opacity(alpha);
         match self {
+            Self::Context => mark,
             Self::Icon(name) => mark.justify_center().child(icon(name, 16.)),
             Self::Picture(image, label) => {
                 use crate::button::{PICTURE, PICTURE_RADIUS};
@@ -1209,6 +1211,13 @@ impl PopoverMenu {
             on_close: None,
             on_popup: None,
         }
+    }
+
+    /// Expand from a press, without impersonating a toolbar button.
+    /// The anchor marks the press area. At rest the item is fully visible.
+    pub fn expanding_context(mut self) -> Self {
+        self.header_icon = Some(HeaderMark::Context);
+        self
     }
 
     /// Replace a flat toolbar trigger. Pair with super::header_trigger_opacity.
@@ -1483,8 +1492,14 @@ impl RenderOnce for PopoverMenu {
             window.return_focus_after(&state.read(cx).focus.clone());
         }
         let track = state.read(cx).track;
-        let anchor = self.anchor.bounds();
+        let mut anchor = self.anchor.bounds();
         let header = self.header_icon.filter(|_| !anchor.is_empty());
+        let context = matches!(header, Some(HeaderMark::Context));
+        if context {
+            // Presses have a location, but no underlying control to paint.
+            let half = skaera::point(px(1.), px(1.));
+            anchor = Bounds::new(anchor.center() - half, skaera::size(px(2.), px(2.)));
+        }
         let (t, moving) = if header.is_some() {
             state.update(cx, |state, _| state.header.follow(open, animate))
         } else {
@@ -1583,7 +1598,8 @@ impl RenderOnce for PopoverMenu {
                 .w(width)
                 .h(height)
                 .child(panel.absolute().left_0().top_0())
-                .when(p < 0.44, |surface| surface.child(
+                .when(context, |surface| surface.opacity(motion::ease_in_out((p / 0.70).min(1.))))
+                .when(!context && p < 0.44, |surface| surface.child(
                     name.draw(anchor, x, y, &style, 1. - motion::ease_in_out(p / 0.44))
                 ));
             (skaera::point(x, y), motion::layer(surface).inert(leaving))

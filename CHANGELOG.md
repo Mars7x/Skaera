@@ -3,6 +3,13 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.23
+
+### Fixed
+
+- Context menus can expand from a press and shrink away without briefly drawing a toolbar button over the item.
+- Dragging across a row or tile and back no longer opens it when the pointer is released.
+
 ## 0.2.22
 
 ### Added

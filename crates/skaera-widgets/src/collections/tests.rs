@@ -1819,3 +1819,21 @@ fn a_tap_sinks_a_grids_picture_and_no_row(cx: &mut TestAppContext) {
         freeze_clock(None);
     }
 }
+
+#[skaera::test]
+fn dragging_within_a_row_and_back_never_activates_it(cx: &mut TestAppContext) {
+    let (files, window) = open(cx, Shown::List, 50, false);
+    let at = item_at(window, &files, 3);
+    window.simulate_event(skaera::MouseDownEvent {
+        button: MouseButton::Left,
+        position: at,
+        click_count: 2,
+        ..Default::default()
+    });
+    for position in [at + skaera::point(px(22.), px(0.)), at] {
+        window.simulate_mouse_move(position, Some(MouseButton::Left), Modifiers::default());
+    }
+    window.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+    window.run_until_parked();
+    files.read_with(window, |files, _| assert!(files.activated.is_empty()));
+}

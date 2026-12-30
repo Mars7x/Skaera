@@ -439,8 +439,8 @@ pub(crate) struct ViewState {
     /// The last one pressed, and when.
     pressed_at: Option<(usize, Instant)>,
     /// A press on an item the view answers, waiting for its release: the
-    /// item, and which click of several it is.
-    press: Option<(usize, usize)>,
+    /// item, click count and origin.
+    press: Option<(usize, usize, Point<Pixels>)>,
     /// Items' fills, by index, fading or at rest.
     fades: FxHashMap<usize, FillFade>,
     /// Items' marks, coming or going or there.
@@ -1251,11 +1251,16 @@ fn pointer_events(config: &Rc<Config>, state: &Shared) -> Option<AnyElement> {
             },
             move |_, area, window, _| {
                 let moved = state.clone();
-                window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, _| {
+                window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, _| {
                     if phase != DispatchPhase::Capture {
                         return;
                     }
-                    let state = moved.borrow();
+                    let mut state = moved.borrow_mut();
+                    // A drag can end on the original tile, even at its start.
+                    if state.press.is_some_and(|(_, _, start)| dragged(start, event.position)) {
+                        state.press = None;
+                        state.deferred = None;
+                    }
                     if fill && state.item_under_pointer(window) != state.lit {
                         window.refresh();
                     }
@@ -1266,6 +1271,8 @@ fn pointer_events(config: &Rc<Config>, state: &Shared) -> Option<AnyElement> {
                     // press it won't hear released is let go.
                     let mut state = left.borrow_mut();
                     state.let_go();
+                    state.press = None;
+                    state.deferred = None;
                     if fill && state.lit.is_some() {
                         window.refresh();
                     }
@@ -1348,12 +1355,13 @@ fn pointer_events(config: &Rc<Config>, state: &Shared) -> Option<AnyElement> {
                             }
                         }
                         DispatchPhase::Bubble => {
-                            let Some((index, clicks)) = released.borrow_mut().press.take() else {
+                            let Some((index, clicks, start)) = released.borrow_mut().press.take() else {
                                 return;
                             };
                             // A click, on the item pressed, not a drag.
                             let on = released.borrow().item_under_pointer(window);
                             if on != Some(index)
+                                || dragged(start, event.position)
                                 || cx.has_active_drag()
                                 || event.button != MouseButton::Left
                             {
@@ -1375,6 +1383,11 @@ fn pointer_events(config: &Rc<Config>, state: &Shared) -> Option<AnyElement> {
     )
 }
 
+fn dragged(start: Point<Pixels>, end: Point<Pixels>) -> bool {
+    let by = end - start;
+    by.x.abs().max(by.y.abs()) > px(6.)
+}
+
 /// A press on item `index`: it selects on the way down, so a drag carries
 /// the selection; a plain press on a selected item waits for the release,
 /// so dragging several keeps them.
@@ -1386,7 +1399,7 @@ fn press_item(
     window: &mut Window,
     cx: &mut App,
 ) {
-    state.borrow_mut().press = Some((index, event.click_count));
+    state.borrow_mut().press = Some((index, event.click_count, event.position));
     let Some(select) = config.on_select.as_ref() else {
         return;
     };

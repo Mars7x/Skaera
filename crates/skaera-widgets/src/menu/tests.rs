@@ -1577,3 +1577,37 @@ fn check_header_frames(cx: &mut TestAppContext, narrow: bool) {
     assert!(window.debug_bounds("more-menu-surface").is_none());
     motion::freeze_clock(None);
 }
+
+#[skaera::test]
+fn a_context_menu_starts_at_the_press_without_a_button(cx: &mut TestAppContext) {
+    use crate::motion;
+    struct Tile(bool);
+    impl Render for Tile {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let menu = Menu::new().item(MenuItem::new("remove", "Remove"));
+            PopoverMenu::new("context", menu)
+                .anchor(skaera::Bounds::new(skaera::point(px(100.), px(100.)), size(px(44.), px(44.))))
+                .expanding_context()
+                .open(self.0)
+        }
+    }
+    let (tile, window) = open(cx, 390., 600., |_, _| Tile(false));
+    window.update(|_, cx| cx.set_animations_enabled(true));
+    motion::freeze_clock(Some(motion::now()));
+    for opening in [true, false] {
+        window.update(|_, cx| tile.update(cx, |tile, cx| { tile.0 = opening; cx.notify(); }));
+        window.run_until_parked();
+        let surface = window.debug_bounds("context-surface").unwrap();
+        if opening {
+            assert_eq!(surface.size, size(px(2.), px(2.)));
+            assert_eq!(surface.center(), skaera::point(px(122.), px(122.)));
+        } else {
+            assert!(surface.size.width > px(100.));
+        }
+        motion::advance(std::time::Duration::from_millis(320));
+        window.update(|window, _| window.refresh());
+        window.run_until_parked();
+    }
+    assert!(window.debug_bounds("context-surface").is_none());
+    motion::freeze_clock(None);
+}

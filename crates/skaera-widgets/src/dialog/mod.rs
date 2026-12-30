@@ -1068,7 +1068,7 @@ impl RenderOnce for Dialog {
             .flex_col()
             .text_color(style.text)
             .max_w(px(width - 2. * MARGIN));
-        card = if has_header {
+        card = if has_header || self.full_window {
             card.gap_0()
         } else {
             card.gap(px(space::L)).p(px(PADDING))
