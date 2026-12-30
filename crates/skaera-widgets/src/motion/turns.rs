@@ -205,13 +205,18 @@ impl Turn {
         let t = exit.map_or_else(now, |exit| exit.start)
             .saturating_duration_since(self.since).as_secs_f32();
         let width = f32::from(self.place.get().size.width);
+        let (gap, delay) = if part.tile { (12., 0.023) } else { (10., 0.011) };
         let mut x = if self.idle || t >= LASTS {
             0.
         } else if let Some(start) = &self.resume {
-            start.get(part.order).or_else(|| start.first()).copied().unwrap_or(self.side * width)
-                * remaining(t)
+            // A return can start well after the page has left the screen.
+            // Keep each part at its sampled position, with less delay for
+            // short reversals and the full stagger for a whole page.
+            let from = start.get(part.order).or_else(|| start.first()).copied()
+                .unwrap_or(self.side * width);
+            let travel = (from.abs() / width.max(1.)).min(1.);
+            from * remaining(t - delay * part.rank * travel)
         } else {
-            let (gap, delay) = if part.tile { (12., 0.023) } else { (10., 0.011) };
             self.side * (width + gap * part.rank) * remaining(t - delay * part.rank)
         };
         if let Some(exit) = exit {
@@ -714,6 +719,18 @@ mod tests {
         for (x, j) in grid.into_iter().zip([1.2, 0., 2.1, 0.9, 3., 1.8]) {
             let expected = -(360. + 12. * j) * remaining(0.120 - 0.023 * j);
             assert!((x - expected).abs() < 1., "{x} vs {expected}");
+        }
+        // Return after the page has gone, but before its turn expires.
+        // Repeated switches must still stagger both the rows and the tiles.
+        for _ in 0..3 {
+            places(window, 380);
+            switch(window, 1);
+            let list = places(window, 120);
+            assert!(list[0] < list[1] && list[1] == list[2] && list[2] < list[3], "{list:?}");
+            places(window, 380);
+            switch(window, 0);
+            let grid = places(window, 120);
+            assert!(grid[0] < grid[1] && grid[2] < grid[0], "{grid:?}");
         }
         window.update(|_, cx| cx.set_animations_enabled(false));
         switch(window, 1);
