@@ -1155,9 +1155,35 @@ pub struct PopoverMenu {
     keyboard: bool,
     palette: Option<Style>,
     glass: bool,
-    header_icon: Option<SharedString>,
+    header_icon: Option<HeaderMark>,
     on_close: Option<Handler>,
     on_popup: Option<PopupHandler>,
+}
+
+enum HeaderMark {
+    Icon(SharedString),
+    Picture(skaera::ImageSource, SharedString),
+}
+
+impl HeaderMark {
+    fn draw(self, anchor: Bounds<Pixels>, x: Pixels, y: Pixels, style: &Style, alpha: f32) -> Div {
+        let mark = div().absolute().flex().items_center().text_color(style.text)
+            .left(anchor.left() - x).top(anchor.top() - y)
+            .w(anchor.size.width).h(anchor.size.height).opacity(alpha);
+        match self {
+            Self::Icon(name) => mark.justify_center().child(icon(name, 16.)),
+            Self::Picture(image, label) => {
+                use crate::button::{PICTURE, PICTURE_RADIUS};
+                mark.pl((anchor.size.height - px(PICTURE)) * 0.5 + px(2.))
+                    .pr(px(20.)).gap(px(8.)).text_size(text::BODY.px())
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(img(image).size(px(PICTURE)).flex_none()
+                        .rounded(px(PICTURE_RADIUS)).object_fit(ObjectFit::Cover))
+                    .child(div().min_w_0().truncate().child(label))
+                    .child(icon("pan-down", 14.).flex_none())
+            }
+        }
+    }
 }
 
 type PopupHandler = Rc<dyn Fn(WindowHandle<MenuPopup>, &mut Window, &mut App)>;
@@ -1187,7 +1213,12 @@ impl PopoverMenu {
 
     /// Replace a flat toolbar trigger. Pair with super::header_trigger_opacity.
     pub fn header_icon(mut self, icon: impl Into<SharedString>) -> Self {
-        self.header_icon = Some(icon.into());
+        self.header_icon = Some(HeaderMark::Icon(icon.into()));
+        self
+    }
+
+    pub(super) fn header_picture(mut self, picture: skaera::ImageSource, label: SharedString) -> Self {
+        self.header_icon = Some(HeaderMark::Picture(picture, label));
         self
     }
 
@@ -1541,7 +1572,7 @@ impl RenderOnce for PopoverMenu {
             let p = t;
             let x = between(anchor.left(), to.left());
             let y = between(anchor.top(), to.top());
-            let radius = between(anchor.size.height * 0.5, px(RADIUS));
+            let radius = between(anchor.size.height * 0.5, px(25.));
             let id = self.config.id.clone();
             let surface = on_surface(div(), &style, glass)
                 .debug_selector(move || format!("{id}-surface"))
@@ -1553,10 +1584,7 @@ impl RenderOnce for PopoverMenu {
                 .h(height)
                 .child(panel.absolute().left_0().top_0())
                 .when(p < 0.44, |surface| surface.child(
-                    icon(name, 16.).absolute().text_color(style.text)
-                        .left(anchor.center().x - x - px(8.))
-                        .top(anchor.center().y - y - px(8.))
-                        .opacity(1. - motion::ease_in_out(p / 0.44))
+                    name.draw(anchor, x, y, &style, 1. - motion::ease_in_out(p / 0.44))
                 ));
             (skaera::point(x, y), motion::layer(surface).inert(leaving))
         } else {

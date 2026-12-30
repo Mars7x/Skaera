@@ -109,8 +109,8 @@ impl ButtonSize {
 }
 
 /// A picture on a button ([`Button::picture`]), and how round its corners are.
-const PICTURE: f32 = 22.;
-const PICTURE_RADIUS: f32 = 6.;
+pub(crate) const PICTURE: f32 = 22.;
+pub(crate) const PICTURE_RADIUS: f32 = 6.;
 
 type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
@@ -702,6 +702,7 @@ impl Button {
                 fill,
                 Drawn {
                     rim,
+                    flat_header: self.mobile_header,
                     frosted: self.floats && self.role == ButtonRole::Flat && !style.high_contrast,
                     give: self.floats.then(Give::default),
                     within: self.within,
@@ -807,6 +808,9 @@ mod tests {
                 let action = || Button::new("add").size(ButtonSize::Icon).mobile_header();
                 let (fill, ink) = action().colours(&style);
                 assert_eq!(ink, style.text);
+                assert_eq!(fill.highlight_radius(true, false), radius::BUTTON);
+                assert_eq!(fill.highlight_radius(true, true), ROUND);
+                assert_eq!(fill.highlight_radius(false, false), ROUND);
                 assert!(fill.spring && fill.radius == ROUND && fill.rest.a == 0.);
                 assert_eq!((fill.hover, fill.pressed), (style.hover, style.pressed));
                 let open = action().popup(skaera::HasPopup::Menu, true).colours(&style).0;

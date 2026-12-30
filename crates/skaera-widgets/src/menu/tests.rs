@@ -684,7 +684,7 @@ fn a_split_buttons_halves_act_and_open_its_menu(cx: &mut TestAppContext) {
 
 // Pictures.
 
-struct Players(Arc<Image>);
+struct Players(Arc<Image>, bool);
 
 impl Render for Players {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -692,12 +692,40 @@ impl Render for Players {
             .item(MenuItem::new("alex", "Alex").picture(self.0.clone()))
             .item(MenuItem::new("add", "Add an account").icon("list-add"))
             .item(MenuItem::new("help", "Help"));
-        div()
-            .size_full()
-            .flex()
-            .items_start()
-            .child(MenuButton::new("players").label("Players").picture(self.0.clone()).menu(menu))
+        let button = MenuButton::new("players").label("Players").picture(self.0.clone()).menu(menu);
+        let button = if self.1 { button.mobile_header().align(Align::Start) } else { button };
+        div().size_full().flex().items_start().child(button)
     }
+}
+
+#[skaera::test]
+fn a_mobile_picture_menu_grows_from_the_whole_button(cx: &mut TestAppContext) {
+    use crate::motion;
+    let face = Arc::new(Image::from_bytes(ImageFormat::Png, Vec::new()));
+    let (_, window) = open(cx, 360., 600., |_, _| Players(face, true));
+    window.update(|_, cx| cx.set_animations_enabled(true));
+    motion::freeze_clock(Some(motion::now()));
+    let button = window.debug_bounds("players").unwrap();
+    click(window, "players");
+    let first = window.debug_bounds("players-menu-surface").unwrap();
+    assert_eq!(first.size, button.size);
+    assert!((first.left() - button.left()).abs() <= px(0.5));
+    assert!((first.top() - button.top()).abs() <= px(0.5));
+    for ms in [120, 180] {
+        motion::advance(std::time::Duration::from_millis(ms));
+        window.update(|window, _| window.refresh());
+        window.run_until_parked();
+        let surface = window.debug_bounds("players-menu-surface").unwrap();
+        assert!(surface.contains(&button.center()));
+        assert!(surface.size.height > button.size.height);
+    }
+    window.simulate_keystrokes("escape");
+    motion::advance(std::time::Duration::from_millis(210));
+    window.update(|window, _| window.refresh());
+    window.run_until_parked();
+    let end = window.debug_bounds("players-menu-surface").unwrap();
+    assert!((end.size.height - button.size.height).abs() <= px(1.));
+    motion::freeze_clock(None);
 }
 
 /// A picture takes the icon's place and room, so labels line up, and the
@@ -705,7 +733,7 @@ impl Render for Players {
 #[skaera::test]
 fn an_items_picture_goes_where_its_icon_would(cx: &mut TestAppContext) {
     let face = Arc::new(Image::from_bytes(ImageFormat::Png, Vec::new()));
-    let (_, window) = open(cx, 800., 600., |_, _| Players(face));
+    let (_, window) = open(cx, 800., 600., |_, _| Players(face, false));
     // The button's own is inside it, clear of its edges.
     let button = window.debug_bounds("players").expect("a button");
     let face = window.debug_bounds("button-picture").expect("drawn");

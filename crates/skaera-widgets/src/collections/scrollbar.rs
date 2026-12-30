@@ -99,7 +99,11 @@ impl Geometry {
 
     /// The same, on a track that ends `foot` points short of the area's.
     fn clear_of(foot: f32, viewport: f32, range: f32, offset: f32) -> Option<Geometry> {
-        let track = (viewport - 2. * TRACK_INSET - foot).max(0.);
+        Self::inset(TRACK_INSET, foot, viewport, range, offset)
+    }
+
+    fn inset(start: f32, foot: f32, viewport: f32, range: f32, offset: f32) -> Option<Geometry> {
+        let track = (viewport - start - TRACK_INSET - foot).max(0.);
         if range <= 0.5 || track <= 1. || !range.is_finite() {
             return None;
         }
@@ -278,6 +282,7 @@ struct Finger {
 
 /// A bar's state between frames.
 struct Bar {
+    start: f32,
     /// How much of the area's foot the track stops short of, above a
     /// floating bar: as it's laid out, or as the area's view says.
     foot: f32,
@@ -322,6 +327,7 @@ struct Bar {
 impl Default for Bar {
     fn default() -> Self {
         Bar {
+            start: TRACK_INSET,
             foot: 0.,
             foot_said: 0.,
             fade: Fade::new(motion::QUICK, 0.),
@@ -346,7 +352,7 @@ impl Default for Bar {
 impl Bar {
     /// Where the thumb is, on a track clear of a floating bar.
     fn geometry(&self, scrolled: &impl Scrolled, range: f32, offset: f32) -> Option<Geometry> {
-        Geometry::clear_of(self.foot.max(self.foot_said), scrolled.viewport(), range, offset)
+        Geometry::inset(self.start, self.foot.max(self.foot_said), scrolled.viewport(), range, offset)
     }
 
     /// Shows for a while if the area was scrolled since it was last drawn.
@@ -490,6 +496,12 @@ impl ScrollBar {
         self.0.borrow().drag.is_some()
     }
 
+    /// Align the top with the first item below a header. The bottom still
+    /// clears the rounded window corner and any floating controls.
+    pub fn set_track_start(&self, inset: f32) {
+        self.0.borrow_mut().start = inset.clamp(0., TRACK_INSET);
+    }
+
     /// Keeps the track clear of a floating bar the page leaves `room` for itself.
     pub(crate) fn leave(&self, room: f32) {
         self.0.borrow_mut().foot_said = floating::bar_reach_with(room);
@@ -526,6 +538,7 @@ impl ScrollBar {
         };
         let (hover, press, paint) = (self.0.clone(), self.0.clone(), self.0.clone());
         let reach = self.0.clone();
+        let start = self.0.borrow().start;
         let (pager, painted) = (scrolled.clone(), scrolled);
         let ink = style.text;
         let debug = selector.clone();
@@ -535,7 +548,7 @@ impl ScrollBar {
                 .debug_selector(move || debug.to_string())
                 .absolute()
                 .right_0()
-                .top(px(TRACK_INSET))
+                .top(px(start))
                 .bottom(px(TRACK_INSET))
                 .w(px(HIT_WIDTH))
                 .on_hover(move |inside: &bool, window, _| {
@@ -551,7 +564,7 @@ impl ScrollBar {
                     MouseButton::Left,
                     move |event: &MouseDownEvent, window, cx| {
                         cx.stop_propagation();
-                        let top = pager.top() + TRACK_INSET;
+                        let top = pager.top() + start;
                         let y = f32::from(event.position.y) - top;
                         let offset = pager.offset();
                         let let_go = press.clone();
@@ -646,7 +659,7 @@ fn follow_finger<S: Scrolled>(
             return;
         }
         if phase == DispatchPhase::Capture {
-            let y = f32::from(event.position.y) - area.top() - TRACK_INSET;
+            let y = f32::from(event.position.y) - area.top() - bar.start;
             let on_it = bar.fade.sample().0 > 0.
                 && reach.is_hovered(window)
                 && bar
@@ -923,6 +936,15 @@ mod tests {
         assert!((at + thumb - (foot.top + foot.thumb)).abs() < 0.01);
         // Never to nothing.
         assert_eq!(foot.squashed(-900.).1, SQUASHED);
+    }
+
+    #[test]
+    fn a_flat_header_moves_only_the_start_of_the_track() {
+        let first = Geometry::inset(4., 80., 500., 1500., 0.).unwrap();
+        let last = Geometry::inset(4., 80., 500., 1500., -1500.).unwrap();
+        assert_eq!(first.top, 0.);
+        assert_eq!(4. + last.top + last.thumb, 420. - TRACK_INSET);
+        assert_eq!(first.offset_at(last.top + last.thumb / 2.), -1500.);
     }
 
     #[test]

@@ -3,6 +3,14 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.21
+
+### Fixed
+
+- Hovering over a flat mobile toolbar button shows the usual rounded rectangle. A press keeps its spring and round highlight.
+- Picture buttons expand into their menus on mobile headers and return to the same place on dismissal.
+- A scrollbar can line up with the first card under a header while keeping clear of the bottom corners.
+
 ## 0.2.20
 
 ### Fixed
