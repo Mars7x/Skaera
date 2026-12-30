@@ -33,6 +33,7 @@ enum Kind {
     #[default]
     Row,
     Heading,
+    Card,
     GridHeading,
     Group,
     Tile(usize, usize),
@@ -135,6 +136,8 @@ pub(super) struct Turn {
     resume: Option<Rc<Vec<f32>>>,
     first_grid_row: Rc<Cell<Option<usize>>>,
     rows: Rc<Cell<usize>>,
+    /// A clipped card carries its rows. Their stagger is relative to its leading edge.
+    card: Option<Part>,
 }
 
 impl Turn {
@@ -152,6 +155,7 @@ impl Turn {
             resume: None,
             first_grid_row: Rc::default(),
             rows: Rc::default(),
+            card: None,
         }
     }
 
@@ -189,7 +193,7 @@ impl Turn {
                 self.first_grid_row.set(Some(first));
                 Part::tile(order, row.saturating_sub(first), index % columns, columns, self.side)
             }
-            Kind::Heading | Kind::Row | Kind::Group => {
+            Kind::Heading | Kind::Card | Kind::Row | Kind::Group => {
                 if matches!(kind, Kind::Row) {
                     self.rows.set(rank + 1);
                 }
@@ -241,6 +245,11 @@ impl Turn {
             return Float::REST;
         }
         let mut value = self.at(self.distance(part) * self.side, 1., true);
+        if let Some(card) = self.card {
+            value.offset.x -= px(self.distance(card));
+            // The outer layer already clips to the page in window coordinates.
+            value.within = None;
+        }
         value.moving = self.exit.get().map_or_else(
             || elapsed(self.since).as_secs_f32() < LASTS,
             |exit| elapsed(exit.start).as_secs_f32() < LASTS,
@@ -380,6 +389,11 @@ pub(crate) fn heading(child: impl IntoElement) -> InTurn {
     InTurn(layer(child), Kind::Heading, false)
 }
 
+/// The rounded mask and background travel together, with the first visible row.
+pub(crate) fn card(child: impl IntoElement) -> InTurn {
+    InTurn(layer(child), Kind::Card, false)
+}
+
 /// A custom grid cell, including its caption. Pass the zero-based item index and column count.
 pub fn tile(index: usize, columns: usize, child: impl IntoElement) -> InTurn {
     InTurn(layer(child), Kind::Tile(index, columns.max(1)), false)
@@ -432,6 +446,9 @@ impl Element for InTurn {
             && bounds.intersects(&turn.place.get())
         {
             let part = turn.assign(self.1);
+            if matches!(self.1, Kind::Card) && turn.axis == Axis::Horizontal {
+                TURN.set(Some(Turn { card: Some(part), ..turn.clone() }));
+            }
             if part.tile && turn.idle {
                 self.2 = true;
             }
@@ -665,6 +682,58 @@ mod tests {
                 assert!(Part::tile(0, 50000, 1, columns, side).rank <= 3.);
             }
         }
+    }
+
+    #[skaera::test]
+    fn preferences_clip_travels_with_the_first_row(cx: &mut skaera::TestAppContext) {
+        struct Settings(usize);
+        impl skaera::Render for Settings {
+            fn render(&mut self, _: &mut Window, _: &mut skaera::Context<Self>) -> impl IntoElement {
+                let style = crate::style::Style::for_scheme(
+                    "Inter".into(), self.0 == 1, crate::style::DEFAULT_ACCENT,
+                );
+                let card = crate::PreferencesGroup::new()
+                    .inset(self.0 == 0)
+                    .rows([27., 31.].map(|h| div().w_full().h(px(h)).bg(skaera::red())))
+                    .build(&style);
+                let page = div().size_full().px(px(60.)).child(card);
+                crossfade("settings", self.0, skaera::black(), page).along(self.0, Axis::Horizontal)
+            }
+        }
+        cx.disable_accessibility();
+        cx.update(|cx| cx.set_animations_enabled(true));
+        freeze_clock(Some(now()));
+        let (page, window) = cx.add_window_view(|_, _| Settings(0));
+        window.simulate_resize(skaera::size(px(360.), px(600.)));
+        window.run_until_parked();
+        for index in [1, 0] {
+            page.update(window, |page, cx| {
+                page.0 = index;
+                cx.notify();
+            });
+            window.run_until_parked();
+            let edges = |window: &mut VisualTestContext| window.update(|window, _| {
+                let scale = window.scale_factor();
+                let row = |height: f32| {
+                    let quad = window.rendered_scene().quads().iter().rev()
+                        .find(|q| (q.bounds.size.height.0 / scale - height).abs() < 0.5).unwrap();
+                    let clip = quad.content_mask.bounds;
+                    (quad.bounds.left().0 / scale, clip.left().0 / scale, clip.right().0 / scale)
+                };
+                (row(27.), row(31.))
+            });
+            places(window, 210);
+            let (first, second) = edges(window);
+            places(window, 650);
+            let (rest, _) = edges(window);
+            let shift = first.0 - rest.0;
+            assert!(shift.abs() > 10., "{first:?} vs {rest:?}");
+            assert!((first.1 - rest.1 - shift).abs() < 1. && (first.2 - rest.2 - shift).abs() < 1.,
+                "clip {first:?} vs {rest:?}");
+            assert_eq!((first.1, first.2), (second.1, second.2));
+            assert!((second.0 - first.0) * shift.signum() > 0., "rows must still trail");
+        }
+        freeze_clock(None);
     }
 
     struct Mixed(usize);

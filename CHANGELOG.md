@@ -3,6 +3,12 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.24
+
+### Fixed
+
+- When switching tabs, each settings card now carries its rounded edges with it so controls stay visible as the rows slide in.
+
 ## 0.2.23
 
 ### Fixed

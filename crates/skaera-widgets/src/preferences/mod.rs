@@ -268,8 +268,7 @@ impl PreferencesGroup {
             })
             .overflow_hidden()
             .relative()
-            .child(motion::turns::heading(div().absolute().inset_0().bg(style.sidebar)
-                .rounded(px(if inset { INSET_CARD_RADIUS } else { radius::SURFACE }))))
+            .bg(style.sidebar)
             .flex()
             .flex_col()
             .children(rows.into_iter().map(motion::in_turn));
@@ -287,7 +286,7 @@ impl PreferencesGroup {
             .flex_col()
             .gap(px(8.))
             .children(head.map(motion::turns::heading))
-            .child(card)
+            .child(motion::turns::card(card))
     }
 }
 
