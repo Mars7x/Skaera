@@ -40,7 +40,7 @@
 //!   "Online". The label says the same in words; the dot isn't heard.
 
 use crate::icons::icon;
-use crate::navigation::{BUTTON_PILL_INSET, Give, floating_palette, shadow};
+use crate::navigation::{BUTTON_PILL_INSET, Give, floating_palette};
 use crate::press::{Drawn, Fill, ROUND, Within, drawn_press_fill};
 use crate::progress::{Spinner, progress_fill, sweep_fill};
 use crate::style::{Style, radius, size, text};
@@ -373,7 +373,7 @@ impl Button {
     }
 
     /// One floating over a phone's page by itself, a circle beside a [`crate::ButtonPill`]
-    /// and as high. The whole of it lights and springs under a press, edge and shadow too:
+    /// and as high. The whole of it lights and springs under a press, edge too:
     /// in a pill of its own it was a button inside a button. Build it in the page's style.
     pub fn floating(mut self) -> Self {
         self = self.in_pill();
@@ -702,7 +702,6 @@ impl Button {
                 fill,
                 Drawn {
                     rim,
-                    shadow: self.floats.then(|| shadow(style)),
                     frosted: self.floats && self.role == ButtonRole::Flat && !style.high_contrast,
                     give: self.floats.then(Give::default),
                     within: self.within,

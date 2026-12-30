@@ -7,7 +7,7 @@
 //! area.
 
 use crate::{
-    Bounds, Canvas, ElementId, Hsla, Pixels, ScrollHandle, Shapes, canvas, fill, linear_color_stop,
+    Background, Canvas, ElementId, Hsla, ScrollHandle, canvas, fill, linear_color_stop,
     linear_gradient,
 };
 use std::cell::Cell;
@@ -40,6 +40,28 @@ pub fn scroll_shadow(
     edge: ShadowEdge,
     color: Hsla,
 ) -> Canvas<()> {
+    scroll_shadow_with_gradient(id, scroll, edge, edge.gradient(color))
+}
+
+impl ShadowEdge {
+    /// The feather at full strength, fading into the page from this edge.
+    pub fn gradient(self, color: Hsla) -> Background {
+        linear_gradient(
+            if self == Self::Top { 180. } else { 0. },
+            linear_color_stop(color, 0.),
+            linear_color_stop(Hsla { a: 0., ..color }, 1.),
+        )
+    }
+}
+
+/// A scroll shadow with a prepared gradient, for example one dithered
+/// for the colour of the rows scrolling under the header.
+pub fn scroll_shadow_with_gradient(
+    id: impl Into<ElementId>,
+    scroll: ScrollHandle,
+    edge: ShadowEdge,
+    gradient: Background,
+) -> Canvas<()> {
     let id = id.into();
     canvas(
         |_, _, _| {},
@@ -59,7 +81,7 @@ pub fn scroll_shadow(
                 fade.set(Some(now));
                 let (strength, moving) = now.now();
                 if strength > 0.001 {
-                    paint(shapes, bounds, edge, color, strength);
+                    shapes.paint_quad(fill(bounds, gradient.opacity(strength)));
                 }
                 moving
             });
@@ -87,27 +109,6 @@ fn depth(scroll: &ScrollHandle, edge: ShadowEdge) -> f32 {
 fn target(depth: f32) -> f32 {
     let t = (depth / FULL_AT).clamp(0., 1.);
     t * t * (3. - 2. * t)
-}
-
-fn paint(
-    shapes: &mut Shapes,
-    bounds: Bounds<Pixels>,
-    edge: ShadowEdge,
-    color: Hsla,
-    strength: f32,
-) {
-    let darkest = Hsla {
-        a: color.a * strength,
-        ..color
-    };
-    shapes.paint_quad(fill(
-        bounds,
-        linear_gradient(
-            if edge == ShadowEdge::Top { 180. } else { 0. },
-            linear_color_stop(darkest, 0.),
-            linear_color_stop(Hsla { a: 0., ..color }, 1.),
-        ),
-    ));
 }
 
 /// A strength on its way to a target.

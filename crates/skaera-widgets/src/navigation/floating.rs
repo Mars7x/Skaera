@@ -1,5 +1,5 @@
 //! The bar that floats over a page's foot in a narrow window: its tabs, or what can be
-//! done with what's picked. The page runs on under it and fades away there.
+//! done with what's picked. The page runs on under it.
 //!
 //! It is a pill, as nothing else sits beside it. In a wide window what floats keeps the
 //! corners of the controls in it.
@@ -26,8 +26,6 @@ const BELOW: f32 = 28.;
 const HOME: f32 = 34.;
 /// The widest it's ever drawn.
 const WIDEST: f32 = 440.;
-/// How far over it the page begins to fade.
-const FADE: f32 = 42.;
 
 /// The room from a floating bar to the window's foot. Some of it may be the
 /// system's already. A keyboard on the screen comes up over the bar, which stays where it
@@ -86,7 +84,7 @@ pub(crate) fn pill(bar: Stateful<Div>, height: f32) -> Stateful<Div> {
 /// it's pushed.
 pub(crate) fn surface(id: String, style: &Style, give: Give) -> impl IntoElement + use<> {
     let palette = floating_palette(style);
-    let (colour, edge, shadow) = (palette.menu_over_dialog, palette.border, shadow(style));
+    let (colour, edge) = (palette.menu_over_dialog, palette.border);
     canvas(
         |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
         move |bounds, reach, window, cx| {
@@ -98,7 +96,6 @@ pub(crate) fn surface(id: String, style: &Style, give: Give) -> impl IntoElement
                 let (edges, moving) = give.run(animate);
                 let shape = edges.moved(bounds);
                 let radius = shape.size.width.min(shape.size.height) / 2.;
-                shapes.paint_shadows(shape, Corners::all(radius), std::slice::from_ref(&shadow));
                 if glass {
                     shapes.paint_backdrop_blur(shape, Corners::all(radius), px(crate::style::FROST_BLUR), colour.a, crate::style::FROST_SATURATION);
                 }
@@ -111,7 +108,7 @@ pub(crate) fn surface(id: String, style: &Style, give: Give) -> impl IntoElement
     .inset_0()
 }
 
-/// The soft shadow a floating bar casts, a little above the page.
+/// The shadow of a wide action bar. Mobile pills have none.
 pub(crate) fn shadow(style: &Style) -> BoxShadow {
     BoxShadow {
         color: skaera::black().opacity(if style.light { 0.12 } else { 0.18 }),
@@ -144,9 +141,6 @@ pub(crate) fn reach(window: &Window, cx: &App) -> Option<f32> {
 pub(super) struct Floating {
     pub(super) id: SharedString,
     pub(super) bar: AnyElement,
-    /// The page's colour, which it fades to.
-    pub(super) page: skaera::Hsla,
-    pub(super) high_contrast: bool,
 }
 
 impl RenderOnce for Floating {
@@ -165,21 +159,12 @@ impl RenderOnce for Floating {
             kept.update(cx, |kept, _| *kept = reach);
         }
         let selector = self.id.clone();
-        // None of it's left to fade under with the bar behind a keyboard.
-        let whole = reach + FADE.min(reach);
-        // A solid fade behind the glass would hide the entire page at its foot.
-        let fade = if !self.high_contrast && window.allows_backdrop() { 0.18 } else { 1. };
         div()
             .absolute()
             .left_0()
             .right_0()
             .bottom_0()
-            .h(px(whole))
-            .bg(skaera::linear_gradient(
-                180.,
-                skaera::linear_color_stop(self.page.opacity(0.), 0.),
-                skaera::linear_color_stop(self.page.opacity(fade), 0.72),
-            ))
+            .h(px(reach))
             .child(
                 div()
                     .id(self.id)
@@ -287,8 +272,7 @@ impl Element for Over {
     }
 }
 
-/// The bar itself. The gradient above it can cover the page, but a scrollbar
-/// already has its own inset and should reach into that gradient.
+/// The bar itself, without the gap kept for the last row.
 pub(crate) fn bar_reach() -> f32 {
     bar_reach_with(ROOM.get())
 }

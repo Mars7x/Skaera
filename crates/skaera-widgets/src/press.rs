@@ -18,7 +18,7 @@
 use crate::motion::{self, ColourFade};
 use crate::navigation::{Give, PictureSpot};
 use skaera::{
-    AnyElement, App, BorderStyle, Bounds, BoxShadow, ContentMask, Corners, Element, ElementId, GlobalElementId,
+    AnyElement, App, BorderStyle, Bounds, ContentMask, Corners, Element, ElementId, GlobalElementId,
     Haptic, Hitbox, Hsla, Inked, IntoElement, KeyDownEvent, LayoutId, MouseButton, MouseDownEvent,
     MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Spring, Styled,
     TextStyleRefinement, TouchHold, TouchHoldEvent, UnderlineStyle, Window, canvas,
@@ -165,8 +165,6 @@ pub(crate) fn within(place: Within) -> impl IntoElement {
 pub(crate) struct Drawn {
     /// A hairline round it.
     pub rim: Option<Hsla>,
-    /// Cast by it, and pressed in with it: a button that floats over the page.
-    pub shadow: Option<BoxShadow>,
     /// Match the surface of the floating tabs beside this button.
     pub frosted: bool,
     /// It gives as it's pushed past an edge: a pill of its own.
@@ -436,7 +434,6 @@ pub(crate) fn drawn_press_fill(
     let Drawn {
         frosted,
         rim,
-        shadow,
         give,
         lit,
         within,
@@ -671,9 +668,6 @@ pub(crate) fn drawn_press_fill(
                 let shape = edges.moved(Bounds::new(origin, size(px(width), px(height))));
                 // No rounder than its shape: [`ROUND`] makes a pill.
                 let radius = (fill.radius * scale).min(f32::from(shape.size.width.min(shape.size.height)) / 2.);
-                if let Some(shadow) = &shadow {
-                    shapes.paint_shadows(shape, Corners::all(px(radius)), std::slice::from_ref(shadow));
-                }
                 if glass {
                     shapes.paint_backdrop_blur(shape, Corners::all(px(radius)), px(crate::style::FROST_BLUR), colour.a, crate::style::FROST_SATURATION);
                 }

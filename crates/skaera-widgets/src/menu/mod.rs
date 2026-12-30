@@ -9,7 +9,7 @@
 //! menu's place, with a Back row at its top: the menu stays one column, so it
 //! never runs off a narrow window.
 //!
-//! Every popover drops just below what it opens from, with no arrow,
+//! Apart from flat mobile header menus, a popover drops just below what it opens from, with no arrow,
 //! [`placement::GAP`] away; above it when there's no room below; along it as
 //! asked, flipped and shifted to stay in the window, and narrowed to fit a
 //! phone. It's never a bottom sheet.
@@ -106,6 +106,23 @@ impl Anchor {
             Anchor::Point(_) => 0.,
         }
     }
+}
+
+/// Keep a flat toolbar trigger in layout but let the menu paint its icon
+/// until the closing surface has returned to the button.
+pub fn header_trigger_opacity(id: &str, open: bool, window: &mut Window, cx: &mut App) -> f32 {
+    use crate::motion::{self, Track};
+    let key = skaera::SharedString::from(format!("{id}-header-trigger"));
+    let track = window.use_keyed_state(key, cx, |_, _| Track::new(motion::SNAP, motion::EXIT, 0.));
+    let animate = motion::animate(cx);
+    let (t, moving) = track.update(cx, |track, _| {
+        track.set(open, animate);
+        track.sample()
+    });
+    if moving {
+        motion::next_frame(window);
+    }
+    if open || t > 0. { 0. } else { 1. }
 }
 
 /// Enough tint to read on whatever the picture is ([`Style::on_glass`]).

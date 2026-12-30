@@ -103,8 +103,8 @@ impl ToolbarView {
 
     /// The bar that floats over the content's foot, as a phone's tabs do
     /// ([`ViewSwitcherBar`](super::ViewSwitcherBar), or an [`ActionBar`](super::ActionBar)
-    /// that is a [`pill`](super::ActionBar::pill)). The content runs on under it and
-    /// fades away. What scrolls leaves room for it at its end ([`FloatingRoom`](super::FloatingRoom)).
+    /// that is a [`pill`](super::ActionBar::pill)). The content runs on under it.
+    /// What scrolls leaves room for it at its end ([`FloatingRoom`](super::FloatingRoom)).
     pub fn floating_bar(mut self, bar: impl IntoElement) -> Self {
         self.floating = Some(bar.into_any_element());
         self
@@ -262,7 +262,7 @@ impl ToolbarView {
         let cast = match &top_shadow {
             Some(EdgeShadow::Scroll(scroll)) => Some(Cast {
                 scroll: scroll.clone(),
-                colour: shadow,
+                gradient: skaera::ShadowEdge::Top.gradient(shadow).dithered_over(style.fill),
                 at: Bounds::default(),
             }),
             _ => None,
@@ -296,15 +296,16 @@ impl ToolbarView {
                     skaera::ShadowEdge::Bottom => shadow.bottom_0(),
                 }
             };
+            let gradient = edge.gradient(shadow).dithered_over(style.fill);
             match source {
                 EdgeShadow::Scroll(scroll) => Some(
                     place(div()).child(
-                        skaera::scroll_shadow(ElementId::Name(name.clone()), scroll, edge, shadow)
+                        skaera::scroll_shadow_with_gradient(ElementId::Name(name.clone()), scroll, edge, gradient)
                             .size_full(),
                     ),
                 ),
                 EdgeShadow::Strength(strength) if strength > 0. => {
-                    Some(place(div()).bg(edge_gradient(edge, shadow, strength)))
+                    Some(place(div()).bg(gradient.opacity(strength.min(1.))))
                 }
                 EdgeShadow::Strength(_) => None,
             }
@@ -315,8 +316,6 @@ impl ToolbarView {
         let body = body.children(over).children(floating.map(|bar| Floating {
             id: part("floating"),
             bar,
-            page: background.unwrap_or(style.main),
-            high_contrast: style.high_contrast,
         }));
         let selector = id.clone();
         div()
@@ -345,20 +344,6 @@ impl ToolbarView {
                 )
             })
     }
-}
-
-/// A shadow's feather at `strength`: `colour`, so far, at `edge`, fading to
-/// clear across it, as [`skaera::scroll_shadow`] paints its own.
-pub(super) fn edge_gradient(edge: skaera::ShadowEdge, colour: Hsla, strength: f32) -> skaera::Background {
-    let darkest = Hsla {
-        a: colour.a * strength.clamp(0., 1.),
-        ..colour
-    };
-    skaera::linear_gradient(
-        if edge == skaera::ShadowEdge::Top { 180. } else { 0. },
-        skaera::linear_color_stop(darkest, 0.),
-        skaera::linear_color_stop(Hsla { a: 0., ..colour }, 1.),
-    )
 }
 
 impl RenderOnce for ToolbarView {

@@ -48,18 +48,21 @@ impl Place {
             return spread;
         }
         let moved = bounds + self.window.origin;
-        let edge = |one: ScaledPixels, other: ScaledPixels, kept, spread| {
-            if one.0 > 0. || other.0 > 0. { kept } else { spread }
+        // A rule crossing the safe edge is not a background. Extending
+        // its thin dimension even for one frame flashes the entire inset.
+        // Allow for a point at 3x plus rounding at fractional scales.
+        let edge = |one: ScaledPixels, other: ScaledPixels, kept, spread, length: ScaledPixels| {
+            if length.0 <= 4. || one.0 > 0. || other.0 > 0. { kept } else { spread }
         };
         let Corners { top_left, top_right, bottom_right, bottom_left } = *round;
         Bounds::from_corners(
             point(
-                edge(top_left, bottom_left, moved.left(), spread.left()),
-                edge(top_left, top_right, moved.top(), spread.top()),
+                edge(top_left, bottom_left, moved.left(), spread.left(), bounds.size.width),
+                edge(top_left, top_right, moved.top(), spread.top(), bounds.size.height),
             ),
             point(
-                edge(top_right, bottom_right, moved.right(), spread.right()),
-                edge(bottom_left, bottom_right, moved.bottom(), spread.bottom()),
+                edge(top_right, bottom_right, moved.right(), spread.right(), bounds.size.width),
+                edge(bottom_left, bottom_right, moved.bottom(), spread.bottom(), bounds.size.height),
             ),
         )
     }
@@ -120,6 +123,29 @@ mod tests {
             point(ScaledPixels(x), ScaledPixels(y)),
             size(ScaledPixels(width), ScaledPixels(height)),
         )
+    }
+
+    #[test]
+    fn scrolling_a_rule_across_the_home_indicator_never_stretches_it() {
+        let screen = size(ScaledPixels(1290.), ScaledPixels(2796.));
+        let window = at(0., 177., 1290., 2517.);
+        let mask = at(0., 630., 1290., 1887.);
+        for thickness in [1., 2., 3., 4.] {
+            for delta in [-1., -0.5, 0., 0.5, 1.] {
+                let line = at(180., 2517. - thickness + delta, 1110., thickness);
+                let quad = Quad {
+                    bounds: line,
+                    content_mask: ContentMask { bounds: mask, ..Default::default() },
+                    ..Default::default()
+                };
+                let frame = Scene::of_quads([quad]).spread(window, screen);
+                if line.top() >= mask.bottom() {
+                    assert!(frame.quads.is_empty());
+                    continue;
+                }
+                assert_eq!(frame.quads[0].bounds, line + window.origin);
+            }
+        }
     }
 
     #[test]

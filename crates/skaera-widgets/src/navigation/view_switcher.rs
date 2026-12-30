@@ -169,12 +169,7 @@ impl Switcher {
             .on_slide(slid_colour(style), on_activate.clone());
         let give = Give::default();
         let filled = match look {
-            Look::Bar => filled.gives(give.clone(), (!style.high_contrast).then(|| skaera::BoxShadow {
-                color: skaera::black().opacity(0.13),
-                offset: skaera::point(px(0.), px(1.)),
-                blur_radius: px(if style.light { 4. } else { 3. }),
-                spread_radius: px(0.),
-            })),
+            Look::Bar => filled.gives(give.clone()),
             _ => filled,
         };
         let tabs = items.into_iter().enumerate().map(|(index, item)| {
@@ -386,7 +381,7 @@ impl Switcher {
 }
 
 /// The action in a pill of its own beside a bar's tabs, laid out as they are: its icon
-/// over its label. It is the pill, so a press lights and shrinks all of it, edge and shadow too:
+/// over its label. It is the pill, so a press lights and shrinks all of it, edge too:
 /// a highlight that moved inside a pill which stayed still was a button inside a button.
 fn beside_tabs(
     item: ViewSwitcherItem,
@@ -432,7 +427,6 @@ fn beside_tabs(
             },
             Drawn {
                 rim: Some(style.border),
-                shadow: Some(floating::shadow(style)),
                 frosted: !style.high_contrast,
                 give: Some(Give::default()),
                 ..Drawn::default()

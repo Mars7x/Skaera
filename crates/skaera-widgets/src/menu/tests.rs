@@ -1470,3 +1470,62 @@ fn the_keyboard_stays_for_a_menu(cx: &mut TestAppContext) {
         assert_eq!(window.keyboard_is_held(), open);
     }
 }
+
+#[skaera::test]
+fn header_glass_follows_the_button_both_ways(cx: &mut TestAppContext) {
+    use crate::motion;
+    struct Mobile;
+    impl Render for Mobile {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(div().absolute().right(px(16.)).top(px(6.)).child(
+                MenuButton::new("more").mobile_header().icon("open-menu").label("More")
+                    .menu(main_menu(&Log::default())),
+            ))
+        }
+    }
+    let (_, window) = open(cx, 390., 600., |_, _| Mobile);
+    window.update(|_, cx| cx.set_animations_enabled(true));
+    motion::freeze_clock(Some(motion::now()));
+    let button = window.debug_bounds("more").unwrap();
+    click(window, "more");
+    let mut last = button;
+    let mut layout = None;
+    for opening in [true, false] {
+        if !opening {
+            window.simulate_keystrokes("escape");
+        }
+        for frame in 0..=if opening { 19 } else { 8 } {
+            if frame > 0 {
+                motion::advance(std::time::Duration::from_millis(16));
+            }
+            window.update(|window, _| window.refresh());
+            window.run_until_parked();
+            let surface = window.debug_bounds("more-menu-surface").unwrap();
+            let menu = window.debug_bounds("more-menu").unwrap();
+            assert_eq!(*layout.get_or_insert(menu.size), menu.size);
+            assert!(surface.contains(&button.center()));
+            if opening {
+                assert!(surface.size.width >= last.size.width);
+                if frame == 0 { assert_eq!(surface, button); }
+            } else {
+                assert!(surface.size.width <= last.size.width);
+            }
+            window.update(|w, _| {
+                let mut panes = w.rendered_scene().batches().filter_map(|batch| match batch {
+                    skaera::platform::PrimitiveBatch::Backdrops(panes) => Some(panes),
+                    _ => None,
+                }).flatten();
+                let pane = panes.next().expect("blur throughout transition");
+                assert!(panes.next().is_none());
+                assert!((pane.bounds.size.width.0 / w.scale_factor() - f32::from(surface.size.width)).abs() <= 1.);
+                assert!(pane.corner_radii.top_left.0 / w.scale_factor() >= RADIUS.min(22.) - 0.01);
+            });
+            last = surface;
+        }
+    }
+    motion::advance(std::time::Duration::from_millis(20));
+    window.update(|window, _| window.refresh());
+    window.run_until_parked();
+    assert!(window.debug_bounds("more-menu-surface").is_none());
+    motion::freeze_clock(None);
+}

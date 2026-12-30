@@ -177,7 +177,8 @@ impl ScrolledWindow {
             Content::List(list) => list,
         };
         let edge = |name: &str, edge: skaera::ShadowEdge| {
-            skaera::scroll_shadow(part(name), scroll.clone(), edge, shadow)
+            let gradient = edge.gradient(shadow).dithered_over(style.fill);
+            skaera::scroll_shadow_with_gradient(part(name), scroll.clone(), edge, gradient)
                 .absolute()
                 .left_0()
                 .right_0()

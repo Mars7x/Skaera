@@ -209,7 +209,7 @@ past an edge, a floating pill stretches that way and springs back. What's in it 
 
 Floating view tabs share one neutral surface. Blur the page behind it by 16 points
 and keep 70% of its colour. Tint it #fafafc at 76% in light mode or #26272a at
-80% in dark mode. The chosen tab has a fine edge, a soft shadow and a white fill
+80% in dark mode. The chosen tab has a fine edge and a white fill
 at 48% or 15% respectively. Keep the targets 44 points tall. An action beside
 the tabs has its own matching surface. Use a solid bar in high contrast, with
 reduced transparency or where the renderer cannot blur.
@@ -297,7 +297,9 @@ A form for adding something quickly starts small and grows:
   followed by the app's name, then Settings last. The app's own actions come
   first.
 - A menu opens as its button is let go, 4 points from it and with no arrow. It is
-  200 to 420 points wide.
+  200 to 420 points wide. On a flat mobile header the pressed circle itself becomes
+  the menu. Keep the blur inside its moving outline and the text at full size.
+  Reverse the transition on dismissal.
 - Group items into sections. Use a radio item for one choice of several and a
   check item for on or off.
 - The default action may be bold. An action that can't be undone is red.
@@ -519,7 +521,8 @@ least 4.5:1.
 ### Surfaces
 
 - Use translucent surfaces for floating pills, floating buttons, in-window menus
-  and popovers. Keep docked controls, window buttons and native popups solid.
+  and popovers. Leave the page around pills untouched, without a shadow
+  or a fade to the edge of the window. Keep docked controls, window buttons and native popups solid.
   Use the same 16-point blur and 70% saturation throughout (`style::frost`).
   Give controls over artwork enough tint to read over any picture. Use
   `Style::on_glass` for the content. High contrast keeps the surfaces solid.

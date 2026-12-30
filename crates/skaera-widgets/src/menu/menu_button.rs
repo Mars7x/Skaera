@@ -386,6 +386,10 @@ impl MenuButton {
                 if let Some(label) = self.menu_label.or(self.label) {
                     popover = popover.label(label);
                 }
+                if self.mobile_header && let Some(icon) = self.icon {
+                    popover = popover.header_icon(icon);
+                    button = button.opacity(super::header_trigger_opacity(&self.id, open, window, cx));
+                }
                 if let Some(width) = self.min_width {
                     popover = popover.min_width(width);
                 }

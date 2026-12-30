@@ -570,8 +570,11 @@ fn gradient_color(background: Background, position: vec2<f32>, bounds: Bounds,
                 }
             }
             if (background.dither > 0.0 && globals.hdr_output == 0u) {
-                background_color.a = saturate(background_color.a
-                    + (pixel_noise(position) - 0.5) * background.dither);
+                // Keep both endpoints exact, including an almost invisible
+                // shadow animating out. Fixed pixel noise cannot shimmer.
+                let room = min(background_color.a, 1.0 - background_color.a);
+                let amount = min(background.dither, 2.0 * room);
+                background_color.a += (pixel_noise(position) - 0.5) * amount;
             }
         }
         case 2u: {

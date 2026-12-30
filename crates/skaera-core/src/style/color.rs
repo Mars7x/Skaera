@@ -771,12 +771,12 @@ impl LinearColorStop {
 }
 
 impl Background {
-    /// For a shade as a gradient of black over `page`: its steps are broken
+    /// For a shade fading from one colour to clear over `page`: its steps are broken
     /// up by a noise of one 8-bit level, too fine to see. A soft shadow on a
     /// dark page has only a few shades to go through, and showed them as
     /// bands. An HDR window has enough shades, and none is added.
     pub fn dithered_over(mut self, page: Hsla) -> Self {
-        self.dither = one_level(lightest(page));
+        self.dither = one_level(lightest(self.colors[0].color) - lightest(page));
         self
     }
 
@@ -860,14 +860,14 @@ mod tests {
             (0xffffff, 0.05, 0x000000),
             (0x000000, 0.08, 0xf0f0f0),
             (0x000000, 0.1, 0x1e1e1e),
+            (0x131313, 0.18, 0x232323),
         ] {
             let faint = Hsla::from(rgb(color)).opacity(alpha);
             let fill = dithered_fill(faint, rgb(page));
             assert_eq!(fill.solid, faint);
             let shadow = linear_gradient(0., linear_color_stop(faint, 0.), linear_color_stop(faint, 1.))
                 .dithered_over(rgb(page).into());
-            let noises = [Some(fill.dither), (color == 0).then_some(shadow.dither)];
-            for noise in noises.into_iter().flatten() {
+            for noise in [fill.dither, shadow.dither] {
                 let level = blended(color, alpha + noise, page) - blended(color, alpha, page);
                 assert!((level.abs() - 1.).abs() < 0.1, "{color:x} {alpha} {page:x}: {level}");
             }

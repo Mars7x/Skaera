@@ -1147,11 +1147,11 @@ impl AboutDialog {
                 .right_0()
                 .h(px(14.))
                 .child(
-                    skaera::scroll_shadow(
+                    skaera::scroll_shadow_with_gradient(
                         SharedString::from(format!("{id}-header-shadow")),
                         handle.clone(),
                         skaera::ShadowEdge::Top,
-                        crate::window::shadow_colour(style),
+                        skaera::ShadowEdge::Top.gradient(crate::window::shadow_colour(style)).dithered_over(style.fill),
                     )
                     .size_full(),
                 )

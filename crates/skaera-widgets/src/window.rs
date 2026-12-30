@@ -604,7 +604,9 @@ pub fn drag_area(id: impl Into<SharedString>) -> impl IntoElement {
 /// or dialog takes its shadows from [`crate::ToolbarView`], and apps never
 /// place one themselves.
 pub fn header_shadow(id: &'static str, scroll: skaera::ScrollHandle, style: &Style) -> skaera::Canvas<()> {
-    skaera::scroll_shadow(id, scroll, skaera::ShadowEdge::Top, shadow_colour(style))
+    let edge = skaera::ShadowEdge::Top;
+    let gradient = edge.gradient(shadow_colour(style)).dithered_over(style.fill);
+    skaera::scroll_shadow_with_gradient(id, scroll, edge, gradient)
         .absolute()
         .top_0()
         .left_0()

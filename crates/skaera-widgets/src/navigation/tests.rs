@@ -2356,6 +2356,13 @@ fn floating_tabs_share_one_blur_and_keep_the_action_separate(cx: &mut TestAppCon
             }
             window.update(|window, _| {
                 let scene = window.rendered_scene();
+                assert!(!scene.batches().any(|batch| matches!(batch,
+                    skaera::platform::PrimitiveBatch::Shadows(_))));
+                // No full-width scrim underneath either pill.
+                assert!(!scene.fills().any(|(bounds, _)| {
+                    bounds.size.width.0 >= 360. * window.scale_factor()
+                        && bounds.size.height.0 <= 140. * window.scale_factor()
+                }));
                 let glass: Vec<_> = scene.batches().filter_map(|batch| match batch {
                     skaera::platform::PrimitiveBatch::Backdrops(items) => Some(items),
                     _ => None,

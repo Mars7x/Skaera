@@ -3,6 +3,18 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.13
+
+### Fixed
+
+- Mobile toolbar menus grow from the pressed icon and return to it, with
+  backdrop blur following the outline and the labels staying full size.
+- Picture transitions can reveal only the part visible below a header.
+- On iPhone, scrolling a calendar line past the bottom edge no longer
+  flashes a strip of colour under the tabs.
+- Header shadows look smoother over dark rows.
+- Floating pills sit directly on the page, without shadows or a fade behind them.
+
 ## 0.2.12
 
 ### Changed

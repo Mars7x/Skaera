@@ -36,7 +36,6 @@ pub use breakpoints::Layout;
 pub(crate) use give::{Edges, Give};
 pub use button_pill::ButtonPill;
 pub(crate) use button_pill::INSET as BUTTON_PILL_INSET;
-pub(crate) use floating::shadow;
 pub use clamp::Clamp;
 pub(crate) use floating::reach;
 pub use floating::{FloatingRoom, floating_palette, floating_room};

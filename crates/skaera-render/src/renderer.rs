@@ -2967,6 +2967,52 @@ mod tests {
         }
     }
 
+    /// A six-level fade across 200 rows used to show six broad bands.
+    /// Look at the rendered row averages, including the reversed edge.
+    #[test]
+    fn header_shadows_fade_without_visible_steps() {
+        let Some(mut renderer) = renderer() else {
+            eprintln!("no GPU: skipped");
+            return;
+        };
+        let bounds = Bounds {
+            origin: point(ScaledPixels(0.), ScaledPixels(0.)),
+            size: size(ScaledPixels(300.), ScaledPixels(200.)),
+        };
+        let quad = |background| Quad {
+            bounds,
+            content_mask: ContentMask { bounds, ..Default::default() },
+            background,
+            ..Default::default()
+        };
+        for (edge, tint, page, opacity) in [
+            (skaera_core::ShadowEdge::Top, 0, 0x232323, 0.19),
+            (skaera_core::ShadowEdge::Bottom, 0x131313, 0x232323, 0.18),
+            (skaera_core::ShadowEdge::Top, 0, 0xfafafa, 0.05),
+        ] {
+            let colour = skaera_core::Hsla::from(skaera_core::rgb(tint)).opacity(opacity);
+            let page = skaera_core::Hsla::from(skaera_core::rgb(page));
+            let shadow = edge.gradient(colour).dithered_over(page);
+            renderer.draw(&Scene::of_quads([quad(page.into()), quad(shadow)]));
+            let drawn = renderer.take_drawn().unwrap();
+            renderer.wait_for_gpu();
+            let pixels = renderer.frames().pixels(drawn.index).unwrap();
+            let rows: Vec<f32> = pixels.chunks_exact(300 * 4).map(|row| {
+                row.chunks_exact(4).map(|pixel| f32::from(pixel[0])).sum::<f32>() / 300.
+            }).collect();
+            let drop = rows[199] - rows[0];
+            match edge {
+                skaera_core::ShadowEdge::Top => assert!(drop > 2.),
+                skaera_core::ShadowEdge::Bottom => assert!(drop < -2.),
+            }
+            for pair in rows.windows(2) {
+                assert!((pair[0] - pair[1]).abs() < 0.4, "{edge:?}: {pair:?}");
+            }
+            renderer.release(drawn);
+        }
+        renderer.destroy();
+    }
+
     /// A faint round light has no step in its shade from one ring to the next,
     /// each taken over all of its pixels. A GPU may round what's left of the
     /// page, so a ring can be up to half a level out, but not all at once.

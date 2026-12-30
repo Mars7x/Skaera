@@ -1,6 +1,6 @@
 [package]
 name = "skaera"
-version = "0.2.12"
+version = "0.2.13"
 edition = "2024"
 rust-version.workspace = true
 description = "Skaera, a UI toolkit for Linux and iOS: the core and the widget set behind one name"

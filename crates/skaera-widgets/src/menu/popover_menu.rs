@@ -1073,6 +1073,7 @@ pub struct PopoverMenu {
     keyboard: bool,
     palette: Option<Style>,
     glass: bool,
+    header_icon: Option<SharedString>,
     on_close: Option<Handler>,
     on_popup: Option<PopupHandler>,
 }
@@ -1096,9 +1097,16 @@ impl PopoverMenu {
             keyboard: false,
             palette: None,
             glass: true,
+            header_icon: None,
             on_close: None,
             on_popup: None,
         }
+    }
+
+    /// Replace a flat toolbar trigger. Pair with super::header_trigger_opacity.
+    pub fn header_icon(mut self, icon: impl Into<SharedString>) -> Self {
+        self.header_icon = Some(icon.into());
+        self
     }
 
     /// Opens from the widget drawn at `bounds`, below it.
@@ -1372,12 +1380,18 @@ impl RenderOnce for PopoverMenu {
         let path = state.read(cx).path.clone();
         let width = width(&self.config, &style, window);
         let height = height(&self.config, &path);
+        let anchor = self.anchor.bounds();
+        let header = self.header_icon.filter(|_| !anchor.is_empty());
+        let mut start = anchor;
+        if header.is_some() {
+            start.size.height = px(0.);
+        }
         let placed = placement::place(
-            self.anchor.bounds(),
+            start,
             skaera::size(px(width), px(height)),
             placement::area(window),
             self.align,
-            self.anchor.gap(),
+            if header.is_some() { 0. } else { self.anchor.gap() },
         );
         let corner = placed.corner(self.anchor.bounds());
         let on_close = self.on_close.clone();
@@ -1401,11 +1415,7 @@ impl RenderOnce for PopoverMenu {
         });
         let leaving = !open;
         let dismiss = finish.clone();
-        let panel = on_surface(
-            panel(&self.config, &state, &style, finish, window, cx),
-            &style,
-            glass,
-        )
+        let panel = panel(&self.config, &state, &style, finish, window, cx)
         .font_family(style.font.clone())
         .w(placed.bounds.size.width)
         .h(placed.bounds.size.height)
@@ -1414,11 +1424,41 @@ impl RenderOnce for PopoverMenu {
                 dismiss(None, window, cx)
             })))
         });
-        skaera::deferred(
-            skaera::anchored()
-                .position(placed.bounds.origin)
-                .child(Phase::new(t, leaving).along(track).sprouting(corner, panel)),
-        )
+        let (origin, body) = if let Some(name) = header {
+            // Only the clip grows. The rows keep their final layout throughout.
+            if track.sample().1 {
+                motion::next_frame(window);
+            }
+            let p = motion::ease_in_out(t);
+            let to = placed.bounds;
+            let between = |a: Pixels, b: Pixels| a + (b - a) * p;
+            let x = between(anchor.left(), to.left());
+            let y = between(anchor.top(), to.top());
+            let radius = between(anchor.size.height * 0.5, px(RADIUS));
+            let id = self.config.id.clone();
+            let surface = on_surface(div(), &style, glass)
+                .debug_selector(move || format!("{id}-surface"))
+                .relative()
+                .occlude()
+                .overflow_hidden()
+                .rounded(radius)
+                .w(between(anchor.size.width, to.size.width))
+                .h(between(anchor.size.height, to.size.height))
+                .child(panel.absolute()
+                    .left(to.left() - x).top(to.top() - y)
+                    .opacity(motion::stage(p, 0.22, 0.85)))
+                .when(p < 0.25, |surface| surface.child(
+                    icon(name, 16.).absolute().text_color(style.text)
+                        .left(anchor.center().x - x - px(8.))
+                        .top(anchor.center().y - y - px(8.))
+                        .opacity(1. - motion::stage(p, 0., 0.25))
+                ));
+            (skaera::point(x, y), motion::layer(surface).inert(leaving))
+        } else {
+            let panel = on_surface(panel, &style, glass);
+            (placed.bounds.origin, Phase::new(t, leaving).along(track).sprouting(corner, panel))
+        };
+        skaera::deferred(skaera::anchored().position(origin).child(body))
         .with_priority(1)
         .into_any_element()
     }

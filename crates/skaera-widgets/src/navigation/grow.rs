@@ -11,7 +11,7 @@
 //!
 //! [`NavigationView::grows`]: super::NavigationView::grows
 
-use super::toolbar_view::{SHADOW_HEIGHT, edge_gradient};
+use super::toolbar_view::SHADOW_HEIGHT;
 use crate::motion::{self, ColourFade};
 use crate::style::Style;
 use skaera::prelude::*;
@@ -52,7 +52,7 @@ pub struct PictureSpot {
 #[derive(Clone, Debug)]
 pub(super) struct Cast {
     pub(super) scroll: ScrollHandle,
-    pub(super) colour: Hsla,
+    pub(super) gradient: skaera::Background,
     /// Where it falls, once that's known.
     pub(super) at: Bounds<Pixels>,
 }
@@ -114,6 +114,24 @@ impl PictureSpot {
     /// Where it was last drawn, in the window.
     pub fn bounds(&self) -> Option<Bounds<Pixels>> {
         self.at.get()
+    }
+
+    /// Reveal a full-size child of an expanding picture from the portion
+    /// visible in its scroll view. Keep the original crop, even under a header.
+    pub fn reveal(&self, progress: f32, content: impl IntoElement) -> AnyElement {
+        let Some(full) = self.bounds() else { return content.into_any_element() };
+        let seen = self.seen.get();
+        if full == seen || progress >= 1. {
+            return content.into_any_element();
+        }
+        let left = 1. - progress.clamp(0., 1.);
+        let l = (seen.left() - full.left()) * left;
+        let t = (seen.top() - full.top()) * left;
+        let r = (full.right() - seen.right()) * left;
+        let b = (full.bottom() - seen.bottom()) * left;
+        div().absolute().overflow_hidden().left(l).top(t).right(r).bottom(b)
+            .child(div().absolute().left(-l).top(-t).right(-r).bottom(-b).child(content))
+            .into_any_element()
     }
 
     /// Notes the light drawn on it ([`crate::press::whole_light`]).
@@ -690,8 +708,7 @@ impl Element for Flying {
             let cast = spot.cast.borrow().clone().filter(|_| matches!(piece.is, Is::Cast));
             let (own, child) = match (cast, piece.is) {
                 (Some(cast), _) => {
-                    let shadow = edge_gradient(ShadowEdge::Top, cast.colour, 1.);
-                    let shadow = div().size_full().bg(shadow).into_any_element();
+                    let shadow = div().size_full().bg(cast.gradient).into_any_element();
                     (Some(cast.at), shadow)
                 }
                 (None, Is::Cast) => continue,
@@ -1008,8 +1025,8 @@ mod tests {
         let at = Bounds::new(point(px(0.), px(50.)), size(px(800.), px(14.)));
         let scroll = ScrollHandle::new();
         scroll.set_offset(point(px(0.), px(-60.)));
-        let colour = skaera::black().opacity(0.19);
-        way.card.spot.cast.replace(Some(Cast { scroll: scroll.clone(), colour, at }));
+        let gradient = ShadowEdge::Top.gradient(skaera::black().opacity(0.19));
+        way.card.spot.cast.replace(Some(Cast { scroll: scroll.clone(), gradient, at }));
         let shadow = |page| way.float(at, Piece { page, is: Is::Cast });
         assert_eq!((shadow(false).opacity, shadow(true).opacity), (1., 0.));
         motion::advance(Duration::from_secs_f32(motion::PAGE / 6.));
@@ -1022,9 +1039,30 @@ mod tests {
         // There's none on a page at its top.
         let way = self::way(true);
         scroll.set_offset(point(px(0.), px(0.)));
-        way.card.spot.cast.replace(Some(Cast { scroll, colour, at }));
+        way.card.spot.cast.replace(Some(Cast { scroll, gradient, at }));
         assert_eq!(way.float(at, Piece { page: false, is: Is::Cast }).opacity, 0.);
         motion::freeze_clock(None);
+    }
+
+    #[skaera::test]
+    fn an_expanding_picture_keeps_its_crop_below_the_header(cx: &mut skaera::TestAppContext) {
+        let cx = cx.add_empty_window();
+        let spot = PictureSpot::default();
+        let full = Bounds::new(point(px(0.), px(0.)), size(px(400.), px(300.)));
+        spot.at.set(Some(full));
+        spot.seen.set(Bounds::new(point(px(0.), px(60.)), size(px(400.), px(240.))));
+        for p in [0., 0.5, 1., 0.5, 0.] {
+            let picture = spot.clone();
+            let got = Rc::new(Cell::new(None));
+            let read = got.clone();
+            cx.draw(full.origin, full.size, move |_, _| {
+                let child = canvas(move |area, w, _| {
+                    read.set(Some((area, w.content_mask().bounds.top())));
+                }, |_, _, _, _| {}).absolute().inset_0();
+                div().size_full().child(picture.reveal(p, child))
+            });
+            assert_eq!(got.get(), Some((full, px(60. * (1. - p)))));
+        }
     }
 
     /// A picture knows the shadow of the view it's in, and one outside has none.
