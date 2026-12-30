@@ -3,6 +3,13 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.17
+
+### Fixed
+
+- On iPhone, Search can start moving without waiting for the keyboard. Returning to the calendar avoids resizing the page at every step of keyboard dismissal.
+- Pages under floating controls paint through the bottom safe area. The hour grid no longer shades the page behind the controls.
+
 ## 0.2.16
 
 ### Changed

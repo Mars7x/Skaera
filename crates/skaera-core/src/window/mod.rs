@@ -1089,6 +1089,7 @@ pub struct Window {
     page_held: bool,
     /// What the system keeps at the screen's foot with no keyboard up.
     kept_at_rest: Pixels,
+    paint_below: Pixels,
     pub(crate) layout_engine: Option<TaffyLayoutEngine>,
     pub(crate) root: Option<AnyView>,
     pub(crate) element_id_stack: crate::ElementIdStack,
@@ -1665,6 +1666,7 @@ impl Window {
             dialog_over: false,
             page_held: false,
             kept_at_rest: Pixels::ZERO,
+            paint_below: Pixels::ZERO,
             layout_engine: Some(TaffyLayoutEngine::new()),
             root: None,
             element_id_stack: Default::default(),
@@ -4201,10 +4203,23 @@ impl Window {
         self.element_opacity
     }
 
+    /// Let a page under floating controls paint through the home-indicator
+    /// inset. Layout, hit targets and the keyboard boundary stay where they are.
+    pub fn under_home_indicator<R>(&mut self, draw: impl FnOnce(&mut Self) -> R) -> R {
+        let before = self.paint_below;
+        let kept = self.kept_below();
+        if kept > px(0.) && kept == self.kept_at_rest {
+            self.paint_below = kept;
+        }
+        let result = draw(self);
+        self.paint_below = before;
+        result
+    }
+
     /// Obtain the current content mask. This method should only be called during element drawing.
     pub fn content_mask(&self) -> ContentMask<Pixels> {
         self.invalidator.debug_assert_paint_or_prepaint();
-        self.content_mask_stack
+        let mut mask = self.content_mask_stack
             .last()
             .cloned()
             .unwrap_or_else(|| ContentMask {
@@ -4217,7 +4232,19 @@ impl Window {
                     origin: Point::default(),
                     size: self.viewport_size,
                 },
-            })
+            });
+        // Expand before scene culling, so even a glyph wholly below the
+        // safe edge is available. Keep inset and rounded clips intact.
+        if self.paint_below > px(0.) && mask.corner_radii.bottom_left == px(0.)
+            && mask.corner_radii.bottom_right == px(0.)
+            && (mask.bounds.bottom() - self.viewport_size.height).abs() < px(0.5)
+        {
+            let foot = self.viewport_size.height + self.paint_below;
+            mask.bounds.size.height = foot - mask.bounds.top();
+            mask.corner_bounds.size.height = mask.corner_bounds.size.height
+                .max(foot - mask.corner_bounds.top());
+        }
+        mask
     }
 
     /// Use a piece of state that exists as long this element is being rendered in consecutive frames.
@@ -5168,7 +5195,15 @@ impl Window {
     pub fn insert_hitbox(&mut self, bounds: Bounds<Pixels>, behavior: HitboxBehavior) -> Hitbox {
         self.invalidator.debug_assert_prepaint();
 
-        let content_mask = self.content_mask();
+        let mut content_mask = self.content_mask();
+        // The page may draw under the home indicator, but touches there
+        // still belong to the system.
+        if self.paint_below > px(0.) {
+            content_mask.bounds = content_mask.bounds.intersect(&Bounds {
+                origin: Point::default(),
+                size: self.viewport_size,
+            });
+        }
         let id = self.next_hitbox_id;
         self.next_hitbox_id = self.next_hitbox_id.next();
         let hitbox = Hitbox {

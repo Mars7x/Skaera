@@ -867,6 +867,7 @@ impl Week {
         self.view.bar.leave(self.view.room_below);
         let hours =
             ScrolledWindow::new(scroll_id(&self.view.id), &self.view.scroll, &self.view.bar)
+                .shadows(true, self.view.room_below == 0.)
                 .child(content)
                 .child(div().flex_none().h(px(self.view.room_below)))
                 .build(&self.style)

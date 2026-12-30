@@ -393,12 +393,24 @@ impl RenderOnce for SearchBar {
         // On whole pixels, so the page's text keeps its place in it.
         let height = crate::pixels::whole(px(BAR_HEIGHT * room), window);
         if let Some(making) = making {
+            // A top-anchored search returns the page to its full height.
+            // Reuse the sheet keyboard path on dismissal so every UIKit
+            // update doesn't resize and rebuild the returning page.
+            if !open && moving && window.types_on_screen() {
+                window.slide_over_keyboard(false);
+            }
             making.takes(height.into(), if open { BAR_HEIGHT } else { 0. });
         }
         if room <= 0. && !open {
             return div().id(id);
         }
         let selector = id.clone();
+        // The field finishes fading before the page spring settles.
+        // Leave its room but stop laying out an invisible text editor.
+        if !open && slide.field().opacity() == 0. {
+            return div().id(id).debug_selector(move || selector.to_string())
+                .flex_none().w_full().h(height);
+        }
         let field = slide.field().settling(
             div()
                 .absolute()

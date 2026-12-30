@@ -9,15 +9,6 @@
 use crate::Spring;
 use std::time::{Duration, Instant};
 
-/// UIKit can display a few frames between taking focus and starting the
-/// keyboard slide, then stall. Let an accompanying transition start with
-/// the slide. Never wait indefinitely for a hardware keyboard.
-pub fn waiting_for_slide(requested: Option<Instant>, now: Instant, moving: bool, animating: bool) -> bool {
-    animating && !moving && requested.is_some_and(|start| {
-        now.saturating_duration_since(start) < Duration::from_millis(50)
-    })
-}
-
 /// How long a height that came at once must stand to be believed. The blips
 /// seen were of three frames, at sixty a second.
 const STANDS: Duration = Duration::from_millis(120);
@@ -143,20 +134,6 @@ impl LaidOut {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_keyboard_start_waits_only_for_the_first_movement() {
-        let start = Instant::now();
-        let wait = |ms, moving, animating| {
-            waiting_for_slide(Some(start), start + Duration::from_millis(ms), moving, animating)
-        };
-        assert!(wait(8, false, true));
-        assert!(wait(33, false, true));
-        assert!(!wait(16, true, true));
-        assert!(!wait(8, false, false));
-        assert!(!wait(50, false, true));
-        assert!(!waiting_for_slide(None, start, false, true));
-    }
 
     #[test]
     fn a_slide_is_laid_out_for_the_most_room_on_its_way() {

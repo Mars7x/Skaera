@@ -256,7 +256,13 @@ impl Element for Over {
         cx: &mut App,
     ) {
         // Some of it is only built now, once its size is known.
-        self.with(window, |child, window| child.prepaint(window, cx));
+        if self.room {
+            window.under_home_indicator(|window| {
+                self.with(window, |child, window| child.prepaint(window, cx));
+            });
+        } else {
+            self.with(window, |child, window| child.prepaint(window, cx));
+        }
     }
 
     fn paint(
@@ -268,7 +274,11 @@ impl Element for Over {
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.child.paint(window, cx);
+        if self.room {
+            window.under_home_indicator(|window| self.child.paint(window, cx));
+        } else {
+            self.child.paint(window, cx);
+        }
     }
 }
 
@@ -306,5 +316,29 @@ mod tests {
             assert_eq!(below_with(kept) + kept, 34.);
         }
         assert_eq!(reach_with(below_with(300.)), 0.);
+    }
+
+    #[skaera::test]
+    fn a_page_under_pills_can_paint_below_the_safe_edge(cx: &mut skaera::TestAppContext) {
+        struct Page;
+        impl skaera::Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut skaera::Context<Self>) -> impl IntoElement {
+                let content = div().size_full().overflow_hidden().child(
+                    div().absolute().top(px(403.)).size(px(9.)).bg(skaera::rgb(0x125634)),
+                );
+                div().size_full().child(over(content.into_any_element()))
+            }
+        }
+        let (_, window) = cx.add_window_view(|_, _| Page);
+        window.simulate_typing_on_screen();
+        for kept in [34., 300., 0., 20.] {
+            window.simulate_keyboard(px(kept), skaera::size(px(320.), px(400.)));
+            window.update(|window, _| window.refresh());
+            window.run_until_parked();
+            let seen = window.update(|window, _| {
+                window.rendered_scene().fills().any(|(_, color)| color == skaera::rgb(0x125634).into())
+            });
+            assert_eq!(seen, kept == 34. || kept == 20., "kept {kept}");
+        }
     }
 }

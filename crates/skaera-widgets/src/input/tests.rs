@@ -1265,3 +1265,43 @@ fn text_drawn_over_the_page_keeps_its_line_height(cx: &mut TestAppContext) {
     window.run_until_parked();
     assert_eq!(seen.map(|seen| seen.get()), [px(20.), px(20.)]);
 }
+
+#[skaera::test]
+fn a_closing_top_search_reuses_the_keyboard_slide_and_releases_its_editor(cx: &mut TestAppContext) {
+    use crate::motion;
+    struct Page(bool);
+    impl Render for Page {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let room = motion::Room::default();
+            div().size_full().flex().flex_col().child(
+                SearchBar::new("bar", self.0).making_room(&room)
+                    .entry(div().debug_selector(|| "editor".into()).size_full()),
+            )
+        }
+    }
+    motion::freeze_clock(Some(motion::now()));
+    let (page, window) = open(cx, 390., true, |_, _| Page(true));
+    window.simulate_typing_on_screen();
+    window.simulate_keyboard(px(300.), size(px(390.), px(540.)));
+    window.run_until_parked();
+    assert!(!window.simulate_keyboard_slide(None));
+    page.update(window, |page, cx| {
+        page.0 = false;
+        cx.notify();
+    });
+    window.run_until_parked();
+    assert!(window.simulate_keyboard_slide(None));
+    assert!(window.debug_bounds("editor").is_some());
+    motion::advance(Duration::from_millis(160));
+    redraw(window);
+    assert!(window.debug_bounds("editor").is_none());
+    assert!(window.debug_bounds("bar").is_some());
+    page.update(window, |page, cx| {
+        page.0 = true;
+        cx.notify();
+    });
+    window.run_until_parked();
+    assert!(window.debug_bounds("editor").is_some());
+    assert!(!window.simulate_keyboard_slide(None));
+    motion::freeze_clock(None);
+}
