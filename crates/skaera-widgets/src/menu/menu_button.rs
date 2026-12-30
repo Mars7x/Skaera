@@ -73,6 +73,7 @@ pub struct MenuButton {
     pill: bool,
     in_pill: bool,
     floating: bool,
+    mobile_header: bool,
     indicator: Option<skaera::Hsla>,
 }
 
@@ -101,6 +102,7 @@ impl MenuButton {
             pill: false,
             in_pill: false,
             floating: false,
+            mobile_header: false,
             indicator: None,
         }
     }
@@ -124,9 +126,17 @@ impl MenuButton {
         self
     }
 
+    /// A flat mobile header action, lit while its menu is open.
+    pub fn mobile_header(mut self) -> Self {
+        self.mobile_header = true;
+        self.floating = false;
+        self
+    }
+
     /// One floating over a phone's page by itself, as [`Button::floating`]: a main menu alone
     /// at a header's end. Build it in the page's style.
     pub fn floating(mut self) -> Self {
+        self.mobile_header = false;
         self.floating = true;
         self
     }
@@ -298,7 +308,9 @@ impl MenuButton {
         if let Some(size) = self.circular {
             button = button.circular().size(size);
         }
-        if self.floating {
+        if self.mobile_header {
+            button = button.mobile_header();
+        } else if self.floating {
             button = button.floating();
         } else if self.in_pill {
             button = button.in_pill();

@@ -85,9 +85,10 @@ All sizes are in points, which the desktop's scale turns into pixels.
 - Beside a sidebar, the window buttons are shared: those at the start go in the
   sidebar's header, those at the end in the page's.
 - A header is solid unless it lies over artwork.
-- At phone width the buttons in a page's header float over it. One alone at its side, such
-  as Back, is a circle (`Button::floating`), and those side by side share a pill
-  (`ButtonPill`). The window's own buttons, and those in a sheet, stay as they are.
+- At phone width put actions directly on the header, without a blurred backing,
+  edge or shadow. Use `Button::mobile_header` and `MenuButton::mobile_header`
+  in the page palette. Group neighbours with `HeaderBar::actions`. Light each
+  action individually on hover, focus or press. Keep Close a separate solid circle.
 
 ### Pages
 
@@ -197,8 +198,8 @@ edges, and a floating window has 18 points round it for its shadow.
 | `radius::PILL` | round | Avatars, dots and radio buttons |
 
 Buttons are rounded rectangles, with two exceptions. A view's main action may be a
-capsule (`Button::pill`), such as Cubby's Play: use at most one in a view. What floats over
-a phone's page is round (`ButtonPill`, `Button::floating`).
+capsule (`Button::pill`), such as Cubby's Play: use at most one in a view. Floating actions outside
+the header are round (`ButtonPill`, `Button::floating`).
 
 A toast is a rounded rectangle at every size: it grows wider or taller, and its corners
 stay the same. At phone width, what sits in the bottom bar's place is a pill, such as

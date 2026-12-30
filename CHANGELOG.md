@@ -3,6 +3,13 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.12
+
+### Changed
+
+- Mobile header actions sit directly on the page. Pointing, pressing and
+  holding light just the button under the finger or pointer.
+
 ## 0.2.11
 
 ### Changed

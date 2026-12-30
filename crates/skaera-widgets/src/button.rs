@@ -146,6 +146,7 @@ pub struct Button {
     circular: bool,
     /// It springs under a press though it's flat ([`Button::in_pill`]).
     springs: bool,
+    mobile_header: bool,
     /// It's a pill over the page by itself ([`Button::floating`]).
     floats: bool,
     tooltip: Option<crate::feedback::Tooltip>,
@@ -183,6 +184,7 @@ impl Button {
             tab_stop: true,
             circular: false,
             springs: false,
+            mobile_header: false,
             floats: false,
             tooltip: None,
             shortcut: None,
@@ -361,11 +363,21 @@ impl Button {
         self
     }
 
+    /// A flat action on the mobile header. Only the highlight springs.
+    /// Use the page palette for both standalone and grouped actions.
+    pub fn mobile_header(mut self) -> Self {
+        self = self.in_pill();
+        self.floats = false;
+        self.mobile_header = true;
+        self
+    }
+
     /// One floating over a phone's page by itself, a circle beside a [`crate::ButtonPill`]
     /// and as high. The whole of it lights and springs under a press, edge and shadow too:
     /// in a pill of its own it was a button inside a button. Build it in the page's style.
     pub fn floating(mut self) -> Self {
         self = self.in_pill();
+        self.mobile_header = false;
         self.floats = true;
         self
     }
@@ -553,7 +565,10 @@ impl Button {
         let style = floating.as_ref().unwrap_or(style);
         let (fill, ink) = self.colours(style);
         let (mut height, padding) = self.size.metrics(self.touch);
-        if self.floats {
+        if self.mobile_header {
+            // Keep the larger touch target even without a backing surface.
+            height = (size::control_height(self.touch) + 2. * BUTTON_PILL_INSET).max(44.);
+        } else if self.floats {
             // As high with words on it as with an icon alone, and as the pill beside it.
             height = ButtonSize::Icon.metrics(self.touch).0 + 2. * BUTTON_PILL_INSET;
         }
@@ -781,6 +796,26 @@ mod tests {
             assert_eq!(ink, skaera::white());
             assert!(fill.rest.a == 0. && fill.hover.a > 0. && fill.pressed.a > fill.hover.a);
             assert!(!fill.spring);
+        }
+    }
+
+    #[test]
+    fn mobile_actions_share_the_page_highlights() {
+        for light in [false, true] {
+            for contrast in [false, true] {
+                let style = Style::for_scheme("Inter".into(), light, 0x3584e4)
+                    .with_high_contrast(contrast);
+                let action = || Button::new("add").size(ButtonSize::Icon).mobile_header();
+                let (fill, ink) = action().colours(&style);
+                assert_eq!(ink, style.text);
+                assert!(fill.spring && fill.radius == ROUND && fill.rest.a == 0.);
+                assert_eq!((fill.hover, fill.pressed), (style.hover, style.pressed));
+                let open = action().popup(skaera::HasPopup::Menu, true).colours(&style).0;
+                assert_eq!(open.rest, style.selected);
+                assert_eq!(open.pressed, fill.pressed);
+                let disabled = action().disabled(true).colours(&style).0;
+                assert!(!disabled.spring && disabled.pressed.a == 0.);
+            }
         }
     }
 

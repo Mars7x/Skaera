@@ -68,6 +68,18 @@ pub struct HeaderBar {
 }
 
 impl HeaderBar {
+    /// Flat neighbours in the page header. Each action draws its own feedback.
+    pub fn actions(id: impl Into<SharedString>, buttons: impl IntoIterator<Item = AnyElement>) -> Stateful<Div> {
+        let id = id.into();
+        div().id(id.clone())
+            .debug_selector(move || id.to_string())
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(2.))
+            .children(buttons)
+    }
+
     /// A header bar called `id`, its element id and debug selector. It
     /// keeps its press between frames under it, so it must be unique in the
     /// window.
@@ -412,6 +424,64 @@ mod tests {
         });
         release(window, from + point(px(12.), px(0.)), 1);
         window.run_until_parked();
+    }
+
+    #[skaera::test]
+    fn mobile_header_actions_are_flat_and_keep_their_targets(cx: &mut TestAppContext) {
+        struct Mobile(bool);
+        impl Render for Mobile {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let add = crate::Button::new("add").mobile_header().touch(self.0)
+                    .size(crate::ButtonSize::Icon).icon("list-add").label("Add")
+                    .build(cx.global::<Style>()).debug_selector(|| "add".into());
+                let menu = MenuButton::new("more").mobile_header().touch(self.0)
+                    .icon("open-menu").label("Menu").menu(Menu::new());
+                HeaderBar::new("header").touch(self.0).end(HeaderBar::actions(
+                    "actions", [add.into_any_element(), menu.into_any_element()],
+                ))
+            }
+        }
+        open(cx, "appmenu:close");
+        for touch in [false, true] {
+            let (_, window) = cx.add_window_view(|_, _| Mobile(touch));
+            window.run_until_parked();
+            let add = window.debug_bounds("add").unwrap();
+            let menu = window.debug_bounds("more").unwrap();
+            assert_eq!(add.size, menu.size);
+            assert!(add.size.width >= px(if touch { 54. } else { 44. }));
+            assert!(add.right() < menu.left());
+            assert!(menu.right() < window.debug_bounds("close-window").unwrap().left());
+            // Check actual paints, including the steady hold with motion disabled.
+            for light in [true, false] {
+                let style = Style::for_scheme("Inter".into(), light, crate::style::DEFAULT_ACCENT);
+                window.update(|window, cx| {
+                    cx.set_animations_enabled(false);
+                    cx.set_global(style.clone());
+                    window.refresh();
+                });
+                let check = |window: &mut VisualTestContext, expected: skaera::Hsla| {
+                    window.run_until_parked();
+                    window.update(|window, _| {
+                        let target = add.scale(window.scale_factor());
+                        let mut fills = window.rendered_scene().fills().filter(|(bounds, colour)| {
+                            bounds.contains(&target.center()) && bounds.size == target.size && colour.a > 0.
+                        });
+                        assert_eq!(fills.next().map(|(_, colour)| colour), Some(expected));
+                        assert!(fills.next().is_none());
+                    });
+                };
+                window.simulate_mouse_move(add.center(), None, Modifiers::default());
+                check(window, style.hover);
+                press(window, add.center(), 1);
+                check(window, style.pressed);
+                release(window, add.center(), 1);
+                check(window, style.hover);
+            }
+            window.update(|window, _| {
+                assert!(!window.rendered_scene().batches().any(|batch|
+                    matches!(batch, skaera::platform::PrimitiveBatch::Backdrops(_))));
+            });
+        }
     }
 
     /// A phone's header, with what floats over the page in it.
