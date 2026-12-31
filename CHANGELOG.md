@@ -3,6 +3,12 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.28
+
+### Fixed
+
+- Mouse highlights in narrow headers keep their desktop dimensions while buttons retain their larger touch targets.
+
 ## 0.2.27
 
 ### Fixed

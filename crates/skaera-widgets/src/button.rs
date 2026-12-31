@@ -610,6 +610,15 @@ impl Button {
             let before = self.picture.as_ref().map(|_| (height - PICTURE) / 2. + 2.);
             button.pl(px(before.unwrap_or(padding))).pr(px(padding))
         };
+        // A picture gains leading padding as the target grows. Leave its
+        // trailing padding alone so the label and chevron stay centred.
+        let pointer_padding = if self.mobile_header {
+            let extra = (height - self.size.metrics(false).0) / 2.;
+            let left = if icon_only || self.picture.is_some() { extra } else { 0. };
+            (left, if icon_only { extra } else { 0. }, extra)
+        } else {
+            (0., 0., 0.)
+        };
         let picture = self.picture.clone().map(|picture| {
             skaera::img(picture)
                 .debug_selector(|| "button-picture".into())
@@ -705,6 +714,7 @@ impl Button {
                 fill,
                 Drawn {
                     rim,
+                    pointer_padding,
                     frosted: self.floats && self.role == ButtonRole::Flat && !style.high_contrast,
                     give: self.floats.then(Give::default),
                     within: self.within,
