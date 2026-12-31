@@ -51,7 +51,7 @@ app's `Cargo.toml`:
 
 ```toml
 [dependencies]
-skaera = { git = "https://github.com/Mars7x/Skaera", tag = "v0.2.25" }
+skaera = { git = "https://github.com/Mars7x/Skaera", tag = "v0.2.26" }
 ```
 
 While a release's number starts with 0, the middle number goes up when your app may have

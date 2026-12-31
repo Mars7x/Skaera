@@ -3,6 +3,12 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.26
+
+### Fixed
+
+- Full-window viewers fill the window when the desktop takes over drawing its frame after launch.
+
 ## 0.2.25
 
 ### Fixed

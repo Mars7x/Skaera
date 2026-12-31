@@ -1297,6 +1297,14 @@ fn viewer_fills_the_client_area_even_at_sheet_widths(cx: &mut TestAppContext) {
         cx.set_animations_enabled(false);
     });
     let (_, window) = cx.add_window_view(|_, _| Viewer);
+    // A tiling compositor may negotiate server decorations after the first frame.
+    window.update(|window, _| {
+        window.request_decorations(skaera::WindowDecorations::Client);
+        crate::window::set_inset(true, window);
+        assert!(window.client_inset().unwrap() > px(0.));
+        window.request_decorations(skaera::WindowDecorations::Server);
+        crate::window::set_inset(crate::window::floating(window), window);
+    });
     for width in [390., 1100.] {
         let viewport = size(px(width), px(700.));
         window.simulate_resize(viewport);

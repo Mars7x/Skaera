@@ -60,8 +60,10 @@ pub fn floating(window: &Window) -> bool {
 /// lost at the edges of the screen.
 pub fn set_inset(floating: bool, window: &mut Window) {
     let client_side = matches!(window.window_decorations(), Decorations::Client { .. });
-    let inset = px(if floating { RESIZE_INSET } else { 0. });
-    if client_side && window.client_inset() != Some(inset) {
+    let inset = px(if client_side && floating { RESIZE_INSET } else { 0. });
+    // The first frame can precede the compositor's decoration negotiation.
+    // Clear a previously reserved shadow when the server takes over.
+    if (client_side || window.client_inset().is_some()) && window.client_inset() != Some(inset) {
         window.set_client_inset(inset);
     }
 }

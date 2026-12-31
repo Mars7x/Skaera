@@ -88,7 +88,8 @@ All sizes are in points, which the desktop's scale turns into pixels.
 - At phone width put actions directly on the header, without a blurred backing,
   edge or shadow. Use `Button::mobile_header` and `MenuButton::mobile_header`
   in the page palette. Group neighbours with `HeaderBar::actions`. Light each
-  action individually on hover, focus or press. Keep Close a separate solid circle.
+  action individually on hover, focus or press. Use the same rounded rectangle
+  as on desktop for all three states. Keep Close a separate solid circle.
 
 ### Pages
 
@@ -297,7 +298,7 @@ A form for adding something quickly starts small and grows:
   followed by the app's name, then Settings last. The app's own actions come
   first.
 - A menu opens as its button is let go, 4 points from it and with no arrow. It is
-  200 to 420 points wide. On a flat mobile header the pressed circle itself becomes
+  200 to 420 points wide. On a flat mobile header the pressed button itself becomes
   the menu. Keep the blur inside its moving outline and the text at full size.
   Reverse the transition on dismissal.
 - Group items into sections. Use a radio item for one choice of several and a
