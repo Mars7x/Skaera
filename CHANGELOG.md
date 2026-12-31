@@ -3,6 +3,12 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.35
+
+### Fixed
+
+- Pictures stay centred at the same size when viewer controls appear and disappear. Opening and closing still animate from the thumbnail.
+
 ## 0.2.34
 
 ### Changed

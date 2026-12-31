@@ -178,15 +178,14 @@ fn frame(
     let [top, bottom] = bars;
     let w = f32::from(room.size.width);
     let h = f32::from(room.size.height);
-    let fit = (w - 2. * crate::style::space::S)
-        .max(1.)
-        .min((h - top - bottom).max(1.) * ratio);
-    let width = fit + (w.min(h * ratio) - fit) * focus;
+    // Reserve only permanent insets. Visibility belongs to the overlay,
+    // so even an interrupted fade leaves the media at the same coordinates.
+    let width = w.min((h - top - bottom).max(1.) * ratio);
     let height = width / ratio;
     let end = Bounds::new(
         point(
             px((w - width) / 2.),
-            px((h - height + (top - bottom) * (1. - focus)) / 2.),
+            px((h - height + top - bottom) / 2.),
         ),
         size(px(width), px(height)),
     );
@@ -207,7 +206,7 @@ fn frame(
     );
     ViewerFrame {
         bounds,
-        radius: px(crate::style::radius::ROW * (1. - focus * progress)),
+        radius: px(crate::style::radius::ROW * (1. - progress)),
         controls: motion::stage(progress, 0.32, 0.94) * (1. - motion::stage(focus, 0., 0.62)),
     }
 }
@@ -218,7 +217,8 @@ pub struct PictureView(Rc<RefCell<State>>);
 
 impl PictureView {
     /// Use with Presence::sync_page and Dialog::media_viewer. Start from
-    /// the visible gallery thumbnail, then fit the whole picture between bars.
+    /// the visible thumbnail, then fit the picture within permanent top and
+    /// bottom insets. Pass [0., 0.] for controls overlaid on the picture.
     pub fn frame(
         &self,
         phase: Phase,
@@ -602,7 +602,20 @@ mod tests {
         assert_eq!(at(1., 1.).bounds.size, size(px(1000.), px(500.)));
         assert_eq!(at(1., 0.).controls, 1.);
         assert_eq!(at(1., 1.).controls, 0.);
-        assert!(at(1., 0.5).radius < at(1., 0.).radius);
+        assert_eq!(at(1., 0.5).radius, at(1., 0.).radius);
+        for ratio in [0.6, 1., 1.6, 2.] {
+            for bars in [[0., 0.], [60., 86.]] {
+                for progress in [0.5, 1.] {
+                    let visible = frame(room, Some(origin), ratio, bars, progress, 0.);
+                    for focus in [0.2, 0.5, 1.] {
+                        let faded = frame(room, Some(origin), ratio, bars, progress, focus);
+                        assert_eq!(faded.bounds, visible.bounds);
+                        assert_eq!(faded.radius, visible.radius);
+                    }
+                }
+            }
+        }
+        assert_eq!(frame(room, None, 1.25, [0., 0.], 1., 0.).bounds.size, room.size);
         assert!(at(0.5, 0.).bounds.size.width > origin.size.width);
     }
     fn swipe(x: f32, y: f32) -> Option<Swipe> {
