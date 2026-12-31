@@ -16,6 +16,8 @@ pub enum Swipe {
 
 #[derive(Default)]
 struct State {
+    immersive: bool,
+    tap: Option<skaera::Task<()>>,
     // Zero is the initial fit.
     zoom: f32,
     offset: Point<Pixels>,
@@ -33,6 +35,7 @@ impl State {
         self.offset.y = self.offset.y.clamp(-bound.y, bound.y);
     }
     fn scale(&mut self, scale: f32, at: Point<Pixels>) {
+        self.tap = None;
         let old = self.zoom.max(1.);
         self.zoom = (old * scale).clamp(1., 6.);
         self.offset += (self.center + self.offset - at) * (self.zoom / old - 1.);
@@ -41,6 +44,7 @@ impl State {
         self.mouse = None;
     }
     fn begin(&mut self, mouse: Option<Point<Pixels>>) {
+        self.tap = None;
         self.mouse = mouse;
         self.drag = Some(Point::default());
         self.travelled = false;
@@ -86,6 +90,22 @@ impl PictureView {
     pub fn reset(&self) {
         *self.0.borrow_mut() = State::default();
     }
+    /// Change the media while preserving the user's choice of chrome.
+    pub fn change(&self) {
+        let immersive = self.immersive();
+        *self.0.borrow_mut() = State {
+            immersive,
+            ..Default::default()
+        };
+    }
+    pub fn immersive(&self) -> bool {
+        self.0.borrow().immersive
+    }
+    pub fn reveal(&self) {
+        let mut state = self.0.borrow_mut();
+        state.tap = None;
+        state.immersive = false;
+    }
     pub fn toggle(&self) {
         let mut s = self.0.borrow_mut();
         let center = s.center;
@@ -97,6 +117,22 @@ impl PictureView {
         &self,
         child: impl IntoElement,
         navigate: impl Fn(Swipe, &mut Window, &mut App) + 'static,
+    ) -> Div {
+        self.surface(child, navigate, false)
+    }
+    /// Tapping the surface toggles chrome only after a double tap is ruled out.
+    pub fn immersive_surface(
+        &self,
+        child: impl IntoElement,
+        navigate: impl Fn(Swipe, &mut Window, &mut App) + 'static,
+    ) -> Div {
+        self.surface(child, navigate, true)
+    }
+    fn surface(
+        &self,
+        child: impl IntoElement,
+        navigate: impl Fn(Swipe, &mut Window, &mut App) + 'static,
+        immersive: bool,
     ) -> Div {
         let navigate = Rc::new(navigate);
         let touch = navigate.clone();
@@ -201,6 +237,23 @@ impl PictureView {
                     let scale = if s.zoom > 1. { 0.1 } else { 2. };
                     s.scale(scale, e.position);
                     window.refresh();
+                } else if immersive && e.click_count == 1 && !s.travelled {
+                    let active = window.is_window_active();
+                    let state = Rc::downgrade(&up);
+                    s.tap = Some(window.spawn(cx, async move |cx| {
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_millis(280))
+                            .await;
+                        if let Some(state) = state.upgrade() {
+                            let _ = cx.update(|window, _| {
+                                if !active || window.is_window_active() {
+                                    let mut s = state.borrow_mut();
+                                    s.immersive = !s.immersive;
+                                    window.refresh();
+                                }
+                            });
+                        }
+                    }));
                 }
                 drop(s);
                 if let Some(action) = action {

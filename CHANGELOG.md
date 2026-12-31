@@ -3,6 +3,13 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.29
+
+### Added
+
+- Media viewers can share a filmstrip with a sliding selection, thumbnail navigation and video durations.
+- Pictures can hide controls on a tap. Video and sound players can share a seek bar that gets more precise as you pull up.
+
 ## 0.2.28
 
 ### Fixed

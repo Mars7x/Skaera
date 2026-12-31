@@ -1415,6 +1415,26 @@ way.
 
 ## Pictures
 
+### Media viewers
+
+Keep a `filmstrip::Filmstrip` for the lifetime of the viewer. Pass the selected
+index, count and a function that builds each visible `filmstrip::Tile` with a
+thumbnail, accessible name and optional duration. The app owns the ordered
+files. Reset the strip when the order changes and omit it for a single image.
+The filled frame follows the pointer while dragging. Only the final choice
+opens a file. Use `busy` and `contains` to keep page gestures off the strip.
+
+`PictureView::immersive_surface` distinguishes a tap from a second tap, a
+swipe or a zoom. Hide the header and strip when `immersive` is true. Use
+`change` when navigating and `reset` when leaving the viewer.
+
+For video or audio, `scrub::Scrub` takes the duration and frame interval
+in seconds. Measure the track in points, call `press` and `drag` with the
+distance along and above it, and use `run` while the pointer pushes past
+an edge. Call `release` to commit or `cancel` to restore the old time.
+`scrub::paint` draws the track from the player's clock. Keep playback
+and seeking separate from file selection.
+
 ### img
 
 Draws a picture from a file or from the app's assets. It decodes the picture at
