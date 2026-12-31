@@ -562,6 +562,7 @@ pub struct Track {
     since: Instant,
     enter: f32,
     exit: f32,
+    page: bool,
 }
 
 impl Track {
@@ -573,6 +574,7 @@ impl Track {
             since: now(),
             enter,
             exit,
+            page: false,
         }
     }
 
@@ -610,6 +612,12 @@ impl Track {
         let moved = elapsed(self.since).as_secs_f32() / seconds;
         if moved >= distance {
             return (self.to, false);
+        }
+        // Start each leg at the actual drawn position. Running the incoming
+        // spring backwards would put its long settling tail before dismissal.
+        if self.page {
+            let p = page_fraction(moved / distance);
+            return (self.from + (self.to - self.from) * p, true);
         }
         (self.from + moved.copysign(self.to - self.from), true)
     }
@@ -796,11 +804,13 @@ impl<T: Clone> Presence<T> {
     /// drawing. What's drawn with its [`Phase`] then moves by itself: a
     /// dialog given it, or a [`Layer`] made with it.
     pub fn sync(&mut self, now: Option<&T>, animate: bool) {
+        self.track.page = false;
         self.sync_with(now, animate, SNAP, EXIT);
     }
 
     /// Keep a picture growing from its thumbnail on the same clock as navigation.
     pub fn sync_page(&mut self, now: Option<&T>, animate: bool) {
+        self.track.page = true;
         self.sync_with(now, animate, PAGE, PAGE);
     }
 
@@ -2063,6 +2073,30 @@ mod tests {
         assert_eq!(colour.sample(), (skaera::white(), false));
         colour.retarget(skaera::black(), false);
         assert_eq!(colour.sample(), (skaera::black(), false));
+        freeze_clock(None);
+    }
+
+    #[test]
+    fn a_picture_sets_off_both_ways_and_reverses_from_its_drawn_size() {
+        freeze_clock(Some(Instant::now()));
+        let mut picture = Presence::new();
+        picture.sync_page(Some(&1), true);
+        advance(Duration::from_millis(100));
+        let progress = picture.shown().unwrap().1.t;
+        assert!((progress - page_fraction(0.1 / PAGE)).abs() < 0.001);
+        picture.sync_page(None, true);
+        assert_eq!(picture.shown().unwrap().1.t, progress);
+        advance(Duration::from_millis(50));
+        let closing = picture.shown().unwrap().1.t;
+        assert!(closing < progress && closing > 0.);
+        picture.sync_page(Some(&1), true);
+        assert_eq!(picture.shown().unwrap().1.t, closing);
+        advance(Duration::from_secs(1));
+        picture.sync_page(None, true);
+        advance(Duration::from_millis(100));
+        assert!((picture.shown().unwrap().1.t + progress - 1.).abs() < 0.001);
+        picture.sync_page(None, false);
+        assert!(picture.shown().is_none());
         freeze_clock(None);
     }
 

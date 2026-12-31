@@ -3,6 +3,14 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.31
+
+### Changed
+
+- The filmstrip follows a drag outside its bounds and glides after a flick using the same momentum as scrolling.
+- Closing a picture starts moving immediately. Scrolling during a page transition returns the picture to its own scroll area.
+- Clickable controls and links keep the arrow cursor.
+
 ## 0.2.30
 
 ### Changed

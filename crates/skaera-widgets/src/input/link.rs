@@ -126,9 +126,6 @@ impl LinkButton {
         }
         let link = link
             .tab_index(0)
-            // Only links show the hand: every other control (buttons, rows,
-            // switches, checks, sliders) keeps the arrow.
-            .cursor_pointer()
             .on_click(move |event, window, cx| match &on_click {
                 Some(handler) => handler(event, window, cx),
                 None => cx.open_url(&uri),

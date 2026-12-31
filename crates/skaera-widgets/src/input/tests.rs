@@ -961,7 +961,7 @@ fn an_arrow_at_a_values_end_says_so(cx: &mut TestAppContext) {
 }
 
 #[skaera::test]
-fn only_a_link_shows_the_hand(cx: &mut TestAppContext) {
+fn links_and_controls_keep_the_arrow(cx: &mut TestAppContext) {
     let (_, window) = form(cx, 600., false);
     window.simulate_window_hover(true);
     let over = |window: &mut VisualTestContext, selector: &'static str| {
@@ -977,7 +977,7 @@ fn only_a_link_shows_the_hand(cx: &mut TestAppContext) {
             "{control}"
         );
     }
-    assert_eq!(over(window, "store"), skaera::CursorStyle::PointingHand);
+    assert_eq!(over(window, "store"), skaera::CursorStyle::Arrow);
 }
 
 // ExpanderRow.

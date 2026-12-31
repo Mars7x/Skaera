@@ -936,13 +936,23 @@ impl Frame {
     }
 
     pub(crate) fn cursor_style(&self, window: &Window) -> Option<CursorStyle> {
+        // Clickability is conveyed by highlights, including for links and
+        // embedded content. Keep text, resize and drag cursors distinct.
+        let native = |style| match style {
+            CursorStyle::PointingHand => CursorStyle::Arrow,
+            other => other,
+        };
         let mut style = None;
         for request in self.cursor_styles.iter().rev() {
             // One for the whole window wins over any hovered.
             let Some(hitbox_id) = request.hitbox_id else {
-                return Some(request.style);
+                return Some(native(request.style));
             };
-            style = style.or_else(|| hitbox_id.is_hovered(window).then_some(request.style));
+            style = style.or_else(|| {
+                hitbox_id
+                    .is_hovered(window)
+                    .then_some(native(request.style))
+            });
         }
         style
     }

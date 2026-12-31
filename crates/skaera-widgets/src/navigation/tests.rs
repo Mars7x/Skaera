@@ -657,6 +657,17 @@ fn a_page_grows_out_of_a_picture_and_back(cx: &mut TestAppContext) {
             assert_eq!(pages.card.bounds().unwrap().size.width, px(160.));
             assert_eq!(pages.page.bounds().unwrap().size.width, px(500.));
         });
+        if !opens {
+            window.simulate_event(skaera::ScrollWheelEvent {
+                position: coming.center(),
+                delta: skaera::ScrollDelta::Pixels(skaera::point(px(0.), px(-50.))),
+                touch_phase: skaera::TouchPhase::Moved,
+                ..Default::default()
+            });
+            window.run_until_parked();
+            assert!(window.debug_bounds("nav-coming").is_none());
+            assert_eq!(pictures(window), 1);
+        }
         crate::motion::advance(std::time::Duration::from_secs_f32(crate::motion::PAGE));
         window.update(|window, _| window.refresh());
         window.run_until_parked();

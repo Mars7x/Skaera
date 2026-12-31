@@ -1,5 +1,5 @@
 //! A windowed filmstrip. The host supplies only visible thumbnails and commits
-//! a selection on release. Scrubbing never opens intermediate media files.
+//! a selection once a gesture settles. Scrubbing never opens intermediate media files.
 use crate::{
     motion::{self, Glide},
     style::Style,
@@ -20,8 +20,7 @@ struct Drag {
     x: f32,
     from: f32,
     down: Instant,
-    last: Instant,
-    speed: f32,
+
     moved: bool,
     direct: bool,
 }
@@ -39,6 +38,8 @@ struct State {
     position: Glide,
     tail: Glide,
     drag: Option<Drag>,
+    momentum: skaera::ScrollMomentum,
+    coast: Option<f32>,
     wheel: Option<(f32, Instant)>,
     tick: Instant,
 }
@@ -58,6 +59,8 @@ impl State {
             position: Glide::new(selected as f32),
             tail: Glide::page(selected as f32),
             drag: None,
+            momentum: Default::default(),
+            coast: None,
             wheel: None,
             tick: motion::now(),
         }
@@ -69,7 +72,11 @@ impl State {
         (p + 0.5) * self.pitch - self.width / 2.
     }
     fn begin(&mut self, x: f32, now: Instant) {
-        let from = self.position.sample(now).0;
+        let from = self
+            .coast
+            .take()
+            .unwrap_or_else(|| self.position.sample(now).0);
+        self.momentum.begin(now);
         self.wheel = None;
         self.drag = Some(Drag {
             scroll: self
@@ -81,8 +88,7 @@ impl State {
             x,
             from,
             down: now,
-            last: now,
-            speed: 0.,
+
             moved: false,
             direct: false,
         });
@@ -93,21 +99,14 @@ impl State {
         let dx = x - d.start;
         let elapsed = now.saturating_duration_since(d.down).as_secs_f32();
         if !d.moved {
-            if dx.abs() < 4. && elapsed < 0.205 {
+            if dx.abs() < 4. && (elapsed < 0.205 || self.wheel.is_some()) {
                 return;
             }
             d.direct = elapsed >= 0.205 && dx.abs() < 4.;
             d.moved = true;
         }
-        let dt = now.saturating_duration_since(d.last).as_secs_f32();
-        if dt > 0. && x != d.x {
-            let speed = (d.x - x) / dt / self.pitch;
-            d.speed = if d.speed.signum() != speed.signum() || dt > 0.09 {
-                speed
-            } else {
-                0.55 * speed + 0.45 * d.speed
-            };
-            d.last = now;
+        if x != d.x {
+            self.momentum.input(d.x - x, now);
         }
         d.x = x;
         self.drag = Some(d);
@@ -139,7 +138,7 @@ impl State {
         }
         self.limit((d.x + scroll) / self.pitch - 0.5)
     }
-    fn end(&mut self, now: Instant) -> Option<usize> {
+    fn end(&mut self, now: Instant, animate: bool) -> Option<usize> {
         let d = self.drag?;
         let p = self.follow(now);
         self.drag = None;
@@ -150,15 +149,30 @@ impl State {
             let dx = d.x - center;
             let extra = self.extra / 2.;
             self.limit(d.from + dx.signum() * (dx.abs() - extra).max(0.) / self.pitch)
-        } else if !d.direct
-            && now.saturating_duration_since(d.last).as_millis() < 90
-            && (d.x - d.start).abs() > 15.
-        {
-            p + d.speed.clamp(-32., 32.) * 0.18
+        } else if animate && !d.direct && self.momentum.release(now) {
+            self.coast = Some(p);
+            return None;
         } else {
             p
         };
         Some(self.limit(aimed).round() as usize)
+    }
+    fn advance(&mut self, now: Instant, animate: bool) -> Option<usize> {
+        let p = self.coast?;
+        if animate && let Some(delta) = self.momentum.step(now) {
+            let next = p + delta / self.pitch;
+            let limited = self.limit(next);
+            self.coast = Some(limited);
+            if next == limited {
+                return None;
+            }
+        }
+        self.coast.take().map(|p| p.round() as usize)
+    }
+    fn cancel(&mut self) {
+        self.drag = None;
+        self.coast = None;
+        self.wheel = None;
     }
 }
 
@@ -171,18 +185,23 @@ impl Filmstrip {
     }
     pub fn cancel(&self) {
         if let Some(s) = self.0.borrow_mut().as_mut() {
-            s.drag = None;
-            s.wheel = None;
+            s.cancel();
         }
     }
     pub fn busy(&self) -> bool {
-        self.0.borrow().as_ref().is_some_and(|s| s.drag.is_some())
+        self.0
+            .borrow()
+            .as_ref()
+            .is_some_and(|s| s.drag.is_some() || s.coast.is_some())
     }
     /// A temporary still to draw during a drag, without committing file
     /// actions or starting a movie as the finger passes over it.
     pub fn preview(&self) -> Option<usize> {
         let mut state = self.0.borrow_mut();
         let s = state.as_mut()?;
+        if let Some(p) = s.coast {
+            return Some(p.round() as usize);
+        }
         s.drag.filter(|d| d.moved)?;
         Some(s.follow(motion::now()).round() as usize)
     }
@@ -230,21 +249,30 @@ impl Filmstrip {
             *s = State::new(count, selected, width, pitch);
         }
         if s.active && !w.is_window_active() {
-            s.drag = None;
-            s.wheel = None;
+            s.cancel();
         }
         s.active = w.is_window_active();
         if selected != s.selected {
+            s.coast = None;
             s.drag = None;
             s.selected = selected;
         }
-        if let Some(d) = s.drag {
+        let landed = s.advance(now, animate);
+        if let Some(i) = landed.filter(|&i| i != selected) {
+            let commit = select.clone();
+            w.defer(cx, move |w, cx| commit(i, w, cx));
+        }
+        let target_index = landed.unwrap_or(selected);
+        if let Some(p) = s.coast {
+            s.position.head_for(p, false);
+            w.request_animation_frame();
+        } else if let Some(d) = s.drag {
             s.moved(d.x, now);
             let p = s.follow(now);
             s.position.head_for(p, false);
             w.request_animation_frame();
         } else {
-            s.position.head_for(selected as f32, animate);
+            s.position.head_for(target_index as f32, animate);
         }
         let (pos, moving) = s.position.sample(now);
         let p = s.limit(pos);
@@ -256,7 +284,7 @@ impl Filmstrip {
         // A direct drag leaves the frame under the pointer. On release the
         // contents and frame settle together from their actual positions.
         let target = s.drag.map_or_else(
-            || s.offset(selected as f32),
+            || s.offset(s.coast.unwrap_or(target_index as f32)),
             |d| {
                 if d.direct || !d.moved {
                     d.scroll
@@ -266,7 +294,7 @@ impl Filmstrip {
             },
         );
         let scroll = s.scroll.get_or_insert_with(|| Glide::new(target));
-        scroll.head_for(target, animate && s.drag.is_none());
+        scroll.head_for(target, animate && s.drag.is_none() && s.coast.is_none());
         let (off, travelling) = scroll.sample(now);
         if travelling {
             w.request_animation_frame();
@@ -282,7 +310,7 @@ impl Filmstrip {
         let wide = (pitch + extra + tail.abs()).min(width);
         let left = (x(p) - (pitch + extra) / 2. - tail.max(0.)).clamp(0., width - wide);
         let high = (h + 10.) * (1. - 0.18 * tail.abs() / pitch);
-        let [measure, down, moved, up, out, wheel] = std::array::from_fn(|_| self.clone());
+        let [measure, down, moved, up, wheel] = std::array::from_fn(|_| self.clone());
         let next = select.clone();
         let mut rail = div()
             .id("media-filmstrip")
@@ -303,7 +331,7 @@ impl Filmstrip {
                         let width = f32::from(bounds.size.width).max(1.);
                         let changed = (s.width - width).abs() > 0.1;
                         if changed {
-                            s.drag = None;
+                            s.cancel();
                             s.width = width;
                             s.scroll = None;
                         }
@@ -335,60 +363,109 @@ impl Filmstrip {
                 cx.stop_propagation();
                 w.refresh();
             })
-            .on_mouse_move(move |e, w, cx| {
-                if e.dragging()
-                    && let Some(s) = moved.0.borrow_mut().as_mut()
-                    && s.drag.is_some()
-                {
-                    s.moved(f32::from(e.position.x) - s.origin, motion::now());
-                    w.prevent_default();
-                    cx.stop_propagation();
-                    w.refresh();
-                }
-            })
-            .on_mouse_up_out(MouseButton::Left, move |_, w, _| {
-                if let Some(s) = out.0.borrow_mut().as_mut()
-                    && s.drag.take().is_some()
-                {
-                    w.refresh();
-                }
-            })
-            .on_mouse_up(MouseButton::Left, move |e, w, cx| {
-                let to = up.0.borrow_mut().as_mut().and_then(|s| {
-                    s.moved(f32::from(e.position.x) - s.origin, motion::now());
-                    s.end(motion::now())
-                });
-                if let Some(i) = to
-                    && i != selected
-                {
-                    next(i, w, cx);
-                }
-                cx.stop_propagation();
-                w.refresh();
-            });
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |_, _, window, _| {
+                        // Keep ownership across the strip boundary. A diagonal finger
+                        // stroke can end above the rail, over the displayed picture.
+                        window.on_mouse_event(move |e: &skaera::MouseMoveEvent, phase, w, cx| {
+                            if phase == skaera::DispatchPhase::Capture
+                                && e.dragging()
+                                && let Some(s) = moved.0.borrow_mut().as_mut()
+                                && s.drag.is_some()
+                            {
+                                s.moved(f32::from(e.position.x) - s.origin, motion::now());
+                                w.prevent_default();
+                                cx.stop_propagation();
+                                w.refresh();
+                            }
+                        });
+                        window.on_mouse_event(move |e: &skaera::MouseUpEvent, phase, w, cx| {
+                            if phase != skaera::DispatchPhase::Capture
+                                || e.button != MouseButton::Left
+                            {
+                                return;
+                            }
+                            let to = {
+                                let mut state = up.0.borrow_mut();
+                                let Some(s) = state.as_mut() else { return };
+                                let Some(d) = s.drag else { return };
+                                let now = motion::now();
+                                s.moved(f32::from(e.position.x) - s.origin, now);
+                                if !d.moved
+                                    && !s.bounds.contains(&e.position)
+                                    && !s.drag.is_some_and(|d| d.moved)
+                                {
+                                    s.cancel();
+                                    None
+                                } else {
+                                    s.end(now, animate)
+                                }
+                            };
+                            if let Some(i) = to
+                                && i != selected
+                            {
+                                next(i, w, cx);
+                            }
+                            cx.stop_propagation();
+                            w.refresh();
+                        });
+                    },
+                )
+                .absolute()
+                .inset_0(),
+            );
         let next = select.clone();
         rail = rail.on_scroll_wheel(move |e, w, cx| {
-            if e.touch_phase == skaera::TouchPhase::Started {
-                w.take_finger();
-                cx.stop_propagation();
-                return;
-            }
+            let now = motion::now();
             let delta = e.delta.pixel_delta(px(pitch));
-            let by = if delta.x.abs() > delta.y.abs() {
+            let by = f32::from(if delta.x.abs() > delta.y.abs() {
                 delta.x
             } else {
                 delta.y
-            };
-            let now = motion::now();
-            let to = wheel.0.borrow_mut().as_mut().map(|s| {
-                let base = s
-                    .wheel
-                    .filter(|(_, t)| now.saturating_duration_since(*t).as_millis() < 160)
-                    .map_or(selected as f32, |(p, _)| p);
-                let p = s.limit(base - f32::from(by) / pitch);
-                s.wheel = Some((p, now));
-                p.round() as usize
             });
+            let to = wheel
+                .0
+                .borrow_mut()
+                .as_mut()
+                .and_then(|s| match e.touch_phase {
+                    skaera::TouchPhase::Started if w.pointer_is_finger() => {
+                        w.take_finger();
+                        None
+                    }
+                    skaera::TouchPhase::Started => {
+                        s.begin(s.width / 2., now);
+                        s.wheel = Some((s.width / 2., now));
+                        None
+                    }
+                    skaera::TouchPhase::Ended => {
+                        s.wheel.take()?;
+                        if !s.drag.is_some_and(|d| d.moved) {
+                            s.cancel();
+                            return None;
+                        }
+                        s.end(now, animate)
+                    }
+                    skaera::TouchPhase::Moved if s.wheel.is_some() && s.drag.is_some() => {
+                        let x = s.wheel.unwrap().0 + by;
+                        s.wheel = Some((x, now));
+                        s.moved(x, now);
+                        None
+                    }
+                    skaera::TouchPhase::Moved if s.drag.is_none() => {
+                        s.coast = None;
+                        let base = s
+                            .wheel
+                            .filter(|(_, t)| now.saturating_duration_since(*t).as_millis() < 160)
+                            .map_or(selected as f32, |(p, _)| p);
+                        let p = s.limit(base - by / pitch);
+                        s.wheel = Some((p, now));
+                        Some(p.round() as usize)
+                    }
+                    _ => None,
+                });
+            w.refresh();
             if let Some(i) = to
                 && i != selected
             {
@@ -417,7 +494,6 @@ impl Filmstrip {
                 .flex()
                 .items_center()
                 .justify_center()
-                .cursor_pointer()
                 .tab_index(0)
                 .role(skaera::Role::Button)
                 .aria_label(label)
@@ -491,9 +567,9 @@ mod tests {
         let mut pair = State::new(2, 0, 740., 56.);
         pair.extra = 24.;
         pair.begin(406., now);
-        assert_eq!(pair.end(now), Some(0));
+        assert_eq!(pair.end(now, true), Some(0));
         pair.begin(418., now);
-        assert_eq!(pair.end(now), Some(1));
+        assert_eq!(pair.end(now, true), Some(1));
         let mut many = State::new(10000, 5000, 300., 60.);
         many.begin(150., now);
         many.moved(210., now + Duration::from_millis(20));
@@ -501,7 +577,7 @@ mod tests {
         assert!(film.busy());
         film.cancel();
         assert!(!film.busy());
-        assert_eq!(film.0.borrow_mut().as_mut().unwrap().end(now), None);
+        assert_eq!(film.0.borrow_mut().as_mut().unwrap().end(now, true), None);
     }
     #[test]
     fn hold_is_stable_and_edges_travel_both_ways() {
@@ -522,19 +598,39 @@ mod tests {
         assert_eq!(s.selected, 50);
     }
     #[test]
-    fn tap_flick_and_reverse_select_only_on_release() {
+    fn a_coast_can_be_caught_and_reversed_and_respects_reduced_motion() {
+        let mut s = State::new(100, 30, 500., 50.);
+        let start = motion::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        s.begin(250., start);
+        s.moved(190., at(40));
+        assert_eq!(s.end(at(45), true), None);
+        assert_eq!(s.advance(at(85), true), None);
+        let here = s.coast.unwrap();
+        assert!(here > 31.2);
+        s.begin(150., at(86));
+        assert_eq!(s.follow(at(86)), here);
+        s.moved(250., at(116));
+        assert_eq!(s.end(at(120), false), Some((here - 2.).round() as usize));
+        assert!(s.coast.is_none());
+        assert_eq!(s.advance(at(150), true), None);
+    }
+    #[test]
+    fn tap_commits_at_once_and_a_flick_settles_at_the_edge() {
         let mut s = State::new(5, 2, 500., 100.);
         let t = motion::now();
         let at = |ms| t + Duration::from_millis(ms);
         s.begin(50., t);
-        assert_eq!(s.end(t), Some(0));
+        assert_eq!(s.end(t, true), Some(0));
         s.begin(250., t);
         s.moved(175., at(20));
-        assert_eq!(s.end(at(25)), Some(4));
+        assert_eq!(s.end(at(25), true), None);
+        assert_eq!(s.advance(at(145), true), Some(4));
         s.begin(250., t);
         s.moved(175., at(20));
         s.moved(315., at(50));
-        assert_eq!(s.end(at(51)), Some(0));
-        assert_eq!(s.end(at(55)), None);
+        assert_eq!(s.end(at(51), true), None);
+        assert_eq!(s.advance(at(171), true), Some(0));
+        assert_eq!(s.end(at(55), true), None);
     }
 }

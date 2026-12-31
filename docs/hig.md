@@ -754,6 +754,8 @@ platform chooses how that feels. iOS has all of these, and Linux none yet.
 
 ## Keyboard and touch
 
+- Keep the arrow over every clickable control, including links and thumbnails. Use the standard text, resize and drag cursors for those actions.
+
 Everything can be reached from the keyboard.
 
 | Key | What it does |

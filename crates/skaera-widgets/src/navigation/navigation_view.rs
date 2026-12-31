@@ -1046,6 +1046,19 @@ impl RenderOnce for NavigationView {
             .size_full()
             .min_w_0()
             .min_h_0();
+        // A carried picture paints above both pages. Return it to its
+        // normal scroll clip before the destination starts moving underneath.
+        let root = root.when(grows.is_some() && carried.is_some(), |root| {
+            root.capture_scroll_wheel(move |event, window, cx| {
+                if event.touch_phase == skaera::TouchPhase::Moved
+                    && event.delta.pixel_delta(px(1.)) != Default::default()
+                    && moves.read(cx).moving.is_some()
+                {
+                    moves.update(cx, |state, _| state.moving = None);
+                    window.refresh();
+                }
+            })
+        });
         let offset = swipe.as_ref().map_or(0., SwipeState::offset);
         let listen =
             swipe.map(|swipe| swipe.listen(pop.clone(), on_forward.clone(), forward_follows));

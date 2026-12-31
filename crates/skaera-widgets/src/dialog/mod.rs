@@ -1097,7 +1097,7 @@ impl RenderOnce for Dialog {
                 .h(px(height))
                 .rounded(px(window_radius))
                 .bg(if self.media {
-                    skaera::black().opacity(motion::stage(motion::page_fraction(phase.t), 0., 0.85))
+                    skaera::black().opacity(motion::stage(phase.t, 0., 0.85))
                 } else {
                     style.main
                 })

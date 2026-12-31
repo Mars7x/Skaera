@@ -51,6 +51,7 @@ mod text;
 mod uniform_list;
 mod view;
 pub(crate) mod wheel_motion;
+pub use wheel_motion::ScrollMomentum;
 
 pub use anchored::*;
 pub use animation::*;

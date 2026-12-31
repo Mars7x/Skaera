@@ -173,7 +173,7 @@ impl PictureView {
         let focus = s.focus.get_or_insert_with(|| Glide::new(0.));
         focus.head_for(target, motion::animate(cx));
         let (f, moving) = focus.sample(motion::now());
-        let mut result = frame(room, origin, ratio, bars, motion::page_fraction(phase.t), f);
+        let mut result = frame(room, origin, ratio, bars, phase.t, f);
         if let Some((mut glide, offset)) = s.zoom_motion {
             let target = s.zoom.max(1.);
             glide.head_for(target, motion::animate(cx));

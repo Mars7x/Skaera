@@ -131,6 +131,40 @@ impl Pull {
     }
 }
 
+/// Momentum for a custom single-axis scroller, using the same velocity
+/// window, speed limits and friction as a normal scroll container.
+#[derive(Default)]
+pub struct ScrollMomentum(WheelMotion);
+
+impl ScrollMomentum {
+    /// Start a fresh gesture, interrupting any glide.
+    pub fn begin(&mut self, now: Instant) {
+        self.0.samples.clear();
+        self.input(0., now);
+    }
+
+    /// Record signed travel in logical pixels. Reversing direction discards
+    /// the old velocity, so a short return stroke never flings the wrong way.
+    pub fn input(&mut self, delta: f32, now: Instant) {
+        if let Some(&(last, by)) = self.0.samples.last()
+            && by.x * delta < 0.
+        {
+            self.begin(last);
+        }
+        self.0.precise_input(point(px(delta), px(0.)), now);
+    }
+
+    /// Release the scroller. Returns whether it will continue travelling.
+    pub fn release(&mut self, now: Instant) -> bool {
+        self.0.fling(now)
+    }
+
+    /// Travel since the previous frame, until at rest.
+    pub fn step(&mut self, now: Instant) -> Option<f32> {
+        self.0.step(now).map(|step| f32::from(step.x))
+    }
+}
+
 /// One scroll container's glide in progress.
 #[derive(Debug, Default)]
 pub(crate) struct WheelMotion {
