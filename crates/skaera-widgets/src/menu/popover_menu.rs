@@ -1587,7 +1587,7 @@ impl RenderOnce for PopoverMenu {
             let p = t;
             let x = between(anchor.left(), to.left());
             let y = between(anchor.top(), to.top());
-            let radius = between(anchor.size.height * 0.5, px(25.));
+            let radius = between(px(crate::style::radius::BUTTON), px(RADIUS));
             let id = self.config.id.clone();
             let surface = on_surface(div(), &style, glass)
                 .debug_selector(move || format!("{id}-surface"))

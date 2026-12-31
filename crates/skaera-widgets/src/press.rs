@@ -55,10 +55,6 @@ pub struct Fill {
 }
 
 impl Fill {
-    pub(crate) fn highlight_radius(self, flat_header: bool, pressing: bool) -> f32 {
-        if flat_header && !pressing { crate::style::radius::BUTTON } else { self.radius }
-    }
-
     /// How long it takes to fade to `target` from where `fade` was heading,
     /// having rested at `rested`. A press and its release fade, as does a
     /// choice made or unmade; hover eases on quickly and off a little
@@ -167,8 +163,6 @@ pub(crate) fn within(place: Within) -> impl IntoElement {
 /// How a fill is drawn and lit, where it's not simply as its button is.
 #[derive(Clone, Default)]
 pub(crate) struct Drawn {
-    /// Flat toolbar actions use the ordinary hover corners until pressed.
-    pub flat_header: bool,
     /// A hairline round it.
     pub rim: Option<Hsla>,
     /// Match the surface of the floating tabs beside this button.
@@ -438,7 +432,6 @@ pub(crate) fn drawn_press_fill(
     drawn: Drawn,
 ) -> impl IntoElement {
     let Drawn {
-        flat_header,
         frosted,
         rim,
         give,
@@ -674,7 +667,7 @@ pub(crate) fn drawn_press_fill(
                 };
                 let shape = edges.moved(Bounds::new(origin, size(px(width), px(height))));
                 // No rounder than its shape: [`ROUND`] makes a pill.
-                let corners = fill.highlight_radius(flat_header, finger || held || springing);
+                let corners = fill.radius;
                 let radius = (corners * scale).min(f32::from(shape.size.width.min(shape.size.height)) / 2.);
                 if glass {
                     shapes.paint_backdrop_blur(shape, Corners::all(px(radius)), px(crate::style::FROST_BLUR), colour.a, crate::style::FROST_SATURATION);

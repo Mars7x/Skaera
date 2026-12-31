@@ -3,6 +3,12 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.25
+
+### Fixed
+
+- Flat toolbar buttons now keep the same rounded rectangle on hover, press and release at every window width. Expanding menus follow those corners into the standard menu shape.
+
 ## 0.2.24
 
 ### Fixed

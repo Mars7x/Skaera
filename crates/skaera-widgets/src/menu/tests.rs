@@ -1566,7 +1566,11 @@ fn check_header_frames(cx: &mut TestAppContext, narrow: bool) {
                 let pane = panes.next().expect("blur throughout transition");
                 assert!(panes.next().is_none());
                 assert!((pane.bounds.size.width.0 / w.scale_factor() - f32::from(surface.size.width)).abs() <= 1.);
-                assert!(pane.corner_radii.top_left.0 / w.scale_factor() >= RADIUS.min(22.) - 0.01);
+                let start = crate::style::radius::BUTTON;
+                let radius = pane.corner_radii.top_left.0 / w.scale_factor();
+                assert!((start - 0.01..=RADIUS + 0.01).contains(&radius));
+                if opening && frame == 0 { assert!((radius - start).abs() < 0.01); }
+                if !opening && frame == 0 { assert!((radius - RADIUS).abs() < 0.01); }
             });
             last = surface;
         }

@@ -366,7 +366,10 @@ impl Button {
     /// A flat action on the mobile header. Only the highlight springs.
     /// Use the page palette for both standalone and grouped actions.
     pub fn mobile_header(mut self) -> Self {
-        self = self.in_pill();
+        // The layout changes the hit target, never the highlight shape.
+        self.corners = None;
+        self.role = ButtonRole::Flat;
+        self.springs = true;
         self.floats = false;
         self.mobile_header = true;
         self
@@ -702,7 +705,6 @@ impl Button {
                 fill,
                 Drawn {
                     rim,
-                    flat_header: self.mobile_header,
                     frosted: self.floats && self.role == ButtonRole::Flat && !style.high_contrast,
                     give: self.floats.then(Give::default),
                     within: self.within,
@@ -808,10 +810,11 @@ mod tests {
                 let action = || Button::new("add").size(ButtonSize::Icon).mobile_header();
                 let (fill, ink) = action().colours(&style);
                 assert_eq!(ink, style.text);
-                assert_eq!(fill.highlight_radius(true, false), radius::BUTTON);
-                assert_eq!(fill.highlight_radius(true, true), ROUND);
-                assert_eq!(fill.highlight_radius(false, false), ROUND);
-                assert!(fill.spring && fill.radius == ROUND && fill.rest.a == 0.);
+                let desktop = Button::new("add").flat().size(ButtonSize::Icon).colours(&style).0;
+                assert_eq!(fill.radius, desktop.radius);
+                assert_eq!(action().touch(true).radius(), desktop.radius);
+                assert_eq!(action().popup(skaera::HasPopup::Menu, true).radius(), desktop.radius);
+                assert!(fill.spring && fill.rest.a == 0.);
                 assert_eq!((fill.hover, fill.pressed), (style.hover, style.pressed));
                 let open = action().popup(skaera::HasPopup::Menu, true).colours(&style).0;
                 assert_eq!(open.rest, style.selected);
