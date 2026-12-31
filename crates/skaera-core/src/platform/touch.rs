@@ -46,6 +46,12 @@ const DOUBLE_TAP_DISTANCE: f32 = 40.;
 /// nothing hovered.
 pub(crate) const AWAY: Point<Pixels> = point(px(-10000.), px(-10000.));
 
+/// Whether a synthetic pointer position signals cancellation of a touch
+/// drag. Captured drags can finish outside the original control normally.
+pub fn cancelled(position: Point<Pixels>) -> bool {
+    position == AWAY
+}
+
 /// The nearest two fingers pinching are taken to be: closer, the smallest
 /// movement would zoom a long way.
 const CLOSEST: f32 = 24.;

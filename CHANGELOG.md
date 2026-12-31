@@ -3,6 +3,13 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.32
+
+### Fixed
+
+- The filmstrip takes the first touch immediately and lets a touchpad flick glide. Interrupted drags no longer select a distant thumbnail.
+- Closing a picture cancels pending taps and drags.
+
 ## 0.2.31
 
 ### Changed

@@ -40,6 +40,8 @@ struct State {
     drag: Option<Drag>,
     momentum: skaera::ScrollMomentum,
     coast: Option<f32>,
+    // Touchpads start with a pixel delta. Wheel notches have no lift.
+    pad: Option<(f32, Instant)>,
     wheel: Option<(f32, Instant)>,
     tick: Instant,
 }
@@ -61,6 +63,7 @@ impl State {
             drag: None,
             momentum: Default::default(),
             coast: None,
+            pad: None,
             wheel: None,
             tick: motion::now(),
         }
@@ -77,6 +80,7 @@ impl State {
             .take()
             .unwrap_or_else(|| self.position.sample(now).0);
         self.momentum.begin(now);
+        self.pad = None;
         self.wheel = None;
         self.drag = Some(Drag {
             scroll: self
@@ -88,7 +92,6 @@ impl State {
             x,
             from,
             down: now,
-
             moved: false,
             direct: false,
         });
@@ -99,7 +102,7 @@ impl State {
         let dx = x - d.start;
         let elapsed = now.saturating_duration_since(d.down).as_secs_f32();
         if !d.moved {
-            if dx.abs() < 4. && (elapsed < 0.205 || self.wheel.is_some()) {
+            if dx.abs() < 4. && (elapsed < 0.205 || self.pad.is_some()) {
                 return;
             }
             d.direct = elapsed >= 0.205 && dx.abs() < 4.;
@@ -169,9 +172,31 @@ impl State {
         }
         self.coast.take().map(|p| p.round() as usize)
     }
+    fn precise(&mut self, delta: f32, now: Instant) {
+        let x = match self.pad {
+            Some((x, _)) => x,
+            None => {
+                let center = self.width / 2.;
+                self.begin(center, now);
+                center
+            }
+        } + delta;
+        self.pad = Some((x, now));
+        self.moved(x, now);
+    }
+    fn lift_pad(&mut self, now: Instant, animate: bool) -> Option<usize> {
+        self.pad.take()?;
+        if self.drag.is_some_and(|d| d.moved) {
+            self.end(now, animate)
+        } else {
+            self.cancel();
+            None
+        }
+    }
     fn cancel(&mut self) {
         self.drag = None;
         self.coast = None;
+        self.pad = None;
         self.wheel = None;
     }
 }
@@ -254,10 +279,19 @@ impl Filmstrip {
         s.active = w.is_window_active();
         if selected != s.selected {
             s.coast = None;
+            s.pad = None;
             s.drag = None;
             s.selected = selected;
         }
-        let landed = s.advance(now, animate);
+        // If the pointer left the window, its lift can go elsewhere. Land
+        // where the input stopped, without inventing a late fling.
+        let landed = if s.pad.is_some_and(|(_, last)| {
+            now.saturating_duration_since(last) > std::time::Duration::from_millis(200)
+        }) {
+            s.lift_pad(now, false)
+        } else {
+            s.advance(now, animate)
+        };
         if let Some(i) = landed.filter(|&i| i != selected) {
             let commit = select.clone();
             w.defer(cx, move |w, cx| commit(i, w, cx));
@@ -374,8 +408,13 @@ impl Filmstrip {
                                 && e.dragging()
                                 && let Some(s) = moved.0.borrow_mut().as_mut()
                                 && s.drag.is_some()
+                                && s.pad.is_none()
                             {
-                                s.moved(f32::from(e.position.x) - s.origin, motion::now());
+                                if skaera::platform::touch::cancelled(e.position) {
+                                    s.cancel();
+                                } else {
+                                    s.moved(f32::from(e.position.x) - s.origin, motion::now());
+                                }
                                 w.prevent_default();
                                 cx.stop_propagation();
                                 w.refresh();
@@ -390,12 +429,14 @@ impl Filmstrip {
                             let to = {
                                 let mut state = up.0.borrow_mut();
                                 let Some(s) = state.as_mut() else { return };
-                                let Some(d) = s.drag else { return };
+                                if s.drag.is_none() || s.pad.is_some() {
+                                    return;
+                                }
                                 let now = motion::now();
                                 s.moved(f32::from(e.position.x) - s.origin, now);
-                                if !d.moved
-                                    && !s.bounds.contains(&e.position)
-                                    && !s.drag.is_some_and(|d| d.moved)
+                                if skaera::platform::touch::cancelled(e.position)
+                                    || (!s.bounds.contains(&e.position)
+                                        && !s.drag.is_some_and(|d| d.moved))
                                 {
                                     s.cancel();
                                     None
@@ -430,27 +471,22 @@ impl Filmstrip {
                 .borrow_mut()
                 .as_mut()
                 .and_then(|s| match e.touch_phase {
-                    skaera::TouchPhase::Started if w.pointer_is_finger() => {
-                        w.take_finger();
-                        None
-                    }
+                    // Both iOS and Wayland send Started before TouchHold::Touched
+                    // marks the pointer as a finger. Claim it on that first event.
                     skaera::TouchPhase::Started => {
-                        s.begin(s.width / 2., now);
-                        s.wheel = Some((s.width / 2., now));
-                        None
+                        w.take_finger();
+                        let stopped = s.coast.take();
+                        s.cancel();
+                        stopped.map(|p| p.round() as usize)
                     }
-                    skaera::TouchPhase::Ended => {
-                        s.wheel.take()?;
-                        if !s.drag.is_some_and(|d| d.moved) {
-                            s.cancel();
-                            return None;
+                    skaera::TouchPhase::Ended => s.lift_pad(now, animate),
+                    skaera::TouchPhase::Moved
+                        if matches!(e.delta, skaera::ScrollDelta::Pixels(_))
+                            && (s.drag.is_none() || s.pad.is_some()) =>
+                    {
+                        if by != 0. {
+                            s.precise(by, now);
                         }
-                        s.end(now, animate)
-                    }
-                    skaera::TouchPhase::Moved if s.wheel.is_some() && s.drag.is_some() => {
-                        let x = s.wheel.unwrap().0 + by;
-                        s.wheel = Some((x, now));
-                        s.moved(x, now);
                         None
                     }
                     skaera::TouchPhase::Moved if s.drag.is_none() => {
@@ -547,6 +583,61 @@ impl Filmstrip {
 mod tests {
     use super::*;
     use std::time::Duration;
+    #[skaera::test]
+    fn first_touch_claims_the_strip_and_an_abandoned_drag_never_selects(
+        cx: &mut skaera::TestAppContext,
+    ) {
+        use skaera::platform::touch::{Gesture, give};
+        use skaera::{Context, Modifiers, ScrollWheelEvent, TouchPhase, point};
+        struct Gallery(Filmstrip);
+        impl skaera::Render for Gallery {
+            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let style = Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT);
+                self.0.build(
+                    5,
+                    12,
+                    true,
+                    &style,
+                    &Default::default(),
+                    |i| Tile {
+                        label: i.to_string(),
+                        thumbnail: div().into_any_element(),
+                        duration: None,
+                    },
+                    |_, _, _| panic!("a cancelled drag committed"),
+                    window,
+                    cx,
+                )
+            }
+        }
+        let film = Filmstrip::default();
+        let (_, w) = cx.add_window_view(|_, _| Gallery(film.clone()));
+        w.run_until_parked();
+        let start = w.debug_bounds("media-filmstrip").unwrap().center();
+        w.simulate_event(ScrollWheelEvent {
+            position: start,
+            touch_phase: TouchPhase::Started,
+            ..Default::default()
+        });
+        let mut send = |gesture| {
+            let target = RefCell::new(&mut *w);
+            give(gesture, Modifiers::default(), |input| {
+                target
+                    .borrow_mut()
+                    .update(|window, cx| window.dispatch_event(input, cx))
+            })
+        };
+        assert!(send(Gesture::Touch { position: start }));
+        assert!(send(Gesture::Pull {
+            start,
+            position: start - point(px(90.), px(6.))
+        }));
+        assert!(film.preview().is_some_and(|i| i > 5));
+        send(Gesture::Abandon);
+        w.run_until_parked();
+        assert!(!film.busy());
+        assert_eq!(film.preview(), None);
+    }
     #[test]
     fn end_tiles_center_and_reverse_without_committing() {
         let t = motion::now();
@@ -614,6 +705,21 @@ mod tests {
         assert_eq!(s.end(at(120), false), Some((here - 2.).round() as usize));
         assert!(s.coast.is_none());
         assert_eq!(s.advance(at(150), true), None);
+    }
+    #[test]
+    fn touchpad_without_a_start_coasts_and_cancellation_discards_the_lift() {
+        let t = motion::now();
+        let mut s = State::new(50, 10, 400., 50.);
+        s.precise(-25., t);
+        s.precise(-30., t + Duration::from_millis(20));
+        assert_eq!(s.lift_pad(t + Duration::from_millis(24), true), None);
+        assert!(s.coast.unwrap() > 11.);
+        s.cancel();
+        assert_eq!(s.advance(t + Duration::from_millis(60), true), None);
+        assert!(s.coast.is_none());
+        s.precise(-60., t + Duration::from_millis(100));
+        s.cancel();
+        assert_eq!(s.lift_pad(t + Duration::from_millis(120), false), None);
     }
     #[test]
     fn tap_commits_at_once_and_a_flick_settles_at_the_edge() {

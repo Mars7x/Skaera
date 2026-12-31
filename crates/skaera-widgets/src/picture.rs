@@ -21,6 +21,7 @@ struct State {
     focus: Option<Glide>,
     zoom_motion: Option<(Glide, Point<Pixels>)>,
     drawn: Option<(f32, Point<Pixels>)>,
+    active: bool,
     tap: Option<skaera::Task<()>>,
     // Zero is the initial fit.
     zoom: f32,
@@ -53,6 +54,12 @@ impl State {
         self.limit();
         self.drag = None;
         self.mouse = None;
+    }
+    fn cancel_input(&mut self) {
+        self.tap = None;
+        self.mouse = None;
+        self.drag = None;
+        self.travelled = false;
     }
     fn begin(&mut self, mouse: Option<Point<Pixels>>) {
         self.tap = None;
@@ -169,6 +176,11 @@ impl PictureView {
                 w as f32 / h as f32
             });
         let mut s = self.0.borrow_mut();
+        let active = window.is_window_active();
+        if phase.leaving || (s.active && !active) {
+            s.cancel_input();
+        }
+        s.active = active;
         let target = if s.immersive { 1. } else { 0. };
         let focus = s.focus.get_or_insert_with(|| Glide::new(0.));
         focus.head_for(target, motion::animate(cx));

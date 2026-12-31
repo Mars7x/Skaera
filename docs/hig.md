@@ -754,8 +754,6 @@ platform chooses how that feels. iOS has all of these, and Linux none yet.
 
 ## Keyboard and touch
 
-- Keep the arrow over every clickable control, including links and thumbnails. Use the standard text, resize and drag cursors for those actions.
-
 Everything can be reached from the keyboard.
 
 | Key | What it does |
@@ -802,8 +800,8 @@ Everything can be reached from the keyboard.
   Enter or Space chooses one, and each tab keeps its place.
 - An arrow scrolls a page when only text is left that way, so nothing is out of
   reach. In a sidebar it never scrolls the page beside it.
-- The pointer stays an arrow over buttons, rows and sliders. Only links show a
-  hand, and only text fields the text beam.
+- Keep the arrow over every clickable control, including links and thumbnails.
+  Use the standard text, resize and drag cursors for those actions.
 - On a touchscreen, controls grow to the touch sizes above.
 - A finger that holds an item for 300 ms can drag it. At 500 ms the item's menu
   opens, and moving still drags the item and closes the menu. A finger that moves
