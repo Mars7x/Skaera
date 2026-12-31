@@ -1,11 +1,12 @@
 //! Direct manipulation of a fitted picture. Only a drag begun and finished
 //! at fit can leave the picture. A pinch cancels any single-finger swipe.
 use crate::motion::{self, Glide, Phase};
+use skaera::platform::touch::DOUBLE_CLICK_INTERVAL;
 use skaera::{
     App, Bounds, Div, MouseButton, Pixels, Point, ScrollDelta, TouchPhase, Window, canvas, div,
     point, prelude::*, px, relative, size,
 };
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, rc::Rc, time::Instant};
 
 /// Navigation requested by a completed gesture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,11 +16,17 @@ pub enum Swipe {
     Dismiss,
 }
 
+struct ZoomMotion {
+    progress: Glide,
+    zoom: f32,
+    offset: Point<Pixels>,
+}
+
 #[derive(Default)]
 struct State {
     immersive: bool,
     focus: Option<Glide>,
-    zoom_motion: Option<(Glide, Point<Pixels>)>,
+    zoom_motion: Option<ZoomMotion>,
     drawn: Option<(f32, Point<Pixels>)>,
     active: bool,
     tap: Option<skaera::Task<()>>,
@@ -29,7 +36,7 @@ struct State {
     center: Point<Pixels>,
     half: Point<Pixels>,
     drag: Option<Point<Pixels>>,
-    mouse: Option<Point<Pixels>>,
+    mouse: Option<(Point<Pixels>, Instant)>,
     travelled: bool,
 }
 
@@ -40,16 +47,48 @@ impl State {
         self.offset.y = self.offset.y.clamp(-bound.y, bound.y);
     }
     fn toggle_at(&mut self, at: Point<Pixels>) {
-        let (from, offset) = self.drawn.unwrap_or((self.zoom.max(1.), self.offset));
-        self.scale(if self.zoom > 1. { 0.1 } else { 2. }, at);
-        self.zoom_motion = Some((Glide::new(from), offset));
+        let (zoom, offset) = self.drawn.unwrap_or((self.zoom.max(1.), self.offset));
+        let target = if self.zoom > 1. { 1. } else { 2. };
+        self.zoom_to(target, at);
+        self.drawn = Some((zoom, offset));
+        self.zoom_motion = Some(ZoomMotion {
+            progress: Glide::new(0.),
+            zoom,
+            offset,
+        });
+    }
+    fn advance_zoom(&mut self, animate: bool, now: Instant) {
+        let Some(motion) = &mut self.zoom_motion else {
+            return;
+        };
+        motion.progress.head_for(1., animate);
+        let (t, active) = motion.progress.sample(now);
+        if active {
+            // A pinch can leave any magnification. Both components must travel
+            // the same fraction of the distance from the last rendered frame.
+            self.drawn = Some((
+                motion.zoom + (self.zoom.max(1.) - motion.zoom) * t,
+                motion.offset + (self.offset - motion.offset) * t,
+            ));
+        } else {
+            self.zoom_motion = None;
+            self.drawn = None;
+        }
+    }
+    fn interrupt_zoom(&mut self) {
+        if let Some((zoom, offset)) = self.drawn.take() {
+            self.zoom = zoom;
+            self.offset = offset;
+            self.zoom_motion = None;
+        }
     }
     fn scale(&mut self, scale: f32, at: Point<Pixels>) {
-        self.zoom_motion = None;
-        self.drawn = None;
+        self.zoom_to((self.zoom.max(1.) * scale).clamp(1., 6.), at);
+    }
+    fn zoom_to(&mut self, target: f32, at: Point<Pixels>) {
         self.tap = None;
         let old = self.zoom.max(1.);
-        self.zoom = (old * scale).clamp(1., 6.);
+        self.zoom = target;
         self.offset += (self.center + self.offset - at) * (self.zoom / old - 1.);
         self.limit();
         self.drag = None;
@@ -61,7 +100,7 @@ impl State {
         self.drag = None;
         self.travelled = false;
     }
-    fn begin(&mut self, mouse: Option<Point<Pixels>>) {
+    fn begin(&mut self, mouse: Option<(Point<Pixels>, Instant)>) {
         self.tap = None;
         self.mouse = mouse;
         self.drag = Some(Point::default());
@@ -71,6 +110,9 @@ impl State {
         if let Some(by) = &mut self.drag {
             *by += delta;
             self.travelled |= by.x.abs().max(by.y.abs()) > px(5.);
+        }
+        if self.travelled {
+            self.interrupt_zoom();
         }
         if self.zoom > 1. {
             self.offset += delta;
@@ -186,18 +228,7 @@ impl PictureView {
         focus.head_for(target, motion::animate(cx));
         let (f, moving) = focus.sample(motion::now());
         let mut result = frame(room, origin, ratio, bars, phase.t, f);
-        if let Some((mut glide, offset)) = s.zoom_motion {
-            let target = s.zoom.max(1.);
-            glide.head_for(target, motion::animate(cx));
-            let (zoom, active) = glide.sample(motion::now());
-            let drawn = if target == 1. {
-                offset * (zoom - 1.)
-            } else {
-                s.offset * (zoom - 1.)
-            };
-            s.drawn = active.then_some((zoom, drawn));
-            s.zoom_motion = active.then_some((glide, offset));
-        }
+        s.advance_zoom(motion::animate(cx), motion::now());
         if moving || phase.moving() || s.drawn.is_some() {
             motion::next_frame(window)
         }
@@ -303,6 +334,7 @@ impl PictureView {
                 window.prevent_default();
                 cx.stop_propagation();
                 let mut s = pinch.borrow_mut();
+                s.interrupt_zoom();
                 s.offset += e.delta;
                 s.scale(e.scale, e.position);
                 window.refresh();
@@ -329,16 +361,17 @@ impl PictureView {
                 }
                 cx.stop_propagation();
             })
-            .on_mouse_down(MouseButton::Left, move |e, _, _| {
-                down.borrow_mut().begin(Some(e.position))
+            .on_mouse_down(MouseButton::Left, move |e, _, cx| {
+                down.borrow_mut()
+                    .begin(Some((e.position, cx.background_executor().now())))
             })
             .on_mouse_move(move |e, window, _| {
                 if !e.dragging() {
                     return;
                 }
                 let mut s = moved.borrow_mut();
-                if let Some(last) = s.mouse {
-                    s.mouse = Some(e.position);
+                if let Some((last, pressed)) = s.mouse {
+                    s.mouse = Some((e.position, pressed));
                     s.move_by(e.position - last);
                     if s.zoom > 1. {
                         window.refresh();
@@ -350,7 +383,7 @@ impl PictureView {
             })
             .on_mouse_up(MouseButton::Left, move |e, window, cx| {
                 let mut s = up.borrow_mut();
-                let Some(last) = s.mouse else {
+                let Some((last, pressed)) = s.mouse else {
                     return;
                 };
                 s.move_by(e.position - last);
@@ -359,11 +392,16 @@ impl PictureView {
                     s.toggle_at(e.position);
                     window.refresh();
                 } else if immersive && e.click_count == 1 && !s.travelled {
+                    // Wayland counts press to press. Touch synthesizes this press
+                    // on lift and sends Started at the next finger down, cancelling
+                    // the task even if that finger lifts after the deadline.
+                    let deadline = pressed + DOUBLE_CLICK_INTERVAL;
                     let active = window.is_window_active();
                     let state = Rc::downgrade(&up);
                     s.tap = Some(window.spawn(cx, async move |cx| {
-                        cx.background_executor()
-                            .timer(std::time::Duration::from_millis(280))
+                        let executor = cx.background_executor();
+                        executor
+                            .timer(deadline.saturating_duration_since(executor.now()))
                             .await;
                         if let Some(state) = state.upgrade() {
                             let _ = cx.update(|window, _| {
@@ -387,6 +425,104 @@ impl PictureView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fit_and_reversal_start_from_the_visible_transform() {
+        for zoom in [1.5, 2., 3., 6.] {
+            let offset = point(px(40.), px(-25.));
+            let mut s = State {
+                zoom,
+                offset,
+                half: point(px(200.), px(200.)),
+                ..Default::default()
+            };
+            s.toggle_at(Point::default());
+            let now = motion::now();
+            s.advance_zoom(true, now);
+            assert_eq!(s.drawn, Some((zoom, offset)));
+            s.advance_zoom(true, now + std::time::Duration::from_millis(40));
+            let (z, pan) = s.drawn.unwrap();
+            assert!(z > 1. && z < zoom);
+            assert!((pan.x - offset.x * ((z - 1.) / (zoom - 1.))).abs() < px(0.001));
+            s.toggle_at(point(px(70.), px(30.)));
+            s.advance_zoom(true, motion::now());
+            assert_eq!(s.drawn, Some((z, pan)));
+            s.interrupt_zoom();
+            assert_eq!((s.zoom, s.offset), (z, pan));
+            s.toggle_at(Point::default());
+            s.advance_zoom(false, motion::now());
+            assert!(s.drawn.is_none());
+            assert_eq!((s.zoom, s.offset), (1., Point::default()));
+        }
+    }
+
+    #[skaera::test]
+    fn second_press_cancels_chrome_even_if_released_after_the_deadline(
+        cx: &mut skaera::TestAppContext,
+    ) {
+        use skaera::{Context, Modifiers, MouseDownEvent, MouseUpEvent, ScrollWheelEvent};
+        use std::time::Duration;
+        struct Viewer(PictureView);
+        impl skaera::Render for Viewer {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                self.0
+                    .immersive_surface(div(), |_, _, _| panic!("unexpected swipe"))
+                    .size_full()
+            }
+        }
+        let view = PictureView::default();
+        let (_, w) = cx.add_window_view(|_, _| Viewer(view.clone()));
+        let position = point(px(50.), px(50.));
+        let down = |click_count| MouseDownEvent {
+            button: MouseButton::Left,
+            position,
+            modifiers: Modifiers::default(),
+            click_count,
+            first_mouse: false,
+        };
+        let up = |click_count| MouseUpEvent {
+            button: MouseButton::Left,
+            position,
+            modifiers: Modifiers::default(),
+            click_count,
+        };
+        let wait = |w: &mut skaera::VisualTestContext, ms| {
+            w.executor().advance_clock(Duration::from_millis(ms));
+            w.run_until_parked();
+        };
+        w.run_until_parked();
+        for touch in [false, true] {
+            view.reset();
+            w.simulate_event(down(1));
+            w.simulate_event(up(1));
+            wait(w, 330);
+            assert!(!view.immersive());
+            if touch {
+                w.simulate_event(ScrollWheelEvent {
+                    position,
+                    touch_phase: TouchPhase::Started,
+                    ..Default::default()
+                });
+            } else {
+                w.simulate_event(down(2));
+            }
+            wait(w, 110);
+            assert!(!view.immersive());
+            if touch {
+                w.simulate_event(down(2));
+            }
+            w.simulate_event(up(2));
+            wait(w, 500);
+            assert!(view.zoomed());
+            assert!(!view.immersive());
+        }
+        view.reset();
+        w.simulate_event(down(1));
+        wait(w, 120);
+        w.simulate_event(up(1));
+        wait(w, 281);
+        assert!(view.immersive());
+    }
+
     use skaera::point;
     #[test]
     fn thumbnail_and_immersive_endpoints() {

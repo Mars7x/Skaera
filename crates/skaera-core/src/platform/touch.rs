@@ -38,7 +38,7 @@ pub const HOLD: Duration = Duration::from_millis(300);
 /// How long a finger held still opens the context menu.
 pub const LONG_PRESS: Duration = Duration::from_millis(500);
 /// How soon a second tap makes a double click.
-const DOUBLE_TAP: Duration = Duration::from_millis(400);
+pub const DOUBLE_CLICK_INTERVAL: Duration = Duration::from_millis(400);
 /// How near a second tap must land for a double click.
 const DOUBLE_TAP_DISTANCE: f32 = 40.;
 
@@ -358,7 +358,7 @@ impl Touch {
         }
         let count = match self.last_tap {
             Some((at, last, count))
-                if finger.down.saturating_duration_since(at) <= DOUBLE_TAP
+                if finger.down.saturating_duration_since(at) < DOUBLE_CLICK_INTERVAL
                     && distance(last, position) <= DOUBLE_TAP_DISTANCE =>
             {
                 count + 1
