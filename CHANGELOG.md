@@ -3,6 +3,14 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.33
+
+### Fixed
+
+- Double-tapping a picture zooms without also hiding or showing its controls.
+- Returning to fit after a pinch keeps the picture moving smoothly from its current position.
+- Sliding a control in one window no longer claims a swipe in another window at the same position.
+
 ## 0.2.32
 
 ### Fixed
