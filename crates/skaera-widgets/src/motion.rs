@@ -327,8 +327,13 @@ pub fn page_progress(start: Instant) -> (f32, bool) {
     if t >= PAGE {
         return (1., false);
     }
+    (page_fraction(t / PAGE), true)
+}
+
+pub(crate) fn page_fraction(fraction: f32) -> f32 {
+    let t = fraction.clamp(0., 1.) * PAGE;
     let gone = |t: f32| 1. - PAGE_GLIDE.after(1., 0., t).0;
-    (gone(t) / gone(PAGE), true)
+    gone(t) / gone(PAGE)
 }
 
 /// Something large sliding to its place, as a sidebar does, on a spring that
@@ -791,6 +796,17 @@ impl<T: Clone> Presence<T> {
     /// drawing. What's drawn with its [`Phase`] then moves by itself: a
     /// dialog given it, or a [`Layer`] made with it.
     pub fn sync(&mut self, now: Option<&T>, animate: bool) {
+        self.sync_with(now, animate, SNAP, EXIT);
+    }
+
+    /// Keep a picture growing from its thumbnail on the same clock as navigation.
+    pub fn sync_page(&mut self, now: Option<&T>, animate: bool) {
+        self.sync_with(now, animate, PAGE, PAGE);
+    }
+
+    fn sync_with(&mut self, now: Option<&T>, animate: bool, enter: f32, exit: f32) {
+        self.track.enter = enter;
+        self.track.exit = exit;
         match now {
             Some(value) => {
                 self.last = Some(value.clone());

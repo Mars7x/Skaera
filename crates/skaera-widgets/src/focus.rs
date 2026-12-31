@@ -243,6 +243,7 @@ struct Page {
 
 /// A ring as it was when the focus left it, and when.
 struct Left {
+    layer: u32,
     line: Line,
     start: Instant,
     page: Option<Page>,
@@ -283,6 +284,7 @@ impl Glide {
     /// It as last drawn, the focus leaving it at `now`.
     fn left(&self, now: Instant) -> Left {
         Left {
+            layer:self.to.layer,
             line: self.seen,
             start: now,
             page: self.page.clone(),
@@ -664,8 +666,8 @@ impl Ring {
                     let Some((id, to)) = target.clone() else {
                         // Hidden, it goes in under its item.
                         let glide = s.glide.take();
-                        if !animations {
-                            // One on its way out goes too.
+                        if !animations || glide.as_ref().is_some_and(|g|g.to.layer!=top) || s.fading.as_ref().is_some_and(|f| f.layer!=top) {
+                            // Never draw a fading ring over a different modal layer.
                             s.fading = None;
                         } else if let Some(glide) = glide {
                             s.fading = Some(glide.left(now));

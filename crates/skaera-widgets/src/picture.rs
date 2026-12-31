@@ -1,8 +1,9 @@
 //! Direct manipulation of a fitted picture. Only a drag begun and finished
 //! at fit can leave the picture. A pinch cancels any single-finger swipe.
+use crate::motion::{self, Glide, Phase};
 use skaera::{
-    App, Div, MouseButton, Pixels, Point, ScrollDelta, TouchPhase, Window, canvas, div, prelude::*,
-    px, relative,
+    App, Bounds, Div, MouseButton, Pixels, Point, ScrollDelta, TouchPhase, Window, canvas, div,
+    point, prelude::*, px, relative, size,
 };
 use std::{cell::RefCell, rc::Rc};
 
@@ -17,6 +18,9 @@ pub enum Swipe {
 #[derive(Default)]
 struct State {
     immersive: bool,
+    focus: Option<Glide>,
+    zoom_motion: Option<(Glide, Point<Pixels>)>,
+    drawn: Option<(f32, Point<Pixels>)>,
     tap: Option<skaera::Task<()>>,
     // Zero is the initial fit.
     zoom: f32,
@@ -34,7 +38,14 @@ impl State {
         self.offset.x = self.offset.x.clamp(-bound.x, bound.x);
         self.offset.y = self.offset.y.clamp(-bound.y, bound.y);
     }
+    fn toggle_at(&mut self, at: Point<Pixels>) {
+        let (from, offset) = self.drawn.unwrap_or((self.zoom.max(1.), self.offset));
+        self.scale(if self.zoom > 1. { 0.1 } else { 2. }, at);
+        self.zoom_motion = Some((Glide::new(from), offset));
+    }
     fn scale(&mut self, scale: f32, at: Point<Pixels>) {
+        self.zoom_motion = None;
+        self.drawn = None;
         self.tap = None;
         let old = self.zoom.max(1.);
         self.zoom = (old * scale).clamp(1., 6.);
@@ -79,11 +90,109 @@ impl State {
     }
 }
 
+/// The moving picture and its controls, in window content coordinates.
+pub struct ViewerFrame {
+    pub bounds: Bounds<Pixels>,
+    pub radius: Pixels,
+    pub controls: f32,
+}
+
+fn frame(
+    room: Bounds<Pixels>,
+    origin: Option<Bounds<Pixels>>,
+    ratio: f32,
+    bars: [f32; 2],
+    progress: f32,
+    focus: f32,
+) -> ViewerFrame {
+    let [top, bottom] = bars;
+    let w = f32::from(room.size.width);
+    let h = f32::from(room.size.height);
+    let fit = (w - 2. * crate::style::space::S)
+        .max(1.)
+        .min((h - top - bottom).max(1.) * ratio);
+    let width = fit + (w.min(h * ratio) - fit) * focus;
+    let height = width / ratio;
+    let end = Bounds::new(
+        point(
+            px((w - width) / 2.),
+            px((h - height + (top - bottom) * (1. - focus)) / 2.),
+        ),
+        size(px(width), px(height)),
+    );
+    let start = origin
+        .filter(|b| b.intersects(&room))
+        .map(|b| Bounds::new(b.origin - room.origin, b.size))
+        .unwrap_or(end);
+    let between = |a: Pixels, b: Pixels| a + (b - a) * progress;
+    let bounds = Bounds::from_corners(
+        point(
+            between(start.left(), end.left()),
+            between(start.top(), end.top()),
+        ),
+        point(
+            between(start.right(), end.right()),
+            between(start.bottom(), end.bottom()),
+        ),
+    );
+    ViewerFrame {
+        bounds,
+        radius: px(crate::style::radius::ROW * (1. - focus * progress)),
+        controls: motion::stage(progress, 0.32, 0.94) * (1. - motion::stage(focus, 0., 0.62)),
+    }
+}
+
 /// Keep one per viewer. Reset when changing the picture.
 #[derive(Default, Clone)]
 pub struct PictureView(Rc<RefCell<State>>);
 
 impl PictureView {
+    /// Use with Presence::sync_page and Dialog::media_viewer. Start from
+    /// the visible gallery thumbnail, then fit the whole picture between bars.
+    pub fn frame(
+        &self,
+        phase: Phase,
+        origin: Option<Bounds<Pixels>>,
+        dimensions: Option<(u32, u32)>,
+        bars: [f32; 2],
+        window: &Window,
+        cx: &App,
+    ) -> ViewerFrame {
+        let inset = window.client_inset().unwrap_or_default();
+        let room = Bounds::new(
+            point(inset, inset),
+            window.viewport_size().map(|n| n - inset * 2.),
+        );
+        let ratio = dimensions
+            .filter(|&(w, h)| w > 0 && h > 0)
+            .map_or(room.size.width / room.size.height, |(w, h)| {
+                w as f32 / h as f32
+            });
+        let mut s = self.0.borrow_mut();
+        let target = if s.immersive { 1. } else { 0. };
+        let focus = s.focus.get_or_insert_with(|| Glide::new(0.));
+        focus.head_for(target, motion::animate(cx));
+        let (f, moving) = focus.sample(motion::now());
+        let mut result = frame(room, origin, ratio, bars, motion::page_fraction(phase.t), f);
+        if let Some((mut glide, offset)) = s.zoom_motion {
+            let target = s.zoom.max(1.);
+            glide.head_for(target, motion::animate(cx));
+            let (zoom, active) = glide.sample(motion::now());
+            let drawn = if target == 1. {
+                offset * (zoom - 1.)
+            } else {
+                s.offset * (zoom - 1.)
+            };
+            s.drawn = active.then_some((zoom, drawn));
+            s.zoom_motion = active.then_some((glide, offset));
+        }
+        if moving || phase.moving() || s.drawn.is_some() {
+            motion::next_frame(window)
+        }
+        result.radius *= (2. - s.drawn.map_or(s.zoom, |v| v.0)).clamp(0., 1.);
+        result
+    }
+
     pub fn zoomed(&self) -> bool {
         self.0.borrow().zoom > 1.
     }
@@ -93,8 +202,10 @@ impl PictureView {
     /// Change the media while preserving the user's choice of chrome.
     pub fn change(&self) {
         let immersive = self.immersive();
+        let focus = self.0.borrow().focus;
         *self.0.borrow_mut() = State {
             immersive,
+            focus,
             ..Default::default()
         };
     }
@@ -109,8 +220,7 @@ impl PictureView {
     pub fn toggle(&self) {
         let mut s = self.0.borrow_mut();
         let center = s.center;
-        let scale = if s.zoom > 1. { 0.1 } else { 2. };
-        s.scale(scale, center);
+        s.toggle_at(center);
     }
     /// The child fills the viewport with its image fitted inside.
     pub fn build(
@@ -139,7 +249,7 @@ impl PictureView {
         let [measure, pinch, wheel, down, moved, up, outside] =
             std::array::from_fn(|_| self.0.clone());
         let s = self.0.borrow();
-        let zoom = s.zoom.max(1.);
+        let (zoom, offset) = s.drawn.unwrap_or((s.zoom.max(1.), s.offset));
         div()
             .relative()
             .overflow_hidden()
@@ -172,8 +282,8 @@ impl PictureView {
                         div()
                             .relative()
                             .size_full()
-                            .left(s.offset.x)
-                            .top(s.offset.y)
+                            .left(offset.x)
+                            .top(offset.y)
                             .child(child),
                     ),
             )
@@ -234,8 +344,7 @@ impl PictureView {
                 s.move_by(e.position - last);
                 let action = s.end();
                 if e.click_count == 2 && !s.travelled {
-                    let scale = if s.zoom > 1. { 0.1 } else { 2. };
-                    s.scale(scale, e.position);
+                    s.toggle_at(e.position);
                     window.refresh();
                 } else if immersive && e.click_count == 1 && !s.travelled {
                     let active = window.is_window_active();
@@ -267,6 +376,20 @@ impl PictureView {
 mod tests {
     use super::*;
     use skaera::point;
+    #[test]
+    fn thumbnail_and_immersive_endpoints() {
+        let room = Bounds::new(point(px(8.), px(8.)), size(px(1000.), px(800.)));
+        let origin = Bounds::new(point(px(30.), px(70.)), size(px(160.), px(90.)));
+        let at = |p, f| frame(room, Some(origin), 2., [60., 86.], p, f);
+        assert_eq!(at(0., 0.).bounds.origin, origin.origin - room.origin);
+        assert_eq!(at(0., 0.).bounds.size, origin.size);
+        assert_eq!(at(1., 1.).radius, px(0.));
+        assert_eq!(at(1., 1.).bounds.size, size(px(1000.), px(500.)));
+        assert_eq!(at(1., 0.).controls, 1.);
+        assert_eq!(at(1., 1.).controls, 0.);
+        assert!(at(1., 0.5).radius < at(1., 0.).radius);
+        assert!(at(0.5, 0.).bounds.size.width > origin.size.width);
+    }
     fn swipe(x: f32, y: f32) -> Option<Swipe> {
         let mut s = State::default();
         s.begin(None);

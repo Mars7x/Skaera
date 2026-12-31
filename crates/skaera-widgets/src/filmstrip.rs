@@ -34,6 +34,7 @@ struct State {
     origin: f32,
     width: f32,
     pitch: f32,
+    extra: f32,
     scroll: Option<Glide>,
     position: Glide,
     tail: Glide,
@@ -52,6 +53,7 @@ impl State {
             bounds: Default::default(),
             active: false,
             origin: 0.,
+            extra: 0.,
             scroll: None,
             position: Glide::new(selected as f32),
             tail: Glide::page(selected as f32),
@@ -64,12 +66,7 @@ impl State {
         p.clamp(0., self.count.saturating_sub(1) as f32)
     }
     fn offset(&self, p: f32) -> f32 {
-        let max = self.count as f32 * self.pitch - self.width;
-        if max <= 0. {
-            max / 2.
-        } else {
-            ((p + 0.5) * self.pitch - self.width / 2.).clamp(0., max)
-        }
+        (p + 0.5) * self.pitch - self.width / 2.
     }
     fn begin(&mut self, x: f32, now: Instant) {
         let from = self.position.sample(now).0;
@@ -91,7 +88,7 @@ impl State {
         });
         self.tick = now;
     }
-    fn moved(&mut self, x: f32, now: Instant, finger: bool) {
+    fn moved(&mut self, x: f32, now: Instant) {
         let Some(mut d) = self.drag else { return };
         let dx = x - d.start;
         let elapsed = now.saturating_duration_since(d.down).as_secs_f32();
@@ -99,7 +96,7 @@ impl State {
             if dx.abs() < 4. && elapsed < 0.205 {
                 return;
             }
-            d.direct = elapsed >= 0.205 || (!finger && dx.abs() < 450. * elapsed);
+            d.direct = elapsed >= 0.205 && dx.abs() < 4.;
             d.moved = true;
         }
         let dt = now.saturating_duration_since(d.last).as_secs_f32();
@@ -134,10 +131,10 @@ impl State {
             .as_secs_f32()
             .min(0.05);
         self.tick = now;
-        let max = self.count as f32 * self.pitch - self.width;
+        let max = self.offset(self.count as f32 - 1.);
         let mut scroll = d.scroll;
-        if max > 0. {
-            scroll = (scroll + speed * dt * 8. * self.pitch).clamp(0., max);
+        if self.count > 1 {
+            scroll = (scroll + speed * dt * 8. * self.pitch).clamp(self.offset(0.), max);
             self.drag.as_mut().unwrap().scroll = scroll;
         }
         self.limit((d.x + scroll) / self.pitch - 0.5)
@@ -147,7 +144,12 @@ impl State {
         let p = self.follow(now);
         self.drag = None;
         let aimed = if !d.moved {
-            self.limit((d.x + d.scroll) / self.pitch - 0.5)
+            // The selected tile is wider. Its neighbours each move out by half
+            // the extra width, including when the first or last is centred.
+            let center = (d.from + 0.5) * self.pitch - d.scroll;
+            let dx = d.x - center;
+            let extra = self.extra / 2.;
+            self.limit(d.from + dx.signum() * (dx.abs() - extra).max(0.) / self.pitch)
         } else if !d.direct
             && now.saturating_duration_since(d.last).as_millis() < 90
             && (d.x - d.start).abs() > 15.
@@ -176,8 +178,16 @@ impl Filmstrip {
     pub fn busy(&self) -> bool {
         self.0.borrow().as_ref().is_some_and(|s| s.drag.is_some())
     }
+    /// A temporary still to draw during a drag, without committing file
+    /// actions or starting a movie as the finger passes over it.
+    pub fn preview(&self) -> Option<usize> {
+        let mut state = self.0.borrow_mut();
+        let s = state.as_mut()?;
+        s.drag.filter(|d| d.moved)?;
+        Some(s.follow(motion::now()).round() as usize)
+    }
     pub fn height(phone: bool) -> f32 {
-        if phone { 74. } else { 86. }
+        if phone { 76. } else { 86. }
     }
     pub fn contains(&self, p: skaera::Point<skaera::Pixels>) -> bool {
         self.0
@@ -211,9 +221,9 @@ impl Filmstrip {
             .map_or(f32::from(w.viewport_size().width), |s| s.width)
             .max(1.);
         let pitch = if phone {
-            (width / 6.).clamp(54., 68.)
+            (width / 8.).clamp(46., 54.)
         } else {
-            96.
+            56.
         };
         let s = state.get_or_insert_with(|| State::new(count, selected, width, pitch));
         if s.count != count || s.pitch != pitch {
@@ -229,7 +239,7 @@ impl Filmstrip {
             s.selected = selected;
         }
         if let Some(d) = s.drag {
-            s.moved(d.x, now, w.pointer_is_finger());
+            s.moved(d.x, now);
             let p = s.follow(now);
             s.position.head_for(p, false);
             w.request_animation_frame();
@@ -265,11 +275,13 @@ impl Filmstrip {
         let first = (off / pitch).floor().max(0.) as usize;
         let last = (((off + width) / pitch).ceil() as usize).min(count);
         let tall = Self::height(phone);
-        let h = if phone { 48. } else { 61. };
+        let h = if phone { 42. } else { 52. };
         let tail = ((p - tail) * pitch).clamp(-pitch * 0.44, pitch * 0.44);
-        let wide = (pitch + tail.abs()).min(width);
-        let left = (x(p) - pitch / 2. - tail.max(0.)).clamp(0., width - wide);
-        let high = (h + 16.) * (1. - 0.18 * tail.abs() / pitch);
+        let extra = if phone { 18. } else { 24. };
+        s.extra = extra;
+        let wide = (pitch + extra + tail.abs()).min(width);
+        let left = (x(p) - (pitch + extra) / 2. - tail.max(0.)).clamp(0., width - wide);
+        let high = (h + 10.) * (1. - 0.18 * tail.abs() / pitch);
         let [measure, down, moved, up, out, wheel] = std::array::from_fn(|_| self.clone());
         let next = select.clone();
         let mut rail = div()
@@ -313,7 +325,7 @@ impl Filmstrip {
                     .top(px((tall - high) / 2.))
                     .w(px(wide))
                     .h(px(high))
-                    .rounded(px(16.))
+                    .rounded(px(crate::style::radius::BUTTON))
                     .bg(style.pressed),
             )
             .on_mouse_down(MouseButton::Left, move |e, w, cx| {
@@ -328,11 +340,7 @@ impl Filmstrip {
                     && let Some(s) = moved.0.borrow_mut().as_mut()
                     && s.drag.is_some()
                 {
-                    s.moved(
-                        f32::from(e.position.x) - s.origin,
-                        motion::now(),
-                        w.pointer_is_finger(),
-                    );
+                    s.moved(f32::from(e.position.x) - s.origin, motion::now());
                     w.prevent_default();
                     cx.stop_propagation();
                     w.refresh();
@@ -347,11 +355,7 @@ impl Filmstrip {
             })
             .on_mouse_up(MouseButton::Left, move |e, w, cx| {
                 let to = up.0.borrow_mut().as_mut().and_then(|s| {
-                    s.moved(
-                        f32::from(e.position.x) - s.origin,
-                        motion::now(),
-                        w.pointer_is_finger(),
-                    );
+                    s.moved(f32::from(e.position.x) - s.origin, motion::now());
                     s.end(motion::now())
                 });
                 if let Some(i) = to
@@ -400,14 +404,16 @@ impl Filmstrip {
             } = tile(i);
             let next = select.clone();
             let active = (1. - (i as f32 - p).abs()).max(0.);
-            let scale = 0.94 + 0.06 * active;
+            let active = active * active * (3. - 2. * active);
+            let width = pitch + extra * active;
+            let shift = (i as f32 - p).signum() * (1. - active) * extra / 2.;
             let item = div()
                 .id(("media-thumbnail", i))
                 .absolute()
-                .left(px(x(i as f32) - pitch / 2.))
-                .top_0()
-                .w(px(pitch))
-                .h_full()
+                .left(px(x(i as f32) + shift - width / 2.))
+                .top(px((tall - h - 10.) / 2.))
+                .w(px(width))
+                .h(px(h + 10.))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -424,8 +430,8 @@ impl Filmstrip {
                 .child(
                     div()
                         .relative()
-                        .w(px((pitch - 14.) * scale))
-                        .h(px(h * scale))
+                        .w(px(width - 10.))
+                        .h(px(h))
                         .overflow_hidden()
                         .rounded(px(9.))
                         .opacity(0.82 + 0.18 * active)
@@ -444,7 +450,12 @@ impl Filmstrip {
                                 .child(time)
                         })),
                 );
-            rail = rail.child(ring.control(item, ("media-thumbnail", i).into(), 16., cx));
+            rail = rail.child(ring.control(
+                item,
+                ("media-thumbnail", i).into(),
+                crate::style::radius::BUTTON,
+                cx,
+            ));
         }
         div()
             .w_full()
@@ -461,14 +472,31 @@ mod tests {
     use super::*;
     use std::time::Duration;
     #[test]
+    fn end_tiles_center_and_reverse_without_committing() {
+        let t = motion::now();
+        let mut s = State::new(3, 0, 400., 50.);
+        for i in 0..3 {
+            assert_eq!((i as f32 + 0.5) * s.pitch - s.offset(i as f32), 200.);
+        }
+        s.begin(200., t);
+        s.moved(100., t + Duration::from_millis(100));
+        assert_eq!(s.follow(t), 2.);
+        s.moved(205., t + Duration::from_millis(150));
+        assert_eq!(s.follow(t), 0.);
+        assert_eq!(s.selected, 0);
+    }
+    #[test]
     fn centred_pair_and_long_collection_cancel_without_selecting() {
         let now = motion::now();
-        let mut pair = State::new(2, 0, 740., 96.);
+        let mut pair = State::new(2, 0, 740., 56.);
+        pair.extra = 24.;
+        pair.begin(406., now);
+        assert_eq!(pair.end(now), Some(0));
         pair.begin(418., now);
         assert_eq!(pair.end(now), Some(1));
         let mut many = State::new(10000, 5000, 300., 60.);
         many.begin(150., now);
-        many.moved(210., now + Duration::from_millis(20), true);
+        many.moved(210., now + Duration::from_millis(20));
         let film = Filmstrip(Rc::new(RefCell::new(Some(many))));
         assert!(film.busy());
         film.cancel();
@@ -481,14 +509,14 @@ mod tests {
         let now = motion::now();
         let at = |ms| now + Duration::from_millis(ms);
         s.begin(350., now);
-        s.moved(350., at(250), true);
+        s.moved(350., at(250));
         assert_eq!(s.follow(at(250)), 51.);
         s.position.head_for(51., false);
         assert_eq!(s.follow(at(300)), 51.);
-        s.moved(500., at(350), true);
+        s.moved(500., at(350));
         let right = s.follow(at(350));
         assert!(s.follow(at(400)) > right);
-        s.moved(0., at(450), true);
+        s.moved(0., at(450));
         let left = s.follow(at(450));
         assert!(s.follow(at(500)) < left);
         assert_eq!(s.selected, 50);
@@ -501,11 +529,11 @@ mod tests {
         s.begin(50., t);
         assert_eq!(s.end(t), Some(0));
         s.begin(250., t);
-        s.moved(175., at(20), true);
+        s.moved(175., at(20));
         assert_eq!(s.end(at(25)), Some(4));
         s.begin(250., t);
-        s.moved(175., at(20), true);
-        s.moved(315., at(50), true);
+        s.moved(175., at(20));
+        s.moved(315., at(50));
         assert_eq!(s.end(at(51)), Some(0));
         assert_eq!(s.end(at(55)), None);
     }

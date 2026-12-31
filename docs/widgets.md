@@ -1421,12 +1421,20 @@ Keep a `filmstrip::Filmstrip` for the lifetime of the viewer. Pass the selected
 index, count and a function that builds each visible `filmstrip::Tile` with a
 thumbnail, accessible name and optional duration. The app owns the ordered
 files. Reset the strip when the order changes and omit it for a single image.
-The filled frame follows the pointer while dragging. Only the final choice
-opens a file. Use `busy` and `contains` to keep page gestures off the strip.
+The selected tile stays centred. Use `preview` to show a cached still under
+the finger without committing the selection or starting a video. Only the
+final choice opens a file. Use `busy` and `contains` to keep page gestures off the strip.
 
 `PictureView::immersive_surface` distinguishes a tap from a second tap, a
 swipe or a zoom. Hide the header and strip when `immersive` is true. Use
 `change` when navigating and `reset` when leaving the viewer.
+
+For a gallery, keep the opening and closing picture on the page spring with
+`Presence::sync_page` and `Dialog::media_viewer`. Give `PictureView::frame`
+the thumbnail bounds in window coordinates, original dimensions and space
+for both bars. Draw the image at the returned bounds with its corner radius
+and fade the controls together. Use the cached preview while decoding at a
+stable target size, independent of the moving frame.
 
 For video or audio, `scrub::Scrub` takes the duration and frame interval
 in seconds. Measure the track in points, call `press` and `drag` with the

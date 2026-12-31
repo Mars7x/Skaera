@@ -482,6 +482,7 @@ pub struct Dialog {
     close_button: bool,
     flush: bool,
     full_window: bool,
+    media: bool,
     alert: bool,
     refinement: StyleRefinement,
     children: Vec<AnyElement>,
@@ -514,6 +515,7 @@ impl Dialog {
             close_button: false,
             flush: false,
             full_window: false,
+            media: false,
             alert: false,
             refinement: StyleRefinement::default(),
             children: Vec::new(),
@@ -662,6 +664,13 @@ impl Dialog {
         self.full_window = true;
         self.flush = true;
         self
+    }
+
+    /// A full-window viewer. The picture handles its own growth, so only the
+    /// black backing fades and the window frame stays still.
+    pub fn media_viewer(mut self) -> Self {
+        self.media = true;
+        self.full_window()
     }
 
     /// Its content under the header runs to the card's edges, with no room
@@ -1087,7 +1096,11 @@ impl RenderOnce for Dialog {
                 .max_w(px(width))
                 .h(px(height))
                 .rounded(px(window_radius))
-                .bg(style.main)
+                .bg(if self.media {
+                    skaera::black().opacity(motion::stage(motion::page_fraction(phase.t), 0., 0.85))
+                } else {
+                    style.main
+                })
         } else if sheet {
             // A sheet has no outline: across the window's width, in the
             // window's own colour, lifted off the page dimmed behind it by a
@@ -1353,7 +1366,11 @@ impl RenderOnce for Dialog {
                     .phase(phase)
                     .build(&style)
                     .bottom(keyboard)
-                    .child(centred(phase.rising(card))),
+                    .child(centred(if self.media {
+                        motion::layer(card)
+                    } else {
+                        phase.rising(card)
+                    })),
             )
             .inert(phase.leaving)
             .into_any_element()

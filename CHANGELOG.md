@@ -3,6 +3,14 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.30
+
+### Changed
+
+- Picture viewers can grow from the selected thumbnail with the same spring as a page and return to it on close. Hiding controls expands the picture and eases its corners to square.
+- The filmstrip centers the selected thumbnail, including the first and last, and supports live previews while dragging.
+- Keyboard focus no longer fades across a newly opened dialog.
+
 ## 0.2.29
 
 ### Added
