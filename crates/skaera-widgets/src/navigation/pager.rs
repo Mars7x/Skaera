@@ -666,7 +666,7 @@ impl PagerState {
                     }
                     // Along tabs, it slides their highlight.
                     if event.touch_phase == TouchPhase::Moved
-                        && crate::slide::has_finger(event.position)
+                        && window.handles_slide(event.position)
                     {
                         return;
                     }

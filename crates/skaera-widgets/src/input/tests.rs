@@ -837,16 +837,16 @@ fn a_finger_slides_a_scale(cx: &mut TestAppContext) {
     finger(window, TouchPhase::Moved, px(0.), px(20.));
     finger(window, TouchPhase::Moved, track.size.width / 2., px(0.));
     view.read_with(window, |form, _| assert_eq!(form.volume, 0.5));
-    assert!(!crate::slide::has_finger(from));
+    assert!(!window.update(|w, _| w.handles_slide(from)));
     finger(window, TouchPhase::Ended, px(0.), px(0.));
     finger(window, TouchPhase::Started, px(0.), px(0.));
     finger(window, TouchPhase::Moved, track.size.width / 4., px(2.));
     view.read_with(window, |form, _| assert_eq!(form.volume, 0.75));
-    assert!(crate::slide::has_finger(from));
+    assert!(window.update(|w, _| w.handles_slide(from)));
     finger(window, TouchPhase::Moved, track.size.width / 4., px(0.));
     finger(window, TouchPhase::Ended, px(0.), px(0.));
     view.read_with(window, |form, _| assert_eq!(form.volume, 1.));
-    assert!(!crate::slide::has_finger(from));
+    assert!(!window.update(|w, _| w.handles_slide(from)));
 }
 
 /// Held, the track thickens and the fill springs to where it's pressed. Pulled past its end it

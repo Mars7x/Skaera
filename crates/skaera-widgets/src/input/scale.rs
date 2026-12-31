@@ -168,8 +168,8 @@ impl<F: Fn(Pixels, &mut Window, &mut App) + 'static> Held<F> {
     /// Lets go of the finger.
     fn let_go(&self, window: &mut Window) {
         if let Some(finger) = self.finger.take() {
-            if crate::slide::has_finger(finger.from) {
-                crate::slide::hold_finger(None);
+            if window.handles_slide(finger.from) {
+                window.set_slide_origin(None);
             }
             if finger.slides {
                 self.dragging.set(false);
@@ -204,7 +204,7 @@ impl<F: Fn(Pixels, &mut Window, &mut App) + 'static> Held<F> {
             if event.touch_phase == TouchPhase::Started {
                 held.let_go(window);
                 if reach.is_hovered(window) {
-                    crate::slide::hold_finger(Some(event.position));
+                    window.set_slide_origin(Some(event.position));
                     held.finger.set(Some(Finger {
                         from: event.position,
                         by: Point::default(),

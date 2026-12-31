@@ -23,7 +23,7 @@ use skaera::{
     SharedString, Spring, Styled, TouchHold, TouchHoldEvent, TouchPhase, Window, canvas, point, px, quad,
     transparent_black,
 };
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::mem;
 use std::rc::Rc;
 use std::time::Instant;
@@ -44,23 +44,6 @@ const FILLING: Spring = Spring::lively(30.);
 const NEAR_END: f32 = 14.;
 /// The springs' step, short enough to be the same at any frame rate.
 const STEP: f32 = 1. / 480.;
-
-thread_local! {
-    /// Where the finger that may slide a highlight went down.
-    static FINGER: Cell<Option<Point<Pixels>>> = const { Cell::new(None) };
-}
-
-/// Whether what's scrolled from `position` is a finger on tabs it can slide
-/// along, for the page they're on not to be swiped away by it.
-pub(crate) fn has_finger(position: Point<Pixels>) -> bool {
-    FINGER.get() == Some(position)
-}
-
-/// Has a finger that went down at `position` slide something along, as
-/// [`has_finger`] says; None once it's let go of.
-pub(crate) fn hold_finger(position: Option<Point<Pixels>>) {
-    FINGER.set(position);
-}
 
 /// Shows the tab it's given, once the highlight is let go on it.
 pub(crate) type Choose = Rc<dyn Fn(&usize, &mut Window, &mut App)>;
@@ -892,7 +875,7 @@ impl Row {
     /// Lets go of a finger that has hold of it, if one does.
     fn forget_finger(&self, window: &mut Window) {
         if self.kept.borrow().play.grabbed(true) {
-            FINGER.set(None);
+            window.set_slide_origin(None);
             self.cancel(window);
         }
     }
@@ -927,7 +910,7 @@ impl Row {
                 return;
             }
             // What's taken away is let go far outside the window.
-            let gone = event.position.x < px(-5000.);
+            let gone = skaera::platform::touch::cancelled(event.position);
             if gone {
                 row.forget_finger(window);
             }
@@ -976,17 +959,17 @@ impl Row {
             if !phase.capture() {
                 return;
             }
-            let ours = has_finger(event.position) && row.kept.borrow().play.grabbed(true);
+            let ours = window.handles_slide(event.position) && row.kept.borrow().play.grabbed(true);
             match event.touch_phase {
                 TouchPhase::Started => {
                     row.forget_finger(window);
                     let on_it = over.is_hovered(window) && row.press(event.position, true);
                     if on_it {
-                        FINGER.set(Some(event.position));
+                        window.set_slide_origin(Some(event.position));
                     }
                 }
                 TouchPhase::Ended if ours => {
-                    FINGER.set(None);
+                    window.set_slide_origin(None);
                     row.release(&choose, window, cx);
                 }
                 TouchPhase::Moved if ours => {
@@ -997,7 +980,7 @@ impl Row {
                     if row.follow(by, window, cx) {
                         cx.stop_propagation();
                     } else {
-                        FINGER.set(None);
+                        window.set_slide_origin(None);
                     }
                 }
                 _ => {}
@@ -1011,7 +994,7 @@ impl Row {
             if phase.capture()
                 && event.phase == TouchHold::Held
                 && reach.is_hovered(window)
-                && has_finger(event.position)
+                && window.handles_slide(event.position)
             {
                 window.prevent_default();
                 cx.stop_propagation();

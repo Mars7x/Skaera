@@ -1101,6 +1101,21 @@ fn a_view_switchers_highlight_slides_to_the_tab_its_let_go_on(cx: &mut TestAppCo
     assert_eq!(active(window), 1);
 }
 
+#[skaera::test]
+fn slide_ownership_stays_in_its_window(cx: &mut TestAppContext) {
+    use skaera::{ScrollWheelEvent, TouchPhase};
+    let (_, window) = open(cx, 380., |_, _| Tabs { active: 0, width: 380. });
+    let first = middle(window, "bar-0");
+    window.simulate_event(ScrollWheelEvent {
+        position: first,
+        touch_phase: TouchPhase::Started,
+        ..Default::default()
+    });
+    assert!(window.update(|w, _| w.handles_slide(first)));
+    let other = cx.add_empty_window();
+    assert!(!other.update(|w, _| w.handles_slide(first)));
+}
+
 /// A finger that moves at once comes as a scroll. One going down the page is
 /// the page's.
 #[skaera::test]
@@ -1128,13 +1143,13 @@ fn a_finger_slides_a_view_switchers_highlight(cx: &mut TestAppContext) {
             let by = far / 4.;
             let (x, y) = if across { (by, px(0.)) } else { (px(0.), by) };
             finger(window, TouchPhase::Moved, x, y);
-            assert_eq!(crate::slide::has_finger(first), across);
+            assert_eq!(window.update(|w, _| w.handles_slide(first)), across);
             assert_eq!(active(window), 0);
         }
         std::thread::sleep(std::time::Duration::from_millis(80));
         finger(window, TouchPhase::Ended, px(0.), px(0.));
         assert_eq!(active(window), to);
-        assert!(!crate::slide::has_finger(first));
+        assert!(!window.update(|w, _| w.handles_slide(first)));
     }
 }
 
@@ -1152,10 +1167,10 @@ fn a_finger_held_on_a_tab_lets_go_of_it(cx: &mut TestAppContext) {
         touch_phase: TouchPhase::Started,
         ..ScrollWheelEvent::default()
     });
-    assert!(crate::slide::has_finger(first));
+    assert!(window.update(|w, _| w.handles_slide(first)));
     let away = point(px(-10000.), px(-10000.));
     window.simulate_mouse_move(away, None, Modifiers::default());
-    assert!(!crate::slide::has_finger(first));
+    assert!(!window.update(|w, _| w.handles_slide(first)));
 }
 
 /// However long it's held: a finger still for half a second asks for a menu, and the highlight
@@ -1189,10 +1204,10 @@ fn a_finger_holds_a_tab_until_it_lifts(cx: &mut TestAppContext) {
     act(window, Gesture::Rest { position: first });
     assert!(act(window, Gesture::Hold { position: first }));
     assert!(!act(window, Gesture::ContextMenu { position: first }), "there's no menu");
-    assert!(crate::slide::has_finger(first), "it's still held");
+    assert!(window.update(|w, _| w.handles_slide(first)), "it's still held");
     // Lifted, it's a click, and has hold of nothing.
     act(window, Gesture::Click { position: first, count: 1 });
-    assert!(!crate::slide::has_finger(first));
+    assert!(!window.update(|w, _| w.handles_slide(first)));
     assert_eq!(view.read_with(window, |tabs, _| tabs.active), 0);
     // A menu that does open takes the finger.
     window.simulate_event(ScrollWheelEvent {
@@ -1200,9 +1215,9 @@ fn a_finger_holds_a_tab_until_it_lifts(cx: &mut TestAppContext) {
         touch_phase: TouchPhase::Started,
         ..ScrollWheelEvent::default()
     });
-    assert!(crate::slide::has_finger(first));
+    assert!(window.update(|w, _| w.handles_slide(first)));
     window.simulate_event(TouchHoldEvent { position: first, phase: TouchHold::Opened });
-    assert!(!crate::slide::has_finger(first));
+    assert!(!window.update(|w, _| w.handles_slide(first)));
 }
 
 struct Headed;

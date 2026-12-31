@@ -190,7 +190,7 @@ impl Give {
                 return cx.stop_propagation();
             }
             // What's taken away is let go far outside the window.
-            let gone = event.position.x < px(-5000.);
+            let gone = skaera::platform::touch::cancelled(event.position);
             if gone || event.pressed_button != Some(MouseButton::Left) {
                 state.let_go(window);
             } else {

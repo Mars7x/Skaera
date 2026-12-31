@@ -30,8 +30,6 @@ const FOLLOW: Spring = Spring::settle(47.);
 /// How much wider and taller the line at the edge is while it's held.
 const THICKER: f32 = 1.5;
 const TALLER: f32 = 2.;
-/// Further off than this, a touch was taken away: it's not where a finger is.
-const AWAY: Pixels = px(-5000.);
 /// The menu's padding, and its gap from the text.
 const MENU_PADDING: f32 = 4.;
 const MENU_GAP: f32 = 8.;
@@ -417,7 +415,7 @@ impl TextInput {
 
     /// Whether a drag at `position` is a finger's that was taken away.
     pub(super) fn taken_away(&self, position: Point<Pixels>) -> bool {
-        self.touch.on() && position.x < AWAY
+        self.touch.on() && skaera::platform::touch::cancelled(position)
     }
 
     /// Pulls `end` to `index`. One letter always stays selected, so an end

@@ -28,7 +28,6 @@
 
 use super::navigation_view::Handler;
 use crate::motion;
-use crate::slide::has_finger;
 use skaera::prelude::*;
 use skaera::{
     App, Canvas, DispatchPhase, EntityId, Haptic, Hitbox, HitboxBehavior, Pixels, Point, ScrollDelta,
@@ -419,7 +418,7 @@ impl SwipeState {
                         return;
                     }
                     // Along tabs, it slides their highlight.
-                    if event.touch_phase == TouchPhase::Moved && has_finger(event.position) {
+                    if event.touch_phase == TouchPhase::Moved && window.handles_slide(event.position) {
                         return;
                     }
                     let was = state.0.borrow().swipe;

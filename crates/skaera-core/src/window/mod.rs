@@ -1206,6 +1206,8 @@ pub struct Window {
     default_prevented: bool,
     /// Something takes the finger that has just landed ([`Window::take_finger`]).
     finger_taken: bool,
+    /// A control sliding under a finger has priority over page navigation.
+    slide_origin: Option<Point<Pixels>>,
     /// What moves the pointer is a finger ([`Window::pointer_is_finger`]).
     finger: bool,
     /// What was used last is a finger ([`Window::touched`]).
@@ -1733,6 +1735,7 @@ impl Window {
             focus_lost_listeners: SubscriberSet::new(),
             default_prevented: true,
             finger_taken: false,
+            slide_origin: None,
             finger: false,
             touched: false,
             scrolled: false,
@@ -3177,6 +3180,16 @@ impl Window {
     /// parent elements from becoming focused on mouse down.
     pub fn prevent_default(&mut self) {
         self.default_prevented = true;
+    }
+
+    /// Reserve a horizontal slide for a control in this window, or release it.
+    pub fn set_slide_origin(&mut self, origin: Option<Point<Pixels>>) {
+        self.slide_origin = origin;
+    }
+
+    /// Whether a control is handling the slide that began at this position.
+    pub fn handles_slide(&self, position: Point<Pixels>) -> bool {
+        self.slide_origin == Some(position)
     }
 
     /// Takes the finger that has just landed: it drags what's under it from
@@ -5520,6 +5533,9 @@ impl Window {
             PlatformInput::ScrollWheel(scroll_wheel) => {
                 self.mouse_position = scroll_wheel.position;
                 self.finger_taken = false;
+                if scroll_wheel.touch_phase == crate::TouchPhase::Started {
+                    self.slide_origin = None;
+                }
                 self.modifiers = scroll_wheel.modifiers;
                 PlatformInput::ScrollWheel(scroll_wheel)
             }
