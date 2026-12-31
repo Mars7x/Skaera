@@ -1,12 +1,29 @@
 //! Direct manipulation of a fitted picture. Only a drag begun and finished
 //! at fit can leave the picture. A pinch cancels any single-finger swipe.
 use crate::motion::{self, Glide, Phase};
-use skaera::platform::touch::DOUBLE_CLICK_INTERVAL;
 use skaera::{
     App, Bounds, Div, MouseButton, Pixels, Point, ScrollDelta, TouchPhase, Window, canvas, div,
     point, prelude::*, px, relative, size,
 };
 use std::{cell::RefCell, rc::Rc, time::Instant};
+
+/// Give a quick second press priority, without holding back visible feedback
+/// for the platform's entire double-click interval. Count from press on
+/// desktop, or from the synthetic click at finger lift on touchscreens.
+pub const MEDIA_TAP_DELAY: std::time::Duration = std::time::Duration::from_millis(120);
+
+/// Deliberate pointer movement reveals media controls, including over the
+/// letterbox. Ignore touch emulation, drags and small tremors after a click.
+pub fn reveals_controls(
+    event: &skaera::MouseMoveEvent,
+    window: &Window,
+    hidden_at: Option<Point<Pixels>>,
+) -> bool {
+    event.pressed_button.is_none()
+        && !window.pointer_is_finger()
+        && !skaera::platform::touch::cancelled(event.position)
+        && hidden_at.is_none_or(|at| (event.position - at).magnitude() >= 6.)
+}
 
 /// Navigation requested by a completed gesture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,6 +42,8 @@ struct ZoomMotion {
 #[derive(Default)]
 struct State {
     immersive: bool,
+    before_tap: Option<bool>,
+    hidden_at: Option<Point<Pixels>>,
     focus: Option<Glide>,
     zoom_motion: Option<ZoomMotion>,
     drawn: Option<(f32, Point<Pixels>)>,
@@ -87,6 +106,7 @@ impl State {
     }
     fn zoom_to(&mut self, target: f32, at: Point<Pixels>) {
         self.tap = None;
+        self.before_tap = None;
         let old = self.zoom.max(1.);
         self.zoom = target;
         self.offset += (self.center + self.offset - at) * (self.zoom / old - 1.);
@@ -96,6 +116,7 @@ impl State {
     }
     fn cancel_input(&mut self) {
         self.tap = None;
+        self.before_tap = None;
         self.mouse = None;
         self.drag = None;
         self.travelled = false;
@@ -246,8 +267,10 @@ impl PictureView {
     pub fn change(&self) {
         let immersive = self.immersive();
         let focus = self.0.borrow().focus;
+        let hidden_at = self.0.borrow().hidden_at;
         *self.0.borrow_mut() = State {
             immersive,
+            hidden_at,
             focus,
             ..Default::default()
         };
@@ -258,6 +281,8 @@ impl PictureView {
     pub fn reveal(&self) {
         let mut state = self.0.borrow_mut();
         state.tap = None;
+        state.before_tap = None;
+        state.hidden_at = None;
         state.immersive = false;
     }
     pub fn toggle(&self) {
@@ -273,7 +298,7 @@ impl PictureView {
     ) -> Div {
         self.surface(child, navigate, false)
     }
-    /// Tapping the surface toggles chrome only after a double tap is ruled out.
+    /// A tap toggles controls. A double tap zooms and preserves their previous state.
     pub fn immersive_surface(
         &self,
         child: impl IntoElement,
@@ -289,6 +314,7 @@ impl PictureView {
     ) -> Div {
         let navigate = Rc::new(navigate);
         let touch = navigate.clone();
+        let hover = self.clone();
         let [measure, pinch, wheel, down, moved, up, outside] =
             std::array::from_fn(|_| self.0.clone());
         let s = self.0.borrow();
@@ -306,7 +332,24 @@ impl PictureView {
                         s.limit();
                         old != s.offset
                     },
-                    |_, changed, window, _| {
+                    move |_, changed, window, _| {
+                        if immersive {
+                            window.on_mouse_event(
+                                move |event: &skaera::MouseMoveEvent, phase, w, _| {
+                                    if !phase.capture() {
+                                        return;
+                                    }
+                                    let s = hover.0.borrow();
+                                    if (s.immersive || s.tap.is_some())
+                                        && reveals_controls(event, w, s.hidden_at)
+                                    {
+                                        drop(s);
+                                        hover.reveal();
+                                        w.refresh();
+                                    }
+                                },
+                            );
+                        }
                         if changed {
                             window.refresh();
                         }
@@ -389,13 +432,17 @@ impl PictureView {
                 s.move_by(e.position - last);
                 let action = s.end();
                 if e.click_count == 2 && !s.travelled {
+                    // A slower pair can arrive after the first tap began an
+                    // animation. Retarget its existing glide from the drawn frame.
+                    if let Some(previous) = s.before_tap.take() {
+                        s.immersive = previous;
+                    }
                     s.toggle_at(e.position);
                     window.refresh();
                 } else if immersive && e.click_count == 1 && !s.travelled {
-                    // Wayland counts press to press. Touch synthesizes this press
-                    // on lift and sends Started at the next finger down, cancelling
-                    // the task even if that finger lifts after the deadline.
-                    let deadline = pressed + DOUBLE_CLICK_INTERVAL;
+                    s.hidden_at = Some(e.position);
+                    s.before_tap = Some(s.immersive);
+                    let deadline = pressed + MEDIA_TAP_DELAY;
                     let active = window.is_window_active();
                     let state = Rc::downgrade(&up);
                     s.tap = Some(window.spawn(cx, async move |cx| {
@@ -456,7 +503,7 @@ mod tests {
     }
 
     #[skaera::test]
-    fn second_press_cancels_chrome_even_if_released_after_the_deadline(
+    fn quick_and_late_double_taps_zoom_without_changing_the_controls(
         cx: &mut skaera::TestAppContext,
     ) {
         use skaera::{Context, Modifiers, MouseDownEvent, MouseUpEvent, ScrollWheelEvent};
@@ -490,12 +537,18 @@ mod tests {
             w.run_until_parked();
         };
         w.run_until_parked();
-        for touch in [false, true] {
+        for (touch, gap, hidden) in [
+            (true, 75, false),
+            (false, 75, true),
+            (true, 330, true),
+            (false, 330, false),
+        ] {
             view.reset();
+            view.0.borrow_mut().immersive = hidden;
             w.simulate_event(down(1));
             w.simulate_event(up(1));
-            wait(w, 330);
-            assert!(!view.immersive());
+            wait(w, gap);
+            assert_eq!(view.immersive(), hidden ^ (gap > 120));
             if touch {
                 w.simulate_event(ScrollWheelEvent {
                     position,
@@ -506,21 +559,35 @@ mod tests {
                 w.simulate_event(down(2));
             }
             wait(w, 110);
-            assert!(!view.immersive());
+            assert_eq!(view.immersive(), hidden ^ (gap > 120));
             if touch {
                 w.simulate_event(down(2));
             }
             w.simulate_event(up(2));
             wait(w, 500);
             assert!(view.zoomed());
-            assert!(!view.immersive());
+            assert_eq!(view.immersive(), hidden);
         }
         view.reset();
         w.simulate_event(down(1));
-        wait(w, 120);
+        wait(w, 80);
         w.simulate_event(up(1));
-        wait(w, 281);
+        wait(w, 41);
         assert!(view.immersive());
+        for at in [
+            position,
+            position + point(px(2.), px(0.)),
+            point(px(-10000.), px(-10000.)),
+        ] {
+            w.simulate_mouse_move(at, None, Modifiers::default());
+            assert!(view.immersive());
+        }
+        w.simulate_mouse_move(
+            position + point(px(20.), px(0.)),
+            None,
+            Modifiers::default(),
+        );
+        assert!(!view.immersive());
     }
 
     use skaera::point;

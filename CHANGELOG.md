@@ -3,6 +3,13 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.34
+
+### Changed
+
+- A single tap shows or hides picture controls sooner. A second tap can still zoom without leaving the controls switched.
+- Moving the mouse reveals picture controls. Small movements after a click leave them hidden.
+
 ## 0.2.33
 
 ### Fixed
