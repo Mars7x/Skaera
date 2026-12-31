@@ -167,6 +167,19 @@ mod tests {
         assert!((rested - slowest).abs_diff(Duration::from_secs(5)) < Duration::from_millis(1));
     }
 
+    #[test]
+    fn a_mid_transition_pause_does_not_stall_later_frames() {
+        let refresh = Duration::from_millis(16);
+        let start = Instant::now();
+        let mut beat = Beat::default();
+        let first = frame_time(&mut beat, start, refresh, false);
+        for i in 1..=36 {
+            let pause = if i <= 12 { Duration::ZERO } else { Duration::from_millis(512) };
+            let at = frame_time(&mut beat, start + refresh * i + pause, refresh, true);
+            assert_eq!(at - first, refresh * i);
+        }
+    }
+
     /// Frames that start unevenly are drawn for even times, without drifting
     /// from the real one.
     #[test]

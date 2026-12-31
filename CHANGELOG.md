@@ -3,6 +3,12 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.27
+
+### Fixed
+
+- Returning to a tab with vector artwork reuses small drawing textures instead of allocating them again during the slide.
+
 ## 0.2.26
 
 ### Fixed

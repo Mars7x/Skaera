@@ -721,7 +721,7 @@ pub struct BladeRenderer {
     atlas_sampler: gpu::Sampler,
     /// Where path batches are rasterized before they're drawn into the
     /// frame: made at the first path batch, as big as the biggest batch's
-    /// bounds so far, and none while no paths are drawn.
+    /// bounds so far. Small targets survive short gaps between batches.
     path_textures: Option<PathTextures>,
     /// Textures replaced while frames may still use them.
     retired: Retired,
@@ -1082,10 +1082,11 @@ impl BladeRenderer {
     /// Path textures that hold `area`, grown (the old ones retired) if
     /// they're smaller.
     fn path_textures_for(&mut self, area: &PathArea) -> PathTextures {
-        if let Some(textures) = &self.path_textures
+        if let Some(textures) = &mut self.path_textures
             && textures.size.0 >= area.size.0
             && textures.size.1 >= area.size.1
         {
+            textures.used = self.frame_count;
             return *textures;
         }
         let old = self.path_textures.take();
@@ -1107,6 +1108,7 @@ impl BladeRenderer {
             self.rendering_parameters.path_sample_count,
         );
         let textures = PathTextures {
+            used: self.frame_count,
             size,
             texture,
             view,
@@ -1612,7 +1614,6 @@ impl BladeRenderer {
 
         // What a picture covers isn't drawn under it.
         let cover = cover(scene, |key| self.dma_bufs.contains_key(&key));
-        let mut paths_drawn = false;
         let mut quads_drawn = Drawn::of(scene.quads());
         let mut shadows_drawn = Drawn::of(scene.shadows());
         let mut underlines_drawn = Drawn::of(scene.underlines());
@@ -1657,7 +1658,6 @@ impl BladeRenderer {
                     };
                     drop(pass);
                     let textures = self.draw_paths_to_intermediate(paths, &area);
-                    paths_drawn = true;
                     pass = self.command_encoder.render(
                         "main",
                         gpu::RenderTargetSet {
@@ -1926,10 +1926,18 @@ impl BladeRenderer {
 
         self.wait_for_gpu();
         self.backdrop_textures.after_frame(&self.gpu);
-        // Likewise the path textures, once a frame draws no paths: the
-        // frames that did are done, so they go at once rather than at the
-        // next frame, which an idle window may not draw for a long time.
-        if !paths_drawn && let Some(textures) = self.path_textures.take() {
+        // Re-entering a tab should not allocate fresh GPU memory on each
+        // transition. Drop large targets on the first pathless frame, when
+        // the previous submission has finished, even if the window goes idle.
+        if let Some(target) = &self.path_textures
+            && expire_paths(
+                self.frame_count - target.used,
+                target.size,
+                self.surface.info().format.block_info().size,
+                self.rendering_parameters.path_sample_count,
+            )
+            && let Some(textures) = self.path_textures.take()
+        {
             let mut unused = Retired::default();
             textures.retire(&mut unused);
             unused.destroy(&self.gpu);
@@ -2171,11 +2179,21 @@ impl FrameTimes {
 }
 
 /// Path textures grow in steps of this many pixels.
-const PATH_TEXTURE_STEP: u32 = 256;
+const PATH_TEXTURE_STEP: u32 = 128;
+
+/// Limit the retained texel payload per window, including the resolve target.
+fn expire_paths(idle: u64, size: (u32, u32), texel_bytes: u8, samples: u32) -> bool {
+    const MAX_BYTES: u64 = 8 * 1024 * 1024;
+    const KEEP_FRAMES: u64 = 120;
+    let copies = if samples > 1 { samples + 1 } else { 1 };
+    let bytes = u64::from(size.0) * u64::from(size.1) * u64::from(texel_bytes) * u64::from(copies);
+    idle > KEEP_FRAMES || (idle != 0 && bytes > MAX_BYTES)
+}
 
 /// Where a path batch is rasterized (`BladeRenderer::path_textures`).
 #[derive(Clone, Copy)]
 struct PathTextures {
+    used: u64,
     size: (u32, u32),
     texture: gpu::Texture,
     view: gpu::TextureView,
@@ -3096,6 +3114,17 @@ mod tests {
     }
 
     #[test]
+    fn path_targets_survive_tab_switches_within_budget() {
+        let size = (512, 768);
+        assert!(!expire_paths(120, size, 4, 4));
+        assert!(expire_paths(121, size, 4, 4));
+        assert!(expire_paths(1, size, 8, 4));
+        assert!(!expire_paths(0, size, 8, 4));
+        assert!(!expire_paths(1, (2048, 1024), 4, 1));
+        assert!(expire_paths(1, (2048, 1025), 4, 1));
+    }
+
+    #[test]
     fn paths_rasterize_into_a_texture_only_as_big_as_their_area() {
         let Some(mut renderer) = renderer() else {
             eprintln!("no GPU: skipped");
@@ -3111,7 +3140,7 @@ mod tests {
         };
         renderer.command_encoder.start();
         let textures = renderer.draw_paths_to_intermediate(&paths, &area);
-        assert_eq!(textures.size, (256, 512));
+        assert_eq!(textures.size, (128, 384));
         // Drawn into the frame from there.
         let frame = renderer.surface.frame(0);
         renderer.command_encoder.init_texture(frame.texture());
@@ -3153,12 +3182,14 @@ mod tests {
             origin: (0, 0),
             size: (10, 10),
         };
-        assert_eq!(renderer.path_textures_for(&small).size, (256, 512));
+        renderer.frame_count += 60;
+        assert_eq!(renderer.path_textures_for(&small).size, (128, 384));
+        assert_eq!(renderer.path_textures.unwrap().used, renderer.frame_count);
         let wide = PathArea {
             origin: (0, 0),
             size: (300, 10),
         };
-        assert_eq!(renderer.path_textures_for(&wide).size, (512, 512));
+        assert_eq!(renderer.path_textures_for(&wide).size, (384, 384));
         let sync_point = renderer.gpu.submit(&mut renderer.command_encoder);
         renderer.retired.submitted(&sync_point);
         renderer.last_sync_point = Some(sync_point);

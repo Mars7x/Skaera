@@ -134,18 +134,23 @@ impl super::Context {
                 }
             }
             _ => unsafe {
-                manager
-                    .allocator
-                    .alloc(
-                        AshMemoryDevice::wrap(&self.device.core),
-                        gpu_alloc::Request {
-                            size: requirements.size,
-                            align_mask: requirements.alignment - 1,
-                            usage: alloc_usage,
-                            memory_types,
-                        },
-                    )
-                    .unwrap()
+                let device = AshMemoryDevice::wrap(&self.device.core);
+                let request = gpu_alloc::Request {
+                    size: requirements.size,
+                    align_mask: requirements.alignment - 1,
+                    usage: alloc_usage,
+                    memory_types,
+                };
+                if dedicated.is_some() {
+                    manager.allocator.alloc_with_dedicated(
+                        device,
+                        request,
+                        gpu_alloc::Dedicated::Required,
+                    ).or_else(|_| manager.allocator.alloc(device, request))
+                } else {
+                    manager.allocator.alloc(device, request)
+                }
+                .unwrap()
             },
         };
 
@@ -455,7 +460,13 @@ impl crate::traits::ResourceDevice for super::Context {
             requirements,
             desc.external
                 .map_or(crate::Memory::Device, crate::Memory::External),
-            desc.external.map(|_| raw),
+            // A large multisample target can force the pool to allocate a
+            // much larger block mid-frame. Request only the image's storage.
+            (desc.external.is_some()
+                || (desc.sample_count > 1
+                    && desc.usage == crate::TextureUsage::TARGET
+                    && requirements.size >= 2 * 1024 * 1024))
+                .then_some(raw),
         );
 
         log::info!(
