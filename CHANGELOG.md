@@ -3,6 +3,14 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.37
+
+### Fixed
+
+- Dismissing menus and popovers by touch no longer presses controls underneath.
+- Mobile menus fade into their toolbar button as the corners settle.
+- Scrolling pages without a bottom bar paint text and cards together through the home indicator inset.
+
 ## 0.2.36
 
 ### Changed

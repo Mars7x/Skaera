@@ -126,6 +126,14 @@ struct Header {
 
 impl Render for Header {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let feedback = self.log.clone();
+        let touch_probe = canvas(|_, _, _| {}, move |_, _, window, _| {
+            window.on_mouse_event(move |event: &TouchHoldEvent, phase, _, _| {
+                if phase.bubble() {
+                    feedback.borrow_mut().push(format!("{:?}", event.phase));
+                }
+            });
+        });
         let count = cx.listener(|header: &mut Header, _, _, cx| {
             header.pressed += 1;
             cx.notify();
@@ -141,6 +149,7 @@ impl Render for Header {
                     .left(px(20.))
                     .top(px(300.))
                     .size(px(40.))
+                    .child(touch_probe)
                     .on_click(count),
             )
             .child(
@@ -254,6 +263,23 @@ fn choosing_an_item_closes_the_menu_and_does_it(cx: &mut TestAppContext) {
     click(window, "main-menu-undo");
     assert_eq!(*log.borrow(), ["size"]);
     assert!(window.debug_bounds("main-menu").is_some());
+}
+
+#[skaera::test]
+fn a_dismissal_touch_never_reaches_press_feedback(cx: &mut TestAppContext) {
+    let (_, log, window) = header(cx, 390., 20.);
+    let position = window.debug_bounds("other").unwrap().center();
+    let touch = |window: &mut VisualTestContext| {
+        for phase in [TouchHold::Touched, TouchHold::Rested, TouchHold::Held] {
+            window.simulate_event(TouchHoldEvent { position, phase });
+        }
+    };
+    click(window, "main");
+    touch(window);
+    assert!(log.borrow().is_empty(), "{log:?}");
+    click(window, "other");
+    touch(window);
+    assert_eq!(&*log.borrow(), &["Touched", "Rested", "Held"]);
 }
 
 #[skaera::test]
@@ -1563,13 +1589,20 @@ fn check_header_frames(cx: &mut TestAppContext, narrow: bool) {
                     skaera::platform::PrimitiveBatch::Backdrops(panes) => Some(panes),
                     _ => None,
                 }).flatten();
+                if opening && frame == 0 {
+                    assert!(panes.all(|pane| pane.opacity == 0.));
+                    return;
+                }
                 let pane = panes.next().expect("blur throughout transition");
                 assert!(panes.next().is_none());
                 assert!((pane.bounds.size.width.0 / w.scale_factor() - f32::from(surface.size.width)).abs() <= 1.);
+                if !opening && frame == 12 {
+                    assert!(pane.opacity < 0.1, "the glass should fade before handoff");
+                }
                 let start = crate::style::radius::BUTTON;
                 let radius = pane.corner_radii.top_left.0 / w.scale_factor();
                 assert!((start - 0.01..=RADIUS + 0.01).contains(&radius));
-                if opening && frame == 0 { assert!((radius - start).abs() < 0.01); }
+                if !opening && frame == 12 { assert!((radius - start).abs() < 0.01); }
                 if !opening && frame == 0 { assert!((radius - RADIUS).abs() < 0.01); }
             });
             last = surface;

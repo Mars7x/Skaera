@@ -222,11 +222,15 @@ pub(crate) fn outside_closes(dismiss: Rc<dyn Fn(&mut Window, &mut App)>) -> impl
             // The finger that opened it moved off with the item it's of.
             let close = dismiss.clone();
             window.on_mouse_event(move |event: &TouchHoldEvent, phase, window, cx| {
-                if event.phase == TouchHold::Pulled
-                    && phase == DispatchPhase::Capture
-                    && !bounds.contains(&event.position)
-                {
-                    close(window, cx);
+                if !phase.capture() || bounds.contains(&event.position) {
+                    return;
+                }
+                match event.phase {
+                    // Keep the preview and haptic from reaching the page. The
+                    // eventual press or scroll still owns dismissal.
+                    TouchHold::Touched | TouchHold::Rested | TouchHold::Held => cx.stop_propagation(),
+                    TouchHold::Pulled => close(window, cx),
+                    TouchHold::Opened => {} // Let previously held controls release.
                 }
             });
             let close = dismiss.clone();

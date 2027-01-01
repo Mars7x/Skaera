@@ -272,6 +272,9 @@ impl ToolbarView {
             .child(within(Cast::over_what_follows(cast, content_top)))
             .children(content.map(|content| match floating {
                 Some(_) => super::floating::over(content).into_any_element(),
+                None if !has_bottom && scroll.is_some() => {
+                    super::floating::scrolling(content).into_any_element()
+                }
                 None => content,
             }))
             .child(within(Cast::ends()));

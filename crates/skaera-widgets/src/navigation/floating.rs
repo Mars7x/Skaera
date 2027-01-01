@@ -198,17 +198,24 @@ thread_local! {
 /// the bar needs. It's built before the page knows whether it has a bar, as a preferences
 /// dialog's is before that is a sheet.
 pub(crate) fn over(child: AnyElement) -> Over {
-    Over { child, room: true }
+    Over { child, room: true, through: true }
 }
 
 /// `child`, in which there's no room to leave: what's round it leaves that already.
 pub(crate) fn clear(child: impl IntoElement) -> Over {
-    Over { child: child.into_any_element(), room: false }
+    Over { child: child.into_any_element(), room: false, through: false }
+}
+
+/// A scrolling page without a bottom bar still paints through the home
+/// inset. It needs no extra layout space for floating controls.
+pub(crate) fn scrolling(child: AnyElement) -> Over {
+    Over { child, room: false, through: true }
 }
 
 pub(crate) struct Over {
     child: AnyElement,
     room: bool,
+    through: bool,
 }
 
 impl Over {
@@ -256,7 +263,7 @@ impl Element for Over {
         cx: &mut App,
     ) {
         // Some of it is only built now, once its size is known.
-        if self.room {
+        if self.through {
             window.under_home_indicator(|window| {
                 self.with(window, |child, window| child.prepaint(window, cx));
             });
@@ -274,7 +281,7 @@ impl Element for Over {
         window: &mut Window,
         cx: &mut App,
     ) {
-        if self.room {
+        if self.through {
             window.under_home_indicator(|window| self.child.paint(window, cx));
         } else {
             self.child.paint(window, cx);
@@ -319,26 +326,35 @@ mod tests {
     }
 
     #[skaera::test]
-    fn a_page_under_pills_can_paint_below_the_safe_edge(cx: &mut skaera::TestAppContext) {
-        struct Page;
+    fn a_scrolling_page_can_paint_below_the_safe_edge(cx: &mut skaera::TestAppContext) {
+        struct Page(bool);
         impl skaera::Render for Page {
             fn render(&mut self, _: &mut Window, _: &mut skaera::Context<Self>) -> impl IntoElement {
                 let content = div().size_full().overflow_hidden().child(
                     div().absolute().top(px(403.)).size(px(9.)).bg(skaera::rgb(0x125634)),
                 );
-                div().size_full().child(over(content.into_any_element()))
+                if self.0 {
+                    return div().size_full().child(over(content.into_any_element())).into_any_element();
+                }
+                super::super::ToolbarView::new("plain-scroll")
+                    .scroll(&skaera::ScrollHandle::new())
+                    .content(content)
+                    .into_any_element()
             }
         }
-        let (_, window) = cx.add_window_view(|_, _| Page);
-        window.simulate_typing_on_screen();
-        for kept in [34., 300., 0., 20.] {
-            window.simulate_keyboard(px(kept), skaera::size(px(320.), px(400.)));
-            window.update(|window, _| window.refresh());
-            window.run_until_parked();
-            let seen = window.update(|window, _| {
-                window.rendered_scene().fills().any(|(_, color)| color == skaera::rgb(0x125634).into())
-            });
-            assert_eq!(seen, kept == 34. || kept == 20., "kept {kept}");
+        cx.update(|cx| cx.set_global(Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT)));
+        for floating in [true, false] {
+            let (_, window) = cx.add_window_view(|_, _| Page(floating));
+            window.simulate_typing_on_screen();
+            for kept in [34., 300., 0., 20.] {
+                window.simulate_keyboard(px(kept), skaera::size(px(320.), px(400.)));
+                window.update(|window, _| window.refresh());
+                window.run_until_parked();
+                let seen = window.update(|window, _| {
+                    window.rendered_scene().fills().any(|(_, color)| color == skaera::rgb(0x125634).into())
+                });
+                assert_eq!(seen, kept == 34. || kept == 20., "kept {kept}");
+            }
         }
     }
 }

@@ -1587,9 +1587,18 @@ impl RenderOnce for PopoverMenu {
             let p = t;
             let x = between(anchor.left(), to.left());
             let y = between(anchor.top(), to.top());
-            let radius = between(px(crate::style::radius::BUTTON), px(RADIUS));
+            let start_radius = crate::style::radius::BUTTON;
+            let radius = px(start_radius + (RADIUS - start_radius) * motion::ease_in_out(p));
             let id = self.config.id.clone();
-            let surface = on_surface(div(), &style, glass)
+            // Fade the glass into the flat toolbar before removing it.
+            // Keep the mark at full strength and outside the glass border,
+            // so it hands off to the real button at the exact same position.
+            let backing = on_surface(div(), &style, glass)
+                .absolute().inset_0().rounded(radius)
+                .when(!context && p < 0.20, |backing| {
+                    backing.opacity(motion::ease_in_out(p / 0.20))
+                });
+            let surface = div()
                 .debug_selector(move || format!("{id}-surface"))
                 .relative()
                 .occlude()
@@ -1597,6 +1606,7 @@ impl RenderOnce for PopoverMenu {
                 .rounded(radius)
                 .w(width)
                 .h(height)
+                .child(backing)
                 .child(panel.absolute().left_0().top_0())
                 .when(context, |surface| surface.opacity(motion::ease_in_out((p / 0.70).min(1.))))
                 .when(!context && p < 0.44, |surface| surface.child(
