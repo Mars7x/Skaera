@@ -1116,7 +1116,9 @@ pub mod radius {
     pub const SHEET: f32 = SURFACE;
     /// Text and search fields, including password entries.
     pub const FIELD: f32 = 12.;
-    /// Buttons, switchers and bars.
+    /// Docked and inline tab highlights, including hover and press.
+    pub const TAB: f32 = 12.;
+    /// Buttons and bars.
     pub const BUTTON: f32 = SURFACE;
     /// Floating strips, toasts and selection actions.
     pub const STRIP: f32 = SURFACE;

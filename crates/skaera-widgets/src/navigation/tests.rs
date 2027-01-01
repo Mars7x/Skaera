@@ -1029,6 +1029,21 @@ fn at_the_foot_a_tab_with_a_count_keeps_its_label(cx: &mut TestAppContext) {
 }
 
 #[skaera::test]
+fn docked_tab_highlights_keep_their_corners(cx: &mut TestAppContext) {
+    let (_, window) = open(cx, 900., |_, _| Tabs { active: 0, width: 900. });
+    for id in ["header-0", "inline-0"] {
+        let bounds = window.debug_bounds(id).unwrap();
+        window.update(|w, _| {
+            let scale = w.scale_factor();
+            let tab = w.rendered_scene().quads().iter().find(|q| {
+                q.bounds == bounds.scale(scale) && q.corner_radii.top_left.0 > 0.
+            }).expect("selected tab fill");
+            assert_eq!(tab.corner_radii.top_left.0 / scale, 12., "{id}");
+        });
+    }
+}
+
+#[skaera::test]
 fn a_view_switchers_tabs_fill_in_place_as_theyre_chosen(cx: &mut TestAppContext) {
     let (view, window) = open(cx, 900., |_, _| Tabs {
         active: 0,

@@ -895,7 +895,7 @@ impl Diary {
             .on_activate(choose)
             .build_with(style, |at, tab| {
                 self.ring
-                    .control(tab, ("view", at).into(), radius::BUTTON, cx)
+                    .control(tab, ("view", at).into(), radius::TAB, cx)
             });
         div()
             .id("foot-section")

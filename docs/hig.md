@@ -193,6 +193,7 @@ edges, and a floating window has 18 points round it for its shadow.
 | --- | --- | --- |
 | `radius::SURFACE` | 20 | Windows, menus, dialogs and groups |
 | `radius::FIELD` | 12 | Search fields, text inputs and password entries |
+| `radius::TAB` | 12 | Docked and inline tabs, including selection, hover, press and focus. Floating tab bars retain concentric pill highlights. |
 | `radius::BUTTON`, `radius::CONTROL` | 20 | Buttons, bars, list items and picture frames |
 | `radius::ROW`, `radius::STRIP`, `radius::SHEET` | 20 | Row highlights, floating strips and sheets |
 | `radius::PILL` | round | Avatars, dots and radio buttons |
