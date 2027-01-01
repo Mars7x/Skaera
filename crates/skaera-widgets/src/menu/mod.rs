@@ -9,7 +9,7 @@
 //! menu's place, with a Back row at its top: the menu stays one column, so it
 //! never runs off a narrow window.
 //!
-//! Apart from flat mobile header menus, a popover drops just below what it opens from, with no arrow,
+//! A popover drops just below what it opens from, with no arrow,
 //! [`placement::GAP`] away; above it when there's no room below; along it as
 //! asked, flipped and shifted to stay in the window, and narrowed to fit a
 //! phone. It's never a bottom sheet.
@@ -105,64 +105,6 @@ impl Anchor {
             Anchor::Point(_) => 0.,
         }
     }
-}
-
-/// Refined menu movement. Reversals begin at the current visible size.
-#[derive(Clone, Copy)]
-struct HeaderMotion {
-    from: f32,
-    open: bool,
-    since: std::time::Instant,
-}
-
-impl HeaderMotion {
-    fn new() -> Self {
-        Self { from: 0., open: false, since: crate::motion::now() }
-    }
-
-    fn follow(&mut self, open: bool, animate: bool) -> (f32, bool) {
-        let target = f32::from(open);
-        if !animate {
-            self.from = target;
-        } else if open != self.open {
-            self.from = self.sample().0;
-            self.since = crate::motion::now();
-        }
-        self.open = open;
-        self.sample()
-    }
-
-    fn sample(self) -> (f32, bool) {
-        let to = f32::from(self.open);
-        let duration = (to - self.from).abs().sqrt() * if self.open { 0.290 } else { 0.215 };
-        let elapsed = crate::motion::elapsed(self.since).as_secs_f32();
-        if elapsed >= duration {
-            return (to, false);
-        }
-        let t = elapsed / duration;
-        let remaining = if self.open {
-            (1. - t).powi(4) * (1. + 3. * t)
-        } else {
-            (1. - t).powi(3) * (1. + 2.6 * t)
-        };
-        (to + (self.from - to) * remaining, true)
-    }
-}
-
-/// Keep a flat toolbar trigger in layout but let the menu paint its icon
-/// until the closing surface has returned to the button.
-pub fn header_trigger_opacity(id: &str, open: bool, window: &mut Window, cx: &mut App) -> f32 {
-    use crate::motion;
-    let key = skaera::SharedString::from(format!("{id}-header-trigger"));
-    let track = window.use_keyed_state(key, cx, |_, _| HeaderMotion::new());
-    let animate = motion::animate(cx);
-    let (t, moving) = track.update(cx, |track, _| track.follow(open, animate));
-    if moving {
-        motion::next_frame(window);
-    }
-    // Bring back the real hover fill while the stationary mark still
-    // covers it. Waiting until the last frame flashes the highlight.
-    if open { 0. } else { motion::ease_in_out(1. - t / 0.12) }
 }
 
 /// Enough tint to read on whatever the picture is ([`Style::on_glass`]).

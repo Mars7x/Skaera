@@ -104,7 +104,6 @@ pub(crate) struct MenuState {
     moved: bool,
     /// A submenu sliding in (forward) or its menu coming back, since when.
     slide: Option<(Instant, bool)>,
-    header: super::HeaderMotion,
     track: Track,
     open: bool,
     /// What had the focus before the menu opened, given back as it closes.
@@ -137,7 +136,6 @@ impl MenuState {
             pointer: None,
             moved: false,
             slide: None,
-            header: super::HeaderMotion::new(),
             track: Track::new(motion::SNAP, motion::EXIT, 0.),
             open: false,
             restore: None,
@@ -533,7 +531,7 @@ fn shortcut_of<'a>(item: &'a MenuItem, window: &Window) -> Option<&'a SharedStri
 
 const FRAME: f32 = 2. * (ROW_PADDING + PADDING + 1.);
 
-/// Measure the keys separately so a long shortcut never delays the label.
+/// Measure the keys separately so a long shortcut can give way to its label.
 fn row_width(row: &Row<'_>, indicators: bool, style: &Style, window: &Window) -> (f32, f32) {
     let body = text::BODY.px();
     let caption = text::CAPTION.px();
@@ -645,51 +643,10 @@ pub(crate) fn height(config: &Config, path: &[usize]) -> f32 {
     level_height(&level_rows(level, opener), config.touch)
 }
 
-/// Rows keep their final type size. Leave room for both ends of the
-/// label, including the rounded corners, before fading the row in.
-#[derive(Clone, Copy)]
-struct Reveal {
-    progress: f32,
-    width: f32,
-    missing_height: f32,
-}
-
-impl Reveal {
-    fn opacity(self, index: usize, needed: f32, full: f32) -> f32 {
-        let smooth = |x: f32| {
-            let x = x.clamp(0., 1.);
-            x * x * (3. - 2. * x)
-        };
-        let stagger = (index as f32 * 0.045).min(0.195);
-        let time = smooth((self.progress - 0.59 - stagger) / 0.215);
-        // The end padding leaves space for the seven point entrance.
-        let fit = smooth((self.width - needed.min(full) + ROW_PADDING) / ROW_PADDING);
-        time * fit
-    }
-
-    // A long label may need most of the final width. Later short labels
-    // must never pass it, even when reversing mid-reveal.
-    fn label(self, index: usize, needed: f32, full: f32, previous: f32) -> f32 {
-        self.opacity(index, needed, full).min(previous)
-    }
-
-    fn shift(self, top: f32, span: f32, alpha: f32) -> Point<Pixels> {
-        let fraction = (top / span.max(1.)).clamp(0., 1.);
-        skaera::point(px(7. * (1. - alpha)), px(-fraction * self.missing_height))
-    }
-}
-
-#[derive(Clone, Copy)]
-struct HeaderLayout {
-    width: f32,
-    height: f32,
-    reveal: Option<Reveal>,
-}
-
 /// The menu's panel: its rows in a column that scrolls, the keys, and the
 /// pointer. `finish` closes it, doing what was chosen.
 fn panel(
-    header: Option<HeaderLayout>,
+    panel_width: Pixels,
     config: &Config,
     state: &Entity<MenuState>,
     style: &Style,
@@ -731,9 +688,6 @@ fn panel(
         let handles: Vec<FocusHandle> = (0..rows.len())
             .map(|at| state.update(cx, |state, cx| state.row_focus(at, cx)))
             .collect();
-        let reveal = header.and_then(|h| h.reveal);
-        let mut previous_alpha = 1.;
-        let mut top = reveal.map_or(0., |_| f32::from(scroll.offset().y));
         rows.iter()
             .enumerate()
             .map(|(at, row)| {
@@ -741,32 +695,11 @@ fn panel(
                     position += 1;
                 }
                 let lit = highlight == Some(at);
-                let mut keys = Some((0., 1.));
-                let mut movement = None;
-                if let Some(layout) = header {
-                    let (label, shortcut) = row_width(row, indicators, style, window);
-                    let all = FRAME + label + shortcut;
-                    if all.ceil() > layout.width {
-                        keys = None;
-                    }
-                    if let Some(reveal) = reveal {
-                        let height = height_of(row, config.touch);
-                        let span = layout.height - 2. * (PADDING + 1.) - height;
-                        let index = position.saturating_sub(1);
-                        let alpha = reveal.label(index, FRAME + label, layout.width, previous_alpha);
-                        previous_alpha = alpha;
-                        let offset = reveal.shift(top, span, alpha);
-                        movement = Some((offset, alpha));
-                        if keys.is_some() {
-                            keys = Some((
-                                reveal.width - layout.width - f32::from(offset.x),
-                                reveal.opacity(index, all, layout.width),
-                            ));
-                        }
-                        top += height;
-                    }
-                }
-                let drawn = draw_row(
+                let show_keys = !matches!(row, Row::Item(item, _) if shortcut_of(item, window).is_some()) || {
+                    let (label, keys) = row_width(row, indicators, style, window);
+                    px((FRAME + label + keys).ceil()) <= panel_width
+                };
+                draw_row(
                     config,
                     row,
                     at,
@@ -776,19 +709,14 @@ fn panel(
                         lit,
                         ring: lit && keyboard,
                         indicators,
-                        keys,
+                        show_keys,
                         focus: handles[at].clone(),
                     },
                     state,
                     &finish,
                     style,
                     window,
-                );
-                if let Some((offset, alpha)) = movement {
-                    motion::layer(drawn).shifted(offset).opacity(alpha).inert(alpha == 0.).into_any_element()
-                } else {
-                    drawn
-                }
+                )
             })
             .collect()
     };
@@ -865,7 +793,7 @@ fn panel(
 
 /// Where a row stands among its level's.
 struct RowPlace {
-    keys: Option<(f32, f32)>,
+    show_keys: bool,
     position: usize,
     items: usize,
     lit: bool,
@@ -1037,8 +965,8 @@ fn draw_row(
                             .text_color(style.muted)
                             .children(item.detail.clone()),
                     )
-                    .children(shortcut.zip(place.keys).map(|(shortcut, (x, alpha))| {
-                        div().relative().left(px(x)).opacity(alpha).pl(px(ROW_GAP)).child(
+                    .children(shortcut.filter(|_| place.show_keys).map(|shortcut| {
+                        div().pl(px(ROW_GAP)).child(
                             ShortcutLabel::new(shortcut)
                                 .compact(true)
                                 .muted(true)
@@ -1163,37 +1091,8 @@ pub struct PopoverMenu {
     keyboard: bool,
     palette: Option<Style>,
     glass: bool,
-    header_icon: Option<HeaderMark>,
     on_close: Option<Handler>,
     on_popup: Option<PopupHandler>,
-}
-
-enum HeaderMark {
-    Context,
-    Icon(SharedString),
-    Picture(skaera::ImageSource, SharedString),
-}
-
-impl HeaderMark {
-    fn draw(self, anchor: Bounds<Pixels>, x: Pixels, y: Pixels, style: &Style, alpha: f32) -> Div {
-        let mark = div().absolute().flex().items_center().text_color(style.text)
-            .left(anchor.left() - x).top(anchor.top() - y)
-            .w(anchor.size.width).h(anchor.size.height).opacity(alpha);
-        match self {
-            Self::Context => mark,
-            Self::Icon(name) => mark.justify_center().child(icon(name, 16.)),
-            Self::Picture(image, label) => {
-                use crate::button::{PICTURE, PICTURE_RADIUS};
-                mark.pl((anchor.size.height - px(PICTURE)) * 0.5 + px(2.))
-                    .pr(px(20.)).gap(px(8.)).text_size(text::BODY.px())
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(img(image).size(px(PICTURE)).flex_none()
-                        .rounded(px(PICTURE_RADIUS)).object_fit(ObjectFit::Cover))
-                    .child(div().min_w_0().truncate().child(label))
-                    .child(icon("pan-down", 14.).flex_none())
-            }
-        }
-    }
 }
 
 type PopupHandler = Rc<dyn Fn(WindowHandle<MenuPopup>, &mut Window, &mut App)>;
@@ -1215,28 +1114,9 @@ impl PopoverMenu {
             keyboard: false,
             palette: None,
             glass: true,
-            header_icon: None,
             on_close: None,
             on_popup: None,
         }
-    }
-
-    /// Expand from a press, without impersonating a toolbar button.
-    /// The anchor marks the press area. At rest the item is fully visible.
-    pub fn expanding_context(mut self) -> Self {
-        self.header_icon = Some(HeaderMark::Context);
-        self
-    }
-
-    /// Replace a flat toolbar trigger. Pair with super::header_trigger_opacity.
-    pub fn header_icon(mut self, icon: impl Into<SharedString>) -> Self {
-        self.header_icon = Some(HeaderMark::Icon(icon.into()));
-        self
-    }
-
-    pub(super) fn header_picture(mut self, picture: skaera::ImageSource, label: SharedString) -> Self {
-        self.header_icon = Some(HeaderMark::Picture(picture, label));
-        self
     }
 
     /// Opens from the widget drawn at `bounds`, below it.
@@ -1445,12 +1325,6 @@ impl PopoverMenu {
     }
 }
 
-// The backdrop is sampled separately from foreground opacity. Let it
-// settle with the tint, before handing the icon back to the flat toolbar.
-fn header_surface(progress: f32) -> f32 {
-    motion::ease_in_out(progress / 0.44)
-}
-
 impl RenderOnce for PopoverMenu {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let style = self
@@ -1506,19 +1380,7 @@ impl RenderOnce for PopoverMenu {
             window.return_focus_after(&state.read(cx).focus.clone());
         }
         let track = state.read(cx).track;
-        let mut anchor = self.anchor.bounds();
-        let header = self.header_icon.filter(|_| !anchor.is_empty());
-        let context = matches!(header, Some(HeaderMark::Context));
-        if context {
-            // Presses have a location, but no underlying control to paint.
-            let half = skaera::point(px(1.), px(1.));
-            anchor = Bounds::new(anchor.center() - half, skaera::size(px(2.), px(2.)));
-        }
-        let (t, moving) = if header.is_some() {
-            state.update(cx, |state, _| state.header.follow(open, animate))
-        } else {
-            track.sample()
-        };
+        let (t, _) = track.sample();
         if t == 0. && !open {
             return div().into_any_element();
         }
@@ -1527,27 +1389,14 @@ impl RenderOnce for PopoverMenu {
 
         let path = state.read(cx).path.clone();
         let area = placement::area(window);
-        let mut width = width(&self.config, &style, window);
-        if header.is_some() {
-            // Keep the trigger's outside edge fixed beside window controls.
-            let room = match self.align {
-                Align::End => f32::from(anchor.right() - area.left()) - placement::MARGIN,
-                Align::Start => f32::from(area.right() - anchor.left()) - placement::MARGIN,
-                Align::Center => width,
-            };
-            width = width.min(room.max(160.));
-        }
+        let width = width(&self.config, &style, window);
         let height = height(&self.config, &path);
-        let mut start = anchor;
-        if header.is_some() {
-            start.size.height = px(0.);
-        }
         let placed = placement::place(
-            start,
+            self.anchor.bounds(),
             skaera::size(px(width), px(height)),
             area,
             self.align,
-            if header.is_some() { 0. } else { self.anchor.gap() },
+            self.anchor.gap(),
         );
         let corner = placed.corner(self.anchor.bounds());
         let on_close = self.on_close.clone();
@@ -1571,20 +1420,7 @@ impl RenderOnce for PopoverMenu {
         });
         let leaving = !open;
         let dismiss = finish.clone();
-        let to = placed.bounds;
-        let between = |a: Pixels, b: Pixels| a + (b - a) * t;
-        let width = between(anchor.size.width, to.size.width);
-        let height = between(anchor.size.height, to.size.height);
-        let layout = header.as_ref().map(|_| HeaderLayout {
-            width: to.size.width.into(),
-            height: to.size.height.into(),
-            reveal: moving.then_some(Reveal {
-                progress: t,
-                width: width.into(),
-                missing_height: (to.size.height - height).into(),
-            }),
-        });
-        let panel = panel(layout, &self.config, &state, &style, finish, window, cx)
+        let panel = panel(placed.bounds.size.width, &self.config, &state, &style, finish, window, cx)
         .font_family(style.font.clone())
         .w(placed.bounds.size.width)
         .h(placed.bounds.size.height)
@@ -1593,45 +1429,9 @@ impl RenderOnce for PopoverMenu {
                 dismiss(None, window, cx)
             })))
         });
-        let (origin, body) = if let Some(name) = header {
-            // Keep the layout stable while the rows travel with the glass.
-            if moving {
-                motion::next_frame(window);
-            }
-            let p = t;
-            let x = between(anchor.left(), to.left());
-            let y = between(anchor.top(), to.top());
-            let radius = px(RADIUS);
-            let id = self.config.id.clone();
-            // Fade the glass into the flat toolbar before removing it.
-            // Keep the mark at full strength and outside the glass border,
-            // so it hands off to the real button at the exact same position.
-            let shown = if context { 1. } else { header_surface(p) };
-            let backing = on_surface(div(), &style, glass)
-                .absolute().inset_0().rounded(radius)
-                .when(shown < 1. && glass && !style.high_contrast, |d| {
-                    crate::style::frost(d, shown)
-                })
-                .opacity(shown);
-            let surface = div()
-                .debug_selector(move || format!("{id}-surface"))
-                .relative()
-                .occlude()
-                .overflow_hidden()
-                .rounded(radius)
-                .w(width)
-                .h(height)
-                .child(backing)
-                .child(panel.absolute().left_0().top_0())
-                .when(context, |surface| surface.opacity(motion::ease_in_out((p / 0.70).min(1.))))
-                .when(!context && p < 0.44, |surface| surface.child(
-                    name.draw(anchor, x, y, &style, 1. - shown)
-                ));
-            (skaera::point(x, y), motion::layer(surface).inert(leaving))
-        } else {
-            let panel = on_surface(panel, &style, glass);
-            (placed.bounds.origin, Phase::new(t, leaving).along(track).sprouting(corner, panel))
-        };
+        let origin = placed.bounds.origin;
+        let panel = on_surface(panel, &style, glass);
+        let body = Phase::new(t, leaving).along(track).sprouting(corner, panel);
         skaera::deferred(skaera::anchored().position(origin).child(body))
         .with_priority(1)
         .into_any_element()
@@ -1748,7 +1548,7 @@ impl Render for MenuPopup {
             window.resize(skaera::size(width, px(height)));
         }
         framed(
-            panel(None, &self.config, &self.state, &style, finish, window, cx),
+            panel(window.viewport_size().width, &self.config, &self.state, &style, finish, window, cx),
             &style,
         )
         .w_full()
@@ -1780,66 +1580,5 @@ mod tests {
             assert!(there == 1. && !moving);
         });
         motion::freeze_clock(None);
-    }
-}
-
-#[cfg(test)]
-mod reveal_tests {
-    use super::*;
-
-    #[test]
-    fn flat_trigger_returns_without_a_patch_of_glass() {
-        assert_eq!(header_surface(1.), 1.);
-        assert_eq!(header_surface(0.), 0.);
-        assert!(header_surface(0.1) < 0.1);
-        assert!(header_surface(0.2) < 0.5);
-        for i in 1..=100 {
-            assert!(header_surface(i as f32 / 100.) >= header_surface((i - 1) as f32 / 100.));
-        }
-    }
-
-    #[test]
-    fn mixed_label_lengths_keep_their_order_in_both_directions() {
-        for step in (0..=100).chain((0..100).rev()) {
-            let progress = step as f32 / 100.;
-            let reveal = Reveal {
-                progress,
-                width: 44. + 224. * progress,
-                missing_height: 156. * (1. - progress),
-            };
-            let mut previous = 1.;
-            for (row, width) in [115., 268., 118., 162.].into_iter().enumerate() {
-                let alpha = reveal.label(row, width, 268., previous);
-                assert!(alpha <= previous);
-                if step == 100 { assert_eq!(alpha, 1.); }
-                previous = alpha;
-            }
-        }
-    }
-
-    #[test]
-    fn labels_enter_in_sequence_before_shortcuts_and_leave_in_reverse() {
-        for step in (0..=100).chain((0..100).rev()) {
-            let progress = step as f32 / 100.;
-            let reveal = Reveal {
-                progress,
-                width: 44. + 224. * progress,
-                missing_height: 106. * (1. - progress),
-            };
-            let first = reveal.opacity(0, 112., 268.);
-            let second = reveal.opacity(1, 190., 268.);
-            let keys = reveal.opacity(1, 264., 268.);
-            assert!(first >= second && second >= keys);
-            if step == 70 {
-                assert!(first > 0.5 && second > 0.15 && keys == 0.);
-            }
-            if keys > 0. {
-                assert!(reveal.width > 264. - ROW_PADDING);
-            }
-            assert_eq!(reveal.shift(102., 102., first).y, px(-reveal.missing_height));
-            if step == 100 {
-                assert_eq!(keys, 1.);
-            }
-        }
     }
 }

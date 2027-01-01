@@ -386,14 +386,6 @@ impl MenuButton {
                 if let Some(label) = self.menu_label.or(self.label.clone()) {
                     popover = popover.label(label);
                 }
-                if self.mobile_header && (self.icon.is_some() || self.picture.is_some()) {
-                    if let Some(icon) = self.icon {
-                        popover = popover.header_icon(icon);
-                    } else if let Some(picture) = self.picture {
-                        popover = popover.header_picture(picture, self.label.unwrap_or_default());
-                    }
-                    button = button.opacity(super::header_trigger_opacity(&self.id, open, window, cx));
-                }
                 if self.mobile_header {
                     popover = popover.touch(true);
                 }

@@ -297,6 +297,15 @@ impl Drop for Folder {
 
 /// Present the folder picker on the main thread. Cancel returns None.
 pub async fn choose_folder() -> Result<Option<Folder>> {
+    Ok(pick_folders(false).await?.into_iter().next())
+}
+
+/// Ask once for all the folders the user selects. Cancel returns an empty list.
+pub async fn choose_folders() -> Result<Vec<Folder>> {
+    pick_folders(true).await
+}
+
+async fn pick_folders(many: bool) -> Result<Vec<Folder>> {
     let window = crate::platform::picker_window().context("No active window")?;
     let kinds = [kind("public.folder").context("No folder type")?];
     let (tx, rx) = oneshot::channel();
@@ -305,10 +314,10 @@ pub async fn choose_folder() -> Result<Option<Folder>> {
         Asks::Open {
             kinds: &kinds,
             copies: false,
-            many: false,
+            many,
         },
         Box::new(move |urls| {
-            let _ = tx.send(urls.and_then(|v| v.into_iter().next()).map(Folder::access));
+            let _ = tx.send(urls.unwrap_or_default().into_iter().map(Folder::access).collect::<Vec<_>>());
         }),
     )?;
     Ok(rx.await?)

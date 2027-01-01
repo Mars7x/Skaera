@@ -641,7 +641,8 @@ use to the next, and `Spring` can't be made any other way.
 - Something fading in may rise 10 points (`RISE`). A dialog grows from 80% of
   its size (`GROW_FROM`). A menu, a popover or a pill in a corner grows from 60%
   (`SPROUT_FROM`), out of the pointer, the button or the corner it belongs to, and
-  goes back into it.
+  goes back into it. Keep the trigger visible on every screen size. Mobile headers and
+  touch context menus use the same anchored popover as desktop menus.
 - A dialog that takes another's place, such as a form after a choice, grows or shrinks from
   that one's size about its middle, and what's in it fades in.
 - The focus ring has timings of its own ([The focus ring](#the-focus-ring)).

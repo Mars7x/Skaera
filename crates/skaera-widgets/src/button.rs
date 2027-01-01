@@ -366,7 +366,6 @@ impl Button {
     /// A flat action on the mobile header. Only the highlight springs.
     /// Use the page palette for both standalone and grouped actions.
     pub fn mobile_header(mut self) -> Self {
-        // A menu grows from this whole highlight. Both use window corners.
         self.corners = None;
         self.role = ButtonRole::Flat;
         self.springs = true;

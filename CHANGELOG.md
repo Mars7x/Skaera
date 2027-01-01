@@ -3,6 +3,11 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.3.0
+
+- Use standard anchored popovers on phones and desktops. Keep the trigger visible and preserve touch-sized items. Remove `PopoverMenu::header_icon`, `PopoverMenu::expanding_context` and `header_trigger_opacity`. Use `anchor` or `at` directly.
+- Add `ios::files::choose_folders` for selecting several folders in one picker.
+
 ## 0.2.47
 
 ### Changed

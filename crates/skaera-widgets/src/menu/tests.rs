@@ -725,7 +725,7 @@ impl Render for Players {
 }
 
 #[skaera::test]
-fn a_mobile_picture_menu_grows_from_the_whole_button(cx: &mut TestAppContext) {
+fn a_mobile_picture_menu_keeps_the_trigger_visible(cx: &mut TestAppContext) {
     use crate::motion;
     let face = Arc::new(Image::from_bytes(ImageFormat::Png, Vec::new()));
     let (_, window) = open(cx, 360., 600., |_, _| Players(face, true));
@@ -733,24 +733,19 @@ fn a_mobile_picture_menu_grows_from_the_whole_button(cx: &mut TestAppContext) {
     motion::freeze_clock(Some(motion::now()));
     let button = window.debug_bounds("players").unwrap();
     click(window, "players");
-    let first = window.debug_bounds("players-menu-surface").unwrap();
-    assert_eq!(first.size, button.size);
-    assert!((first.left() - button.left()).abs() <= px(0.5));
-    assert!((first.top() - button.top()).abs() <= px(0.5));
-    for ms in [120, 180] {
+    for ms in [60, 180] {
         motion::advance(std::time::Duration::from_millis(ms));
         window.update(|window, _| window.refresh());
         window.run_until_parked();
-        let surface = window.debug_bounds("players-menu-surface").unwrap();
-        assert!(surface.contains(&button.center()));
-        assert!(surface.size.height > button.size.height);
+        let menu = window.debug_bounds("players-menu").unwrap();
+        assert!(menu.top() >= button.bottom());
+        assert_eq!(window.debug_bounds("players"), Some(button));
     }
     window.simulate_keystrokes("escape");
-    motion::advance(std::time::Duration::from_millis(210));
+    motion::advance(std::time::Duration::from_millis(350));
     window.update(|window, _| window.refresh());
     window.run_until_parked();
-    let end = window.debug_bounds("players-menu-surface").unwrap();
-    assert!((end.size.height - button.size.height).abs() <= px(1.));
+    assert!(window.debug_bounds("players-menu").is_none());
     motion::freeze_clock(None);
 }
 
@@ -1534,7 +1529,7 @@ fn the_keyboard_stays_for_a_menu(cx: &mut TestAppContext) {
 }
 
 #[skaera::test]
-fn header_glass_follows_the_button_both_ways(cx: &mut TestAppContext) {
+fn mobile_menus_use_the_standard_popover_below_the_trigger(cx: &mut TestAppContext) {
     for narrow in [false, true] {
         check_header_frames(cx, narrow);
     }
@@ -1565,92 +1560,21 @@ fn check_header_frames(cx: &mut TestAppContext, narrow: bool) {
     motion::freeze_clock(Some(motion::now()));
     let button = window.debug_bounds("more").unwrap();
     click(window, "more");
-    let mut last = button;
-    let mut layout = None;
     for opening in [true, false] {
         if !opening {
             window.simulate_keystrokes("escape");
         }
-        for frame in 0..=if opening { 19 } else { 13 } {
-            if frame > 0 {
-                motion::advance(std::time::Duration::from_millis(16));
-            }
-            window.update(|window, _| window.refresh());
-            window.run_until_parked();
-            let surface = window.debug_bounds("more-menu-surface").unwrap();
-            let menu = window.debug_bounds("more-menu").unwrap();
-            assert_eq!(*layout.get_or_insert(menu.size), menu.size);
-            assert!(surface.contains(&button.center()));
-            assert!((surface.right() - button.right()).abs() <= px(1.));
-            assert!((menu.left() - surface.left()).abs() <= px(1.));
-            if narrow && opening && frame == 19 {
-                assert!(window.debug_bounds("more-menu-settings-shortcut").is_some());
-            }
-            if opening {
-                assert!(surface.size.width >= last.size.width);
-                if frame == 0 { assert_eq!(surface, button); }
-            } else {
-                assert!(surface.size.width <= last.size.width);
-            }
-            window.update(|w, _| {
-                let mut panes = w.rendered_scene().batches().filter_map(|batch| match batch {
-                    skaera::platform::PrimitiveBatch::Backdrops(panes) => Some(panes),
-                    _ => None,
-                }).flatten();
-                if opening && frame == 0 {
-                    assert!(panes.all(|pane| pane.opacity == 0.));
-                    return;
-                }
-                let pane = panes.next().expect("blur throughout transition");
-                assert!(panes.next().is_none());
-                assert!((pane.bounds.size.width.0 / w.scale_factor() - f32::from(surface.size.width)).abs() <= 1.);
-                if !opening && frame == 12 {
-                    assert!(pane.opacity < 0.1, "the glass should fade before handoff");
-                }
-                let radius = pane.corner_radii.top_left.0 / w.scale_factor();
-                let expected = f32::from(crate::style::size::WINDOW_RADIUS);
-                assert!((radius - expected).abs() < 0.01, "frame {frame} radius {radius}");
-            });
-            last = surface;
-        }
-    }
-    motion::advance(std::time::Duration::from_millis(20));
-    window.update(|window, _| window.refresh());
-    window.run_until_parked();
-    assert!(window.debug_bounds("more-menu-surface").is_none());
-    motion::freeze_clock(None);
-}
-
-#[skaera::test]
-fn a_context_menu_starts_at_the_press_without_a_button(cx: &mut TestAppContext) {
-    use crate::motion;
-    struct Tile(bool);
-    impl Render for Tile {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            let menu = Menu::new().item(MenuItem::new("remove", "Remove"));
-            PopoverMenu::new("context", menu)
-                .anchor(skaera::Bounds::new(skaera::point(px(100.), px(100.)), size(px(44.), px(44.))))
-                .expanding_context()
-                .open(self.0)
-        }
-    }
-    let (tile, window) = open(cx, 390., 600., |_, _| Tile(false));
-    window.update(|_, cx| cx.set_animations_enabled(true));
-    motion::freeze_clock(Some(motion::now()));
-    for opening in [true, false] {
-        window.update(|_, cx| tile.update(cx, |tile, cx| { tile.0 = opening; cx.notify(); }));
+        motion::advance(std::time::Duration::from_millis(65));
+        window.update(|window, _| window.refresh());
         window.run_until_parked();
-        let surface = window.debug_bounds("context-surface").unwrap();
-        if opening {
-            assert_eq!(surface.size, size(px(2.), px(2.)));
-            assert_eq!(surface.center(), skaera::point(px(122.), px(122.)));
-        } else {
-            assert!(surface.size.width > px(100.));
-        }
-        motion::advance(std::time::Duration::from_millis(320));
+        assert_eq!(window.debug_bounds("more"), Some(button));
+        let menu = window.debug_bounds("more-menu").unwrap();
+        assert!(menu.top() >= button.bottom());
+        assert!(window.debug_bounds("more-menu-surface").is_none());
+        motion::advance(std::time::Duration::from_millis(350));
         window.update(|window, _| window.refresh());
         window.run_until_parked();
     }
-    assert!(window.debug_bounds("context-surface").is_none());
+    assert!(window.debug_bounds("more-menu").is_none());
     motion::freeze_clock(None);
 }
