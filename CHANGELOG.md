@@ -3,6 +3,12 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.45
+
+### Fixed
+
+- Keep mobile menu labels in order when one is much longer than its neighbours. Settle the closing menu onto the button corners as the hover highlight returns.
+
 ## 0.2.44
 
 ### Fixed

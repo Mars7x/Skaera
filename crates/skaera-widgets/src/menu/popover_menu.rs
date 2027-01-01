@@ -667,6 +667,12 @@ impl Reveal {
         time * fit
     }
 
+    // A long label may need most of the final width. Later short labels
+    // must never pass it, even when reversing mid-reveal.
+    fn label(self, index: usize, needed: f32, full: f32, previous: f32) -> f32 {
+        self.opacity(index, needed, full).min(previous)
+    }
+
     fn shift(self, top: f32, span: f32, alpha: f32) -> Point<Pixels> {
         let fraction = (top / span.max(1.)).clamp(0., 1.);
         skaera::point(px(7. * (1. - alpha)), px(-fraction * self.missing_height))
@@ -726,6 +732,7 @@ fn panel(
             .map(|at| state.update(cx, |state, cx| state.row_focus(at, cx)))
             .collect();
         let reveal = header.and_then(|h| h.reveal);
+        let mut previous_alpha = 1.;
         let mut top = reveal.map_or(0., |_| f32::from(scroll.offset().y));
         rows.iter()
             .enumerate()
@@ -746,7 +753,8 @@ fn panel(
                         let height = height_of(row, config.touch);
                         let span = layout.height - 2. * (PADDING + 1.) - height;
                         let index = position.saturating_sub(1);
-                        let alpha = reveal.opacity(index, FRAME + label, layout.width);
+                        let alpha = reveal.label(index, FRAME + label, layout.width, previous_alpha);
+                        previous_alpha = alpha;
                         let offset = reveal.shift(top, span, alpha);
                         movement = Some((offset, alpha));
                         if keys.is_some() {
@@ -1439,6 +1447,12 @@ impl PopoverMenu {
 
 // The backdrop is sampled separately from foreground opacity. Let it
 // settle with the tint, before handing the icon back to the flat toolbar.
+fn header_radius(progress: f32) -> f32 {
+    use crate::style::radius;
+    // Hold the actual button corners throughout the trigger handoff.
+    radius::BUTTON + (RADIUS - radius::BUTTON) * motion::ease_in_out((progress - 0.12) / 0.88)
+}
+
 fn header_surface(progress: f32) -> f32 {
     motion::ease_in_out(progress / 0.44)
 }
@@ -1593,8 +1607,7 @@ impl RenderOnce for PopoverMenu {
             let p = t;
             let x = between(anchor.left(), to.left());
             let y = between(anchor.top(), to.top());
-            let start_radius = crate::style::radius::BUTTON;
-            let radius = px(start_radius + (RADIUS - start_radius) * motion::ease_in_out(p));
+            let radius = px(header_radius(p));
             let id = self.config.id.clone();
             // Fade the glass into the flat toolbar before removing it.
             // Keep the mark at full strength and outside the glass border,
@@ -1788,6 +1801,29 @@ mod reveal_tests {
         assert!(header_surface(0.2) < 0.5);
         for i in 1..=100 {
             assert!(header_surface(i as f32 / 100.) >= header_surface((i - 1) as f32 / 100.));
+        }
+    }
+
+    #[test]
+    fn mixed_label_lengths_keep_their_order_and_return_to_button_corners() {
+        assert_eq!(header_radius(1.), crate::style::radius::SURFACE);
+        for step in (0..=100).chain((0..100).rev()) {
+            let progress = step as f32 / 100.;
+            if step <= 12 {
+                assert_eq!(header_radius(progress), crate::style::radius::BUTTON);
+            }
+            let reveal = Reveal {
+                progress,
+                width: 44. + 224. * progress,
+                missing_height: 156. * (1. - progress),
+            };
+            let mut previous = 1.;
+            for (row, width) in [115., 268., 118., 162.].into_iter().enumerate() {
+                let alpha = reveal.label(row, width, 268., previous);
+                assert!(alpha <= previous);
+                if step == 100 { assert_eq!(alpha, 1.); }
+                previous = alpha;
+            }
         }
     }
 

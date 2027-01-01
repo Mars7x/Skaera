@@ -161,7 +161,9 @@ pub fn header_trigger_opacity(id: &str, open: bool, window: &mut Window, cx: &mu
     if moving {
         motion::next_frame(window);
     }
-    if open || t > 0. { 0. } else { 1. }
+    // Bring back the real hover fill while the stationary mark still
+    // covers it. Waiting until the last frame flashes the highlight.
+    if open { 0. } else { motion::ease_in_out(1. - t / 0.12) }
 }
 
 /// Enough tint to read on whatever the picture is ([`Style::on_glass`]).
