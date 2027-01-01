@@ -34,6 +34,7 @@ struct State {
     width: f32,
     pitch: f32,
     extra: f32,
+    edge_inset: Option<f32>,
     scroll: Option<Glide>,
     position: Glide,
     tail: Glide,
@@ -57,6 +58,7 @@ impl State {
             active: false,
             origin: 0.,
             extra: 0.,
+            edge_inset: None,
             scroll: None,
             position: Glide::new(selected as f32),
             tail: Glide::page(selected as f32),
@@ -72,7 +74,18 @@ impl State {
         p.clamp(0., self.count.saturating_sub(1) as f32)
     }
     fn offset(&self, p: f32) -> f32 {
-        (p + 0.5) * self.pitch - self.width / 2.
+        let centered = (p + 0.5) * self.pitch - self.width / 2.;
+        let Some(inset) = self.edge_inset else {
+            return centered;
+        };
+        // A short desktop strip stays still. Longer strips start scrolling
+        // once the selected thumbnail reaches the middle of the viewport.
+        let overflow = self.count as f32 * self.pitch - self.width;
+        if overflow + 2. * inset <= 0. {
+            overflow / 2.
+        } else {
+            centered.clamp(-inset, overflow + inset)
+        }
     }
     fn begin(&mut self, x: f32, now: Instant) {
         let from = self
@@ -231,7 +244,7 @@ impl Filmstrip {
         Some(s.follow(motion::now()).round() as usize)
     }
     pub fn height(phone: bool) -> f32 {
-        if phone { 76. } else { 86. }
+        if phone { 76. } else { 68. }
     }
     pub fn contains(&self, p: skaera::Point<skaera::Pixels>) -> bool {
         self.0
@@ -267,12 +280,22 @@ impl Filmstrip {
         let pitch = if phone {
             (width / 8.).clamp(46., 54.)
         } else {
-            56.
+            76.
         };
+        let extra = if phone { 18. } else { 8. };
+        let edge_inset = (!phone).then_some(extra / 2. + crate::style::space::S);
+        let max_width = match edge_inset {
+            None => 770.,
+            Some(inset) => count.min(7) as f32 * pitch + 2. * inset,
+        };
+        // Match the first frame to the rail before its layout callback runs.
+        let width = width.min(max_width);
         let s = state.get_or_insert_with(|| State::new(count, selected, width, pitch));
         if s.count != count || s.pitch != pitch {
             *s = State::new(count, selected, width, pitch);
         }
+        s.extra = extra;
+        s.edge_inset = edge_inset;
         if s.active && !w.is_window_active() {
             s.cancel();
         }
@@ -337,10 +360,8 @@ impl Filmstrip {
         let first = (off / pitch).floor().max(0.) as usize;
         let last = (((off + width) / pitch).ceil() as usize).min(count);
         let tall = Self::height(phone);
-        let h = if phone { 42. } else { 52. };
+        let h = if phone { 42. } else { 46. };
         let tail = ((p - tail) * pitch).clamp(-pitch * 0.44, pitch * 0.44);
-        let extra = if phone { 18. } else { 24. };
-        s.extra = extra;
         let wide = (pitch + extra + tail.abs()).min(width);
         let left = (x(p) - (pitch + extra) / 2. - tail.max(0.)).clamp(0., width - wide);
         let high = (h + 10.) * (1. - 0.18 * tail.abs() / pitch);
@@ -351,7 +372,15 @@ impl Filmstrip {
             .debug_selector(|| "media-filmstrip".into())
             .relative()
             .w_full()
-            .max_w(px(770.))
+            .max_w(px(max_width))
+            .when(!phone, |rail| {
+                let rail = rail.rounded(px(crate::style::radius::SURFACE));
+                if style.high_contrast {
+                    rail.bg(style.main)
+                } else {
+                    crate::style::frost(rail.bg(style.main.opacity(0.33)), 1.)
+                }
+            })
             .flex_none()
             .h(px(tall))
             .overflow_hidden()
@@ -479,6 +508,10 @@ impl Filmstrip {
                         s.cancel();
                         stopped.map(|p| p.round() as usize)
                     }
+                    skaera::TouchPhase::Ended if skaera::platform::touch::pan_cancelled() => {
+                        s.cancel();
+                        None
+                    }
                     skaera::TouchPhase::Ended => s.lift_pad(now, animate),
                     skaera::TouchPhase::Moved
                         if matches!(e.delta, skaera::ScrollDelta::Pixels(_))
@@ -546,7 +579,7 @@ impl Filmstrip {
                         .h(px(h))
                         .overflow_hidden()
                         .rounded(px(9.))
-                        .opacity(0.82 + 0.18 * active)
+                        .opacity(if phone { 0.82 + 0.18 * active } else { 0.96 + 0.04 * active })
                         .hover(|d| d.opacity(1.))
                         .child(thumbnail)
                         .children(duration.map(|time| {
@@ -637,6 +670,17 @@ mod tests {
         w.run_until_parked();
         assert!(!film.busy());
         assert_eq!(film.preview(), None);
+    }
+    #[test]
+    fn desktop_strip_fills_the_ends_and_centers_the_middle() {
+        let mut s = State::new(10, 0, 556., 76.);
+        s.edge_inset = Some(12.);
+        assert_eq!(s.offset(0.), -12.);
+        assert_eq!(s.offset(4.), 64.);
+        assert_eq!(s.offset(9.), 216.);
+        s.count = 3;
+        assert_eq!(s.offset(0.), s.offset(2.));
+        assert_eq!(s.offset(1.), -164.);
     }
     #[test]
     fn end_tiles_center_and_reverse_without_committing() {

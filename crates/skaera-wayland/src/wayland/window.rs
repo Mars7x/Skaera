@@ -125,6 +125,7 @@ pub struct WaylandWindowState {
     pub(super) renderer: BladeRenderer,
     /// The compositor's buffer for each of the renderer's frames,
     /// with the set of frames it was made for.
+    direct: super::direct::Direct,
     frame_buffers: [Option<(u64, wl_buffer::WlBuffer)>; skaera_render::FRAMES],
     /// Shared memory holding shm frames, for one set of frames.
     shm_frames: Option<(u64, std::fs::File)>,
@@ -206,24 +207,26 @@ impl WaylandWindowState {
             return;
         };
         match self.frame_buffer(drawn) {
-            Some(buffer) => {
-                // A change of description goes with the first frame in
-                // the new format, in the same commit.
-                if let Some(colour) = self.colour.as_mut() {
-                    colour.before_commit(
-                        self.globals.colour_manager.as_ref(),
-                        &self.surface,
-                        &self.globals.qh,
-                    );
-                }
-                self.crop();
-                self.surface.attach(Some(&buffer), 0, 0);
-                damage.send(&self.surface);
-            }
+            Some(buffer) => self.attach_buffer(&buffer, damage),
             None => {
                 self.renderer.release(drawn);
             }
         }
+    }
+
+    fn attach_buffer(&mut self, buffer: &wl_buffer::WlBuffer, damage: Damage<'_>) {
+        // A change of description goes with the first frame in
+        // the new format, in the same commit.
+        if let Some(colour) = self.colour.as_mut() {
+            colour.before_commit(
+                self.globals.colour_manager.as_ref(),
+                &self.surface,
+                &self.globals.qh,
+            );
+        }
+        self.crop();
+        self.surface.attach(Some(buffer), 0, 0);
+        damage.send(&self.surface);
     }
 
     /// With a viewport, shows only the window's part of the buffer: a
@@ -440,6 +443,7 @@ impl WaylandWindowState {
             outputs: HashMap::default(),
             display: None,
             renderer,
+            direct: Default::default(),
             frame_buffers: Default::default(),
             shm_frames: None,
             last_dump: None,
@@ -846,7 +850,7 @@ impl WaylandWindowStatePtr {
     }
 
     /// Ends the frame: commits what it drew, with a request for the next
-    /// frame callback if the core `wants_another`. A frame that drew
+    /// frame callback for animation or a streaming surface. A frame that drew
     /// nothing and wants nothing commits nothing, so an idle window costs
     /// nothing until the core wakes it.
     fn finish_frame(&self, wants_another: bool) {
@@ -1917,6 +1921,28 @@ impl PlatformWindow for WaylandWindow {
                 .spawn(async move { window.reconsider_colour() })
                 .detach();
         }
+        let size = state.renderer.frames().size();
+        let globals = state.globals.clone();
+        if state.fullscreen
+            && !pictures
+            && state.renderer.frames().sharing() == skaera_render::Sharing::DmaBuf
+            && state.renderer.frames().format() == skaera_render::FrameFormat::Bgra8
+            && state.colour.as_ref().is_none_or(|colour| {
+                !colour.deciding() && colour.applied() == skaera_core::DisplayColour::SDR
+            })
+            && let Some(buffer) = state.direct.buffer(scene, size, &globals)
+        {
+            if !state.direct.active {
+                // No subsequent renderer submission will wait for its last
+                // read of a producer buffer while we present directly.
+                state.renderer.wait_for_gpu();
+                state.direct.active = true;
+            }
+            state.attach_buffer(&buffer, Damage::Rects(&[]));
+            self.0.pacing.pacer.borrow_mut().stream_frame();
+            self.0.pacing.presented.set(true);
+            return;
+        }
         state.renderer.draw(scene);
         if state.renderer.device_lost() {
             log::error!("the GPU was lost, shutting down");
@@ -1925,7 +1951,18 @@ impl PlatformWindow for WaylandWindow {
         }
         // Only what changed since the last frame is recomposed.
         let damage = state.renderer.take_damage();
-        state.attach_drawn(Damage::Rects(&damage));
+        // The damage tracker last saw a different image before direct mode.
+        let damage = if std::mem::take(&mut state.direct.active) {
+            &[][..]
+        } else {
+            &damage[..]
+        };
+        state.attach_drawn(Damage::Rects(damage));
+        if scene.surfaces().iter().any(|surface| {
+            matches!(surface.source, skaera_core::platform::SurfaceSource::DmaBuf(_))
+        }) {
+            self.0.pacing.pacer.borrow_mut().stream_frame();
+        }
         self.0.pacing.presented.set(true);
     }
 

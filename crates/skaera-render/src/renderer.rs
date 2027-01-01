@@ -961,7 +961,7 @@ impl BladeRenderer {
 
     /// Waits for the frame submitted last, unless the GPU is lost
     /// (`context::wait_for_gpu`).
-    fn wait_for_gpu(&mut self) {
+    pub fn wait_for_gpu(&mut self) {
         if let Some(last_sp) = self.last_sync_point.take() {
             super::context::wait_for_gpu(&self.gpu, &last_sp, &self.lost);
         }
@@ -1990,6 +1990,12 @@ fn widest(radii: &skaera_core::Corners<ScaledPixels>) -> f32 {
     radii.iter().fold(0., |widest, radius| radius.0.max(widest))
 }
 
+/// At the diagonal of a round corner, each coordinate of the circle's
+/// radius is r / sqrt(2). Leave one more pixel for antialiasing.
+fn corner_inset(radius: f32) -> f32 {
+    radius * (1. - std::f32::consts::FRAC_1_SQRT_2) + 1.
+}
+
 /// Where the last opaque picture hides all that's under it, and which batch
 /// it's in. None if what's under it is blurred before then: a blur's edges
 /// show what's further in.
@@ -2012,7 +2018,7 @@ fn cover(scene: &Scene, is_drawn: impl Fn(u64) -> bool) -> Option<(usize, Hole)>
                     let mask = &surface.content_mask;
                     let seen = surface.bounds.intersect(&mask.bounds);
                     let round = widest(&surface.corner_radii).max(widest(&mask.corner_radii));
-                    if let Some(hole) = hole(seen, round + 1.) {
+                    if let Some(hole) = hole(seen, corner_inset(round)) {
                         found = Some((at, hole));
                     }
                 }
@@ -2031,7 +2037,7 @@ fn within_border(quad: &Quad) -> Option<Hole> {
     let widths = &quad.border_widths;
     let widths = [widths.top, widths.right, widths.bottom, widths.left];
     let widest_border = widths.iter().fold(0., |widest, width| width.0.max(widest));
-    hole(quad.bounds, widest_border.max(widest(&quad.corner_radii)) + 1.)
+    hole(quad.bounds, widest_border + corner_inset(widest(&quad.corner_radii)))
 }
 
 /// Draws all but what's in `hole`: the GPU works out every pixel of a shape,
@@ -2474,6 +2480,14 @@ mod tests {
         .ok()
     }
 
+    #[test]
+    fn rounded_cover_leaves_only_the_diagonal_inset_and_antialiasing() {
+        // A 40px corner meets the diagonal at 11.72px. The first whole
+        // pixel past the antialiasing margin starts 13px from the edge.
+        assert_eq!(corner_inset(40.).ceil(), 13.);
+        assert_eq!(corner_inset(0.), 1.);
+    }
+
     /// What a picture hides, and the inside of an outline, aren't drawn, and no
     /// pixel is another for it.
     #[test]
@@ -2534,7 +2548,7 @@ mod tests {
             bounds(-40., -30., 720., 600.),
             bounds(20.5, 17.25, 500.5, 400.5),
         ] {
-            for radius in [0., 30.] {
+            for radius in [0., 30., 40., 129.5] {
                 let picture = |opacity| PaintSurface {
                     order: 0,
                     bounds: at,
@@ -2548,6 +2562,7 @@ mod tests {
                     opacity,
                     grayscale: false,
                     opaque: true,
+                    presentation: None,
                 };
                 let scene = |opacity, outline: Vec<Quad>| {
                     let under = [
@@ -2780,6 +2795,7 @@ mod tests {
             opacity: 1.,
             grayscale: false,
             opaque: true,
+            presentation: None,
         }]));
         let drawn = renderer.take_drawn().unwrap();
         renderer.wait_for_gpu();
@@ -2952,6 +2968,7 @@ mod tests {
                     opacity: 1.,
                     grayscale: false,
                     opaque,
+                    presentation: None,
                 }
             };
             // The world alone, then with glass over its right half.

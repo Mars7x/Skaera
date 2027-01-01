@@ -839,6 +839,10 @@ fn paint_bar<S: Scrolled>(
     window.on_mouse_event(move |event: &MouseMoveEvent, _, window, _| {
         let mut bar = moved.borrow_mut();
         if let Some((mut pointer, start)) = bar.drag {
+            // Abandon sends an off-window move before the up that lets go.
+            if skaera::platform::touch::cancelled(event.position) {
+                return;
+            }
             if let Some(finger) = bar.finger.as_mut() {
                 // Said to have come, or the finger would let go of it.
                 window.prevent_default();

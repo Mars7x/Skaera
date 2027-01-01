@@ -3,6 +3,18 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.36
+
+### Changed
+
+- Wayland can present eligible game buffers directly and fall back to normal composition when needed.
+- Picture viewers can use a soft toolbar overlay and smoother filmstrip movement.
+
+### Fixed
+
+- Interrupted gestures release scrollbars and cancel page and picture swipes without committing them.
+- Consecutive paste requests preserve their order while protecting newer edits.
+
 ## 0.2.35
 
 ### Fixed

@@ -3,6 +3,7 @@ mod colour;
 mod clipboard;
 mod cursor;
 mod display;
+mod direct;
 mod pacing;
 mod pointer_lock;
 mod serial;

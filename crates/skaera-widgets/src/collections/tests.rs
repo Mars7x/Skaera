@@ -1137,6 +1137,23 @@ fn a_finger_right_on_the_scrollbar_drags_it_at_once(cx: &mut TestAppContext) {
     redraw(window);
     assert_eq!(window.haptics(), [skaera::Haptic::Lift]);
     assert!(offset(window) < before - px(1000.));
+    let moved = offset(window);
+    // Ordinary travel outside the track still counts.
+    window.simulate_mouse_move(point(px(-40.), at.y + px(80.)), MouseButton::Left, none);
+    redraw(window);
+    let held = offset(window);
+    assert!(held < moved);
+    window.update(|window, cx| {
+        use skaera::platform::touch::{Gesture, give};
+        let target = std::cell::RefCell::new((window, cx));
+        give(Gesture::Abandon, none, |event| {
+            let (window, cx) = &mut *target.borrow_mut();
+            window.dispatch_event(event, cx)
+        });
+    });
+    redraw(window);
+    assert_eq!(offset(window), held);
+    assert!(!bar.is_dragging());
 }
 
 /// Put down on the thumb of a list that's flinging, a finger stops it, and can

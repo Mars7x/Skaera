@@ -8,6 +8,7 @@ and Frogspawn. The [widgets page](widgets.md) describes each widget named here.
 - [Buttons and choices](#buttons-and-choices)
 - [Text fields and forms](#text-fields-and-forms)
 - [Lists and settings](#lists-and-settings)
+- [Media viewers](#media-viewers)
 - [Menus and popovers](#menus-and-popovers)
 - [Dialogs and sheets](#dialogs-and-sheets)
 - [Tooltips and messages](#tooltips-and-messages)
@@ -291,6 +292,26 @@ A form for adding something quickly starts small and grows:
   pointer it widens to 5. It squashes against its end as the page bounces.
 - It ends above a floating bar, clear of the page fading there.
 - Don't write scrolling or swiping code in an app.
+
+## Media viewers
+
+- Open a picture from its thumbnail and return it there on close. Fit the
+  whole picture in the space available. A tap hides the controls and lets
+  the picture use the whole window. Tap again to bring the controls back.
+- At fit, swipe between pictures. Double-tap or pinch to zoom, then drag to
+  pan. A zoom, swipe or press on a control leaves the controls where they are.
+- For more than one item, show a filmstrip below the picture. Centre the
+  selection in a filled highlight, even at either end. Mark videos with
+  their duration. During a flick, preview cached stills and open only the
+  item the strip settles on.
+- Keep playback controls off still pictures. On a phone, centre play and
+  pause on the video with a separate skip button on either side. On desktop,
+  keep them together near the seek bar.
+- Drag along the seek bar to move through the recording. Pull up for finer
+  control. Keep that gesture on the bar even when the finger crosses the
+  picture or filmstrip.
+
+See [Media viewers](widgets.md#media-viewers) for the shared widgets.
 
 ## Menus and popovers
 
@@ -811,8 +832,9 @@ Everything can be reached from the keyboard.
   A thin accent line marks each end. While it's held, the few letters there grow by up to
   two fifths, on their own line and without moving any other. Cut, Copy and Paste come up
   over the text when the finger lifts, or Select all and Paste after holding the caret. This is built in.
-- A finger put down on the scrollbar while it shows drags through the page quickly, and
-  so does one held within 44 points of the edge for 300 ms. This is built in.
+- A finger on the visible scroll thumb can drag it at once near the edge.
+  Holding near the thumb gives it a wider reach. The shared
+  [scroll bar](widgets.md#scrolledwindow-and-scrollbar) handles both.
 - What zooms does so with a pinch, on a touchpad or a touchscreen, about the point
   between the fingers or under the pointer.
 - A swipe or a pinch is never the only way to do something. Give it a button too.

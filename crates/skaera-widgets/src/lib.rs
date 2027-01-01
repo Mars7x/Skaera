@@ -61,6 +61,9 @@
 //!   [`ListView`], [`GridView`] and [`ColumnView`] with their
 //!   [`Selection`], [`LazyRows`] for long lists in a page, and drag and
 //!   drop's [`DragIcon`], [`drop_highlight`] and [`DropZone`].
+//! - [`picture::PictureView`]: fitting, zooming and swiping between pictures.
+//! - [`filmstrip::Filmstrip`]: a row of thumbnails for browsing pictures and videos.
+//! - [`scrub::Scrub`]: seeking through video or sound, with fine control.
 //! - [`surface_view`]: [`SurfaceView`], another process's live frame.
 //!
 //! Widgets keep no app state: they take plain data and callbacks, and keep

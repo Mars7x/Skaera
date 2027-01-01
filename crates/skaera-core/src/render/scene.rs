@@ -1373,6 +1373,10 @@ pub struct PaintSurface {
     /// Whether a dma-buf's fourth byte means nothing, and it covers what's
     /// behind it ([`crate::Window::paint_opaque_dma_buf`]).
     pub opaque: bool,
+    /// For direct presentation only. Upgrading this before attaching the
+    /// buffer prevents reuse until the compositor releases it. A retained
+    /// scene alone must never hold up the producer.
+    pub presentation: Option<std::sync::Weak<dyn Send + Sync>>,
 }
 
 /// A frame another process drew on the GPU and shared as a dma-buf

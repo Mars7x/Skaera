@@ -52,6 +52,16 @@ pub fn cancelled(position: Point<Pixels>) -> bool {
     position == AWAY
 }
 
+thread_local! {
+    static PAN_CANCELLED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// True while dispatching the end of an interrupted touchscreen pan. A
+/// listener should release its hold without committing a swipe or fling.
+pub fn pan_cancelled() -> bool {
+    PAN_CANCELLED.get()
+}
+
 /// The nearest two fingers pinching are taken to be: closer, the smallest
 /// movement would zoom a long way.
 const CLOSEST: f32 = 24.;
@@ -94,6 +104,8 @@ pub enum Gesture {
     Abandon,
     /// The finger that was scrolling, or had stopped what was moving, lifted.
     Lift { position: Point<Pixels> },
+    /// The system interrupted a pan. Release its hold without a fling.
+    Cancel { position: Point<Pixels> },
     /// The finger went with nothing more to do.
     Leave,
     /// Two fingers, `position` midway between them, moved by `delta` together
@@ -431,7 +443,7 @@ impl Touch {
             return Some(Gesture::Abandon);
         }
         Some(match finger.panning || finger.caught {
-            true => Gesture::Lift {
+            true => Gesture::Cancel {
                 position: finger.start,
             },
             false => Gesture::Leave,
@@ -514,8 +526,13 @@ pub fn give(
                 modifiers,
             }));
         }
-        Gesture::Lift { position } => {
+        Gesture::Lift { position } | Gesture::Cancel { position } => {
+            // Keep the ordinary Ended event for listeners that only clean up.
+            // Limit the distinction to synchronous delivery, including nested input.
+            let was = PAN_CANCELLED.replace(matches!(gesture, Gesture::Cancel { .. }));
+            let restore = crate::util::defer(move || PAN_CANCELLED.set(was));
             window(scroll(position, Point::default(), TouchPhase::Ended));
+            drop(restore);
             leave();
         }
         Gesture::Touch { position } => {
@@ -800,7 +817,28 @@ mod tests {
         let p = point(px(10.), px(10.));
         t.down(5, p, now);
         t.motion(5, point(px(10.), px(60.)));
-        assert_eq!(t.cancel(), Some(Gesture::Lift { position: p }));
+        assert_eq!(t.cancel(), Some(Gesture::Cancel { position: p }));
+        assert_eq!(t.up(5, now), None);
+    }
+
+    #[test]
+    fn only_the_interrupted_pan_ends_cancelled() {
+        let position = point(px(12.), px(40.));
+        for gesture in [Gesture::Cancel { position }, Gesture::Lift { position }] {
+            let seen = std::cell::Cell::new(None);
+            super::give(gesture, Default::default(), |input| {
+                if let crate::PlatformInput::ScrollWheel(event) = input {
+                    assert_eq!(event.touch_phase, TouchPhase::Ended);
+                    assert_eq!(event.position, position);
+                    seen.set(Some(super::pan_cancelled()));
+                } else {
+                    assert!(!super::pan_cancelled());
+                }
+                Default::default()
+            });
+            assert_eq!(seen.get(), Some(matches!(gesture, Gesture::Cancel { .. })));
+            assert!(!super::pan_cancelled());
+        }
     }
 
     #[test]

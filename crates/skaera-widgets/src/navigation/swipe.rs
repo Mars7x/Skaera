@@ -244,16 +244,18 @@ impl Motion {
         self.samples.clear();
         let mut go = None;
         let mut goal = 0.;
-        if self.gone > 0. {
-            if speed > GOES || (self.gone > HALF && speed > -GOES) {
-                goal = 1.;
+        if !skaera::platform::touch::pan_cancelled() {
+            if self.gone > 0. {
+                if speed > GOES || (self.gone > HALF && speed > -GOES) {
+                    goal = 1.;
+                }
+            } else if self.gone < 0. && self.follows {
+                if speed < -GOES || (self.gone < -HALF && speed < GOES) {
+                    goal = -1.;
+                }
+            } else if self.gone < 0. && (speed < -GOES || (self.gone < -FORWARD && speed < GOES)) {
+                go = Some(Go::Forward);
             }
-        } else if self.gone < 0. && self.follows {
-            if speed < -GOES || (self.gone < -HALF && speed < GOES) {
-                goal = -1.;
-            }
-        } else if self.gone < 0. && (speed < -GOES || (self.gone < -FORWARD && speed < GOES)) {
-            go = Some(Go::Forward);
         }
         // Drawn from where it is, not from how far the fingers went.
         self.place(self.offset());
@@ -578,6 +580,22 @@ mod tests {
             // Held a moment, so it's no flick.
             assert_eq!(let_go(&mut motion, at + EVENT * 30), went);
         }
+    }
+
+    #[test]
+    fn a_cancelled_swipe_settles_without_dismissing_or_going_forward() {
+        use skaera::platform::touch::{Gesture, give};
+        let position = point(skaera::px(20.), skaera::px(30.));
+        give(Gesture::Cancel { position }, Default::default(), |event| {
+            if let skaera::PlatformInput::ScrollWheel(_) = event {
+                for each in [10., -10.] {
+                    let (mut motion, at) = motion(true, true);
+                    let at = swipe(&mut motion, (each, 0.), 70, at);
+                    assert_eq!(let_go(&mut motion, at), None);
+                }
+            }
+            Default::default()
+        });
     }
 
     #[test]

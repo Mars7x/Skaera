@@ -292,11 +292,18 @@ const DOT: char = '•';
 const HISTORY: usize = 100;
 
 /// The text and selection as they were, to go back to.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 struct Snapshot {
     content: SharedString,
     selected_range: Range<usize>,
     selection_reversed: bool,
+}
+
+/// Concurrent reads are applied in order while their shared selection is valid.
+/// Only the outstanding tasks retain the snapshot, including in a secret field.
+struct PendingPaste {
+    expected: std::rc::Weak<std::cell::RefCell<Snapshot>>,
+    task: Task<()>,
 }
 
 /// What an edit was, so runs of the same kind undo together.
@@ -377,6 +384,7 @@ pub struct TextInput {
     /// When the caret is next due to show or hide, and the timer for it.
     blink_wake: Option<Instant>,
     blink_timer: Option<Task<()>>,
+    paste_tail: Option<PendingPaste>,
     /// Whether the caret is kept clear of where the text fades: as it's typed
     /// or moved by keys, but not by the pointer, under which nothing may slide.
     keeps_clear: bool,
@@ -535,6 +543,7 @@ impl TextInput {
             blink_from: crate::motion::now(),
             blink_wake: None,
             blink_timer: None,
+            paste_tail: None,
             keeps_clear: true,
             faded: Edges::default(),
             was_focused: false,
@@ -1037,22 +1046,46 @@ impl TextInput {
 
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<'_, Self>) {
         let read = cx.read_from_clipboard_async();
-        let content = self.content.clone();
-        let selection = self.selected_range.clone();
-        cx.spawn_in(window, async move |this, cx| {
+        self.paste_from(read, window, cx);
+    }
+
+    fn paste_from(
+        &mut self,
+        read: Task<Option<ClipboardItem>>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        use std::{cell::RefCell, rc::Rc};
+        let current = self.snapshot();
+        let pending = self.paste_tail.take().and_then(|tail| {
+            let expected = tail.expected.upgrade()?;
+            if *expected.borrow() != current {
+                return None;
+            }
+            Some((expected, Some(tail.task)))
+        });
+        let (expected, previous) =
+            pending.unwrap_or_else(|| (Rc::new(RefCell::new(current)), None));
+        let weak = Rc::downgrade(&expected);
+        let task = cx.spawn_in(window, async move |this, cx| {
+            if let Some(previous) = previous {
+                previous.await;
+            }
             let Some(text) = read.await.and_then(|item| item.text()) else {
                 return;
             };
             let _ = this.update_in(cx, |input, window, cx| {
-                // A slow clipboard owner may answer after the user has moved on.
-                if input.content == content && input.selected_range == selection
-                    && input.focus_handle.is_focused(window) && input.marked_range.is_none()
+                if input.snapshot() == *expected.borrow()
+                    && input.focus_handle.is_focused(window)
+                    && input.marked_range.is_none()
                 {
                     let text = input.fitted(&text);
-                    input.edit(selection, &text, EditKind::Other, cx);
+                    input.edit(input.selected_range.clone(), &text, EditKind::Other, cx);
+                    expected.replace(input.snapshot());
                 }
             });
-        }).detach();
+        });
+        self.paste_tail = Some(PendingPaste { expected: weak, task });
     }
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<'_, Self>) {
@@ -3125,6 +3158,28 @@ mod tests {
         // And keeps no history.
         cx.simulate_keystrokes("ctrl-z");
         assert_eq!(state(&input, cx).0, "");
+    }
+
+    #[skaera::test]
+    fn delayed_pastes_arrive_in_request_order(cx: &mut TestAppContext) {
+        let (input, cx) = field("", cx);
+        cx.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                let timer = cx.background_executor().timer(Duration::from_millis(20));
+                let slow = cx.spawn(async move |_, _| {
+                    timer.await;
+                    Some(ClipboardItem::new_string("first".into()))
+                });
+                let fast = Task::ready(Some(ClipboardItem::new_string("second".into())));
+                input.paste_from(slow, window, cx);
+                input.paste_from(fast, window, cx);
+            });
+        });
+        cx.run_until_parked();
+        assert_eq!(state(&input, cx).0, "");
+        cx.executor().advance_clock(Duration::from_millis(30));
+        cx.run_until_parked();
+        assert_eq!(state(&input, cx).0, "firstsecond");
     }
 
     #[skaera::test]

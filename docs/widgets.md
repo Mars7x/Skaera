@@ -764,8 +764,9 @@ Screen readers: a group of radio buttons, each named by its colour.
 
 ### PreferencesDialog
 
-An app's settings: `PageTab`s down the side of a dialog, or in a pill that floats over
-the foot of a sheet. A `PreferencesPage` leaves room for it at its end.
+On desktop, a `PreferencesDialog` centres its `PageTab`s in the title bar between
+the title and the close button. On a phone, the tabs float in a pill at the foot
+of the sheet. A `PreferencesPage` leaves room for it at its end.
 
 - `shown` is the page shown, `content` is what is in it, and `on_page` changes
   it.
@@ -1122,8 +1123,11 @@ ScrolledWindow::new("area", &self.scroll, &self.bar)
 - `ScrollHandle::glide_by` and `glide_to` scroll smoothly from code.
   `collections::reveal` brings something into view.
 - `ScrollHandle::stretch` is how far past its end the content is bouncing.
-- On a touchscreen, a finger held on the bar while it shows drags it, wherever the
-  finger goes. A tap or a swipe there is still the content's.
+- `ScrollBar::set_track_start(inset)` lines the top of the track up with the
+  first item below a header. The bottom still clears corners and floating controls.
+- A finger on the visible thumb can drag it immediately within 32 points of
+  the edge. Holding near the thumb extends that reach to 44 points. Once
+  caught, the thumb follows the finger even away from the edge.
 - What scrolls elsewhere (`Scrolled`) can give `halt`, so a finger on its bar stops it.
 
 Keys: with `keyboard`, the arrows, Page Up, Page Down, Space, Home and End
@@ -1417,6 +1421,8 @@ way.
 
 ### Media viewers
 
+See the [design guidelines](hig.md#media-viewers) for the gestures and controls.
+
 Keep a `filmstrip::Filmstrip` for the lifetime of the viewer. Pass the selected
 index, count and a function that builds each visible `filmstrip::Tile` with a
 thumbnail, accessible name and optional duration. The app owns the ordered
@@ -1524,7 +1530,9 @@ Widgets animate themselves. For an app's own content, use `widgets::motion`. The
 | --- | --- |
 | `appear(id, key, child)` | Fades something in at first and whenever `key` changes. `rise` lifts it too |
 | `crossfade(id, key, backing, child)` | Fades what a tab shows in over what was there. The header stays. `near` says how much closer a look the new one is, and it grows or settles in to match. `along` says where its tab is among the others, and it comes in from that side |
-| `in_turn(child)` | A part of a page that `along` brings in one part after another, as `PreferencesPage` does its groups |
+| `in_turn(child)` | Brings visible rows in from the side in sequence with `along`. Settings rows already do this within each group |
+| `turn_tile(index, columns, child)` | Gives a custom grid tile and its caption one place in the sequence. Pass the zero-based index and column count |
+| `turn_grid_heading(child)` | Moves a grid heading with the first visible tile below it |
 | `arrive(id, ready, child)` | Fades in content once it has loaded |
 | `reveal(id, shown, child)` | Eases something in and out, such as a name under the pointer |
 | `Presence`, `Phase` | Keep a closed dialog until it has faded out |
@@ -1561,6 +1569,9 @@ draws the whole window again, so where only a colour or a size changes, paint it
 ## Testing
 
 Turn on the `test-support` feature for test windows.
+
+See [Testing interactions](architecture.md#testing-interactions) for stepping
+through gestures and animations.
 
 - `VisualTestContext::a11y_tree()` gives everything a screen reader would hear,
   and `a11y_focused()` the control with the focus.

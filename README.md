@@ -51,7 +51,7 @@ app's `Cargo.toml`:
 
 ```toml
 [dependencies]
-skaera = { git = "https://github.com/Mars7x/Skaera", tag = "v0.2.35" }
+skaera = { git = "https://github.com/Mars7x/Skaera", tag = "v0.2.36" }
 ```
 
 While a release's number starts with 0, the middle number goes up when your app may have
@@ -160,6 +160,7 @@ cargo run -p skaera-examples --example hello
 | `controls` | Buttons, the switch, the spinner, a progress bar and a toggle group, with the focus ring |
 | `inputs` | Entries, search, checks and radios, a link, spin buttons, a slider, an expander row |
 | `navigation` | A split view with its sidebar, view switchers, pages, a clamp and a path bar, narrowing to a phone's width |
+| `tabs` | Reorder tabs by dragging or throwing them, or pull a tab out into its own window |
 | `header_bar` | The window frame and header bar |
 | `menus` | Menu buttons, a split button, a popover card and context menus |
 | `dialogs` | Toasts, a form dialog, alerts, a file conflict and the shortcuts dialog |

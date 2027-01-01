@@ -371,6 +371,20 @@ impl Motion {
         if !ours {
             return (false, 0);
         }
+        if skaera::platform::touch::pan_cancelled() {
+            self.samples.clear();
+            self.velocity = 0.;
+            // Return a page turn to its origin. A freely scrolled list stays
+            // where it was interrupted, settling only to its nearest stop.
+            let goal = match (self.rows, self.snaps) {
+                (false, _) => self.began.round(),
+                (true, true) => self.offset.round(),
+                (true, false) => self.offset,
+            };
+            let end = self.within(goal);
+            self.head_for(end, self.spring(end, SETTLE), now);
+            return (true, self.turn());
+        }
         let recent = |at: Instant| now.saturating_duration_since(at) <= SPEED_OVER;
         let recent = self.samples.iter().filter(|(at, ..)| recent(*at));
         let took = recent.clone().next().map_or(0., |(first, ..)| {
@@ -943,6 +957,26 @@ mod tests {
         let (mut motion, now) = motion(false);
         motion.swiped(point(-1., 0.), Axis::Horizontal, now);
         assert_eq!(motion.offset, 0., "a touchpad's may yet go the other way");
+    }
+
+    #[test]
+    fn an_interrupted_page_turn_returns_even_past_halfway() {
+        use skaera::platform::touch::{Gesture, give};
+        let position = point(px(20.), px(30.));
+        give(Gesture::Cancel { position }, Default::default(), |event| {
+            if let skaera::PlatformInput::ScrollWheel(_) = event {
+                for each in [-70., 70.] {
+                    let (mut motion, now) = motion(false);
+                    motion.touched(now);
+                    let (end, turned) = swipe(&mut motion, point(each, 0.), 5, now);
+                    assert_ne!(turned, 0);
+                    let (taken, released) = motion.lifted(end);
+                    assert!(taken && !motion.held);
+                    assert_eq!(turned + released + settle(&mut motion, end), 0);
+                }
+            }
+            Default::default()
+        });
     }
 
     #[test]

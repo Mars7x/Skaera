@@ -970,7 +970,11 @@ impl Row {
                 }
                 TouchPhase::Ended if ours => {
                     window.set_slide_origin(None);
-                    row.release(&choose, window, cx);
+                    if skaera::platform::touch::pan_cancelled() {
+                        row.cancel(window);
+                    } else {
+                        row.release(&choose, window, cx);
+                    }
                 }
                 TouchPhase::Moved if ours => {
                     let ScrollDelta::Pixels(by) = event.delta else {

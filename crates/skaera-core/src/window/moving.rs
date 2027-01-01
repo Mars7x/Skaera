@@ -561,6 +561,7 @@ impl Shapes<'_> {
             opacity: self.opacity,
             grayscale: false,
             opaque: true,
+            presentation: None,
         };
         self.insert(surface.into(), self.mask.clone());
     }
@@ -574,6 +575,28 @@ impl Shapes<'_> {
         frame: crate::DmaBufFrame,
         opaque: bool,
     ) {
+        self.paint_buffer(bounds, frame, opaque, None);
+    }
+
+    /// As [Self::paint_dma_buf] for an opaque frame which can also be sent
+    /// straight to the display. While a stronger reference to `lease` exists
+    /// the producer must keep the buffer immutable, even after the next draw.
+    pub fn paint_presentable_dma_buf(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        frame: crate::DmaBufFrame,
+        lease: std::sync::Weak<dyn Send + Sync>,
+    ) {
+        self.paint_buffer(bounds, frame, true, Some(lease));
+    }
+
+    fn paint_buffer(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        frame: crate::DmaBufFrame,
+        opaque: bool,
+        presentation: Option<std::sync::Weak<dyn Send + Sync>>,
+    ) {
         let surface = PaintSurface {
             order: 0,
             bounds: bounds.scale(self.scale_factor),
@@ -583,6 +606,7 @@ impl Shapes<'_> {
             opacity: self.opacity,
             grayscale: false,
             opaque,
+            presentation,
         };
         self.insert(surface.into(), self.mask.clone());
     }

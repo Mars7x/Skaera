@@ -4976,6 +4976,7 @@ impl Window {
                 opacity: self.element_opacity(),
                 grayscale,
                 opaque: false,
+                presentation: None,
             });
             return Ok(());
         }
@@ -5081,6 +5082,7 @@ impl Window {
             opacity: 1.0,
             grayscale: false,
             opaque,
+            presentation: None,
         });
     }
 
@@ -5672,7 +5674,11 @@ impl Window {
             .downcast_ref::<crate::ScrollWheelEvent>()
             .is_some_and(|event| event.touch_phase == crate::TouchPhase::Ended)
         {
-            self.let_go_of_pulled(cx);
+            if crate::platform::touch::pan_cancelled() {
+                self.take_from_scrolling(cx);
+            } else {
+                self.let_go_of_pulled(cx);
+            }
         }
         let hit_test = self.pointer_hit_test(&self.rendered_frame);
         if hit_test != self.mouse_hit_test {

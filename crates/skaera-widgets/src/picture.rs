@@ -12,6 +12,20 @@ use std::{cell::RefCell, rc::Rc, time::Instant};
 /// desktop, or from the synthetic click at finger lift on touchscreens.
 pub const MEDIA_TAP_DELAY: std::time::Duration = std::time::Duration::from_millis(120);
 
+/// Soft contrast behind controls overlaid at the top of a dark media viewer.
+/// Keep the media sharp and let the gradient fade into the picture.
+pub fn toolbar(style: &crate::style::Style) -> Div {
+    if style.high_contrast {
+        div().bg(style.main)
+    } else {
+        div().bg(skaera::linear_gradient(
+            180.,
+            skaera::linear_color_stop(skaera::black().opacity(0.52), 0.),
+            skaera::linear_color_stop(skaera::black().opacity(0.), 1.),
+        ))
+    }
+}
+
 /// Deliberate pointer movement reveals media controls, including over the
 /// letterbox. Ignore touch emulation, drags and small tremors after a click.
 pub fn reveals_controls(
@@ -141,6 +155,10 @@ impl State {
         }
     }
     fn end(&mut self) -> Option<Swipe> {
+        if skaera::platform::touch::pan_cancelled() {
+            self.cancel_input();
+            return None;
+        }
         self.mouse = None;
         let by = self.drag.take()?;
         if self.zoom > 1. {
@@ -623,6 +641,20 @@ mod tests {
         s.begin(None);
         s.move_by(point(px(x), px(y)));
         s.end()
+    }
+    #[test]
+    fn interrupted_navigation_and_dismissal_do_not_commit() {
+        use skaera::platform::touch::{Gesture, give};
+        for (x, y) in [(-90., 0.), (0., 120.)] {
+            let position = point(px(20.), px(30.));
+            give(Gesture::Cancel { position }, Default::default(), |event| {
+                if let skaera::PlatformInput::ScrollWheel(_) = event {
+                    assert_eq!(swipe(x, y), None);
+                }
+                Default::default()
+            });
+            assert!(swipe(x, y).is_some());
+        }
     }
     #[test]
     fn navigation_is_directional() {

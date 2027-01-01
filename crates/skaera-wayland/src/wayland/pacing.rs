@@ -5,7 +5,9 @@
 //! frames. An idle window commits nothing and asks for nothing, so it costs
 //! nothing between frames; when the core marks it dirty (its redraw waker),
 //! it draws at once if its last frame is older than a refresh, or asks for
-//! a callback and draws when that comes. While a callback it asked for is
+//! a callback and draws when that comes. A DMA-BUF frame requests one
+//! callback on its own commit so an arriving picture can use the next
+//! refresh. An empty callback ends that chain. While a callback is
 //! held back (the compositor considers the window hidden: covered, on
 //! another workspace, or only shown in an overview) it draws on a timer, so
 //! it's current whenever it's seen; time spent idle, asking for nothing,
@@ -73,6 +75,8 @@ pub(crate) struct Pacer {
     /// The next frame commits even if it draws nothing: a configure was
     /// acknowledged, which the compositor takes on a commit.
     commit_wanted: bool,
+    /// Ask for one callback with this frame, without keeping an animation running.
+    stream_frame: bool,
     /// The compositor says the window can't be seen at all (xdg_toplevel's
     /// `suspended`): it draws nothing, not even on the withheld timer,
     /// until it can.
@@ -111,6 +115,12 @@ impl Pacer {
     /// The next frame commits even if it draws nothing.
     pub fn want_commit(&mut self) {
         self.commit_wanted = true;
+    }
+
+    /// A live producer can deliver its next picture just before or just after
+    /// the refresh. Ask with the buffer, avoiding a second commit and round trip.
+    pub fn stream_frame(&mut self) {
+        self.stream_frame = true;
     }
 
     /// How long until a frame drawn for a held-back callback asked for at
@@ -197,7 +207,14 @@ impl Pacer {
     /// A frame that drew nothing and wants nothing more commits nothing.
     pub fn end_frame(&mut self, now: Instant, presented: bool, wants_another: bool) -> Completion {
         self.in_frame = false;
-        let request_callback = wants_another && self.callback_since.is_none() && !self.suspended;
+        let streaming = std::mem::take(&mut self.stream_frame) && presented;
+        let request_callback =
+            (wants_another || streaming) && self.callback_since.is_none() && !self.suspended;
+        // An empty callback used no display slot. A picture arriving just
+        // afterwards may draw immediately rather than wait another refresh.
+        if !presented && !wants_another && self.callback_since.is_none() {
+            self.last_frame = None;
+        }
         if request_callback {
             self.callback_since = Some(now);
         }
@@ -329,6 +346,33 @@ mod tests {
         // The timer set meanwhile is stale: the frame covered it.
         assert_eq!(pacer.fire(2, now + FRAMES_WITHHELD, REFRESH), Fire::Nothing);
         assert_eq!(pacer.callback_since, None);
+    }
+
+    #[test]
+    fn live_frames_request_once_and_a_late_picture_can_use_an_empty_beat() {
+        let t = Instant::now();
+        let mut pacer = Pacer::default();
+        pacer.begin_frame(t, false);
+        pacer.stream_frame();
+        let done = pacer.end_frame(t, true, false);
+        assert!(done.request_callback && done.commit);
+        assert_eq!(done.next, Next::Nothing);
+        let Next::Schedule(_, timer) = pacer.wake(t + ms(10)) else {
+            panic!()
+        };
+        pacer.begin_frame(t + ms(11), true);
+        pacer.stream_frame();
+        assert!(pacer.end_frame(t + ms(11), true, false).request_callback);
+        pacer.begin_frame(t + ms(22), true);
+        let empty = pacer.end_frame(t + ms(22), false, false);
+        assert!(!empty.commit && !empty.request_callback);
+        assert_eq!(empty.next, Next::Nothing);
+        let now = t + ms(23);
+        assert_eq!(pacer.fire(timer, now, ms(11)), Fire::Nothing);
+        let Next::Schedule(Duration::ZERO, timer) = pacer.wake(now) else {
+            panic!()
+        };
+        assert_eq!(pacer.fire(timer, now, ms(11)), Fire::Draw);
     }
 
     #[test]

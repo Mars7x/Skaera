@@ -49,6 +49,27 @@ cargo run -p skaera-examples --example hello
 CI (`.github/workflows/ci.yml`) runs clippy and the tests on every push and
 pull request. It doesn't check formatting.
 
+### Testing interactions
+
+For a gesture that depends on timing, replay the same input at known times.
+Pass explicit instants to the interaction logic where it accepts them. For
+widgets that read the motion clock, pin it with `motion::freeze_clock(Some(start))`,
+step it with `motion::advance(duration)` and unpin it with
+`motion::freeze_clock(None)` when the test ends. The clock is local to the
+thread. For scheduled tasks, advance the test executor separately with
+`cx.executor().advance_clock(duration)`.
+
+Keep mutually exclusive gestures in one state, as the
+[scrubber](../crates/skaera-widgets/src/scrub.rs) does for a drag and a
+touchpad gesture. Test what happens when a second gesture interrupts the
+first. For example, the [filmstrip](../crates/skaera-widgets/src/filmstrip.rs)
+lets a finger catch a moving strip and reverse it without opening a file.
+
+Check cancellation as well as release. Dismiss the view mid-gesture, advance
+time and check that no late callback commits the selection. Keep tasks and
+subscriptions with the entity that owns them so dropping their handles
+cancels them. Detach only work meant to outlive its handle.
+
 ### Environment variables
 
 These help when looking into a problem:
