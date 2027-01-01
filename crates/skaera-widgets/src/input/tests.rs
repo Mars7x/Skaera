@@ -1186,7 +1186,7 @@ impl Render for Ringed {
     }
 }
 
-/// The ring follows a field's own corners, never a pill round it.
+/// The ring follows the field, including when the height limits its corners.
 #[skaera::test]
 fn a_fields_ring_has_its_corners(cx: &mut TestAppContext) {
     let (view, window) = open(cx, 400., false, |_, cx| Ringed {
@@ -1196,8 +1196,10 @@ fn a_fields_ring_has_its_corners(cx: &mut TestAppContext) {
     for field in ["text-field", "number"] {
         click(window, field);
         redraw(window);
+        let size = window.debug_bounds(field).unwrap().size;
+        let limit = f32::from(size.height.min(size.width)) / 2.;
         view.read_with(window, |view, _| {
-            assert_eq!(view.ring.corners(), Some(crate::style::radius::BUTTON));
+            assert_eq!(view.ring.corners(), Some(crate::style::radius::BUTTON.min(limit)));
         });
     }
 }

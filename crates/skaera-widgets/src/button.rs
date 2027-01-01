@@ -337,7 +337,7 @@ impl Button {
     }
 
     /// Its corners' radius: [`radius::BUTTON`], an icon alone's too (a rounded
-    /// square), unless [`Button::corners`] says otherwise. A focus ring round
+    /// square), unless [`Button::corners`] or [`Button::mobile_header`] sets it. A focus ring round
     /// it takes the same.
     pub fn radius(&self) -> f32 {
         self.corners.unwrap_or(radius::BUTTON)
@@ -366,7 +366,7 @@ impl Button {
     /// A flat action on the mobile header. Only the highlight springs.
     /// Use the page palette for both standalone and grouped actions.
     pub fn mobile_header(mut self) -> Self {
-        // The layout changes the hit target, never the highlight shape.
+        // A menu grows from this whole highlight. Both use window corners.
         self.corners = None;
         self.role = ButtonRole::Flat;
         self.springs = true;
@@ -610,15 +610,6 @@ impl Button {
             let before = self.picture.as_ref().map(|_| (height - PICTURE) / 2. + 2.);
             button.pl(px(before.unwrap_or(padding))).pr(px(padding))
         };
-        // A picture gains leading padding as the target grows. Leave its
-        // trailing padding alone so the label and chevron stay centred.
-        let pointer_padding = if self.mobile_header {
-            let extra = (height - self.size.metrics(false).0) / 2.;
-            let left = if icon_only || self.picture.is_some() { extra } else { 0. };
-            (left, if icon_only { extra } else { 0. }, extra)
-        } else {
-            (0., 0., 0.)
-        };
         let picture = self.picture.clone().map(|picture| {
             skaera::img(picture)
                 .debug_selector(|| "button-picture".into())
@@ -714,7 +705,6 @@ impl Button {
                 fill,
                 Drawn {
                     rim,
-                    pointer_padding,
                     frosted: self.floats && self.role == ButtonRole::Flat && !style.high_contrast,
                     give: self.floats.then(Give::default),
                     within: self.within,
@@ -821,9 +811,10 @@ mod tests {
                 let (fill, ink) = action().colours(&style);
                 assert_eq!(ink, style.text);
                 let desktop = Button::new("add").flat().size(ButtonSize::Icon).colours(&style).0;
-                assert_eq!(fill.radius, desktop.radius);
-                assert_eq!(action().touch(true).radius(), desktop.radius);
-                assert_eq!(action().popup(skaera::HasPopup::Menu, true).radius(), desktop.radius);
+                assert_eq!(desktop.radius, radius::BUTTON);
+                assert_eq!(px(fill.radius), size::WINDOW_RADIUS);
+                assert_eq!(action().touch(true).radius(), crate::menu::RADIUS);
+                assert_eq!(action().popup(skaera::HasPopup::Menu, true).radius(), crate::menu::RADIUS);
                 assert!(fill.spring && fill.rest.a == 0.);
                 assert_eq!((fill.hover, fill.pressed), (style.hover, style.pressed));
                 let open = action().popup(skaera::HasPopup::Menu, true).colours(&style).0;

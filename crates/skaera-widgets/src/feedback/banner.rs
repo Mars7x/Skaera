@@ -33,7 +33,7 @@ const NARROW: f32 = 450.;
 /// How tall a one-line banner is, before it's measured.
 const HEIGHT: f32 = 52.;
 /// Its corners: concentric with its buttons', 8 points in from its edge.
-const RADIUS: f32 = crate::style::radius::BUTTON + 8.;
+const RADIUS: f32 = crate::style::radius::SURFACE;
 
 /// What a banner tells of, which sets its icon's colour and how screen
 /// readers are told.

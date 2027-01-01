@@ -191,13 +191,16 @@ edges, and a floating window has 18 points round it for its shadow.
 
 | Token | Points | For |
 | --- | --- | --- |
-| `radius::CONTROL` | 8 | List rows, a picture's box |
-| `radius::BUTTON` | 12 | Buttons, fields, switchers and bars |
-| `radius::ROW` | 14 | A row lit inside a surface, such as a menu's |
-| `radius::STRIP` | 16 | Small strips that float: toasts, `ActionBar`, the menu over selected text |
-| `radius::SURFACE` | 20 | The window, dialogs, menus and groups |
-| `radius::SHEET` | 20 | A sheet's top corners |
+| `radius::SURFACE` | 20 | Windows, menus, dialogs and groups |
+| `radius::BUTTON`, `radius::CONTROL` | 20 | Buttons, fields, bars, list items and picture frames |
+| `radius::ROW`, `radius::STRIP`, `radius::SHEET` | 20 | Row highlights, floating strips and sheets |
 | `radius::PILL` | round | Avatars, dots and radio buttons |
+
+Square and rectangular surfaces use the window’s radius. Clamp to half the
+shorter side when space is tight. A nested outline that follows a container
+can subtract its inset to stay concentric. Keep the same outer curve through
+hover, press, expansion and dismissal. A flat mobile header button uses the
+whole menu anchor for its highlight on both touch and pointer input.
 
 Buttons are rounded rectangles, with two exceptions. A view's main action may be a
 capsule (`Button::pill`), such as Cubby's Play: use at most one in a view. Floating actions outside

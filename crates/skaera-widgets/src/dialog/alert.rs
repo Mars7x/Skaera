@@ -162,7 +162,7 @@ impl ComparedFile {
             .items_center()
             .gap(px(space::M))
             .p(px(10.))
-            .rounded(px(16.))
+            .rounded(px(radius::SURFACE))
             .bg(if self.newer { tint } else { style.fill })
             .child(picture)
             .child(

@@ -1105,29 +1105,19 @@ pub mod text {
 
 /// Corner radii, in points.
 pub mod radius {
-    /// Small rounded rectangles that aren't controls: settings rows, list
-    /// rows, a picture's box.
-    pub const CONTROL: f32 = 8.;
-    /// Menus, dialogs, groups, notices and the window: one roundness for
-    /// all of them (About's row card's, chosen 2026-12-10).
+    /// Shared window corners. Roles keep their names so callers can express
+    /// intent. Drawing clamps corners to half the shortest side.
     pub const SURFACE: f32 = 20.;
-    /// A row lit inside a surface (a sidebar's, a menu's, a group's):
-    /// concentric with it, the surface's corners less the 6 points round
-    /// its rows, so the two curves run side by side.
-    pub const ROW: f32 = SURFACE - 6.;
-    /// A sheet's top corners at phone width: rounder than a dialog's, as a
-    /// phone's sheets are.
-    pub const SHEET: f32 = 20.;
-    /// Buttons, fields, switchers and bars, everything that was a pill:
-    /// rounded as an alert's answers are (chosen 2026-12-12), rounded
-    /// rectangles rather than capsules; an icon button is a rounded square. A
-    /// circular button, an avatar and a dot stay circles, [`PILL`].
-    pub const BUTTON: f32 = 12.;
-    /// Small strips that float: a toast, the menu over selected text, the
-    /// actions for what's selected. Less than [`SURFACE`], which on one as low
-    /// as a toast of a few words made a pill of it, and not of a taller one
-    /// (chosen 2026-12-28).
-    pub const STRIP: f32 = BUTTON + 4.;
+    /// List items and picture frames.
+    pub const CONTROL: f32 = SURFACE;
+    /// Highlighted rows.
+    pub const ROW: f32 = SURFACE;
+    /// A sheet's top corners.
+    pub const SHEET: f32 = SURFACE;
+    /// Buttons, fields, switchers and bars.
+    pub const BUTTON: f32 = SURFACE;
+    /// Floating strips, toasts and selection actions.
+    pub const STRIP: f32 = SURFACE;
     /// Round at its ends, a pill (or a circle when it's as wide as it's
     /// tall): drawn clamped to half the shorter side.
     pub const PILL: f32 = 9999.;
@@ -1554,4 +1544,14 @@ mod tests {
             assert_eq!(ink_on(rgb(colour).into()), skaera::white());
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn rectangular_roles_share_the_window_curve() {
+    use radius::*;
+    for r in [CONTROL, ROW, SHEET, BUTTON, STRIP, SURFACE] {
+        assert_eq!(skaera::px(r), size::WINDOW_RADIUS);
+    }
+    assert!(PILL > SURFACE);
 }

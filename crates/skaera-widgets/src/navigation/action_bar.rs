@@ -84,7 +84,7 @@ impl ActionBar {
         bar
             .p(px(PADDING))
             // Concentric with the buttons in it.
-            .rounded(px(crate::style::radius::BUTTON + PADDING))
+            .rounded(px(crate::style::radius::STRIP))
             .bg(style.surface)
             .border_1()
             .border_color(style.edge)

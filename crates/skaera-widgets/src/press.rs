@@ -177,8 +177,6 @@ pub(crate) struct Drawn {
     pub large: bool,
     /// A disc this far across in the middle of its button: a window's.
     pub across: Option<f32>,
-    /// Extra hit area (left, right, vertical) outside a pointer highlight.
-    pub pointer_padding: (f32, f32, f32),
     /// Told how far a press has shrunk it, for what's drawn elsewhere to
     /// shrink with it. Says whether that has only now begun, and needs a
     /// frame to.
@@ -441,7 +439,6 @@ pub(crate) fn drawn_press_fill(
         within,
         large,
         across,
-        pointer_padding,
         scale: told,
         follows,
         spot,
@@ -653,14 +650,6 @@ pub(crate) fn drawn_press_fill(
                     return moving;
                 }
                 // Scaled about its centre, on whole device pixels at rest.
-                let mut bounds = bounds;
-                if !finger {
-                    let (left, right, vertical) = pointer_padding;
-                    bounds.origin.x += px(left);
-                    bounds.origin.y += px(vertical);
-                    bounds.size.width = (bounds.size.width - px(left + right)).max(px(0.));
-                    bounds.size.height = (bounds.size.height - px(2. * vertical)).max(px(0.));
-                }
                 let centre = bounds.center();
                 let (width, height) = match across {
                     Some(across) => (across * scale, across * scale),

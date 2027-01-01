@@ -457,7 +457,7 @@ impl DropZone {
                 div()
                     .absolute()
                     .inset(px(8.))
-                    .rounded(px(14.))
+                    .rounded(px(crate::style::radius::ROW))
                     .border_2()
                     .border_dashed()
                     .border_color(ink),

@@ -1607,11 +1607,9 @@ fn check_header_frames(cx: &mut TestAppContext, narrow: bool) {
                 if !opening && frame == 12 {
                     assert!(pane.opacity < 0.1, "the glass should fade before handoff");
                 }
-                let start = crate::style::radius::BUTTON;
                 let radius = pane.corner_radii.top_left.0 / w.scale_factor();
-                assert!((start - 0.01..=RADIUS + 0.01).contains(&radius));
-                if !opening && frame == 12 { assert!((radius - start).abs() < 0.01); }
-                if !opening && frame == 0 { assert!((radius - RADIUS).abs() < 0.01); }
+                let expected = f32::from(crate::style::size::WINDOW_RADIUS);
+                assert!((radius - expected).abs() < 0.01, "frame {frame} radius {radius}");
             });
             last = surface;
         }

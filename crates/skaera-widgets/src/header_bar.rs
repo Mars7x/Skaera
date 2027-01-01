@@ -462,13 +462,8 @@ mod tests {
                 let check = |window: &mut VisualTestContext, expected: skaera::Hsla| {
                     window.run_until_parked();
                     window.update(|window, _| {
-                        // The hit box stays large, but a mouse sees the same
-                        // button as on the wide header, including on press.
-                        let side = px(crate::ButtonSize::Icon.metrics(false).0);
-                        let target = skaera::Bounds::new(
-                            add.center() - skaera::point(side / 2., side / 2.),
-                            skaera::size(side, side),
-                        ).scale(window.scale_factor());
+                        // Both devices light the bounds the expanding menu uses.
+                        let target = add.scale(window.scale_factor());
                         let mut fills = window.rendered_scene().fills().filter(|(bounds, colour)| {
                             bounds.contains(&target.center()) && bounds.size == target.size && colour.a > 0.
                         });

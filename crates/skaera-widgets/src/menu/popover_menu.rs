@@ -1447,12 +1447,6 @@ impl PopoverMenu {
 
 // The backdrop is sampled separately from foreground opacity. Let it
 // settle with the tint, before handing the icon back to the flat toolbar.
-fn header_radius(progress: f32) -> f32 {
-    use crate::style::radius;
-    // Hold the actual button corners throughout the trigger handoff.
-    radius::BUTTON + (RADIUS - radius::BUTTON) * motion::ease_in_out((progress - 0.12) / 0.88)
-}
-
 fn header_surface(progress: f32) -> f32 {
     motion::ease_in_out(progress / 0.44)
 }
@@ -1607,7 +1601,7 @@ impl RenderOnce for PopoverMenu {
             let p = t;
             let x = between(anchor.left(), to.left());
             let y = between(anchor.top(), to.top());
-            let radius = px(header_radius(p));
+            let radius = px(RADIUS);
             let id = self.config.id.clone();
             // Fade the glass into the flat toolbar before removing it.
             // Keep the mark at full strength and outside the glass border,
@@ -1805,13 +1799,9 @@ mod reveal_tests {
     }
 
     #[test]
-    fn mixed_label_lengths_keep_their_order_and_return_to_button_corners() {
-        assert_eq!(header_radius(1.), crate::style::radius::SURFACE);
+    fn mixed_label_lengths_keep_their_order_in_both_directions() {
         for step in (0..=100).chain((0..100).rev()) {
             let progress = step as f32 / 100.;
-            if step <= 12 {
-                assert_eq!(header_radius(progress), crate::style::radius::BUTTON);
-            }
             let reveal = Reveal {
                 progress,
                 width: 44. + 224. * progress,

@@ -39,7 +39,7 @@ use std::time::Instant;
 /// rubber band.
 const BAND_SLOP: f32 = 3.;
 /// A rubber band's corners.
-const BAND_RADIUS: f32 = 10.;
+const BAND_RADIUS: f32 = crate::style::radius::CONTROL;
 
 /// Where a view's items go: how many across, how big, and how far apart.
 /// A list is one column of rows as wide as the view.

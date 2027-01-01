@@ -3,6 +3,13 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.46
+
+### Changed
+
+- Rectangular controls, rows and floating strips share the window’s 20-point radius, limited by the shorter side. Circles and pills keep their shape.
+- Flat mobile header highlights fill the menu anchor on touch and pointer input, keeping one outline as a menu opens and closes.
+
 ## 0.2.45
 
 ### Fixed

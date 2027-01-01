@@ -1172,6 +1172,7 @@ mod tests {
         let (at, _) = ring.trajectory().expect("a ring");
         assert_eq!((at.origin, at.bottom()), (track.origin, track.bottom()));
         let round = px(ring.corners().unwrap() + REACH);
-        assert_eq!(round, px(crate::style::radius::BUTTON), "as round as the track");
+        let expected = px(crate::style::radius::BUTTON).min(track.size.height / 2.);
+        assert_eq!(round, expected, "as round as the track");
     }
 }

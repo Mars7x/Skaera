@@ -578,7 +578,7 @@ impl Filmstrip {
                         .w(px(width - 10.))
                         .h(px(h))
                         .overflow_hidden()
-                        .rounded(px(9.))
+                        .rounded(px(crate::style::radius::CONTROL))
                         .opacity(if phone { 0.82 + 0.18 * active } else { 0.96 + 0.04 * active })
                         .hover(|d| d.opacity(1.))
                         .child(thumbnail)

@@ -75,8 +75,7 @@ fn bind_escape(cx: &mut App) {
 
 /// The room round a menu's rows, and round a popover's content.
 pub const PADDING: f32 = 6.;
-/// A menu's corners: the shared surface roundness, its rows concentric
-/// inside it ([`crate::style::radius::ROW`]).
+/// A menu and its trigger share the window corners.
 pub const RADIUS: f32 = crate::style::radius::SURFACE;
 /// A popover card's corners.
 pub const CARD_RADIUS: f32 = crate::style::radius::SURFACE;
