@@ -444,3 +444,7 @@ pub fn keep_screen_on(on: bool) -> bool {
     let _: () = unsafe { msg_send![&*app, setIdleTimerDisabled: on] };
     true
 }
+
+pub(crate) fn picker_window() -> Option<Retained<AnyObject>> {
+    running()?.windows().first().map(|window| window.ui_window())
+}

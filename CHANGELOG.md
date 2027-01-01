@@ -3,6 +3,12 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.41
+
+### Added
+
+- iOS apps can remember user-selected folders, coordinate file operations with Files, preview documents and import selected photos and videos.
+
 ## 0.2.40
 
 ### Changed

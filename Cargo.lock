@@ -445,6 +445,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0d8c1fef690941d3e7788d328517591fecc684c084084702d6ff1641e993699a"
 
 [[package]]
+name = "block2"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cdeb9d870516001442e364c5220d3574d2da8dc765554b4a617230d33fa58ef5"
+dependencies = [
+ "objc2",
+]
+
+[[package]]
 name = "blocking"
 version = "1.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -853,7 +862,7 @@ dependencies = [
 
 [[package]]
 name = "flatpak-sources"
-version = "0.2.40"
+version = "0.2.41"
 
 [[package]]
 name = "float-cmp"
@@ -1226,7 +1235,7 @@ dependencies = [
 
 [[package]]
 name = "ios-app"
-version = "0.2.40"
+version = "0.2.41"
 
 [[package]]
 name = "is_terminal_polyfill"
@@ -1669,6 +1678,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3e0adef53c21f888deb4fa59fc59f7eb17404926ee8a6f59f5df0fd7f9f3272"
 dependencies = [
  "bitflags 2.13.2",
+ "block2",
  "objc2",
 ]
 
@@ -2049,7 +2059,7 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
 name = "release-notes"
-version = "0.2.40"
+version = "0.2.41"
 
 [[package]]
 name = "resvg"
@@ -2254,7 +2264,7 @@ checksum = "56199f7ddabf13fe5074ce809e7d3f42b42ae711800501b5b16ea82ad029c39d"
 
 [[package]]
 name = "skaera"
-version = "0.2.40"
+version = "0.2.41"
 dependencies = [
  "skaera-core",
  "skaera-ios",
@@ -2265,7 +2275,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-core"
-version = "0.2.40"
+version = "0.2.41"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -2305,7 +2315,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-decode"
-version = "0.2.40"
+version = "0.2.41"
 dependencies = [
  "bytemuck",
  "half",
@@ -2328,7 +2338,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-examples"
-version = "0.2.40"
+version = "0.2.41"
 dependencies = [
  "env_logger",
  "image",
@@ -2338,10 +2348,11 @@ dependencies = [
 
 [[package]]
 name = "skaera-ios"
-version = "0.2.40"
+version = "0.2.41"
 dependencies = [
  "anyhow",
  "async-task",
+ "block2",
  "futures",
  "log",
  "objc2",
@@ -2355,7 +2366,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-macros"
-version = "0.2.40"
+version = "0.2.41"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2366,7 +2377,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-portal"
-version = "0.2.40"
+version = "0.2.41"
 dependencies = [
  "futures-lite",
  "zbus",
@@ -2374,7 +2385,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-render"
-version = "0.2.40"
+version = "0.2.41"
 dependencies = [
  "anyhow",
  "blade-graphics",
@@ -2392,7 +2403,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-wayland"
-version = "0.2.40"
+version = "0.2.41"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -2422,7 +2433,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-widgets"
-version = "0.2.40"
+version = "0.2.41"
 dependencies = [
  "futures-lite",
  "jiff",

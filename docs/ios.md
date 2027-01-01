@@ -103,6 +103,15 @@ The focus ring and hover stay as they are. They show only with a keyboard or poi
   an app is told where to write. The app writes over it where it's put.
 - Opening an app's own kind of file from Files or Mail isn't here yet.
 
+For persistent access use `skaera::ios::files::choose_folder` on the main thread. Store the
+bookmark returned by `Folder::bookmark` in application support. On a worker, resolve it
+with `Folder::resolve`, renew stale bookmarks, and keep the folder alive during access.
+Coordinate reads and writes with `files::coordinate` or `files::transfer`. A disconnected
+drive or revoked grant can require choosing the folder again.
+
+`skaera::ios::media::pick_photos` returns only the selected items. Copy each temporary
+file within `Photo::read`. Use `media::preview` on the main thread for local documents.
+
 ### Typing
 
 An unseen view over the window is what iOS types into (`UITextInput`, in

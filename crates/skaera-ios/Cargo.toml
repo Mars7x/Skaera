@@ -1,6 +1,6 @@
 [package]
 name = "skaera-ios"
-version = "0.2.40"
+version = "0.2.41"
 edition = "2024"
 rust-version.workspace = true
 description = "Skaera's platform on iOS: a UIKit window drawn with Metal, and touches, behind skaera-core's platform traits"
@@ -17,6 +17,7 @@ workspace = true
 # Empty anywhere else, so the workspace still builds whole on Linux.
 [target.'cfg(target_os = "ios")'.dependencies]
 anyhow = "1.0.86"
+block2 = "0.6"
 async-task = "4.7"
 futures = { version = "0.3", default-features = false, features = ["std"] }
 log = "0.4.16"
@@ -25,6 +26,8 @@ objc2-core-foundation = { version = "0.3", default-features = false, features = 
 objc2-foundation = { version = "0.3", default-features = false, features = [
     "std",
     "NSArray",
+    "block2", "NSData", "NSError", "NSURL", "NSFileManager", "NSPathUtilities", "NSFileCoordinator",
+    "NSItemProvider", "NSProgress",
     "NSObjCRuntime",
     "NSRange",
     "NSRunLoop",
