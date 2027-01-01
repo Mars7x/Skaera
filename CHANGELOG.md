@@ -3,6 +3,13 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.43
+
+### Fixed
+
+- Bottom sheets rise from the screen edge using their measured height. Short sheets appear sooner and stay aligned when a keyboard finishes opening mid-animation.
+- Keep the scrollbar thumb at its intended starting width when a grab reverses its animation.
+
 ## 0.2.42
 
 ### Fixed

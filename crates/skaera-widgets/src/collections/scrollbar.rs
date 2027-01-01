@@ -409,9 +409,13 @@ impl Bar {
             // the old velocity so even a very short grab can't overshoot.
             let (width, _) = self.width.sample(motion::now());
             let start = if grabbed { width.max(0.75) } else { width };
+            // head_for samples the old target. Retarget before setting the
+            // grab width so that sample cannot pull it back towards zero.
+            self.width.head_for(target, true);
             self.width.carry(start, 0.);
+        } else {
+            self.width.head_for(target, animate);
         }
-        self.width.head_for(target, animate);
     }
 
     /// The range to draw the thumb with: `now`, eased to from the last,
@@ -916,16 +920,17 @@ mod tests {
 
     #[test]
     fn the_thumb_widens_immediately_and_settles_without_overshoot() {
+        motion::freeze_clock(Some(std::time::Instant::now()));
         let mut bar = Bar::default();
         for (wide, frames) in [(true, 4), (false, 2), (true, 40), (false, 40)] {
             bar.widen(wide, wide, true);
-            let now = motion::now();
-            let (mut last, _) = bar.width.sample(now);
+            let (mut last, _) = bar.width.sample(motion::now());
             if wide {
                 assert!(last >= 0.75);
             }
-            for frame in 1..=frames {
-                let (width, _) = bar.width.sample(now + Duration::from_millis(frame * 8));
+            for _ in 0..frames {
+                motion::advance(Duration::from_millis(8));
+                let (width, _) = bar.width.sample(motion::now());
                 assert!((0.0..=1.0).contains(&width));
                 assert!(if wide { width >= last } else { width <= last });
                 last = width;
@@ -936,6 +941,7 @@ mod tests {
         }
         bar.widen(true, true, false);
         assert_eq!(bar.width.sample(motion::now()), (1., false));
+        motion::freeze_clock(None);
     }
 
     #[test]

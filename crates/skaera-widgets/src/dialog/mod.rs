@@ -1300,20 +1300,28 @@ impl RenderOnce for Dialog {
                     ..Float::REST
                 }
             };
-            let room = (height - SHEET_GAP - down).max(0.);
+            let home = f32::from(window.kept_below() - keyboard);
             // A keyboard on its way takes the sheet with it, as far as there's room over it:
             // what's under that then is behind the keyboard, until it's laid out again.
             let slide = window.slide_over_keyboard(scroll.offset_now().y != px(0.));
             let kept = f32::from(window.kept_below());
             let up = move || {
                 let (sunk, moving) = sunk();
-                let slid = slide.get().map(|now| {
-                    (kept - f32::from(now)).max((SHEET_GAP + tall.get() - height).min(0.))
+                let slid = slide.get().map(|now| kept - f32::from(now));
+                let measured = tall.get();
+                // The spring travels the sheet's own height, including the home inset.
+                // Limit it to the height the sheet will have at this keyboard position
+                // so the final layout picks up the same top edge, even mid-rise.
+                let covered = slid.map_or(0., |shift| {
+                    (measured + SHEET_GAP - height - shift).max(0.)
                 });
+                let visible = measured - covered;
+                let room = (visible + home - down).max(0.);
+                let lift = slid.unwrap_or(0.) + covered;
                 let (was, left, grows) = left();
                 let grown = if grows { (tall.get() - f32::from(was.height)) * left } else { 0. };
                 Float {
-                    offset: skaera::point(px(0.), px(sunk * room + slid.unwrap_or(0.) + grown)),
+                    offset: skaera::point(px(0.), px(sunk * room + lift + grown)),
                     moving: moving || slid.is_some() || grows,
                     ..Float::REST
                 }

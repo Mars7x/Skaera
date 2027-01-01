@@ -192,12 +192,74 @@ struct Coming {
 impl Render for Coming {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use skaera::Focusable as _;
-        Dialog::new("coming")
-            .label("Rename")
-            .phase(Phase::new(self.track.sample().0, false).along(self.track))
-            .initial_focus(&self.field.focus_handle(cx))
-            .child(div().w(px(300.)).h(px(36.)).child(self.field.clone()))
+        div().relative().size_full().child(
+            Dialog::new("coming")
+                .label("Rename")
+                .phase(Phase::new(self.track.sample().0, false).along(self.track))
+                .initial_focus(&self.field.focus_handle(cx))
+                .child(div().w(px(300.)).h(px(36.)).child(self.field.clone())),
+        )
     }
+}
+
+/// An action can explicitly focus a field as it presents a short sheet.
+/// The sheet should enter with the keyboard and not jump at the final layout.
+#[skaera::test]
+fn explicit_keyboard_and_sheet_rise_together(cx: &mut TestAppContext) {
+    use skaera::Focusable as _;
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT));
+        cx.set_animations_enabled(true);
+    });
+    motion::freeze_clock(Some(std::time::Instant::now()));
+    let (_, window) = cx.add_window_view(|_, _| skaera::Empty);
+    window.simulate_typing_on_screen();
+    window.simulate_keyboard(px(34.), size(px(390.), px(766.)));
+    window.run_until_parked();
+    let view = window.update(|window, cx| {
+        window.replace_root(cx, |window, cx| {
+            let mut track = motion::Track::new(0.3, 0.2, 0.);
+            track.set(true, true);
+            let field = cx.new(|cx| crate::TextInput::new("test", "Name", cx));
+            window.focus(&field.read(cx).focus_handle(cx));
+            Coming { track, field }
+        })
+    });
+    window.run_until_parked();
+    window.simulate_keyboard_slide(Some(px(34.)));
+    window.simulate_keyboard(px(34.), size(px(390.), px(766.)));
+    window.run_until_parked();
+    let top = |window: &mut VisualTestContext| {
+        window.update(|window, cx| {
+            window.run_next_frame(cx);
+            assert!(view.read(cx).field.read(cx).focus_handle(cx).is_focused(window));
+            let scale = window.scale_factor();
+            window.rendered_scene()
+                .quads()
+                .iter()
+                .filter(|q| q.bounds.size.width.0 / scale > 380. && q.corner_radii.top_left.0 / scale > 15.)
+                .map(|q| q.bounds.top().0 / scale)
+                .fold(0., f32::max)
+        })
+    };
+    let mut before = 800.;
+    for frame in 1..=24 {
+        motion::advance(std::time::Duration::from_secs_f64(1. / 120.));
+        let kept = 34. + 266. * frame as f32 / 24.;
+        window.simulate_keyboard_slide(Some(px(kept)));
+        let y = top(window);
+        assert!(y > 0. && y < before, "sheet stalled or reversed at frame {frame}: {before} to {y}");
+        if frame >= 12 {
+            assert!(y < 800. - kept, "sheet still hidden at frame {frame}");
+        }
+        before = y;
+    }
+    window.simulate_keyboard_slide(None);
+    window.simulate_keyboard(px(300.), size(px(390.), px(500.)));
+    window.run_until_parked();
+    let after = top(window);
+    motion::freeze_clock(None);
+    assert!((before - after).abs() <= 1., "sheet jumped from {before} to {after}");
 }
 
 /// Finishing the sheet animation must not start editing on a phone.
