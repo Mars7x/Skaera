@@ -3,6 +3,10 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.3.2
+
+- Keep the full mobile toolbar tap target and menu anchor while sizing the visible highlight to the inner icon button.
+
 ## 0.3.1
 
 - Keep cards still when a tap dismisses a menu above them.

@@ -561,6 +561,13 @@ impl Button {
         (fill, if self.quiet { style.muted } else { ink })
     }
 
+    // The extra room around a header icon is for the finger and the
+    // popover anchor. Only the inner control lights and springs.
+    fn highlight_width(&self) -> Option<f32> {
+        (self.mobile_header && (self.size == ButtonSize::Icon || self.circular))
+            .then(|| size::control_height(self.touch))
+    }
+
     /// The button drawn in `style`, as a `Stateful<Div>` to go on with.
     pub fn build(self, style: &Style) -> Stateful<Div> {
         let floating = self.floats.then(|| floating_palette(style));
@@ -580,6 +587,7 @@ impl Button {
         } else {
             self.size.icon_size()
         };
+        let across = self.highlight_width();
         let id = self.id.clone();
         let corners = self.radius();
         let mut button = div()
@@ -707,6 +715,7 @@ impl Button {
                     frosted: self.floats && self.role == ButtonRole::Flat && !style.high_contrast,
                     give: self.floats.then(Give::default),
                     within: self.within,
+                    across,
                     ..Drawn::default()
                 },
             ))
@@ -797,6 +806,19 @@ mod tests {
             assert_eq!(ink, skaera::white());
             assert!(fill.rest.a == 0. && fill.hover.a > 0. && fill.pressed.a > fill.hover.a);
             assert!(!fill.spring);
+        }
+    }
+
+    #[test]
+    fn only_flat_header_icons_inset_their_highlight() {
+        for touch in [true, false] {
+            let icon = || Button::new("menu").size(ButtonSize::Icon).touch(touch);
+            let open = icon().mobile_header().popup(skaera::HasPopup::Menu, true);
+            assert_eq!(open.highlight_width(), Some(size::control_height(touch)));
+            assert_eq!(icon().mobile_header().highlight_width(), open.highlight_width());
+            assert_eq!(icon().floating().highlight_width(), None);
+            assert_eq!(icon().flat().highlight_width(), None);
+            assert_eq!(Button::new("label").mobile_header().highlight_width(), None);
         }
     }
 

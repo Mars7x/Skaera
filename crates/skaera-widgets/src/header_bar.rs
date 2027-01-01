@@ -462,20 +462,24 @@ mod tests {
                 let check = |window: &mut VisualTestContext, expected: skaera::Hsla| {
                     window.run_until_parked();
                     window.update(|window, _| {
-                        // Both devices light the bounds the expanding menu uses.
-                        let target = add.scale(window.scale_factor());
+                        // The inner highlight stays centred even when the wider
+                        // hit target is pressed at its edge.
+                        let inset = (add.size.width - px(crate::style::size::control_height(touch))) / 2.;
+                        assert!(inset > px(0.));
+                        let target = add.inset(inset).scale(window.scale_factor());
                         let mut fills = window.rendered_scene().fills().filter(|(bounds, colour)| {
-                            bounds.contains(&target.center()) && bounds.size == target.size && colour.a > 0.
+                            bounds == &target && colour.a > 0.
                         });
                         assert_eq!(fills.next().map(|(_, colour)| colour), Some(expected));
                         assert!(fills.next().is_none());
                     });
                 };
-                window.simulate_mouse_move(add.center(), None, Modifiers::default());
+                let edge = point(add.left() + px(1.), add.center().y);
+                window.simulate_mouse_move(edge, None, Modifiers::default());
                 check(window, style.hover);
-                press(window, add.center(), 1);
+                press(window, edge, 1);
                 check(window, style.pressed);
-                release(window, add.center(), 1);
+                release(window, edge, 1);
                 check(window, style.hover);
             }
             window.update(|window, _| {
