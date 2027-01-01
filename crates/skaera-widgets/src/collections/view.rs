@@ -33,7 +33,7 @@ use skaera::{
 use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 /// How far the pointer moves from a press on empty space before it's a
 /// rubber band.
@@ -1036,6 +1036,9 @@ fn item_element(
     let sinking = config
         .sinks()
         .then(|| {
+            if state.borrow().waits(index) {
+                motion::next_frame(window);
+            }
             let pressed = state.borrow().shows_pressed(index);
             mark_strength(state, (index, Mark::Press), pressed, window)
         })
@@ -1270,7 +1273,12 @@ fn pointer_events(config: &Rc<Config>, state: &Shared) -> Option<AnyElement> {
                     // Skaera unlights what the pointer was over itself; a
                     // press it won't hear released is let go.
                     let mut state = left.borrow_mut();
-                    state.let_go();
+                    // Leaving to scroll cancels a pending press. A completed
+                    // tap already released it and keeps its brief feedback.
+                    if state.pressed.take().is_some() {
+                        state.pressed_at = None;
+                        window.refresh();
+                    }
                     state.press = None;
                     state.deferred = None;
                     if fill && state.lit.is_some() {
@@ -1288,7 +1296,7 @@ fn pointer_events(config: &Rc<Config>, state: &Shared) -> Option<AnyElement> {
                     {
                         let mut state = held.borrow_mut();
                         let item = state.item_under_pointer(window);
-                        if finger && item.is_some() && state.pressed == item {
+                        if finger && item.is_some_and(|at| state.pressed == item && !state.waits(at)) {
                             // It sank as the finger rested on it.
                             return;
                         }
@@ -1309,8 +1317,7 @@ fn pointer_events(config: &Rc<Config>, state: &Shared) -> Option<AnyElement> {
                     match event.phase {
                         TouchHold::Rested => {
                             state.pressed = state.item_under_pointer(window);
-                            let rests = if sinks { Duration::ZERO } else { press::ROW_RESTS };
-                            let shows = motion::now() + rests;
+                            let shows = motion::now() + press::ROW_RESTS;
                             state.pressed_at = state.pressed.map(|item| (item, shows));
                             if state.pressed.is_some() {
                                 cx.stop_propagation();

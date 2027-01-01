@@ -3,6 +3,13 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.40
+
+### Changed
+
+- Touch scrollbars widen on pickup and use the same sliding, momentum and edge spring as direct swipes.
+- Grid tiles wait for a resting finger like list rows do. Scrolling cancels the pending highlight.
+
 ## 0.2.39
 
 ### Changed

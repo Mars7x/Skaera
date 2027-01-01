@@ -400,6 +400,22 @@ impl WheelMotion {
         (self.pull, self.held, self.sprung) = (Point::default(), None, None);
     }
 
+    /// A touch drag routed directly to this area may have intercepted the
+    /// initial touch. It has an explicit release, unlike a touchpad.
+    pub(crate) fn touch_input(
+        &mut self,
+        delta: Point<Pixels>,
+        offset: Point<Pixels>,
+        animate: bool,
+        now: Instant,
+    ) -> Point<Pixels> {
+        if !self.on_screen {
+            self.touched(now);
+        }
+        self.precise_input(delta, now);
+        self.pulled_by(delta, offset, point(animate, animate), now)
+    }
+
     /// Precise scrolling input (a touchpad) of `delta`, which moves at once:
     /// drops any glide or fling in progress, and is kept to measure a fling
     /// by.

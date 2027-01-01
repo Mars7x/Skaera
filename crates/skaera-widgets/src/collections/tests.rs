@@ -1826,7 +1826,22 @@ fn a_tap_sinks_a_grids_picture_and_no_row(cx: &mut TestAppContext) {
             position: at,
             phase: TouchHold::Rested,
         });
-        let held = after(window, 50);
+        assert_eq!(after(window, 50), rests, "no flash before a swipe");
+        window.simulate_event(ScrollWheelEvent {
+            position: at,
+            delta: skaera::ScrollDelta::Pixels(point(px(0.), px(-15.))),
+            touch_phase: TouchPhase::Moved,
+            ..Default::default()
+        });
+        window.simulate_event(MouseExitEvent::default());
+        assert_eq!(after(window, 100), rests, "no delayed press after scrolling");
+
+        lands(window);
+        window.simulate_event(TouchHoldEvent {
+            position: at,
+            phase: TouchHold::Rested,
+        });
+        let held = after(window, 140);
         assert_eq!(held < rests - 1., grid, "a finger resting: {held} of {rests}");
         lifts(window);
         assert_eq!(after(window, 600), rests, "and back");
@@ -1853,4 +1868,74 @@ fn dragging_within_a_row_and_back_never_activates_it(cx: &mut TestAppContext) {
     window.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
     window.run_until_parked();
     files.read_with(window, |files, _| assert!(files.activated.is_empty()));
+}
+
+#[skaera::test]
+fn dragging_the_thumb_by_touch_shares_scroll_momentum_and_edge_pull(cx: &mut TestAppContext) {
+    use crate::motion::{advance, freeze_clock};
+    use skaera::{ScrollWheelEvent, TouchHold, TouchHoldEvent, TouchPhase};
+    use std::time::{Duration, Instant};
+
+    freeze_clock(Some(Instant::now()));
+    let (files, window) = open(cx, Shown::List, 500, true);
+    let (bar, scroll) = files.read_with(window, |f, _| (f.bar.clone(), f.scroll.0.borrow().base_handle.clone()));
+    let strip = window.debug_bounds("area-scrollbar").unwrap();
+    let at = point(strip.right() - px(16.), strip.top() + px(18.));
+    let frame = |window: &mut VisualTestContext| {
+        advance(Duration::from_millis(10));
+        redraw(window);
+    };
+    let grab = |window: &mut VisualTestContext| {
+        bar.flash();
+        redraw(window);
+        frame(window);
+        window.simulate_event(ScrollWheelEvent {
+            position: at, touch_phase: TouchPhase::Started, ..Default::default()
+        });
+        assert!(bar.is_wide());
+        for phase in [TouchHold::Touched, TouchHold::Rested, TouchHold::Pulled] {
+            window.simulate_event(TouchHoldEvent { position: at, phase });
+        }
+        window.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
+    };
+    let drag = |window: &mut VisualTestContext, y| {
+        window.simulate_mouse_move(at + point(px(0.), px(y)), MouseButton::Left, Modifiers::default());
+        frame(window);
+    };
+    // Cancelling a fast drag must not commit its velocity.
+    grab(window);
+    drag(window, 14.);
+    drag(window, 20.);
+    let cancelled = scroll.offset_now();
+    window.simulate_mouse_up(point(px(-10000.), px(-10000.)), MouseButton::Left, Modifiers::default());
+    window.simulate_event(skaera::MouseExitEvent::default());
+    frame(window);
+    assert_eq!(scroll.offset_now(), cancelled);
+    scroll.set_offset(Default::default());
+    frame(window);
+    grab(window);
+    drag(window, -20.);
+    assert!(scroll.stretch().y > px(0.), "the start gives under the held thumb");
+    for _ in 0..40 { frame(window); }
+    assert!(scroll.stretch().y > px(0.), "the spring waits for release");
+    drag(window, -10.);
+    assert_eq!(scroll.stretch().y, px(0.));
+    drag(window, 500.);
+    assert!(scroll.stretch().y < px(0.), "the bottom gives too");
+    window.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+    window.simulate_event(skaera::MouseExitEvent::default());
+    for _ in 0..150 {
+        frame(window);
+    }
+    assert_eq!(scroll.stretch().y, px(0.), "release springs back");
+    scroll.set_offset(Default::default());
+    frame(window);
+    grab(window);
+    drag(window, 14.);
+    drag(window, 20.);
+    let before = scroll.offset_now().y;
+    window.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+    frame(window);
+    assert!(scroll.offset_now().y < before, "a fast release flings");
+    freeze_clock(None);
 }

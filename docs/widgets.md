@@ -1127,7 +1127,9 @@ ScrolledWindow::new("area", &self.scroll, &self.bar)
   first item below a header. The bottom still clears corners and floating controls.
 - A finger on the visible thumb can drag it immediately within 32 points of
   the edge. Holding near the thumb extends that reach to 44 points. Once
-  caught, the thumb follows the finger even away from the edge.
+  caught, the thumb widens and follows the finger even away from the edge.
+  Native scroll areas use the same edge pull, spring and release velocity
+  as a swipe. A mouse drag stops where the button is released.
 - What scrolls elsewhere (`Scrolled`) can give `halt`, so a finger on its bar stops it.
 
 Keys: with `keyboard`, the arrows, Page Up, Page Down, Space, Home and End

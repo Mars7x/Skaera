@@ -2917,6 +2917,11 @@ impl Interactivity {
     ) {
         if let Some(scroll_offset) = self.scroll_offset.clone() {
             let wheel_motion = self.wheel_motion.clone();
+            if let Some(handle) = &self.tracked_scroll_handle {
+                handle.0.borrow_mut().driver = wheel_motion.as_ref().map(|motion| {
+                    (Rc::downgrade(motion), window.current_view())
+                });
+            }
             // A press on content that's flinging stops it where it is
             // (`super::wheel_motion`).
             if let Some(motion) = wheel_motion.clone() {
@@ -3652,6 +3657,8 @@ impl ScrollAnchor {
 
 #[derive(Default, Debug)]
 struct ScrollHandleState {
+    // A separate control can drive the same motion without keeping the view alive.
+    driver: Option<(std::rc::Weak<RefCell<super::wheel_motion::WheelMotion>>, crate::EntityId)>,
     offset: Rc<RefCell<Point<Pixels>>>,
     bounds: Bounds<Pixels>,
     max_offset: Size<Pixels>,
@@ -3834,6 +3841,39 @@ impl ScrollHandle {
         let mut state = self.0.borrow_mut();
         state.glide = point(offset.x - now.x, offset.y - now.y);
         state.glide_replaces = true;
+    }
+
+    /// Pull this area by a precise content delta, e.g. from a touch scrollbar.
+    /// Use the area's normal sliding path and edge resistance. Returns false
+    /// if the area has no motion driver.
+    pub fn pull_by(&self, delta: Point<Pixels>, window: &mut Window, cx: &mut App) -> bool {
+        let state = self.0.borrow();
+        let Some((motion, view)) = state.driver.as_ref() else { return false };
+        let Some(motion) = motion.upgrade() else { return false };
+        let now = crate::clock::now();
+        let mut motion = motion.borrow_mut();
+        let mut offset = state.offset.borrow_mut();
+        let by = motion.touch_input(delta, *offset, cx.animations_enabled(), now);
+        *offset += by;
+        drop(offset);
+        window.slide_or_draw(&state.offset, *view, cx);
+        true
+    }
+
+    /// End a direct pull. Cancellation releases the edge without throwing the page.
+    pub fn finish_pull(&self, cancelled: bool, window: &mut Window, cx: &mut App) {
+        let state = self.0.borrow();
+        let Some((motion, view)) = state.driver.as_ref() else { return };
+        let Some(motion) = motion.upgrade() else { return };
+        let mut motion = motion.borrow_mut();
+        let now = crate::clock::now();
+        if cancelled || !cx.animations_enabled() {
+            motion.press();
+        }
+        motion.let_go(now);
+        if motion.fling(now) || motion.is_pulled() {
+            window.slide_or_draw(&state.offset, *view, cx);
+        }
     }
 
     /// How far past its end the content is drawn, pulled there or bouncing:

@@ -265,6 +265,9 @@ impl Scrolled for skaera::UniformListScrollHandle {
     fn stretch(&self) -> f32 {
         Scrolled::stretch(&self.0.borrow().base_handle)
     }
+    fn handle(&self) -> Option<ScrollHandle> {
+        Some(self.0.borrow().base_handle.clone())
+    }
 }
 
 /// A finger that went down on the thumb.
@@ -297,7 +300,7 @@ struct Bar {
     offset: Option<f32>,
     active_until: Option<Instant>,
     hovered: bool,
-    /// A thumb drag: where the pointer and the offset started.
+    /// Pointer and offset at the drag origin, advanced together on direct touch pulls.
     drag: Option<(f32, f32)>,
     finger: Option<Finger>,
     /// Whether a finger is down on a touchscreen, and whether one scrolled it last.
@@ -402,10 +405,10 @@ impl Bar {
     fn widen(&mut self, wide: bool, grabbed: bool, animate: bool) {
         let target = if wide { 1. } else { 0. };
         if animate && self.width.target() != target {
-            // A touch shows the first point immediately. On reversal discard
+            // Show most of the extra width on contact. On reversal discard
             // the old velocity so even a very short grab can't overshoot.
             let (width, _) = self.width.sample(motion::now());
-            let start = if grabbed { width.max(0.5) } else { width };
+            let start = if grabbed { width.max(0.75) } else { width };
             self.width.carry(start, 0.);
         }
         self.width.head_for(target, animate);
@@ -678,6 +681,7 @@ fn follow_finger<S: Scrolled>(
                 at_once,
             });
             if at_once {
+                bar.show(now, motion::animate(cx));
                 window.take_finger();
                 window.refresh();
             }
@@ -704,7 +708,10 @@ fn follow_finger<S: Scrolled>(
                 window.refresh();
                 return cx.stop_propagation();
             }
-            TouchHold::Held if !finger.holds => finger.holds = true,
+            TouchHold::Held if !finger.holds => {
+                finger.holds = true;
+                bar.show(motion::now(), motion::animate(cx));
+            }
             TouchHold::Pulled => {
                 if !finger.holds {
                     window.haptic_of(Haptic::Lift, 0.6);
@@ -733,10 +740,13 @@ fn follow_finger<S: Scrolled>(
             window.refresh();
         }
     });
-    let bar = state.clone();
-    window.on_mouse_event(move |_: &MouseExitEvent, _, window, _| {
+    let (bar, area) = (state.clone(), scrolled.clone());
+    window.on_mouse_event(move |_: &MouseExitEvent, _, window, cx| {
         let mut bar = bar.borrow_mut();
         if bar.finger.is_some() {
+            if bar.drag.is_some() && let Some(handle) = area.handle() {
+                handle.finish_pull(true, window, cx);
+            }
             bar.let_go();
             window.refresh();
         }
@@ -836,7 +846,11 @@ fn paint_bar<S: Scrolled>(
         None => motion::paint_moving(window, paint),
     };
     let (moved, released, handle) = (state.clone(), state.clone(), scrolled.clone());
-    window.on_mouse_event(move |event: &MouseMoveEvent, _, window, _| {
+    let native = scrolled.handle();
+    window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+        if phase != DispatchPhase::Capture {
+            return;
+        }
         let mut bar = moved.borrow_mut();
         if let Some((mut pointer, start)) = bar.drag {
             // Abandon sends an off-window move before the up that lets go.
@@ -846,12 +860,22 @@ fn paint_bar<S: Scrolled>(
             if let Some(finger) = bar.finger.as_mut() {
                 // Said to have come, or the finger would let go of it.
                 window.prevent_default();
+                cx.stop_propagation();
                 // Ignore the small movement that distinguishes a pull from a
                 // tap, but keep any extra travel in a fast first sample.
                 if std::mem::take(&mut finger.sets_off) {
                     let dy = f32::from(event.position.y) - pointer;
                     pointer += dy.clamp(-10., 10.);
                     bar.drag = Some((pointer, start));
+                }
+                if let Some(scroll) = &native {
+                    let y = f32::from(event.position.y);
+                    let by = (pointer - y) * geometry.range / geometry.travel;
+                    if scroll.pull_by(point(px(0.), px(by)), window, cx) {
+                        bar.drag = Some((y, Scrolled::offset(scroll)));
+                        bar.glide = None;
+                        return;
+                    }
                 }
             }
             let delta = f32::from(event.position.y) - pointer;
@@ -864,12 +888,19 @@ fn paint_bar<S: Scrolled>(
             window.refresh();
         }
     });
-    window.on_mouse_event(move |event: &MouseUpEvent, _, window, _| {
+    let native = scrolled.handle();
+    window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+        if phase != DispatchPhase::Capture || event.button != MouseButton::Left {
+            return;
+        }
         let mut bar = released.borrow_mut();
         if bar.drag.take().is_some() {
+            if bar.finger.is_some() && let Some(scroll) = &native {
+                scroll.finish_pull(skaera::platform::touch::cancelled(event.position), window, cx);
+            }
             window.refresh();
         }
-        if event.button == MouseButton::Left && bar.finger.is_some() {
+        if bar.finger.is_some() {
             bar.let_go();
             window.refresh();
         }
@@ -891,7 +922,7 @@ mod tests {
             let now = motion::now();
             let (mut last, _) = bar.width.sample(now);
             if wide {
-                assert!(last >= 0.5);
+                assert!(last >= 0.75);
             }
             for frame in 1..=frames {
                 let (width, _) = bar.width.sample(now + Duration::from_millis(frame * 8));
