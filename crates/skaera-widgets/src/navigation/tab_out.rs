@@ -4,7 +4,7 @@
 //! opens out from the tab. Where the compositor can't have a window follow the
 //! pointer, it opens once the tab is let go.
 
-use super::tab_bar::{DraggedTab, INSET, Tab, TabBarState};
+use super::tab_bar::{DraggedTab, Tab, TabBarState};
 use super::tab_spots::Held;
 use crate::icons::icon;
 use crate::motion::mix;
@@ -62,7 +62,7 @@ pub(super) fn tab(
         .right(px(-longer))
         .top(px(thinner))
         .bottom(px(thinner))
-        .rounded(px(radius::BUTTON - INSET))
+        .rounded(px(radius::TAB))
         .bg(fill)
         .when(off > 0., |back| back.shadow(shadows));
     div()
@@ -219,7 +219,7 @@ pub(super) fn carry(
                     let left = (1. - at * 1.6).clamp(0., 1.);
                     placed(&look, place, &style).opacity(left).into_any_element()
                 };
-                window.open_out(place, px(radius::BUTTON - INSET), cover, cx);
+                window.open_out(place, px(radius::TAB), cover, cx);
                 open(&dragged, window, cx);
                 window.activate_window();
             });

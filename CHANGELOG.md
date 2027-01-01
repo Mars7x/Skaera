@@ -3,6 +3,10 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.3.4
+
+- Match flat toolbar buttons, menu triggers, rows and inline highlights to the 12-point docked tab curve. Preserve filled buttons, floating pills and touch targets.
+
 ## 0.3.3
 
 - Restore 12-point corners for docked and inline tab highlights. Keep floating tab bars rounded.

@@ -735,8 +735,8 @@ impl Dialog {
         let id = self.id.clone();
         let ring = self.ring.clone();
         let touch = self.touch;
-        let wrap = |element: skaera::Stateful<Div>, id: SharedString, cx: &App| match &ring {
-            Some(ring) => ring.control(element, id.into(), radius::BUTTON, cx),
+        let wrap = |element: skaera::Stateful<Div>, id: SharedString, corners: f32, cx: &App| match &ring {
+            Some(ring) => ring.control(element, id.into(), corners, cx),
             None => element,
         };
         let mut start: Vec<AnyElement> = Vec::new();
@@ -760,7 +760,7 @@ impl Dialog {
                 Some(focus) => cancel.track_focus(&focus),
                 None => cancel,
             };
-            start.push(wrap(cancel, cancel_id, cx).into_any_element());
+            start.push(wrap(cancel, cancel_id, radius::HIGHLIGHT, cx).into_any_element());
         }
         start.append(&mut self.header_start);
         let mut end: Vec<AnyElement> = std::mem::take(&mut self.header_end);
@@ -781,7 +781,7 @@ impl Dialog {
                 })
                 .build(style)
                 .debug_selector(move || selector.to_string());
-            end.push(wrap(button, action.id, cx).into_any_element());
+            end.push(wrap(button, action.id, radius::BUTTON, cx).into_any_element());
         }
         if self.close_button {
             let close_id = SharedString::from(format!("{id}-close"));

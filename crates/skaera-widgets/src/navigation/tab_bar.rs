@@ -399,7 +399,7 @@ impl TabBar {
                 scroll.glide_to(point(px(-shares.showing(index, now)), px(0.)));
             }
         };
-        let corners = radius::BUTTON - INSET;
+        let corners = radius::TAB;
         let on_track = style.on(style.inset);
         // Where each is by now.
         let mut kept = state.0.borrow_mut();
@@ -790,7 +790,7 @@ impl TabBar {
             .flex_none()
             .w(px(track_width))
             .h_full()
-            .rounded(px(radius::BUTTON))
+            .rounded(px(radius::TAB + INSET))
             .overflow_hidden()
             .bg(style.inset)
             .map(|track| crate::button::rim(track, style))

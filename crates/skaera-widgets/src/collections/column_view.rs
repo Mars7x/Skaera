@@ -212,7 +212,7 @@ fn title(
         .flex()
         .items_center()
         .gap(px(4.))
-        .rounded(px(crate::style::radius::BUTTON))
+        .rounded(px(crate::style::radius::HIGHLIGHT))
         .text_color(if order.is_some() {
             style.text
         } else {
@@ -232,7 +232,7 @@ fn title(
                     rest: style.hover.opacity(0.),
                     hover: style.hover,
                     pressed: style.pressed,
-                    radius: crate::style::radius::BUTTON,
+                    radius: crate::style::radius::HIGHLIGHT,
                     spring: false,
                 },
             ))
@@ -274,7 +274,7 @@ impl RenderOnce for Title {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         match self.ring {
             Some(ring) => {
-                ring.control(self.label, self.id.into(), crate::style::radius::BUTTON, cx)
+                ring.control(self.label, self.id.into(), crate::style::radius::HIGHLIGHT, cx)
             }
             None => self.label,
         }

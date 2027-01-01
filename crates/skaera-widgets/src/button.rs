@@ -336,11 +336,13 @@ impl Button {
         self.corners(ROUND)
     }
 
-    /// Its corners' radius: [`radius::BUTTON`], an icon alone's too (a rounded
-    /// square), unless [`Button::corners`] or [`Button::mobile_header`] sets it. A focus ring round
-    /// it takes the same.
+    /// The focus ring follows the highlight for flat actions and the
+    /// surface for filled buttons. Explicit corners take precedence.
     pub fn radius(&self) -> f32 {
-        self.corners.unwrap_or(radius::BUTTON)
+        self.corners.unwrap_or(match self.role {
+            ButtonRole::Flat => radius::HIGHLIGHT,
+            _ => radius::BUTTON,
+        })
     }
 
     /// A square as high as its size (34, 36 or 40 points), rounded as every
@@ -832,10 +834,13 @@ mod tests {
                 let (fill, ink) = action().colours(&style);
                 assert_eq!(ink, style.text);
                 let desktop = Button::new("add").flat().size(ButtonSize::Icon).colours(&style).0;
-                assert_eq!(desktop.radius, radius::BUTTON);
-                assert_eq!(px(fill.radius), size::WINDOW_RADIUS);
-                assert_eq!(action().touch(true).radius(), crate::menu::RADIUS);
-                assert_eq!(action().popup(skaera::HasPopup::Menu, true).radius(), crate::menu::RADIUS);
+                assert_eq!(desktop.radius, radius::TAB);
+                assert_eq!(fill.radius, desktop.radius);
+                assert_eq!(action().touch(true).radius(), radius::TAB);
+                assert_eq!(action().popup(skaera::HasPopup::Menu, true).radius(), radius::TAB);
+                assert_eq!(Button::new("save").primary().radius(), radius::BUTTON);
+                assert_eq!(action().in_pill().radius(), ROUND);
+                assert_eq!(action().corners(7.).radius(), 7.);
                 assert!(fill.spring && fill.rest.a == 0.);
                 assert_eq!((fill.hover, fill.pressed), (style.hover, style.pressed));
                 let open = action().popup(skaera::HasPopup::Menu, true).colours(&style).0;

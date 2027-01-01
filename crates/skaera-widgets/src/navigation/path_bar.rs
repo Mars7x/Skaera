@@ -206,7 +206,7 @@ impl PathBar {
         let last = segments.len().saturating_sub(1);
         let segment_height = if touch { 40. } else { 28. };
         // Each segment concentric with the track, inside the room round it.
-        let corners = (radius::BUTTON - (height - segment_height) / 2.).max(4.);
+        let corners = radius::HIGHLIGHT;
         let mut row = div().flex_none().flex().items_center().gap(px(2.));
         for (index, segment) in segments.into_iter().enumerate() {
             if index > 0 {

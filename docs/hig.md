@@ -193,17 +193,17 @@ edges, and a floating window has 18 points round it for its shadow.
 | --- | --- | --- |
 | `radius::SURFACE` | 20 | Windows, menus, dialogs and groups |
 | `radius::FIELD` | 12 | Search fields, text inputs and password entries |
-| `radius::TAB` | 12 | Docked and inline tabs, including selection, hover, press and focus. Floating tab bars retain concentric pill highlights. |
-| `radius::BUTTON`, `radius::CONTROL` | 20 | Buttons, bars, list items and picture frames |
-| `radius::ROW`, `radius::STRIP`, `radius::SHEET` | 20 | Row highlights, floating strips and sheets |
+| `radius::HIGHLIGHT`, `radius::ROW`, `radius::TAB` | 12 | Flat buttons, toolbar icons, menu and sidebar rows, docked tabs and inline selections |
+| `radius::BUTTON`, `radius::CONTROL` | 20 | Filled buttons, bars, list items and picture frames |
+| `radius::STRIP`, `radius::SHEET` | 20 | Floating strips and sheets |
 | `radius::PILL` | round | Avatars, dots and radio buttons |
 
 Text fields use 12-point corners for the fill, error border and focus ring.
-Other rectangular surfaces use the window’s radius. Clamp to half the
-shorter side when space is tight. A nested outline that follows a container
-can subtract its inset to stay concentric. Keep the same outer curve through
-hover, press, expansion and dismissal. A flat mobile header button uses the
-whole menu anchor for its highlight on both touch and pointer input.
+Use the same 12-point curve for hover, press, selection and focus on flat
+controls. A mobile toolbar icon lights only its inner control. Keep the full
+tap target and menu anchor. Floating tab bars keep their pill highlights.
+Clamp corners to half the shorter side. A nested outline can subtract its
+inset to stay concentric.
 
 Buttons are rounded rectangles, with two exceptions. A view's main action may be a
 capsule (`Button::pill`), such as Cubby's Play: use at most one in a view. Floating actions outside
@@ -325,9 +325,8 @@ See [Media viewers](widgets.md#media-viewers) for the shared widgets.
   followed by the app's name, then Settings last. The app's own actions come
   first.
 - A menu opens as its button is let go, 4 points from it and with no arrow. It is
-  200 to 420 points wide. On a flat mobile header the pressed button itself becomes
-  the menu. Keep the blur inside its moving outline and the text at full size.
-  Reverse the transition on dismissal.
+  200 to 420 points wide. On every layout, keep the trigger visible
+  and show the standard anchored popover. Its surface has 20-point corners.
 - Group items into sections. Use a radio item for one choice of several and a
   check item for on or off.
 - The default action may be bold. An action that can't be undone is red.
@@ -701,7 +700,7 @@ What a control does under a press depends on what it is.
   a card or any other surface. `Style::raised` has them for what floats.
 - `Style::fill` is what a button or a field is filled with at rest. It is not a
   highlight.
-- A highlight has round corners and covers the whole row or button. On a card it
+- A highlight has round corners and covers the row or inner button. On a card it
   stays 6 points clear of the sides, and the focus ring goes round it.
 - Text and icons that brighten do so with the fill behind them.
 - A finger's press comes in over 40 ms, as nothing was lit before it.

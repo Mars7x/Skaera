@@ -1110,15 +1110,17 @@ pub mod radius {
     pub const SURFACE: f32 = 20.;
     /// List items and picture frames.
     pub const CONTROL: f32 = SURFACE;
+    /// Flat hover, press, selection and focus shapes.
+    pub const HIGHLIGHT: f32 = 12.;
     /// Highlighted rows.
-    pub const ROW: f32 = SURFACE;
+    pub const ROW: f32 = HIGHLIGHT;
     /// A sheet's top corners.
     pub const SHEET: f32 = SURFACE;
     /// Text and search fields, including password entries.
     pub const FIELD: f32 = 12.;
     /// Docked and inline tab highlights, including hover and press.
-    pub const TAB: f32 = 12.;
-    /// Buttons and bars.
+    pub const TAB: f32 = HIGHLIGHT;
+    /// Filled buttons and bar surfaces.
     pub const BUTTON: f32 = SURFACE;
     /// Floating strips, toasts and selection actions.
     pub const STRIP: f32 = SURFACE;
@@ -1554,7 +1556,8 @@ mod tests {
 #[test]
 fn rectangular_surfaces_and_buttons_share_the_window_curve() {
     use radius::*;
-    for r in [CONTROL, ROW, SHEET, BUTTON, STRIP, SURFACE] {
+    assert_eq!([HIGHLIGHT, ROW, TAB], [12.; 3]);
+    for r in [CONTROL, SHEET, BUTTON, STRIP, SURFACE] {
         assert_eq!(skaera::px(r), size::WINDOW_RADIUS);
     }
     assert!(PILL > SURFACE);

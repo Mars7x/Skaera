@@ -354,7 +354,7 @@ impl Calendar {
             .build(style)
             .debug_selector(move || selector.to_string());
         match &self.ring {
-            Some(ring) => ring.control(button, id.into(), radius::BUTTON, cx),
+            Some(ring) => ring.control(button, id.into(), radius::HIGHLIGHT, cx),
             None => button,
         }
     }
@@ -378,7 +378,7 @@ impl Calendar {
                     move || id.to_string()
                 });
             match &self.ring {
-                Some(ring) => ring.control(button, id.into(), radius::BUTTON, cx),
+                Some(ring) => ring.control(button, id.into(), radius::HIGHLIGHT, cx),
                 None => button,
             }
         };

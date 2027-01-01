@@ -658,7 +658,7 @@ impl Ring {
                         let radius = if stop.corners.max() > px(0.) {
                             stop.corners
                         } else {
-                            Corners::all(px(crate::style::radius::BUTTON))
+                            Corners::all(px(crate::style::radius::HIGHLIGHT))
                         };
                         (
                             ElementId::FocusHandle(stop.focus),
@@ -1172,7 +1172,7 @@ mod tests {
         let (at, _) = ring.trajectory().expect("a ring");
         assert_eq!((at.origin, at.bottom()), (track.origin, track.bottom()));
         let round = px(ring.corners().unwrap() + REACH);
-        let expected = px(crate::style::radius::BUTTON).min(track.size.height / 2.);
+        let expected = px(crate::toggle_group::INNER + crate::toggle_group::EDGE).min(track.size.height / 2.);
         assert_eq!(round, expected, "as round as the track");
     }
 }

@@ -271,7 +271,7 @@ impl ProgressRow {
                     .build(&on_card)
                     .debug_selector(move || selector.to_string());
                 match &ring {
-                    Some(ring) => ring.control(button, action.into(), crate::style::radius::BUTTON, cx),
+                    Some(ring) => ring.control(button, action.into(), crate::style::radius::HIGHLIGHT, cx),
                     None => button,
                 }
             });

@@ -275,8 +275,8 @@ impl Banner {
             ring,
             ..
         } = self;
-        let wrap = |element: Stateful<Div>, id: SharedString, cx: &App| match &ring {
-            Some(ring) => ring.control(element, id.into(), crate::style::radius::BUTTON, cx),
+        let wrap = |element: Stateful<Div>, id: SharedString, corners: f32, cx: &App| match &ring {
+            Some(ring) => ring.control(element, id.into(), corners, cx),
             None => element,
         };
         let buttons: Vec<_> = buttons
@@ -297,7 +297,7 @@ impl Banner {
                 if primary {
                     button = button.primary();
                 }
-                wrap(button.build(style), id, cx).debug_selector(move || selector.to_string())
+                wrap(button.build(style), id, crate::style::radius::BUTTON, cx).debug_selector(move || selector.to_string())
             })
             .collect();
         let dismiss = on_dismiss.map(|handler| {
@@ -312,7 +312,7 @@ impl Banner {
                 .build(style)
                 // As tall as its other buttons to touch.
                 .size(px(if touch { 40. } else { 30. }));
-            wrap(button, id, cx).debug_selector(move || selector.to_string())
+            wrap(button, id, crate::style::radius::HIGHLIGHT, cx).debug_selector(move || selector.to_string())
         });
         let has_end = !buttons.is_empty() || dismiss.is_some();
         let (role, live) = match kind {

@@ -1053,7 +1053,7 @@ impl WeekPage {
                     },
                     hover: style.hover,
                     pressed: style.pressed,
-                    radius: radius::BUTTON,
+                    radius: radius::HIGHLIGHT,
                     spring: false,
                 },
             ))
@@ -1075,7 +1075,7 @@ impl WeekPage {
                     .text_color(if today { red } else { quiet })
                     .child(number),
             );
-        self.stop(heading, to, id, radius::BUTTON, on_it)
+        self.stop(heading, to, id, radius::HIGHLIGHT, on_it)
     }
 
     /// Its days, headed, with `end` after the last.
