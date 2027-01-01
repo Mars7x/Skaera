@@ -681,7 +681,7 @@ impl Dialog {
     }
 
     /// What to focus as it opens, in place of the dialog itself: a field, or
-    /// an alert's Cancel.
+    /// an alert's Cancel. On-screen keyboards wait for a tap on the field.
     pub fn initial_focus(mut self, focus: &FocusHandle) -> Self {
         self.initial_focus = Some(focus.clone());
         self
@@ -1002,34 +1002,7 @@ impl RenderOnce for Dialog {
         // seen to be inside it and keeps it.
         if !focused && !phase.leaving {
             kept.update(cx, |kept, _| kept.focused = true);
-            let focus = focus.clone();
-            let initial = self.initial_focus.clone();
-            // A field brings up a phone's keyboard, which would hold up the sheet and move
-            // its foot on the way: it waits until the sheet's there.
-            let wait = phase.left();
-            let waits = initial.clone().filter(|_| window.types_on_screen() && !wait.is_zero());
-            let first = initial.filter(|_| waits.is_none());
-            window.defer(cx, {
-                let focus = focus.clone();
-                move |window, cx| {
-                    if !focus.contains_focused(window, cx) {
-                        window.focus(first.as_ref().unwrap_or(&focus));
-                    }
-                }
-            });
-            if let Some(field) = waits {
-                window
-                    .spawn(cx, async move |cx| {
-                        cx.background_executor().timer(wait).await;
-                        let _ = cx.update(|window, _| {
-                            // Closed or used meanwhile, it's left as it is.
-                            if focus.is_focused(window) {
-                                window.focus(&field);
-                            }
-                        });
-                    })
-                    .detach();
-            }
+            crate::focus::open_overlay(focus.clone(), self.initial_focus.clone(), window, cx);
         }
 
         let viewport = window.viewport_size();

@@ -28,6 +28,25 @@ use skaera::{
 };
 use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Instant};
 
+/// Take focus after an overlay is drawn. Keep explicit focus (e.g. Search)
+/// and safe defaults such as Cancel, but don't start typing on a phone.
+pub(crate) fn open_overlay(
+    owner: FocusHandle,
+    initial: Option<FocusHandle>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    window.defer(cx, move |window, cx| {
+        if !owner.contains_focused(window, cx) {
+            let first = initial.filter(|field| {
+                !window.types_on_screen()
+                    || !field.has_key_context(window, crate::text_input::TEXT_INPUT_CONTEXT)
+            });
+            window.focus(first.as_ref().unwrap_or(&owner));
+        }
+    });
+}
+
 /// Whether the keyboard's focus is on the control at `bounds`: the focused
 /// tab stop, while focus is visible ([`Window::focus_visible`]). A fill
 /// inside a control (or one reaching past a row's edges) shows its hover

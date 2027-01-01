@@ -3,6 +3,13 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.42
+
+### Fixed
+
+- Forms and popovers wait for a tap before opening the software keyboard. Explicit Search actions and desktop typing keep their focus.
+- Window::page_size follows the root layout so content behind a sheet can stay still during keyboard transitions.
+
 ## 0.2.41
 
 ### Added

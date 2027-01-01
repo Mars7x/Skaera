@@ -267,7 +267,7 @@ A form for adding something quickly starts small and grows:
   Location or Repeat. Pressing it adds the line and puts the keyboard there.
   Don't hide these behind "More options".
 - To edit, open the same form with the lines that are filled in.
-- Start from a good guess, with the keyboard on the title.
+- Start from a good guess. On desktop, focus the title.
 - Show what is being made in the page as it is written.
 - If the form is closed half written, a toast says so and offers Continue.
 
@@ -337,6 +337,10 @@ See [Media viewers](widgets.md#media-viewers) for the shared widgets.
   A card to read and the form that edits it open in the same place.
 
 ## Dialogs and sheets
+
+- On phones, wait for a tap on a field before showing the keyboard. An
+  explicit typing action such as Search can focus its field directly.
+  Keep the page behind a sheet still as the keyboard rises and falls.
 
 - A dialog is a card over the dimmed window, 420 points wide unless its content
   needs another size.

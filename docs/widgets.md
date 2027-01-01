@@ -849,7 +849,8 @@ Lift::new("photo", tile).radius(12.).open(menu_is_open)
 A card opened from a widget, for content of the app's own.
 
 - `beside` opens it to one side of its anchor instead of below.
-- `initial_focus` says where the keyboard starts.
+- `initial_focus` sets the first control. With an on-screen keyboard, a text
+  field waits for a tap. For an explicit Search action, focus the field directly.
 - `held(true)` keeps it open while a menu opened from it is open.
 - `glass(true)` blurs what's behind it, for one over a picture or a video. Draw what's in
   it with `Style::on_glass`. `PopoverMenu` has the same.
@@ -910,7 +911,8 @@ Dialog::new("rename")
 - `content_width` and `content_height` set its size. It is 420 points wide by
   default, and as tall as its content.
 - `flush` lets content run to the dialog's edges.
-- `initial_focus` says where the keyboard starts.
+- `initial_focus` sets the first control. With an on-screen keyboard, a text
+  field waits for a tap. For an explicit Search action, focus the field directly.
 - `phase` fades it out. Keep what it showed in a `motion::Presence`.
 - `dialog::content_palette` is the palette for what you put in it.
 

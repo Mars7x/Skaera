@@ -920,6 +920,14 @@ fn a_popover_opens_on_its_field_and_one_escape_closes_it(cx: &mut TestAppContext
     // The button has the focus back.
     let button = view.read_with(window, |naming, _| naming.button.clone());
     window.update(|window, _| assert!(button.is_focused(window)));
+
+    window.simulate_typing_on_screen();
+    view.update(window, |naming, cx| {
+        naming.open = true;
+        cx.notify();
+    });
+    window.run_until_parked();
+    window.update(|window, _| assert!(!field.is_focused(window)));
 }
 
 #[skaera::test]

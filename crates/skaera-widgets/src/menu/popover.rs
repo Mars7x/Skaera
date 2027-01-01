@@ -211,12 +211,7 @@ impl RenderOnce for Popover {
         // It takes the focus after this frame, so a field the app focused
         // as it opened is seen to be inside it and keeps it.
         if let Some(focus) = take {
-            let first = self.initial_focus.clone();
-            window.defer(cx, move |window, cx| {
-                if !focus.contains_focused(window, cx) {
-                    window.focus(first.as_ref().unwrap_or(&focus));
-                }
-            });
+            crate::focus::open_overlay(focus, self.initial_focus.clone(), window, cx);
         }
         if let Some((restore, own)) = give_back {
             window.defer(cx, move |window, cx| {

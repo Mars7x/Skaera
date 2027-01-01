@@ -404,6 +404,18 @@ impl FocusHandle {
         }
     }
 
+    /// Whether this element would receive keys in the given context, without
+    /// moving focus to it. Looks at the most recently drawn frame.
+    pub fn has_key_context(&self, window: &Window, key: &str) -> bool {
+        let tree = &window.rendered_frame.dispatch_tree;
+        let Some(node) = tree.focusable_node_id(self.id) else {
+            return false;
+        };
+        tree.dispatch_path(node).iter().any(|&id| {
+            tree.node(id).context.as_ref().is_some_and(|context| context.contains(key))
+        })
+    }
+
     /// Moves the focus to the element associated with this handle.
     pub fn focus(&self, window: &mut Window) {
         window.focus(self)
@@ -2954,6 +2966,14 @@ impl Window {
         self.platform_window.kept_below()
     }
 
+    /// The root layout size. A page behind a dialog keeps its full height
+    /// while the dialog moves with the on-screen keyboard.
+    pub fn page_size(&self) -> Size<Pixels> {
+        let mut size = self.viewport_size();
+        size.height += self.under_keyboard();
+        size
+    }
+
     /// Has the page keep its height while a keyboard comes up, and go on under that, rather
     /// than be fitted to what's left: for what lies over the page and has the keyboard to
     /// itself, such as a dialog. Call it each time that's drawn. It keeps clear of the
@@ -3500,8 +3520,7 @@ impl Window {
         }
 
         self.settle_page();
-        let mut root_size = self.viewport_size;
-        root_size.height += self.under_keyboard();
+        let root_size = self.page_size();
 
         // Layout all root elements.
         let mut root_element = self.root.as_ref().unwrap().clone().into_any();

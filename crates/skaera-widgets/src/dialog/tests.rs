@@ -200,10 +200,9 @@ impl Render for Coming {
     }
 }
 
-/// A phone's keyboard comes up after the sheet, and never holds it up. One on a desk types
-/// in the field at once.
+/// Finishing the sheet animation must not start editing on a phone.
 #[skaera::test]
-fn a_field_waits_for_its_sheet_on_a_phone(cx: &mut TestAppContext) {
+fn a_sheet_never_starts_typing_by_itself_on_a_phone(cx: &mut TestAppContext) {
     use skaera::Focusable as _;
     cx.update(|cx| {
         cx.set_global(Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT));
@@ -236,7 +235,7 @@ fn a_field_waits_for_its_sheet_on_a_phone(cx: &mut TestAppContext) {
         (at_first, typing(window))
     };
     assert_eq!(coming(false, cx), (true, true));
-    assert_eq!(coming(true, cx), (false, true));
+    assert_eq!(coming(true, cx), (false, false));
 }
 
 /// A dialog holding a name field.
@@ -980,6 +979,10 @@ fn the_page_keeps_its_height_behind_a_sheet_with_a_keyboard(cx: &mut TestAppCont
     assert_eq!(high(window, "page"), px(766.));
     keyboard(window, 300.);
     assert_eq!(high(window, "page"), px(766.), "as it was");
+    window.update(|window, _| {
+        assert_eq!(window.page_size().height, px(766.));
+        assert_eq!(window.viewport_size().height, px(500.));
+    });
     assert_eq!(high(window, "sheet"), px(500.), "clear of the keyboard");
     // The sheet has gone, and the keyboard goes after it.
     view.update(window, |view, cx| {
@@ -1245,12 +1248,13 @@ fn enter_as_it_opens_never_does_what_cant_be_undone(cx: &mut TestAppContext) {
 struct Writing([skaera::Entity<crate::TextInput>; 2]);
 
 impl Render for Writing {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let field = |i: usize, name: &'static str| {
             div().flex_none().h(px(40.)).debug_selector(move || name.into()).child(self.0[i].clone())
         };
         div().size_full().child(
             Dialog::new("editor")
+                .initial_focus(&skaera::Focusable::focus_handle(self.0[0].read(cx), cx))
                 .title("Edit")
                 .sheet(true)
                 .child(div().flex_none().h(px(480.)))
@@ -1258,6 +1262,28 @@ impl Render for Writing {
                 .child(div().flex_none().h(px(140.)))
                 .child(field(1, "notes")),
         )
+    }
+}
+
+#[skaera::test]
+fn opening_a_form_only_focuses_its_field_with_a_hardware_keyboard(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT));
+        cx.set_animations_enabled(false);
+    });
+    for phone in [true, false] {
+        let (_, window) = cx.add_window_view(|_, _| skaera::Empty);
+        if phone {
+            window.simulate_typing_on_screen();
+        }
+        let view = window.update(|window, cx| {
+            window.replace_root(cx, |_, cx| {
+                Writing(["Location", "Notes"].map(|name| cx.new(|cx| crate::TextInput::new("", name, cx))))
+            })
+        });
+        window.run_until_parked();
+        let first = view.read_with(window, |view, cx| skaera::Focusable::focus_handle(view.0[0].read(cx), cx));
+        window.update(|window, _| assert_eq!(first.is_focused(window), !phone));
     }
 }
 
