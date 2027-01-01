@@ -754,6 +754,66 @@ fn a_swipe_forward_brings_its_page_with_the_fingers(cx: &mut TestAppContext) {
 }
 
 #[skaera::test]
+fn a_quick_tap_on_the_uncovered_page_after_a_back_flick_registers(cx: &mut TestAppContext) {
+    #[derive(Default)]
+    struct Stack {
+        swipe: SwipeState,
+        back: bool,
+        taps: usize,
+    }
+    impl Render for Stack {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let root = NavigationPage::new("home", "Home").content(
+                div().id("card").size_full().on_click(cx.listener(|stack, _, _, _| stack.taps += 1)),
+            );
+            let nav = NavigationView::new("nav").swipe(&self.swipe);
+            if self.back {
+                nav.page(root)
+            } else {
+                let view = cx.entity();
+                nav.page(NavigationPage::new("detail", "Detail"))
+                    .depth(1).under(root)
+                    .on_pop(move |_, cx| view.update(cx, |stack, cx| {
+                        stack.back = true;
+                        cx.notify();
+                    }))
+            }
+        }
+    }
+    let (view, window) = open(cx, 390., |_, _| Stack::default());
+    motion::freeze_clock(Some(std::time::Instant::now()));
+    window.update(|window, cx| {
+        cx.set_animations_enabled(true);
+        window.refresh();
+    });
+    window.run_until_parked();
+    let position = point(px(30.), px(200.));
+    let touch = |window: &mut VisualTestContext, phase, dx| {
+        let event = skaera::ScrollWheelEvent {
+            position,
+            delta: skaera::ScrollDelta::Pixels(point(px(dx), px(0.))),
+            touch_phase: phase,
+            ..Default::default()
+        };
+        let result = window.update(|w, cx| w.dispatch_event(skaera::PlatformInput::ScrollWheel(event), cx));
+        window.run_until_parked();
+        result.default_prevented
+    };
+    use skaera::TouchPhase::*;
+    touch(window, Started, 0.);
+    for _ in 0..5 {
+        motion::advance(Duration::from_millis(16));
+        touch(window, Moved, 60.);
+    }
+    touch(window, Ended, 0.);
+    assert!(window.debug_bounds("nav-under").unwrap().contains(&position));
+    assert!(!touch(window, Started, 0.), "iOS must still send the tap");
+    window.simulate_click(position, Modifiers::default());
+    view.read_with(window, |stack, _| assert!(stack.back && stack.taps == 1));
+    motion::freeze_clock(None);
+}
+
+#[skaera::test]
 fn a_pushed_page_has_back_and_its_title_centred(cx: &mut TestAppContext) {
     let (view, window) = open(cx, 600., |_, _| Pages {
         depth: 0,

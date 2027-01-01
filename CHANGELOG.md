@@ -3,6 +3,12 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.38
+
+### Fixed
+
+- A quick tap on a page uncovered by a back swipe now works while the outgoing page finishes moving. The moving page can still be caught and dragged back.
+
 ## 0.2.37
 
 ### Fixed

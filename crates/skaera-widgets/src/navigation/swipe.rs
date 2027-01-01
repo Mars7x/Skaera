@@ -413,7 +413,22 @@ impl SwipeState {
                     }
                     let now = motion::now();
                     if event.touch_phase == TouchPhase::Started {
-                        if state.0.borrow_mut().touched(now) {
+                        // During a committed back swipe, the exposed page is
+                        // already stationary. Finish the pop before its tap.
+                        // Only the moving page can be caught and dragged back.
+                        let x = f32::from(event.position.x - hitbox.bounds.left());
+                        let exposed = {
+                            let motion = state.0.borrow();
+                            motion.goal == Some(1.) && x < motion.offset() * motion.extent
+                        };
+                        if exposed {
+                            let go = state.0.borrow_mut().arrived(1.);
+                            to(go, &back, &forward, window, cx);
+                            cx.notify(view);
+                            // Stop old scroll handlers without suppressing
+                            // the platform's subsequent touch and click.
+                            cx.stop_propagation();
+                        } else if state.0.borrow_mut().touched(now) {
                             window.prevent_default();
                             cx.stop_propagation();
                         }
