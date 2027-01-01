@@ -22,6 +22,7 @@ pub(crate) struct Place {
 pub(crate) struct Noted {
     name: SharedString,
     bounds: Bounds<Pixels>,
+    paint_bounds: Bounds<Pixels>,
     place: Place,
 }
 
@@ -91,6 +92,7 @@ impl Window {
             self.next_frame.shown.push(Noted {
                 name,
                 bounds,
+                paint_bounds: self.page_paint_bounds(bounds),
                 place,
             });
         }
@@ -160,7 +162,7 @@ impl Window {
         let frame = &mut self.rendered_frame;
         let at = frame.shown.iter().position(|noted| noted.name == *name)?;
         let noted = frame.shown.swap_remove(at);
-        let mask = ContentMask::new(noted.bounds).scale(scale);
+        let mask = ContentMask::new(noted.paint_bounds).scale(scale);
         let mut scene = Scene::default();
         let mut moving = Vec::new();
         let Place {

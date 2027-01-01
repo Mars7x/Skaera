@@ -1355,7 +1355,9 @@ impl RenderOnce for Dialog {
                     .flex()
                     .justify_center()
                     .items_end()
-                    .child(motion::layer(card).carried(Rc::new(up))),
+                    .child(crate::navigation::floating::through_home(
+                        motion::layer(card).carried(Rc::new(up)),
+                    )),
             )
             .inert(phase.leaving)
             .into_any_element()

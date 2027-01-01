@@ -343,7 +343,12 @@ impl Element for Laid {
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.turn.place.set(bounds);
+        // A full-height tab can paint past the safe edge. Its horizontal
+        // motion must use that same vertical clip, including on the way out.
+        self.turn.place.set(match self.turn.axis {
+            Axis::Horizontal => window.page_paint_bounds(bounds),
+            Axis::Vertical => bounds,
+        });
         self.turn.taken.set(0);
         self.turn.rows.set(0);
         self.turn.parts.borrow_mut().clear();
@@ -523,6 +528,48 @@ mod tests {
             };
             PARTS.map(place).to_vec()
         })
+    }
+
+    #[skaera::test]
+    fn moving_tabs_keep_the_home_inset_visible(cx: &mut skaera::TestAppContext) {
+        struct Tabs(usize);
+        impl skaera::Render for Tabs {
+            fn render(&mut self, _: &mut Window, _: &mut skaera::Context<Self>) -> impl IntoElement {
+                let tile = div().w_full().h(px(480.)).bg(skaera::rgb(PARTS[self.0]));
+                let page = div().size_full().overflow_hidden().child(in_turn(tile));
+                let turn = crossfade("tabs", self.0, skaera::black(), page).along(self.0, Axis::Horizontal);
+                div().size_full().child(crate::navigation::floating::over(turn.into_any_element()))
+            }
+        }
+        cx.disable_accessibility();
+        cx.update(|cx| cx.set_animations_enabled(true));
+        freeze_clock(Some(now()));
+        let (tabs, window) = cx.add_window_view(|_, _| Tabs(0));
+        window.simulate_typing_on_screen();
+        window.simulate_keyboard(px(34.), skaera::size(px(360.), px(400.)));
+        window.run_until_parked();
+        for index in [1, 0] {
+            tabs.update(window, |tabs, cx| {
+                tabs.0 = index;
+                cx.notify();
+            });
+            window.run_until_parked();
+            for ms in [100, 80, 400] {
+                places(window, ms);
+                window.update(|w, _| {
+                    let scale = w.scale_factor();
+                    let mut tiles = 0;
+                    for quad in w.rendered_scene().quads() {
+                        if (quad.bounds.size.height.0 / scale - 480.).abs() < 0.5 {
+                            tiles += 1;
+                            assert_eq!(quad.content_mask.bounds.bottom().0 / scale, 434., "at {ms}ms");
+                        }
+                    }
+                    assert!(tiles > 0);
+                });
+            }
+        }
+        freeze_clock(None);
     }
 
     #[skaera::test]

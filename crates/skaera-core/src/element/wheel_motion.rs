@@ -75,8 +75,8 @@ const FURTHEST: f32 = 0.4;
 /// How long a container is a page's, in pixels: a shorter one, such as a
 /// dialog's, gives a smaller share of itself, or a pull would leave much of it empty.
 const PAGE: f32 = 700.;
-/// The spring that brings it back, never past its place. Home in about a quarter of a second.
-const SPRING: Spring = Spring::settle(20.);
+/// The spring that brings it back, never past its place. Leave a visible tail on a quick lift.
+const SPRING: Spring = Spring::settle(16.);
 /// Nearer its place than this, in pixels, and slower than [`STOPPED`], it's
 /// home.
 const HOME: f32 = 0.3;
@@ -726,6 +726,28 @@ mod tests {
         }
         assert_eq!(last, 0.);
         assert!((20..60).contains(&frames), "{frames} frames");
+    }
+
+    #[test]
+    fn the_return_keeps_a_smooth_tail_at_both_phone_refresh_rates() {
+        let start = Instant::now();
+        for hz in [60, 120] {
+            let mut motion = page();
+            motion.pulled_by(point(px(0.), px(120.)), Point::default(), ROOM, start);
+            motion.let_go(start);
+            let mut previous = drawn(&mut motion, start);
+            for frame in 1..=hz {
+                let at = start + Duration::from_secs_f64(frame as f64 / hz as f64);
+                let next = drawn(&mut motion, at);
+                assert!((0.0..=previous).contains(&next));
+                if frame == hz / 4 {
+                    assert!(next > 4., "settled too soon at {hz} Hz: {next}");
+                }
+                previous = next;
+            }
+            assert_eq!(previous, 0.);
+            assert!(!motion.is_pulled());
+        }
     }
 
     #[test]

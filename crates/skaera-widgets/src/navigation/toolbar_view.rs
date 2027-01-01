@@ -273,7 +273,7 @@ impl ToolbarView {
             .children(content.map(|content| match floating {
                 Some(_) => super::floating::over(content).into_any_element(),
                 None if !has_bottom && scroll.is_some() => {
-                    super::floating::scrolling(content).into_any_element()
+                    super::floating::through_home(content).into_any_element()
                 }
                 None => content,
             }))
@@ -316,9 +316,8 @@ impl ToolbarView {
         body = body
             .children(top_shadow.and_then(|source| edge(source, skaera::ShadowEdge::Top)))
             .children(bottom_shadow.and_then(|source| edge(source, skaera::ShadowEdge::Bottom)));
-        let body = body.children(over).children(floating.map(|bar| Floating {
-            id: part("floating"),
-            bar,
+        let body = body.children(over).children(floating.map(|bar| {
+            super::floating::through_home(Floating { id: part("floating"), bar })
         }));
         let selector = id.clone();
         div()

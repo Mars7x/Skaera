@@ -4239,6 +4239,15 @@ impl Window {
         result
     }
 
+    /// The paint extent of a rectangular page, including any home-indicator
+    /// inset it draws through. Its layout and hit targets keep their size.
+    pub fn page_paint_bounds(&self, mut bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+        if self.paint_below > px(0.) && (bounds.bottom() - self.viewport_size.height).abs() < px(0.5) {
+            bounds.size.height = self.viewport_size.height + self.paint_below - bounds.top();
+        }
+        bounds
+    }
+
     /// Obtain the current content mask. This method should only be called during element drawing.
     pub fn content_mask(&self) -> ContentMask<Pixels> {
         self.invalidator.debug_assert_paint_or_prepaint();
@@ -4260,12 +4269,13 @@ impl Window {
         // safe edge is available. Keep inset and rounded clips intact.
         if self.paint_below > px(0.) && mask.corner_radii.bottom_left == px(0.)
             && mask.corner_radii.bottom_right == px(0.)
-            && (mask.bounds.bottom() - self.viewport_size.height).abs() < px(0.5)
         {
-            let foot = self.viewport_size.height + self.paint_below;
-            mask.bounds.size.height = foot - mask.bounds.top();
-            mask.corner_bounds.size.height = mask.corner_bounds.size.height
-                .max(foot - mask.corner_bounds.top());
+            let expanded = self.page_paint_bounds(mask.bounds);
+            if expanded != mask.bounds {
+                mask.bounds = expanded;
+                mask.corner_bounds.size.height = mask.corner_bounds.size.height
+                    .max(expanded.bottom() - mask.corner_bounds.top());
+            }
         }
         mask
     }

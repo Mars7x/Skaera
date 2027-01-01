@@ -132,7 +132,7 @@ impl Render for Asking {
                 .title("Tall")
                 .child(stop("First"))
                 .on_close(move |_, _| close.borrow_mut().closes += 1)
-                .child(div().h(px(1200.)).flex_none())
+                .child(div().h(px(1200.)).flex_none().bg(skaera::rgb(0x246853)))
                 .child(stop("Last").debug_selector(|| "last".into()))
                 .into_any_element(),
             Showing::Shortcuts => ShortcutsDialog::new("shortcuts")
@@ -612,6 +612,23 @@ fn a_forms_action_waits_until_it_can_be_taken(cx: &mut TestAppContext) {
     assert_eq!(focused(window), Some((Role::Button, "Cancel".into())));
     window.simulate_keystrokes("tab");
     assert_eq!(focused(window), Some((Role::Button, "Cancel".into())));
+}
+
+#[skaera::test]
+fn a_sheet_paints_through_the_home_inset_but_stops_at_the_keyboard(cx: &mut TestAppContext) {
+    let (_, window) = open(cx, Showing::Tall, PHONE);
+    window.simulate_typing_on_screen();
+    for (inset, bottom) in [(34., 734.), (300., 700.), (20., 720.)] {
+        window.simulate_keyboard(px(inset), size(px(PHONE), px(700.)));
+        window.update(|w, _| w.refresh());
+        window.run_until_parked();
+        window.update(|w, _| {
+            let scale = w.scale_factor();
+            let row = w.rendered_scene().quads().iter()
+                .find(|q| (q.bounds.size.height.0 / scale - 1200.).abs() < 0.5).unwrap();
+            assert_eq!(row.content_mask.bounds.bottom().0 / scale, bottom);
+        });
+    }
 }
 
 #[skaera::test]

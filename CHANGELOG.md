@@ -3,6 +3,17 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.39
+
+### Changed
+
+- Floating navigation sits six points lower on phones with a 34-point home inset.
+- Scroll rebounds settle more gradually without overshooting.
+
+### Fixed
+
+- Tab transitions and scrolling sheets keep images, labels and backgrounds together through the home indicator inset.
+
 ## 0.2.38
 
 ### Fixed

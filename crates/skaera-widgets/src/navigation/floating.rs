@@ -22,8 +22,6 @@ pub(crate) const HEIGHT_WITH_ICONS: f32 = 56.;
 pub(crate) const PADDING: f32 = 6.;
 /// The room from it to the screen's foot.
 const BELOW: f32 = 28.;
-/// The most the system keeps at the screen's foot for itself. More is a keyboard.
-const HOME: f32 = 34.;
 /// The widest it's ever drawn.
 const WIDEST: f32 = 440.;
 
@@ -36,7 +34,9 @@ fn below(window: &Window) -> f32 {
 }
 
 fn below_with(kept: f32) -> f32 {
-    BELOW.max(kept.min(HOME)) - kept
+    // Keep the same physical margin on a phone. At most the pill's
+    // six points of padding extend below the safe area, never its tabs.
+    BELOW - kept
 }
 
 /// How far up the window a bar reaches.
@@ -206,10 +206,9 @@ pub(crate) fn clear(child: impl IntoElement) -> Over {
     Over { child: child.into_any_element(), room: false, through: false }
 }
 
-/// A scrolling page without a bottom bar still paints through the home
-/// inset. It needs no extra layout space for floating controls.
-pub(crate) fn scrolling(child: AnyElement) -> Over {
-    Over { child, room: false, through: true }
+/// Paint through the home inset without reserving room for a floating bar.
+pub(crate) fn through_home(child: impl IntoElement) -> Over {
+    Over { child: child.into_any_element(), room: false, through: true }
 }
 
 pub(crate) struct Over {
@@ -317,10 +316,10 @@ mod tests {
     #[test]
     fn a_keyboard_comes_up_over_the_bar() {
         // Where nothing's kept, and over a home indicator.
-        assert_eq!((below_with(0.), below_with(20.), below_with(34.)), (28., 8., 0.));
+        assert_eq!((below_with(0.), below_with(20.), below_with(34.)), (28., 8., -PADDING));
         // As a keyboard comes up the bar stays where it was on the screen.
         for kept in [35., 60., 300.] {
-            assert_eq!(below_with(kept) + kept, 34.);
+            assert_eq!(below_with(kept) + kept, BELOW);
         }
         assert_eq!(reach_with(below_with(300.)), 0.);
     }
