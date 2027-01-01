@@ -3,6 +3,12 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.3.1
+
+- Keep cards still when a tap dismisses a menu above them.
+- Widen and grab the scrollbar together when a finger rests beside the thumb. Keep immediate direct grabs and quick page swipes.
+- Reuse recorded content during finger drags without rebuilding it for mouse hover.
+
 ## 0.3.0
 
 - Use standard anchored popovers on phones and desktops. Keep the trigger visible and preserve touch-sized items. Remove `PopoverMenu::header_icon`, `PopoverMenu::expanding_context` and `header_trigger_opacity`. Use `anchor` or `at` directly.

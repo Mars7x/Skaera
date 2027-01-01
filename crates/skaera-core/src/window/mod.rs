@@ -2643,6 +2643,10 @@ impl Window {
     /// The pointer, if it's in the window and what's being drawn isn't
     /// clipped away there.
     pub(crate) fn pointer_in_sight(&self) -> Option<Point<Pixels>> {
+        // Recorded hover regions only respond to a real pointer.
+        if self.pointer_is_finger() {
+            return None;
+        }
         // What's painted to slide is clipped to more than can be seen.
         let slide = self.sliding.map(|ix| &self.next_frame.slides[ix].clip.bounds);
         let seen = !self.pointer_outside
@@ -2753,9 +2757,11 @@ impl Window {
                 self.draw(cx).clear();
                 self.refresh();
             }
-            // Lit as it's drawn: the pointer is where it was in a swipe on a
-            // touchpad.
-            PlatformInput::MouseMove(_) => {
+            // A captured finger drag has no hover. Keep recorded content
+            // until release, while still dispatching every movement.
+            PlatformInput::MouseMove(event)
+                if !(self.pointer_is_finger() && event.pressed_button.is_some()) =>
+            {
                 self.recordings.stop();
                 self.refresh();
             }

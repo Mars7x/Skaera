@@ -706,11 +706,12 @@ fn follow_finger<S: Scrolled>(
         match event.phase {
             // One lift when the finger rests or pulls. A later hold or the
             // intercepted context click must not play another one.
-            TouchHold::Rested if finger.at_once && !finger.holds => {
+            TouchHold::Rested if !finger.holds => {
+                // The outer reach leaves a quick swipe to the page. Once
+                // stationary, claim it and widen together with the lift.
                 finger.holds = true;
+                bar.show(motion::now(), motion::animate(cx));
                 window.haptic_of(Haptic::Lift, 0.6);
-                window.refresh();
-                return cx.stop_propagation();
             }
             TouchHold::Held if !finger.holds => {
                 finger.holds = true;

@@ -94,7 +94,8 @@ impl Element for PressIn {
         });
         let (held, down) = (hitbox.clone(), press.clone());
         window.on_mouse_event(move |event: &skaera::MouseDownEvent, phase, window, _| {
-            if phase.capture()
+            // Let an overlay consume dismissal before the card presses.
+            if phase.bubble()
                 && event.button == skaera::MouseButton::Left
                 && held.is_hovered(window)
             {
@@ -172,6 +173,43 @@ mod tests {
                 div().debug_selector(|| "picture".into()).size(px(200.)),
             ))
         }
+    }
+
+    /// The menu's outside listener is painted after the card. Dismissing
+    /// the menu must not start even a transient press on that card.
+    #[skaera::test]
+    fn dismissing_over_a_card_does_not_sink_it(cx: &mut TestAppContext) {
+        struct Page(bool);
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let card = press_in("card", div().size(px(200.)).bg(skaera::white()));
+                let page = div().relative().size_full().child(card);
+                page.when(self.0, |page| {
+                    let weak = cx.weak_entity();
+                    let close = crate::menu::outside_closes(Rc::new(move |_, cx| {
+                        let _ = weak.update(cx, |page, cx| {
+                            page.0 = false;
+                            cx.notify();
+                        });
+                    }));
+                    page.child(div().absolute().size(px(40.)).child(close))
+                })
+            }
+        }
+        cx.update(|cx| cx.set_animations_enabled(false));
+        let (page, window) = cx.add_window_view(|_, _| Page(true));
+        let width = |window: &mut skaera::VisualTestContext| {
+            window.run_until_parked();
+            window.update(|w, _| w.rendered_scene().quads()[0].bounds.size.width)
+        };
+        let at = point(px(100.), px(100.));
+        let normal = width(window);
+        window.simulate_mouse_down(at, MouseButton::Left, Default::default());
+        assert_eq!(width(window), normal);
+        assert!(!page.read_with(window, |page, _| page.0));
+        window.simulate_mouse_up(at, MouseButton::Left, Default::default());
+        window.simulate_mouse_down(at, MouseButton::Left, Default::default());
+        assert!(width(window) < normal);
     }
 
     /// The pointer over it moves nothing. Even a quick press sinks it and lets it back, and then it's still.

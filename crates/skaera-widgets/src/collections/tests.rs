@@ -1042,7 +1042,9 @@ fn a_finger_held_on_the_scrollbar_drags_it(cx: &mut TestAppContext) {
     // Held, it widens. Held on, no menu opens, and it can still be dragged.
     let before = offset(window);
     scroll(window, TouchPhase::Started, 0.);
-    assert!(hold(window, TouchHold::Held));
+    assert!(hold(window, TouchHold::Rested), "a stationary finger grabs at rest");
+    assert!(bar.is_wide(), "no long-press delay beside the thumb");
+    assert!(!hold(window, TouchHold::Held), "already held at rest");
     assert!(bar.is_wide());
     window.simulate_mouse_down(at, MouseButton::Right, none);
     window.simulate_mouse_up(at, MouseButton::Right, none);

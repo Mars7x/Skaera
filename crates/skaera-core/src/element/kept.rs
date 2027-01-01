@@ -239,7 +239,7 @@ impl<K: PartialEq + 'static> Element for Kept<K> {
         window: &mut Window,
         cx: &mut App,
     ) -> Drawing {
-        let pointed = self.live_under_pointer && bounds.contains(&window.mouse_position());
+        let pointed = self.live_under_pointer && !window.pointer_is_finger() && bounds.contains(&window.mouse_position());
         let (build, laid_out) = (self.child.take(), laid_out.take());
         let fits = self.fits;
         let draw = |window: &mut Window, cx: &mut App| {
@@ -488,6 +488,26 @@ mod tests {
         assert_eq!(pressed.get(), 1);
         cx.simulate_click(point(px(20.), px(20.)), Modifiers::default());
         assert_eq!(pressed.get(), 1);
+    }
+
+    #[skaera::test]
+    fn finger_drag_keeps_recorded_content(cx: &mut TestAppContext) {
+        cx.disable_accessibility();
+        let (view, cx) = cx.add_window_view(|_, _| Sliding::default());
+        let built = cx.update(|_, cx| view.read(cx).built.clone());
+        let position = point(px(80.), px(20.));
+        cx.simulate_event(crate::TouchHoldEvent { position, phase: crate::TouchHold::Pulled });
+        cx.simulate_mouse_down(position, MouseButton::Left, Modifiers::default());
+        slide(cx, &view, 10.);
+        slide(cx, &view, 20.);
+        let count = built.get();
+        for x in 21..=44 {
+            cx.simulate_mouse_move(point(px(x as f32), px(20.)), MouseButton::Left, Modifiers::default());
+            slide(cx, &view, x as f32);
+        }
+        assert_eq!(built.get(), count, "drag input should not rebuild the page for hover");
+        cx.simulate_mouse_up(position, MouseButton::Left, Modifiers::default());
+        assert!(built.get() > count, "release restores live input");
     }
 
     /// Two boxes, one over the other, the lower lit under the pointer.

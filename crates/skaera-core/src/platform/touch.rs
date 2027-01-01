@@ -239,7 +239,7 @@ impl Touch {
     /// What came of a gesture ([`give`]).
     pub fn answered(&mut self, gesture: Gesture, taken: bool) {
         match gesture {
-            Gesture::Hold { .. } | Gesture::Touch { .. } if taken => self.grab(),
+            Gesture::Rest { .. } | Gesture::Hold { .. } | Gesture::Touch { .. } if taken => self.grab(),
             Gesture::Pull { .. } if !taken => self.let_go(),
             Gesture::Pinch {
                 phase: TouchPhase::Started,
@@ -540,7 +540,7 @@ pub fn give(
         }
         Gesture::Rest { position } => {
             window(at(position));
-            window(hold(position, TouchHold::Rested));
+            return window(hold(position, TouchHold::Rested));
         }
         Gesture::Leave => leave(),
         Gesture::Pinch {
@@ -920,6 +920,21 @@ mod tests {
         // The next is a tap as ever.
         t.down(0, p, now);
         assert!(matches!(t.up(0, now), Some(Gesture::Click { count: 1, .. })));
+    }
+
+    #[test]
+    fn claiming_a_rest_turns_the_next_motion_into_a_pull() {
+        let mut t = Touch::default();
+        let now = Instant::now();
+        t.down(0, point(px(40.), px(40.)), now);
+        let rest = t.rest(now + REST).unwrap();
+        let taken = super::give(rest, Default::default(), |input| super::DispatchEventResult {
+            default_prevented: matches!(input, crate::PlatformInput::TouchHold(event)
+                if event.phase == crate::TouchHold::Rested),
+            ..Default::default()
+        });
+        t.answered(rest, taken);
+        assert!(matches!(t.motion(0, point(px(40.), px(90.))), Some(Gesture::Pull { .. })));
     }
 
     #[test]
