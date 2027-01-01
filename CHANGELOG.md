@@ -3,6 +3,12 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.47
+
+### Changed
+
+- Restore 12-point corners for search, text and password fields, including their focus rings. Buttons and other rectangular surfaces keep the 20-point window radius.
+
 ## 0.2.46
 
 ### Changed

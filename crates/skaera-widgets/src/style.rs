@@ -1114,7 +1114,9 @@ pub mod radius {
     pub const ROW: f32 = SURFACE;
     /// A sheet's top corners.
     pub const SHEET: f32 = SURFACE;
-    /// Buttons, fields, switchers and bars.
+    /// Text and search fields, including password entries.
+    pub const FIELD: f32 = 12.;
+    /// Buttons, switchers and bars.
     pub const BUTTON: f32 = SURFACE;
     /// Floating strips, toasts and selection actions.
     pub const STRIP: f32 = SURFACE;
@@ -1548,7 +1550,7 @@ mod tests {
 
 #[cfg(test)]
 #[test]
-fn rectangular_roles_share_the_window_curve() {
+fn rectangular_surfaces_and_buttons_share_the_window_curve() {
     use radius::*;
     for r in [CONTROL, ROW, SHEET, BUTTON, STRIP, SURFACE] {
         assert_eq!(skaera::px(r), size::WINDOW_RADIUS);

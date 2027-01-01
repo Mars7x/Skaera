@@ -1,4 +1,4 @@
-//! Text entries: the app's [`TextInput`] in a filled pill, its label above it.
+//! Text entries: the app's [`TextInput`] in a filled frame, its label above it.
 //!
 //! - [`Entry`]: a label over the field, an optional icon before the text
 //!   and things after it (a Browse button), an error drawn as a red ring
@@ -11,9 +11,9 @@
 //! hears its [`crate::TextInputEvent`]s as before. The entry names it for
 //! screen readers by its label, its error as its description (and the
 //! field said to be invalid), and makes it a Tab stop unless it's
-//! disabled. A press anywhere on the pill puts the caret in the field.
+//! disabled. A press anywhere on the frame puts the caret in the field.
 //!
-//! Its element id and debug selector are its `id`; the pill's are
+//! Its element id and debug selector are its `id`; the frame's are
 //! `{id}-field`.
 
 use crate::button::{Button, ButtonSize};
@@ -34,7 +34,7 @@ pub const LABEL_GAP: f32 = 6.;
 /// What a password entry says while Caps Lock is on.
 pub const CAPS_LOCK: &str = "Caps Lock is on";
 
-/// The room at either end of a field's pill.
+/// The room at either end of a text field.
 pub const FIELD_PADDING: f32 = 14.;
 
 /// A field's height: 36 points to the pointer, 40 to touch (a little less than
@@ -47,7 +47,7 @@ pub fn field_height(touch: bool) -> f32 {
     }
 }
 
-/// The filled pill round a field, which [`Entry`], [`PasswordEntry`],
+/// The filled frame round a field, which [`Entry`], [`PasswordEntry`],
 /// [`crate::SearchEntry`] and [`crate::EntryRow`] share.
 pub(crate) struct Field {
     pub id: SharedString,
@@ -77,7 +77,7 @@ impl Field {
         }
     }
 
-    /// The pill, called `{id}-field`.
+    /// The frame, called `{id}-field`.
     pub fn build(self, style: &Style, cx: &App) -> Stateful<Div> {
         let Field {
             id,
@@ -103,7 +103,7 @@ impl Field {
             input.into_any_element()
         };
         let held = focus.clone();
-        let corner = crate::style::radius::BUTTON;
+        let corner = crate::style::radius::FIELD;
         div()
             .id(field_id.clone())
             .debug_selector(move || selector.to_string())
@@ -209,7 +209,7 @@ pub(crate) fn error_under(error: SharedString, style: &Style) -> Stateful<Div> {
         .aria_label(error)
 }
 
-/// A text entry: the app's [`TextInput`] in a filled pill, its label
+/// A text entry: the app's [`TextInput`] in a filled frame, its label
 /// above.
 ///
 /// ```ignore
@@ -262,7 +262,7 @@ impl Entry {
         self
     }
 
-    /// Something after the text, inside the pill: a small button. Each one
+    /// Something after the text, inside the frame: a small button. Each one
     /// adds another, in order.
     pub fn suffix(mut self, suffix: impl IntoElement) -> Self {
         self.suffix.push(suffix.into_any_element());

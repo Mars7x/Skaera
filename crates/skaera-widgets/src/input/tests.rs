@@ -284,7 +284,7 @@ fn an_entry_puts_its_label_above_and_names_its_field(cx: &mut TestAppContext) {
     let input = find(&nodes, Role::TextInput, "Install folder");
     assert_eq!(input.value(), Some("~/Games"));
     assert!(input.invalid().is_none());
-    // A press on the pill puts the caret in the field.
+    // A press on the frame puts the caret in the field.
     click(window, "folder-field");
     assert_eq!(
         focused(window),
@@ -1193,13 +1193,29 @@ fn a_fields_ring_has_its_corners(cx: &mut TestAppContext) {
         ring: Default::default(),
         text: cx.new(|cx| TextInput::new("10:00", "", cx)),
     });
-    for field in ["text-field", "number"] {
+    use crate::style::radius;
+    for (field, corners) in [("text-field", radius::FIELD), ("number", radius::BUTTON)] {
         click(window, field);
         redraw(window);
         let size = window.debug_bounds(field).unwrap().size;
         let limit = f32::from(size.height.min(size.width)) / 2.;
         view.read_with(window, |view, _| {
-            assert_eq!(view.ring.corners(), Some(crate::style::radius::BUTTON.min(limit)));
+            assert_eq!(view.ring.corners(), Some(corners.min(limit)));
+        });
+    }
+}
+
+#[skaera::test]
+fn text_password_and_search_fields_paint_twelve_point_corners(cx: &mut TestAppContext) {
+    let (_, window) = form(cx, 600., false);
+    for id in ["folder-field", "password-field", "form-search-field"] {
+        let bounds = window.debug_bounds(id).unwrap();
+        window.update(|window, _| {
+            let scale = window.scale_factor();
+            let frame = bounds.scale(scale);
+            assert!(window.rendered_scene().quads().iter().any(|q| {
+                q.bounds == frame && (q.corner_radii.top_left.0 / scale - 12.).abs() < 0.01
+            }), "{id} should paint the field radius");
         });
     }
 }
