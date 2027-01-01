@@ -1437,6 +1437,12 @@ impl PopoverMenu {
     }
 }
 
+// The backdrop is sampled separately from foreground opacity. Let it
+// settle with the tint, before handing the icon back to the flat toolbar.
+fn header_surface(progress: f32) -> f32 {
+    motion::ease_in_out(progress / 0.44)
+}
+
 impl RenderOnce for PopoverMenu {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let style = self
@@ -1593,11 +1599,13 @@ impl RenderOnce for PopoverMenu {
             // Fade the glass into the flat toolbar before removing it.
             // Keep the mark at full strength and outside the glass border,
             // so it hands off to the real button at the exact same position.
+            let shown = if context { 1. } else { header_surface(p) };
             let backing = on_surface(div(), &style, glass)
                 .absolute().inset_0().rounded(radius)
-                .when(!context && p < 0.20, |backing| {
-                    backing.opacity(motion::ease_in_out(p / 0.20))
-                });
+                .when(shown < 1. && glass && !style.high_contrast, |d| {
+                    crate::style::frost(d, shown)
+                })
+                .opacity(shown);
             let surface = div()
                 .debug_selector(move || format!("{id}-surface"))
                 .relative()
@@ -1610,7 +1618,7 @@ impl RenderOnce for PopoverMenu {
                 .child(panel.absolute().left_0().top_0())
                 .when(context, |surface| surface.opacity(motion::ease_in_out((p / 0.70).min(1.))))
                 .when(!context && p < 0.44, |surface| surface.child(
-                    name.draw(anchor, x, y, &style, 1. - motion::ease_in_out(p / 0.44))
+                    name.draw(anchor, x, y, &style, 1. - shown)
                 ));
             (skaera::point(x, y), motion::layer(surface).inert(leaving))
         } else {
@@ -1771,6 +1779,17 @@ mod tests {
 #[cfg(test)]
 mod reveal_tests {
     use super::*;
+
+    #[test]
+    fn flat_trigger_returns_without_a_patch_of_glass() {
+        assert_eq!(header_surface(1.), 1.);
+        assert_eq!(header_surface(0.), 0.);
+        assert!(header_surface(0.1) < 0.1);
+        assert!(header_surface(0.2) < 0.5);
+        for i in 1..=100 {
+            assert!(header_surface(i as f32 / 100.) >= header_surface((i - 1) as f32 / 100.));
+        }
+    }
 
     #[test]
     fn labels_enter_in_sequence_before_shortcuts_and_leave_in_reverse() {

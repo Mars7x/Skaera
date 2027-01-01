@@ -3,6 +3,12 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.2.44
+
+### Fixed
+
+- Mobile toolbar menus fade their blur and tint together as the button returns, avoiding an abrupt edge at the end of the close animation.
+
 ## 0.2.43
 
 ### Fixed
