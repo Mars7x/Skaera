@@ -362,7 +362,7 @@ impl Switcher {
             .flex()
             .items_center()
             .min_w_0()
-            .when(look == Look::Bar, |list| list.child(floating::surface("pill".into(), style, give)))
+            .when(look == Look::Bar, |list| list.child(floating::tab_surface(style, give)))
             .child(filled);
         match look {
             Look::Header => list.gap(px(4.)).children(tabs.collect::<Vec<_>>()),
@@ -403,7 +403,7 @@ fn beside_tabs(
 ) -> Stateful<Div> {
     let ViewSwitcherItem { name, label, icon: symbol, disabled, .. } = item;
     // This action is its own surface. Tint it in place so that hover and
-    // press keep the same amount of the blurred page as at rest.
+    // press keep its background solid.
     let tinted = |overlay| {
         if style.high_contrast { overlay } else { style.menu_over_dialog.blend(overlay) }
     };
@@ -439,7 +439,6 @@ fn beside_tabs(
             },
             Drawn {
                 rim: Some(style.border),
-                frosted: !style.high_contrast,
                 give: Some(Give::default()),
                 ..Drawn::default()
             },

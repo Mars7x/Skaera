@@ -3,6 +3,12 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.3.12
+
+Keep floating tabs blurred and give menus, popovers, action pills and filmstrips
+solid backgrounds by default. Explicit glass and frost APIs remain available.
+Align the circular toast dismiss highlight with its countdown ring.
+
 ## 0.3.11
 
 Give grouped settings and file chooser rows their own neutral card colour.

@@ -732,7 +732,6 @@ impl Button {
                 fill,
                 Drawn {
                     rim,
-                    frosted: self.floats && self.role == ButtonRole::Flat && !style.high_contrast,
                     give: self.floats.then(Give::default),
                     within: self.within,
                     across,
@@ -923,7 +922,7 @@ mod tests {
             let (fill, _) = Button::new("x").floating().size(ButtonSize::Icon).colours(&style);
             assert!(fill.spring && fill.radius == ROUND);
             assert_eq!(fill.rest, style.menu_over_dialog);
-            assert!(fill.rest.a < 1. && fill.pressed != fill.rest);
+            assert!(fill.rest.a == 1. && fill.pressed != fill.rest);
             assert_eq!(fill.hover.a, fill.rest.a);
             assert_eq!(fill.pressed.a, fill.rest.a);
         }

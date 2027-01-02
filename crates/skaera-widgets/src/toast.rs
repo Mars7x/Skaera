@@ -881,7 +881,7 @@ fn leading(toast: &Toast, style: &Style, window: &mut Window, cx: &mut App) -> O
     Some(icon(name, 20.).text_color(tint).into_any_element())
 }
 
-/// Highlight the dismiss glyph with a rounded square. A ring can show time left.
+/// Highlight the dismiss glyph with a circle. A ring can show time left.
 fn dismiss_button(
     id: ToastId,
     toasts: Entity<Toasts>,
@@ -889,6 +889,7 @@ fn dismiss_button(
     stays: bool,
     style: &Style,
 ) -> Stateful<Div> {
+    let feedback = style.translucent_highlights();
     div()
         .id("toast-dismiss")
         .debug_selector(|| "toast-dismiss".into())
@@ -907,10 +908,10 @@ fn dismiss_button(
         .child(press_fill(
             "toast-dismiss",
             Fill {
-                rest: style.hover.opacity(0.),
-                hover: style.hover,
-                pressed: style.pressed,
-                radius: radius::SMALL,
+                rest: feedback.hover.opacity(0.),
+                hover: feedback.hover,
+                pressed: feedback.pressed,
+                radius: crate::press::ROUND,
                 spring: false,
             },
         ))
@@ -1034,6 +1035,22 @@ mod tests {
         wait(window, Duration::from_millis(200));
         assert!(!showing(window, &toasts));
         assert!(window.debug_bounds("toast").is_none());
+    }
+
+    #[skaera::test]
+    fn dismiss_hover_is_a_circle_around_the_countdown(cx: &mut TestAppContext) {
+        let (toasts, _, window) = open(cx);
+        push(window, &toasts, Toast::new("Saved").drain(true));
+        let close = window.debug_bounds("toast-dismiss").unwrap();
+        assert_eq!(close.center(), window.debug_bounds("toast-ring").unwrap().center());
+        window.simulate_mouse_move(close.center(), None, Modifiers::default());
+        window.run_until_parked();
+        window.update(|window, _| {
+            let bounds = close.scale(window.scale_factor());
+            let scene = window.rendered_scene();
+            let fill = scene.quads().iter().find(|q| q.bounds == bounds).unwrap();
+            assert_eq!(fill.corner_radii.top_left.0 * 2., bounds.size.width.0);
+        });
     }
 
     /// With animations off, the ring stands still: it asks for no

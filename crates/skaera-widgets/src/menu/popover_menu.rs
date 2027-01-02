@@ -1117,7 +1117,7 @@ impl PopoverMenu {
             open: true,
             keyboard: false,
             palette: None,
-            glass: true,
+            glass: false,
             on_close: None,
             on_popup: None,
         }
@@ -1157,7 +1157,7 @@ impl PopoverMenu {
         self
     }
 
-    /// Blur the page behind the panel when supported (on by default). A
+    /// Blur the page behind the panel when supported (off by default). A
     /// native popup stays solid, as it can't blur what's under it.
     pub fn glass(mut self, glass: bool) -> Self {
         self.glass = glass;

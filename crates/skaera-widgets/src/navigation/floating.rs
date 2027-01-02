@@ -56,12 +56,12 @@ pub fn floating_palette(style: &Style) -> Style {
     if !style.high_contrast {
         let light = style.light;
         let tint: skaera::Hsla = skaera::rgb(if light { 0xfafafc } else { 0x26272a }).into();
-        tabs.menu_over_dialog = tint.opacity(if light { 0.76 } else { 0.80 });
+        tabs.menu_over_dialog = tint;
         tabs.border = if light { skaera::black() } else { skaera::white() }.opacity(0.08);
         tabs.text = skaera::rgb(if light { 0x151515 } else { 0xffffff }).into();
         tabs.muted = skaera::rgb(if light { 0x414147 } else { 0xdedee2 }).into();
-        // The floating surface already blurs the page. A second opaque surface
-        // would hide that colour wherever the pointer goes.
+        // Keep hover and press translucent so the tab strip can
+        // show the blurred page underneath.
         let ink = if light { skaera::black() } else { skaera::white() };
         tabs.hover = ink.opacity(if light { 0.045 } else { 0.055 });
         tabs.pressed = ink.opacity(if light { 0.08 } else { 0.09 });
@@ -84,7 +84,20 @@ pub(crate) fn pill(bar: Stateful<Div>, height: f32) -> Stateful<Div> {
 /// it's pushed.
 pub(crate) fn surface(id: String, style: &Style, give: Give) -> impl IntoElement + use<> {
     let palette = floating_palette(style);
-    let (colour, edge) = (palette.menu_over_dialog, palette.border);
+    paint_surface(id, palette.menu_over_dialog, palette.border, give)
+}
+
+/// Only the tab strip samples the page. Adjacent actions keep the solid tint.
+pub(crate) fn tab_tint(style: &Style) -> skaera::Hsla {
+    let tint = style.menu_over_dialog;
+    if style.high_contrast { tint } else { tint.opacity(if style.light { 0.76 } else { 0.80 }) }
+}
+
+pub(crate) fn tab_surface(style: &Style, give: Give) -> impl IntoElement + use<> {
+    paint_surface("pill".into(), tab_tint(style), style.border, give)
+}
+
+fn paint_surface(id: String, colour: skaera::Hsla, edge: skaera::Hsla, give: Give) -> impl IntoElement + use<> {
     canvas(
         |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
         move |bounds, reach, window, cx| {

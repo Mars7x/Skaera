@@ -2481,7 +2481,7 @@ fn floating_tabs_share_one_blur_and_keep_the_action_separate(cx: &mut TestAppCon
                     skaera::platform::PrimitiveBatch::Backdrops(items) => Some(items),
                     _ => None,
                 }).flatten().collect();
-                assert_eq!(glass.len(), if contrast { 0 } else { 1 + usize::from(calendar) });
+                assert_eq!(glass.len(), if contrast { 0 } else { 1 });
                 for blur in glass {
                     assert_eq!(blur.blur_radius.0, 16. * window.scale_factor());
                     assert_eq!(blur.saturation, 0.7);
@@ -2534,13 +2534,13 @@ fn buttons_panels_and_toolbars_use_the_same_frost_as_tabs(cx: &mut TestAppContex
                     }
                 }
             }
-            assert_eq!(count, if contrast { 0 } else { 5 });
+            assert_eq!(count, if contrast { 0 } else { 3 });
         });
     }
 }
 
 #[skaera::test]
-fn pointing_at_a_floating_tab_or_its_action_keeps_the_page_visible(cx: &mut TestAppContext) {
+fn floating_tab_hover_is_translucent_and_the_separate_action_is_solid(cx: &mut TestAppContext) {
     for calendar in [false, true] {
         let (_, window) = open(cx, 360., |_, _| FloatingTabs(calendar));
         for light in [false, true] {
@@ -2564,7 +2564,7 @@ fn pointing_at_a_floating_tab_or_its_action_keeps_the_page_visible(cx: &mut Test
                             && (bounds.size.width.0 - target.size.width.0).abs() <= 1.
                             && colour.a > 0.
                     }).unwrap_or_else(|| panic!("{id}: {target:?} in {:?}", scene.fills().collect::<Vec<_>>())).1;
-                    assert!(fill.a < 1.);
+                    assert_eq!(fill.a < 1., id == "target-1");
                     assert!((fill.a - expected.a).abs() < 0.001);
                 });
             };

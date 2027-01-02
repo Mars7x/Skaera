@@ -248,7 +248,7 @@ fn at_a_phones_width_a_menu_fits_the_window(cx: &mut TestAppContext) {
 }
 
 #[skaera::test]
-fn in_window_menus_blur_the_page_unless_contrast_is_high(cx: &mut TestAppContext) {
+fn in_window_menus_are_solid_by_default(cx: &mut TestAppContext) {
     let (_, _, window) = header(cx, 390., 20.);
     click(window, "main");
     for light in [false, true] {
@@ -263,7 +263,7 @@ fn in_window_menus_blur_the_page_unless_contrast_is_high(cx: &mut TestAppContext
                 let blurred = window.rendered_scene().batches().any(|batch| {
                     matches!(batch, skaera::platform::PrimitiveBatch::Backdrops(_))
                 });
-                assert_eq!(blurred, !contrast);
+                assert!(!blurred);
             });
         }
     }

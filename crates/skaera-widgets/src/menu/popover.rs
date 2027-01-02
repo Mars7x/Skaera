@@ -70,7 +70,7 @@ impl Popover {
             anchor: Anchor::Point(Point::default()),
             align: Align::End,
             beside: false,
-            glass: true,
+            glass: false,
             held: false,
             initial_focus: None,
             open: true,
@@ -107,7 +107,7 @@ impl Popover {
         self
     }
 
-    /// Blur the page behind the panel when supported (on by default).
+    /// Blur the page behind the panel when supported (off by default).
     /// What's in it is drawn with [`Style::on_glass`].
     pub fn glass(mut self, glass: bool) -> Self {
         self.glass = glass;

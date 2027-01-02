@@ -374,12 +374,7 @@ impl Filmstrip {
             .w_full()
             .max_w(px(max_width))
             .when(!phone, |rail| {
-                let rail = rail.rounded(px(crate::style::radius::SURFACE));
-                if style.high_contrast {
-                    rail.bg(style.main)
-                } else {
-                    crate::style::frost(rail.bg(style.main.opacity(0.33)), 1.)
-                }
+                rail.rounded(px(crate::style::radius::SURFACE)).bg(style.surface)
             })
             .flex_none()
             .h(px(tall))

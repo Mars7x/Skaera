@@ -391,7 +391,7 @@ Screen readers: a toolbar with its buttons.
 
 ### ButtonPill
 
-A floating group of icon buttons shares the bottom bar's pill shape.
+A floating group of icon buttons shares the bottom bar's pill shape and uses a solid fill.
 Regular toolbar icons keep their 12-point highlights at every width. Build its buttons with `in_pill`, in
 `floating_palette`. They spring under a press as the tabs do.
 
@@ -862,7 +862,7 @@ A card opened from a widget, for content of the app's own.
 - `initial_focus` sets the first control. With an on-screen keyboard, a text
   field waits for a tap. For an explicit Search action, focus the field directly.
 - `held(true)` keeps it open while a menu opened from it is open.
-- `glass(true)` blurs what's behind it, for one over a picture or a video. Draw what's in
+- Popovers and menus are solid by default. `glass(true)` opts in to blur. Draw what's in
   it with `Style::on_glass`. `PopoverMenu` has the same.
 - It is 300 points wide unless `width` says otherwise.
 
@@ -1304,7 +1304,7 @@ toasts.update(cx, |toasts, cx| {
   tick.
 - `detail`, `icon`, `picture` and `progress` add more to it.
 - `drain` shows the time it has left, in a ring round its close button. `timeout` gives
-  it a time of its own.
+  it a time of its own. The circular hover and press fills follow that ring.
 - `ToastOverlay::on_action` runs when a button is pressed.
 - `push` shows a toast in place of the one showing. `queue` waits if that one has a
   button that goes with it, so that a message nobody asked for doesn't take Undo away.
@@ -1442,7 +1442,7 @@ Keep a `filmstrip::Filmstrip` for the lifetime of the viewer. Pass the selected
 index, count and a function that builds each visible `filmstrip::Tile` with a
 thumbnail, accessible name and optional duration. The app owns the ordered
 files. Reset the strip when the order changes and omit it for a single image.
-The selected tile stays centred. Its 9-point corners sit inside a 12-point highlight. Use `preview` to show a cached still under
+The desktop rail is solid. The selected tile stays centred. Its 9-point corners sit inside a 12-point highlight. Use `preview` to show a cached still under
 the finger and during momentum without committing the selection or starting a video. Only the
 final choice opens a file. Use `busy` and `contains` to keep page gestures off the strip.
 

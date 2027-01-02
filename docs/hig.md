@@ -236,7 +236,7 @@ Floating view tabs share one neutral surface. Blur the page behind it by 16 poin
 and keep 70% of its colour. Tint it #fafafc at 76% in light mode or #26272a at
 80% in dark mode. The chosen tab has a fine edge and a white fill
 at 48% or 15% respectively. Keep the targets 44 points tall. An action beside
-the tabs has its own matching surface. Use a solid bar in high contrast, with
+the tabs uses the same tint at full opacity. Use a solid bar in high contrast, with
 reduced transparency or where the renderer cannot blur.
 
 ## Buttons and choices
@@ -578,12 +578,12 @@ least 4.5:1.
   use 12% of the text colour for dividers and 8% for quieter rules. Keep
   high-contrast lines solid.
 
-- Use translucent surfaces for floating pills, floating buttons, in-window menus
-  and popovers. Leave the page around pills untouched, without a shadow
-  or a fade to the edge of the window. Keep docked controls, window buttons and native popups solid.
-  Use the same 16-point blur and 70% saturation throughout (`style::frost`).
-  Give controls over artwork enough tint to read over any picture. Use
-  `Style::on_glass` for the content. High contrast keeps the surfaces solid.
+- Reserve backdrop blur for the floating view tabs. Keep separate actions,
+  toolbars, popovers, menus, filmstrips and media controls solid. Hover and
+  press highlights can still be translucent over their own surface.
+  Leave the page around the tabs untouched, without a shadow or edge fade.
+- A toast’s dismiss highlight is circular in every state, centred on the
+  countdown ring when present. Keep the countdown visible during hover.
 - In the dark style they are a step lighter than the page (`Style::raised`).
 - Only floating things have a shadow. In the dark style menus and tooltips have none: they
   are lighter than a dialog instead (`Style::menu`).

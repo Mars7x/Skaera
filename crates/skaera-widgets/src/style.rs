@@ -1589,7 +1589,7 @@ mod tests {
             let style = Style::for_scheme("Inter".into(), light, DEFAULT_ACCENT);
             let tabs = crate::navigation::floating::floating_palette(&style);
             for colour in [0, 0xffffff, 0xff0000, 0x00ff00, 0x0000ff] {
-                let bar = hsla(colour).blend(tabs.menu_over_dialog);
+                let bar = hsla(colour).blend(crate::navigation::floating::tab_tint(&tabs));
                 assert!(contrast(bar, tabs.muted) >= 4.5);
                 assert!(contrast(bar.blend(tabs.hover), tabs.muted) >= 4.5);
                 for overlay in [tabs.hover, tabs.pressed] {
