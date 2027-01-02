@@ -1157,7 +1157,7 @@ pub mod radius {
     pub const FIELD: f32 = 12.;
     /// Docked and inline tab highlights, including hover and press.
     pub const TAB: f32 = HIGHLIGHT;
-    /// Small square controls including window buttons.
+    /// Small square controls including Minimize, Maximize and Restore.
     pub const SMALL: f32 = 8.;
     /// Compact actions such as Add and chips.
     pub const COMPACT: f32 = 10.;

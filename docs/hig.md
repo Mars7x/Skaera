@@ -194,17 +194,21 @@ edges, and a floating window has 18 points round it for its shadow.
 | `radius::SURFACE` | 20 | Windows, menus, dialogs and groups |
 | `radius::FIELD` | 12 | Path bars, search fields, text inputs and password entries |
 | `radius::HIGHLIGHT`, `radius::ROW`, `radius::TAB` | 12 | Flat buttons, toolbar icons, menu and sidebar rows, docked tabs and inline selections |
-| `radius::SMALL` | 8 | Window controls |
+| `radius::SMALL` | 8 | Minimize, Maximize and Restore |
 | `radius::COMPACT` | 10 | Small and medium filled actions |
 | `radius::BUTTON` | 16 | Large filled actions |
 | `radius::CONTROL` | 8 | Timed events, compact list items and selection bands |
 | `radius::STRIP` | 16 | Floating strips and toasts |
 | `radius::SHEET` | 20 | Sheets |
-| `radius::PILL` | round | Days, date ranges, time markers, tags, badges, avatars, dots and radio buttons |
+| `radius::PILL` | round | Window and dialog Close, days, date ranges, time markers, tags, badges, avatars, dots and radio buttons |
 
 Choose the corners for the visible shape. A compact item inside a group
 should leave a straight edge and follow the curve of its container.
 
+- The standalone Close button in a window or dialog is a 24-point circle
+  with a 16-point X. Keep it circular at rest, on hover and during presses.
+  Centre it in a 36-point target, or 48 points for touch. An X that clears
+  a field follows the field’s controls.
 - A segmented control has a 12-point track. Its selection and hover are inset
   3 points and use 9-point corners. A path segment inset 4 points uses 8.
 - Filmstrip thumbnails have 9-point corners inside a 12-point selection.

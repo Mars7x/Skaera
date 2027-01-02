@@ -3,6 +3,11 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.3.10
+
+Draw Close as a 24-point circle in window and dialog headers. Keep the
+existing pointer and touch targets and the other window controls unchanged.
+
 ## 0.3.9
 
 Paint keyboard focus inside moving dialogs and sheets from the first frame.

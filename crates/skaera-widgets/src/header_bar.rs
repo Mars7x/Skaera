@@ -427,6 +427,47 @@ mod tests {
     }
 
     #[skaera::test]
+    fn only_close_is_circular_at_rest_on_hover_and_when_pressed(cx: &mut TestAppContext) {
+        struct Controls(bool);
+        impl Render for Controls {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let style = cx.global::<Style>();
+                let look = window::Look { touch: self.0, ..Default::default() };
+                div().flex()
+                    .child(window::window_button(window::WindowButton::Close, false, look, style))
+                    .child(window::close_button("dialog-close", look, style))
+                    .child(window::window_button(window::WindowButton::Maximize, false, look, style))
+            }
+        }
+        open(cx, "appmenu:close");
+        cx.update(|cx| cx.set_animations_enabled(false));
+        for touch in [false, true] {
+            let (_, window) = cx.add_window_view(|_, _| Controls(touch));
+            window.run_until_parked();
+            for (id, radius) in [("close-window", 12.), ("dialog-close", 12.), ("maximize-window", 8.)] {
+                let target = window.debug_bounds(id).unwrap();
+                assert_eq!(target.size.width, px(if touch { 48. } else { 36. }));
+                for state in 0..3 {
+                    match state {
+                        1 => window.simulate_mouse_move(target.center(), None, Modifiers::default()),
+                        2 => press(window, target.center(), 1),
+                        _ => {}
+                    }
+                    window.run_until_parked();
+                    window.update(|w, _| {
+                        let scale = w.scale_factor();
+                        let tile = target.inset((target.size.width - px(24.)) / 2.).scale(scale);
+                        let quad = w.rendered_scene().quads().iter().find(|q| q.bounds == tile)
+                            .expect("centred 24-point tile");
+                        assert_eq!(quad.corner_radii, skaera::Corners::all(px(radius).scale(scale)));
+                    });
+                }
+                release(window, target.center(), 1);
+            }
+        }
+    }
+
+    #[skaera::test]
     fn mobile_header_actions_are_flat_and_keep_their_targets(cx: &mut TestAppContext) {
         struct Mobile(bool);
         impl Render for Mobile {

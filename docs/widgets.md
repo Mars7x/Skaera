@@ -131,7 +131,9 @@ HeaderBar::new("header")
   window buttons.
 - `start_buttons` and `end_buttons` say which window buttons it shows. Beside a
   sidebar, each header shows one side.
-- `on_close` replaces what Close does.
+- `on_close` replaces what Close does. `window::window_button` draws Close as
+  a 24-point circle with a 16-point glyph. Minimize, Maximize and Restore
+  keep 8-point corners. Each target measures 36 points, or 48 for touch.
 - `navigation::page_title` and `back_button` make the standard title and Back.
 
 Keys: none for the window buttons, which the pointer or the desktop's own keys
@@ -890,7 +892,8 @@ Screen readers: the description of its button.
 
 The `dialogs` and `about` examples show these. In a window up to 450 points wide
 they become sheets, which rise from the foot and close with a swipe down. A sheet has no
-close button.
+close button. Use `window::close_button` in a custom dialog header for the same
+circular Close control as `HeaderBar`.
 
 Keys: Tab moves through a dialog's controls and stays inside it. Escape, Cancel,
 Close and a press outside all call `on_close`. The close button is for the

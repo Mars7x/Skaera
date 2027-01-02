@@ -382,10 +382,11 @@ pub struct Look {
     pub still: bool,
 }
 
-/// A window control with a 16-point glyph on a 24-point rounded square.
+/// A custom window control with a 16-point glyph on a 24-point rounded square.
 /// Its 8-point corners stay the same across hover and press. The full
 /// 36-point target (48 for touch) responds to clicks and window drags.
-/// The glyph dims when the window is inactive.
+/// The glyph dims when the window is inactive. Use [`close_button`] for
+/// the circular Close control.
 pub fn round_button(
     id: impl Into<SharedString>,
     glyph: &'static str,
@@ -393,7 +394,17 @@ pub fn round_button(
     look: Look,
     style: &Style,
 ) -> Stateful<Div> {
-    let id: SharedString = id.into();
+    window_control(id.into(), glyph, label.into(), look, style, crate::style::radius::SMALL)
+}
+
+fn window_control(
+    id: SharedString,
+    glyph: &'static str,
+    label: SharedString,
+    look: Look,
+    style: &Style,
+    radius: f32,
+) -> Stateful<Div> {
     let selector = id.clone();
     div()
         .id(id.clone())
@@ -403,14 +414,14 @@ pub fn round_button(
         // desktop's own keys (a window), so focus never lands on them.
         // Named for screen readers, as its glyph alone says nothing.
         .role(skaera::Role::Button)
-        .aria_label(label.into())
+        .aria_label(label)
         .flex_none()
         .size(px(size::control_height(look.touch)))
         .relative()
         .flex()
         .items_center()
         .justify_center()
-        .child(disc(id, style, look.still))
+        .child(disc(id, style, look.still, radius))
         // On whole device pixels wherever the button lands, so the glyph's
         // thin strokes stay sharp rather than spread over two pixels.
         .child(crate::pixels::snapped(Glyph {
@@ -420,7 +431,7 @@ pub fn round_button(
         }))
 }
 
-/// A window button: [`round_button`] with its glyph and name, under its id
+/// A window button with its standard shape, glyph and name, under its id
 /// ([`WindowButton::id`]). It doesn't act by itself: [`crate::HeaderBar`]
 /// gives it its action, or an app its own.
 pub fn window_button(
@@ -429,14 +440,18 @@ pub fn window_button(
     look: Look,
     style: &Style,
 ) -> Stateful<Div> {
+    if button == WindowButton::Close {
+        return close_button(button.id(), look, style);
+    }
     let (glyph, label) = button.glyph(maximized);
     round_button(button.id(), glyph, label, look, style)
 }
 
-/// Use the window close control in a dialog header, [`DIALOG_CLOSE_INSET`]
+/// The same 24-point circle used for Close in a window header, [`DIALOG_CLOSE_INSET`]
 /// from its corner. Supply the dialog's own `id` and close handler.
 pub fn close_button(id: impl Into<SharedString>, look: Look, style: &Style) -> Stateful<Div> {
-    round_button(id, "window-close", "Close", look, style)
+    let (glyph, label) = WindowButton::Close.glyph(false);
+    window_control(id.into(), glyph, label.into(), look, style, crate::style::radius::PILL)
 }
 
 /// A window button's glyph, in the text colour while the window is active
@@ -463,7 +478,7 @@ impl RenderOnce for Glyph {
 const DISC: f32 = 24.;
 
 /// Center the tile in the full hit area and strengthen its tint on hover and press.
-fn disc(id: SharedString, style: &Style, still: bool) -> impl IntoElement {
+fn disc(id: SharedString, style: &Style, still: bool, radius: f32) -> impl IntoElement {
     let tint = |amount: f32| style.text.opacity(amount);
     crate::press::drawn_press_fill(
         id,
@@ -471,7 +486,7 @@ fn disc(id: SharedString, style: &Style, still: bool) -> impl IntoElement {
             rest: tint(0.1),
             hover: tint(if still { 0.1 } else { 0.17 }),
             pressed: tint(if still { 0.1 } else { 0.24 }),
-            radius: crate::style::radius::SMALL,
+            radius,
             spring: !still,
         },
         crate::press::Drawn {
