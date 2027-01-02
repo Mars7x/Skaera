@@ -306,9 +306,10 @@ A form for adding something quickly starts small and grows:
 ## Lists and settings
 
 - Settings are `PreferencesGroup`s of rows, with a thin line between rows.
-- Light only what a click will act on. A row with a button at its end lights the
-  button. Where a click anywhere on the row flips a switch or opens a menu, the switch
-  or the menu's button lights.
+- In a `ComboRow`, hover lights the chooser only while the pointer is over it.
+  Pressing anywhere on the row lights the chooser and releasing opens the menu.
+  Keyboard focus belongs to the row. For a separate button at the end of a row,
+  keep both hover and activation on the button itself.
 - A tap lights no row: what it opens is its answer. A finger that rests on a row lights
   it after 150 ms.
 - Say in plain words what a setting does. Name the tool behind it in the small
