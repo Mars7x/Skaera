@@ -194,22 +194,22 @@ edges, and a floating window has 18 points round it for its shadow.
 | `radius::SURFACE` | 20 | Windows, menus, dialogs and groups |
 | `radius::FIELD` | 12 | Search fields, text inputs and password entries |
 | `radius::HIGHLIGHT`, `radius::ROW`, `radius::TAB` | 12 | Flat buttons, toolbar icons, menu and sidebar rows, docked tabs and inline selections |
-| `radius::BUTTON`, `radius::CONTROL` | 20 | Filled buttons, bars, list items and picture frames |
+| `radius::SMALL` | 8 | Window controls, tags and badges |
+| `radius::COMPACT` | 10 | Small and medium filled actions |
+| `radius::BUTTON` | 16 | Large filled actions |
+| `radius::CONTROL` | 20 | Bars, list items and picture frames |
 | `radius::STRIP`, `radius::SHEET` | 20 | Floating strips and sheets |
 | `radius::PILL` | round | Avatars, dots and radio buttons |
 
 Text fields use 12-point corners for the fill, error border and focus ring.
 Use the same 12-point curve for hover, press, selection and focus on flat
-controls on desktop and mobile. Larger touch targets keep that radius.
-Filled actions such as a dialog’s Save button keep their 20-point corners.
-A mobile toolbar icon lights only its inner control. Keep the full
-tap target and menu anchor. Floating tab bars keep their pill highlights.
-Clamp corners to half the shorter side. A nested outline can subtract its
-inset to stay concentric.
+controls on desktop and mobile. Enlarge the hit area for touch
+without enlarging the visible highlight. A 36-point toolbar icon button
+keeps its 36-point highlight inside a larger target. Keep the full menu anchor.
 
-Buttons are rounded rectangles, with two exceptions. A view's main action may be a
-capsule (`Button::pill`), such as Cubby's Play: use at most one in a view. Floating actions outside
-the header are round (`ButtonPill`, `Button::floating`).
+Use rounded rectangles for actions including Save, Install, Retry and Stop.
+Reserve `Button::pill` for Play and Launch actions. A Play tab is still a tab.
+Floating navigation, floating actions and switches keep their original shapes.
 
 A toast is a rounded rectangle at every size: it grows wider or taller, and its corners
 stay the same. At phone width, what sits in the bottom bar's place is a pill, such as

@@ -175,7 +175,9 @@ pub(crate) struct Drawn {
     pub within: Option<Within>,
     /// It's a whole card or picture, which lights more slowly.
     pub large: bool,
-    /// A disc this far across in the middle of its button: a window's.
+    /// Paint inside a larger hit area without shrinking its hitbox.
+    pub max_height: Option<f32>,
+    /// A square this far across, centered on the control.
     pub across: Option<f32>,
     /// Told how far a press has shrunk it, for what's drawn elsewhere to
     /// shrink with it. Says whether that has only now begun, and needs a
@@ -439,6 +441,7 @@ pub(crate) fn drawn_press_fill(
         within,
         large,
         across,
+        max_height,
         scale: told,
         follows,
         spot,
@@ -655,11 +658,11 @@ pub(crate) fn drawn_press_fill(
                     Some(across) => (across * scale, across * scale),
                     None => (
                         f32::from(bounds.size.width) * scale,
-                        f32::from(bounds.size.height) * scale,
+                        f32::from(bounds.size.height).min(max_height.unwrap_or(f32::INFINITY)) * scale,
                     ),
                 };
                 let origin = point(centre.x - px(width / 2.), centre.y - px(height / 2.));
-                // A disc is on whole device pixels at rest, so its edge is crisp.
+                // An icon highlight is on whole device pixels at rest, so its edge is crisp.
                 let origin = if across.is_some() && scale == 1. {
                     origin.map(|v| px((f32::from(v) * device).round() / device))
                 } else {

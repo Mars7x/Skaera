@@ -435,7 +435,7 @@ impl Change {
                     if !self.start {
                         bounds.origin.x = right - bounds.size.width;
                     }
-                    let corners = Corners::all(px(tooltip::HEIGHT / 2.));
+                    let corners = Corners::all(px(crate::style::radius::COMPACT));
                     shapes.paint_shadows(bounds, corners, &shadows);
                     let edges = px(EDGE);
                     shapes.paint_quad(quad(bounds, corners, fill, edges, edge, BorderStyle::Solid));

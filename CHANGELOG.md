@@ -3,6 +3,12 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.3.7
+
+Toolbar highlights keep their desktop dimensions inside larger touch targets.
+Filled buttons use 10-point compact or 16-point large corners. Window controls
+and badges use 8 points. Floating navigation and switches retain their shapes.
+
 ## 0.3.6
 
 Flat controls use 12-point highlights on desktop and mobile, including larger touch targets. Floating pills keep their shape.

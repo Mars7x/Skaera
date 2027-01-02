@@ -89,7 +89,7 @@ impl Badge {
             .flex()
             .items_center()
             .justify_center()
-            .rounded_full()
+            .rounded(px(crate::style::radius::SMALL))
             .bg(if self.on_fill {
                 style.selected
             } else {
@@ -328,7 +328,7 @@ impl Tag {
             .items_center()
             .gap(px(5.))
             .map(|tag| match over {
-                None => tag.rounded_full().bg(fill),
+                None => tag.rounded(px(crate::style::radius::SMALL)).bg(fill),
                 Some(fill) => tag.child(
                     canvas(
                         |_, _, _| {},
@@ -336,7 +336,7 @@ impl Tag {
                             let bounds = picture_bounds(bounds, window.scale_factor());
                             window.paint_quad(quad(
                                 bounds,
-                                bounds.size.height / 2.,
+                                px(crate::style::radius::SMALL),
                                 fill,
                                 px(0.),
                                 transparent_black(),

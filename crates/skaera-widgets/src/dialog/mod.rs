@@ -781,7 +781,7 @@ impl Dialog {
                 })
                 .build(style)
                 .debug_selector(move || selector.to_string());
-            end.push(wrap(button, action.id, radius::BUTTON, cx).into_any_element());
+            end.push(wrap(button, action.id, radius::COMPACT, cx).into_any_element());
         }
         if self.close_button {
             let close_id = SharedString::from(format!("{id}-close"));

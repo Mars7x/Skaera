@@ -619,7 +619,7 @@ impl TabBar {
                     .aria_label(format!("Close {label}"))
                     .absolute()
                     .inset_0()
-                    .rounded_full()
+                    .rounded(px(radius::SMALL))
                     .when(!chosen, |close| {
                         close
                             .invisible()
@@ -631,7 +631,7 @@ impl TabBar {
                             rest: on_track.pressed.opacity(0.),
                             hover: on_track.pressed,
                             pressed: on_track.pressed,
-                            radius: closes / 2.,
+                            radius: radius::SMALL,
                             spring: true,
                         },
                     ))

@@ -1194,7 +1194,7 @@ fn a_fields_ring_has_its_corners(cx: &mut TestAppContext) {
         text: cx.new(|cx| TextInput::new("10:00", "", cx)),
     });
     use crate::style::radius;
-    for (field, corners) in [("text-field", radius::FIELD), ("number", radius::BUTTON)] {
+    for (field, corners) in [("text-field", radius::FIELD), ("number", radius::FIELD)] {
         click(window, field);
         redraw(window);
         let size = window.debug_bounds(field).unwrap().size;

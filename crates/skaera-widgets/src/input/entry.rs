@@ -117,16 +117,28 @@ impl Field {
             })
             .gap(px(8.))
             .rounded(px(corner))
-            .bg(style.fill)
             .text_size(text::BODY.px())
-            .when(!inert, |field| {
-                // First, so it lights under the text.
-                field
-                    .child(field_fill(
+            // Preserve the entire field as a target while drawing a standard
+            // single-line surface around its vertically centered content.
+            .child({
+                let inset = if lines { 0. } else { (field_height(touch) - field_height(false)) / 2. };
+                div()
+                    .absolute()
+                    .inset_0()
+                    .top(px(inset))
+                    .bottom(px(inset))
+                    .rounded(px(corner))
+                    .bg(style.fill)
+                    .when(error, |frame| frame.border_2().border_color(style.error))
+                    .when(!error, |frame| crate::button::rim(frame, style))
+                    .when(!inert, |frame| frame.child(field_fill(
                         format!("{field_id}-hover"),
                         style.window_button_hover,
                         corner,
-                    ))
+                    )))
+            })
+            .when(!inert, |field| {
+                field
                     .cursor_text()
                     // A press anywhere on it puts the caret in it.
                     .on_mouse_down(MouseButton::Left, move |_, window, _| {
@@ -135,9 +147,6 @@ impl Field {
                         }
                     })
             })
-            .when(error, |field| field.border_2().border_color(style.error))
-            // A rim in high contrast, as the neutral buttons have.
-            .when(!error, |field| crate::button::rim(field, style))
             .children(prefix.map(|prefix| div().relative().flex_none().child(prefix)))
             .child(
                 div()

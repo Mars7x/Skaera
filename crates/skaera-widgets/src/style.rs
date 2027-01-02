@@ -1130,8 +1130,12 @@ pub mod radius {
     pub const FIELD: f32 = 12.;
     /// Docked and inline tab highlights, including hover and press.
     pub const TAB: f32 = HIGHLIGHT;
-    /// Filled buttons and bar surfaces.
-    pub const BUTTON: f32 = SURFACE;
+    /// Window controls, badges and file tags.
+    pub const SMALL: f32 = 8.;
+    /// Compact actions such as Add and chips.
+    pub const COMPACT: f32 = 10.;
+    /// Large filled buttons. Leave straight edges at 40 points tall.
+    pub const BUTTON: f32 = 16.;
     /// Floating strips, toasts and selection actions.
     pub const STRIP: f32 = SURFACE;
     /// Round at its ends, a pill (or a circle when it's as wide as it's
@@ -1564,12 +1568,13 @@ mod tests {
 
 #[cfg(test)]
 #[test]
-fn rectangular_surfaces_and_buttons_share_the_window_curve() {
+fn corners_follow_the_control_role_across_input_modes() {
     use radius::*;
     assert_eq!([HIGHLIGHT, ROW, TAB], [12.; 3]);
     assert_eq!([highlight(36.), highlight(40.), highlight(48.)], [12.; 3]);
     assert_eq!([control_highlight(false), control_highlight(true)], [12.; 2]);
-    for r in [CONTROL, SHEET, BUTTON, STRIP, SURFACE] {
+    assert_eq!([SMALL, COMPACT, FIELD, BUTTON], [8., 10., 12., 16.]);
+    for r in [CONTROL, SHEET, STRIP, SURFACE] {
         assert_eq!(skaera::px(r), size::WINDOW_RADIUS);
     }
     assert!(PILL > SURFACE);

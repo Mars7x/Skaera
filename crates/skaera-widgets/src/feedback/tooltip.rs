@@ -568,7 +568,7 @@ pub(super) fn card(style: &Style) -> Div {
         .py(px(5.))
         .flex()
         .items_center()
-        .rounded(px(HEIGHT / 2.))
+        .rounded(px(crate::style::radius::COMPACT))
         .bg(style.menu().surface)
         .border_1()
         .border_color(style.edge)

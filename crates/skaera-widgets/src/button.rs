@@ -341,7 +341,11 @@ impl Button {
     pub fn radius(&self) -> f32 {
         self.corners.unwrap_or(match self.role {
             ButtonRole::Flat => radius::HIGHLIGHT,
-            _ => radius::BUTTON,
+            _ => match self.size {
+                ButtonSize::Large => radius::BUTTON,
+                ButtonSize::Icon => radius::HIGHLIGHT,
+                ButtonSize::Small | ButtonSize::Medium => radius::COMPACT,
+            },
         })
     }
 
@@ -563,11 +567,21 @@ impl Button {
         (fill, if self.quiet { style.muted } else { ink })
     }
 
-    // The extra room around a header icon is for the finger and the
-    // popover anchor. Only the inner control lights and springs.
+    // Layout supplies the hitbox and popover anchor. Paint the desktop
+    // control inside it, including the rim and the press animation.
+    fn painted_height(&self) -> Option<f32> {
+        if self.role == ButtonRole::Glass || self.corners == Some(ROUND) && self.springs {
+            return None;
+        }
+        (self.touch || self.mobile_header).then(|| self.size.metrics(false).0)
+    }
+
     fn highlight_width(&self) -> Option<f32> {
-        (self.mobile_header && (self.size == ButtonSize::Icon || self.circular))
-            .then(|| size::control_height(self.touch))
+        if self.size == ButtonSize::Icon || self.circular {
+            self.painted_height()
+        } else {
+            None
+        }
     }
 
     /// The button drawn in `style`, as a `Stateful<Div>` to go on with.
@@ -590,6 +604,7 @@ impl Button {
             self.size.icon_size()
         };
         let across = self.highlight_width();
+        let max_height = self.painted_height();
         let id = self.id.clone();
         let corners = self.radius();
         let mut button = div()
@@ -698,7 +713,8 @@ impl Button {
         let progress = self.progress.map(|progress| {
             let colour = progress_colour;
             let fill_id = ElementId::Name(format!("{id}-progress").into());
-            div().absolute().inset_0().child(match progress {
+            let inset = (height - max_height.unwrap_or(height)).max(0.) / 2.;
+            div().absolute().inset_0().top(px(inset)).bottom(px(inset)).child(match progress {
                 Some(fraction) => progress_fill(Some(fill_id), fraction, corners, colour),
                 None => sweep_fill(fill_id, corners, colour),
             })
@@ -718,6 +734,7 @@ impl Button {
                     give: self.floats.then(Give::default),
                     within: self.within,
                     across,
+                    max_height,
                     ..Drawn::default()
                 },
             ))
@@ -812,14 +829,14 @@ mod tests {
     }
 
     #[test]
-    fn only_flat_header_icons_inset_their_highlight() {
+    fn icon_highlights_keep_touch_padding_clear() {
         for touch in [true, false] {
             let icon = || Button::new("menu").size(ButtonSize::Icon).touch(touch);
             let open = icon().mobile_header().popup(skaera::HasPopup::Menu, true);
-            assert_eq!(open.highlight_width(), Some(size::control_height(touch)));
+            assert_eq!(open.highlight_width(), Some(size::control_height(false)));
             assert_eq!(icon().mobile_header().highlight_width(), open.highlight_width());
             assert_eq!(icon().floating().highlight_width(), None);
-            assert_eq!(icon().flat().highlight_width(), None);
+            assert_eq!(icon().flat().highlight_width(), touch.then_some(36.));
             assert_eq!(Button::new("label").mobile_header().highlight_width(), None);
         }
     }
@@ -834,10 +851,29 @@ mod tests {
                     .mobile_header()
                     .touch(touch)
                     .popup(skaera::HasPopup::Menu, open);
-                assert_eq!(action.highlight_width(), Some(width));
+                assert_eq!(action.size.metrics(touch).0, width);
+                assert_eq!(action.highlight_width(), Some(36.));
                 assert_eq!(action.colours(&style).0.radius, 12.);
                 assert_eq!(action.radius(), radius::TAB);
             }
+        }
+    }
+
+    #[test]
+    fn filled_actions_keep_straight_edges_and_launch_is_explicit() {
+        for touch in [false, true] {
+            for (size, corners) in [
+                (ButtonSize::Small, 10.), (ButtonSize::Medium, 10.),
+                (ButtonSize::Large, 16.), (ButtonSize::Icon, 12.),
+            ] {
+                let button = Button::new("save").primary().size(size).touch(touch);
+                assert_eq!(button.radius(), corners);
+                let height = button.painted_height().unwrap_or(size.metrics(touch).0);
+                assert_eq!(height, size.metrics(false).0);
+                assert!(height - 2. * corners >= 8.);
+            }
+            assert_eq!(Button::new("launch").primary().pill().radius(), ROUND);
+            assert_eq!(Button::new("floating").floating().painted_height(), None);
         }
     }
 

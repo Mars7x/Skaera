@@ -851,6 +851,7 @@ fn draw_row(
                 format!("{}-{}", config.id, item.id)
             };
             let selector = key.clone();
+            let painted = height - row_height(config.touch) + row_height(false);
             let fill_id = format!("{key}-fill");
             let shortcut_selector = format!("{key}-shortcut");
             let shortcut = shortcut_of(item, window).cloned();
@@ -877,6 +878,7 @@ fn draw_row(
                         spring: false,
                     },
                     crate::press::Drawn {
+                        max_height: Some(painted),
                         lit: Some(place.lit),
                         ..Default::default()
                     },
@@ -983,6 +985,8 @@ fn draw_row(
                     div()
                         .absolute()
                         .inset_0()
+                        .top(px((height - painted) / 2.))
+                        .bottom(px((height - painted) / 2.))
                         .rounded(px(crate::style::radius::ROW))
                         // The focus ring's accent, inside the row: a menu's
                         // rows reach its edges, where one outside is cut off.

@@ -426,6 +426,7 @@ fn row_fill(
         id,
         fill,
         Drawn {
+            max_height: Some(size::control_height(false)),
             follows: swiped.map(|_| style.sidebar),
             ..Drawn::default()
         },

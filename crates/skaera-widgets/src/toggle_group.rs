@@ -155,7 +155,7 @@ impl ToggleGroup {
         let style = &style.over_art();
         let count = toggles.len();
         // The active one's fill slides from one to the next.
-        let slide = Slide::tabs(vec![true; count], active);
+        let slide = Slide::tabs(vec![true; count], active, None);
         // In high contrast it has a rim, drawn with it.
         let filled = slide
             .fill(format!("{id}-slide"), style.selected, inner, style.rim)

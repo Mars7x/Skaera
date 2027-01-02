@@ -169,7 +169,12 @@ impl Switcher {
             false => radius::TAB,
         };
         // The shown tab's fill slides from one to the next.
-        let slide = Slide::tabs(items.iter().map(|item| !item.disabled).collect(), active);
+        let painted = match look {
+            Look::Bar => None,
+            Look::Header => Some(size::control_height(false)),
+            Look::Inline => Some(32.),
+        };
+        let slide = Slide::tabs(items.iter().map(|item| !item.disabled).collect(), active, painted);
         let filled = slide
             .fill(format!("{id}-slide"), style.selected, corners, style.rim)
             .on_slide(slid_colour(style), on_activate.clone());

@@ -464,7 +464,7 @@ mod tests {
                     window.update(|window, _| {
                         // The inner highlight stays centred even when the wider
                         // hit target is pressed at its edge.
-                        let inset = (add.size.width - px(crate::style::size::control_height(touch))) / 2.;
+                        let inset = (add.size.width - px(36.)) / 2.;
                         assert!(inset > px(0.));
                         let target = add.inset(inset).scale(window.scale_factor());
                         let mut fills = window.rendered_scene().fills().filter(|(bounds, colour)| {

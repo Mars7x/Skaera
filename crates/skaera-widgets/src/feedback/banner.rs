@@ -297,7 +297,8 @@ impl Banner {
                 if primary {
                     button = button.primary();
                 }
-                wrap(button.build(style), id, crate::style::radius::BUTTON, cx).debug_selector(move || selector.to_string())
+                let corners = button.radius();
+                wrap(button.build(style), id, corners, cx).debug_selector(move || selector.to_string())
             })
             .collect();
         let dismiss = on_dismiss.map(|handler| {

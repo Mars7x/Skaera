@@ -333,7 +333,7 @@ impl SpinButton {
             .flex_none()
             .items_center()
             .h(px(height))
-            .rounded(px(crate::style::radius::BUTTON))
+            .rounded(px(crate::style::radius::FIELD))
             .bg(style.fill)
             .map(|spin| crate::button::rim(spin, style))
             .text_color(style.text)
@@ -378,7 +378,7 @@ impl SpinButton {
                 cx.stop_propagation();
             });
         match ring {
-            Some(ring) => spin.child(ring.marker(id.into(), crate::style::radius::BUTTON, Some(focus))),
+            Some(ring) => spin.child(ring.marker(id.into(), crate::style::radius::FIELD, Some(focus))),
             None => spin,
         }
     }

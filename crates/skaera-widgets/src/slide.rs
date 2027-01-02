@@ -335,6 +335,8 @@ fn holds(outer: &Bounds<Pixels>, inner: &Bounds<Pixels>) -> bool {
 
 /// One frame's items, shared by the fill and what's in them.
 struct Frame {
+    /// The painted height may be smaller than the touch target.
+    max_height: Option<f32>,
     chosen: usize,
     /// What tells the chosen one from the others, wherever it is.
     key: ElementId,
@@ -354,18 +356,19 @@ impl Slide {
     /// For `count` items that come, go and move, `chosen` filled (none, past
     /// the last): while `key`, its own, stays the same, the fill stays on it.
     pub fn keyed(count: usize, chosen: usize, key: impl Into<ElementId>) -> Slide {
-        Self::of(count, chosen, key.into(), None)
+        Self::of(count, chosen, key.into(), None, None)
     }
 
     /// For a toggle group's or a view switcher's tabs, those that are `enabled`: the highlight
     /// moves playfully, and can be slid along them where its
     /// [`SlidingFill::on_slide`] says what that does.
-    pub fn tabs(enabled: Vec<bool>, chosen: usize) -> Slide {
-        Self::of(enabled.len(), chosen, chosen.into(), Some(enabled.into()))
+    pub fn tabs(enabled: Vec<bool>, chosen: usize, max_height: Option<f32>) -> Slide {
+        Self::of(enabled.len(), chosen, chosen.into(), Some(enabled.into()), max_height)
     }
 
-    fn of(count: usize, chosen: usize, key: ElementId, tabs: Option<Rc<[bool]>>) -> Slide {
+    fn of(count: usize, chosen: usize, key: ElementId, tabs: Option<Rc<[bool]>>, max_height: Option<f32>) -> Slide {
         Slide(Rc::new(Frame {
+            max_height,
             chosen,
             key,
             places: RefCell::new(vec![None; count]),
@@ -448,6 +451,7 @@ impl Slide {
                 spring: true,
             },
             Drawn {
+                max_height: self.0.max_height,
                 pointer_only: true,
                 scale: (chosen && !tabs).then(|| {
                     let frame = self.0.clone();
@@ -625,7 +629,10 @@ impl Element for SlidingFill {
         let (frame, animate) = (&self.slide.0, motion::animate(cx));
         let (chosen, key) = (frame.chosen, frame.key.clone());
         let height = frame.places.borrow().get(chosen).copied().flatten();
-        let height = height.map(|place| (place.center().y, f32::from(place.size.height)));
+        let height = height.map(|place| {
+            let painted = f32::from(place.size.height).min(frame.max_height.unwrap_or(f32::INFINITY));
+            (place.center().y, painted)
+        });
         // Along the track, so one that moves carries its fill with it.
         let along = |place: &Bounds<Pixels>| {
             let [left, right] = [place.left(), place.right()].map(|x| f32::from(x - track.left()));

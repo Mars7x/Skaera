@@ -745,7 +745,7 @@ impl Strip {
                     })
                     .build(style)
                     .debug_selector(move || selector.to_string());
-                wrap(button, action.id.clone(), radius::BUTTON, cx)
+                wrap(button, action.id.clone(), radius::COMPACT, cx)
             })
             .collect::<Vec<_>>();
         let dismiss = queued.clone().filter(|_| toast.closes).map(|toasts| {
@@ -911,7 +911,7 @@ fn dismiss_button(
                 rest: style.hover.opacity(0.),
                 hover: style.hover,
                 pressed: style.pressed,
-                radius: 15.,
+                radius: radius::SMALL,
                 spring: false,
             },
         ))

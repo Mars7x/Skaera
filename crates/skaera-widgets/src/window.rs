@@ -10,7 +10,7 @@
 //! - [`drag_area`]: a backdrop that moves the window when dragged, carries out
 //!   the desktop's double click on title bars ([`TitlebarAction`]), and shows
 //!   the window menu on a right click.
-//! - [`window_button`], [`round_button`] and [`close_button`]: the round
+//! - [`window_button`], [`round_button`] and [`close_button`]: the window
 //!   buttons, and [`ButtonLayout`], where the desktop puts them.
 //! - [`header_shadow`] and [`footer_shadow`]: the shadow a header or footer
 //!   casts while content has scrolled under it, low-level: pages, panes and
@@ -462,10 +462,10 @@ impl RenderOnce for Glyph {
     }
 }
 
-/// How wide a window button's disc is.
+/// How wide a window button's tile is.
 const DISC: f32 = 24.;
 
-/// A window button's disc (option A, from mockups), [`DISC`] points across
+/// A window button's tile (option A, from mockups), [`DISC`] points across
 /// in the middle of its button: a soft tint of the text colour, as a
 /// phone's sheet's close, stronger under the pointer anywhere on the button
 /// and stronger still pressed. The same over every surface, art and blur
@@ -478,7 +478,7 @@ fn disc(id: SharedString, style: &Style, still: bool) -> impl IntoElement {
             rest: tint(0.1),
             hover: tint(if still { 0.1 } else { 0.17 }),
             pressed: tint(if still { 0.1 } else { 0.24 }),
-            radius: crate::press::ROUND,
+            radius: crate::style::radius::SMALL,
             spring: !still,
         },
         crate::press::Drawn {

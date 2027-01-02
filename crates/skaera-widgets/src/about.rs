@@ -904,7 +904,7 @@ impl AboutDialog {
                 })
                 .build(style)
                 .debug_selector(move || selector);
-            wrap(&report_id, report, radius::BUTTON, cx)
+            wrap(&report_id, report, radius::COMPACT, cx)
         });
         let selector = format!("{id}-system-details");
         div()
@@ -949,7 +949,7 @@ impl AboutDialog {
                     .justify_end()
                     .gap(px(space::S))
                     .children(report)
-                    .child(wrap(&copy_id, copy, radius::BUTTON, cx)),
+                    .child(wrap(&copy_id, copy, radius::COMPACT, cx)),
             )
     }
 
