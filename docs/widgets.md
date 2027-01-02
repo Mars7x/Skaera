@@ -734,7 +734,9 @@ Screen readers: a check box or radio button and its state.
 ### ComboRow
 
 A row that shows the current choice and opens a menu of others. `on_open` gives
-the place to open the app's own `PopoverMenu` from.
+the place to open the app's own `PopoverMenu` from. Only the chooser responds
+to pointer hover. Pressing the title or empty space in the row still presses
+the chooser and opens its menu on release. The row remains the keyboard target.
 
 Screen readers: a combo box, its value, and whether its menu is open.
 
@@ -753,6 +755,8 @@ screen-reader words.
 ### ButtonRow
 
 A row with one button. `role`, `size`, `busy` and `disabled` set the button.
+Neutral buttons share the card-specific rest and hover colours of a
+`ComboRow` chooser. Only the button itself accepts clicks in a `ButtonRow`.
 
 Screen readers: a list item, and its button.
 

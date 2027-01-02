@@ -745,8 +745,12 @@ What a control does under a press depends on what it is.
   Lifting it clicks, and moving off lets go without a click.
 - A tap sinks a picture as a click does.
 - The keyboard's focus lights a control as the pointer does.
-- If a click anywhere on a row works, the whole row lights. A `ComboRow` lights only its
-  button, which its menu opens from.
+- A row with one action normally lights as a whole. In a `ComboRow`, hover
+  lights the chooser only while the pointer is over it. The full row still
+  accepts clicks, taps and keyboard activation, with press feedback on the chooser.
+- Keep a neutral settings button distinct from the card even at rest. Use
+  `row_button` and `row_button_hover` for the button on its card, including
+  cards on raised surfaces. Keep the stronger outlines in high contrast.
 - A card or a large picture that opens something lights whole, and stays lit while the
   pointer is on a button on it. Over a picture the light is `Style::picture_light`.
 - A tick fades in and out. A press on its label or its row presses the box too.

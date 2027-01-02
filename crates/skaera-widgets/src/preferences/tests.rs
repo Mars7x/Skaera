@@ -141,6 +141,46 @@ fn a_combo_row_opens_at_its_chooser(cx: &mut TestAppContext) {
 }
 
 #[skaera::test]
+fn chooser_hover_stays_local_but_the_title_still_presses_it(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_animations_enabled(false));
+    let (_, _, window) = open(cx);
+    let chooser = window.debug_bounds("speed-button").unwrap();
+    let title = on_title(window, "speed");
+    let check = |window: &mut VisualTestContext, bounds: Bounds<Pixels>, colour: skaera::Hsla| {
+        window.run_until_parked();
+        window.update(|w, _| {
+            let bounds = bounds.scale(w.scale_factor());
+            assert!(w.rendered_scene().fills().any(|(b, c)| {
+                b.contains(&bounds.center()) && (b.size.width.0 - bounds.size.width.0).abs() <= 1.
+                    && (c.l - colour.l).abs() < 0.001 && c.a == 1.
+            }), "expected {colour:?} at {bounds:?}");
+        });
+    };
+    for light in [false, true] {
+        let base = Style::for_scheme("Inter".into(), light, crate::style::DEFAULT_ACCENT);
+        for style in [base.clone(), base.raised()] {
+            window.update(|w, cx| {
+                cx.set_global(style.clone());
+                w.refresh();
+            });
+            window.simulate_mouse_move(title, None, Modifiers::default());
+            check(window, chooser, style.row_button);
+            let clear = window.debug_bounds("clear").unwrap();
+            check(window, clear, style.row_button);
+            assert!((style.row_button.l - style.card.l).abs() >= 0.08);
+            window.simulate_mouse_move(chooser.center(), None, Modifiers::default());
+            check(window, chooser, style.row_button_hover);
+            window.simulate_mouse_move(title, None, Modifiers::default());
+            check(window, chooser, style.row_button);
+        }
+    }
+    window.simulate_mouse_down(title, MouseButton::Left, Modifiers::default());
+    let pressed = window.update(|_, cx| cx.global::<Style>().on_card_button().window_button_pressed);
+    check(window, chooser, pressed);
+    window.simulate_mouse_up(title, MouseButton::Left, Modifiers::default());
+}
+
+#[skaera::test]
 fn an_action_row_clicks(cx: &mut TestAppContext) {
     let (heard, _, window) = open(cx);
     let title = on_title(window, "Store page");

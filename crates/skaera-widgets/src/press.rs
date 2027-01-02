@@ -171,6 +171,8 @@ pub(crate) struct Drawn {
     pub lit: Option<bool>,
     /// Lit and pressed from anywhere in here.
     pub within: Option<Within>,
+    /// Confine pointer hover to the painted control when a row forwards presses.
+    pub local_hover: bool,
     /// It's a whole card or picture, which lights more slowly.
     pub large: bool,
     /// Paint inside a larger hit area without shrinking its hitbox.
@@ -436,6 +438,7 @@ pub(crate) fn drawn_press_fill(
         give,
         lit,
         within,
+        local_hover,
         large,
         across,
         max_height,
@@ -460,10 +463,10 @@ pub(crate) fn drawn_press_fill(
             let button = button_state(&id, window);
             let (state, fade) = (button.press, button.fade);
             let beside = within.is_some();
-            let hitbox = within
-                .and_then(|within| within.borrow().clone())
-                .unwrap_or(hitbox);
-            let pointer = hitbox.is_hovered(window);
+            let enclosing = within.and_then(|place| place.borrow().clone());
+            let watched = if local_hover { &hitbox } else { enclosing.as_ref().unwrap_or(&hitbox) }.clone();
+            let hitbox = enclosing.unwrap_or(hitbox);
+            let pointer = watched.is_hovered(window);
             // The keyboard on it lights it as the pointer does.
             let keyboard = crate::focus::keyboard_on(hitbox.bounds, window);
             // A finger lights nothing by being there: only its press shows.
@@ -494,7 +497,6 @@ pub(crate) fn drawn_press_fill(
             if let Some(give) = &give {
                 give.listen(&id, hitbox.clone(), window);
             }
-            let watched = hitbox.clone();
             window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, _| {
                 if phase.bubble() && watched.is_hovered(window) != pointer {
                     window.refresh();

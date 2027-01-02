@@ -1,6 +1,6 @@
 [package]
 name = "skaera-widgets"
-version = "0.3.12"
+version = "0.3.13"
 edition = "2024"
 rust-version.workspace = true
 description = "Ready-made pieces built on skaera-core: design tokens, motion, press and hover fills, the focus ring, icons and fonts"

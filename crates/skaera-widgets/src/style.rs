@@ -126,8 +126,8 @@ impl Colours {
         control_edge: 0x474747,
         settings_heading: 0xbdbdbd,
         settings_description: 0xa3a3a3,
-        row_button: 0x262626,
-        row_button_hover: 0x373737,
+        row_button: 0x2c2c2c,
+        row_button_hover: 0x3e3e3e,
         button_neutral: 0x1c1c1c,
         button_neutral_hover: 0x2d2d2d,
         destructive: 0xb3261e,
@@ -161,8 +161,8 @@ impl Colours {
         control_edge: 0xcdcdcd,
         settings_heading: 0x4a4a4a,
         settings_description: 0x6b6b6b,
-        row_button: 0xe6e6e6,
-        row_button_hover: 0xcfcfcf,
+        row_button: 0xd5d5d5,
+        row_button_hover: 0xbfbfbf,
         button_neutral: 0xe4e4e4,
         button_neutral_hover: 0xcecece,
         destructive: 0xc0392b,
@@ -626,11 +626,25 @@ impl Style {
             window_button_hover: hsla(0x343434),
             window_button_pressed: hsla(0x464646),
             switch_off: hsla(0x424242),
-            row_button: hsla(0x2c2c2c),
-            row_button_hover: hsla(0x3e3e3e),
+            row_button: hsla(0x363636),
+            row_button_hover: hsla(0x484848),
             button_neutral: hsla(0x232323),
             button_neutral_hover: hsla(0x343434),
             ..raised
+        }
+    }
+
+    /// Neutral buttons in a group sit one step above the card. Preserve the
+    /// surface-specific colours of tinted or translucent palettes.
+    pub(crate) fn on_card_button(&self) -> Style {
+        if self.card.a < 1. || self.card.s > 0. {
+            return self.clone();
+        }
+        Style {
+            fill: self.row_button,
+            window_button_hover: self.row_button_hover,
+            window_button_pressed: self.step(self.row_button, PRESSED_STEP),
+            ..self.clone()
         }
     }
 

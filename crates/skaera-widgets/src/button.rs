@@ -311,7 +311,7 @@ impl Button {
         self
     }
 
-    /// Lit and pressed from anywhere in `place`: the row it's at the end of.
+    /// Receive presses and keyboard focus from the enclosing row, but hover locally.
     pub(crate) fn within(mut self, place: Within) -> Self {
         self.within = Some(place);
         self
@@ -733,6 +733,7 @@ impl Button {
                 Drawn {
                     rim,
                     give: self.floats.then(Give::default),
+                    local_hover: self.within.is_some(),
                     within: self.within,
                     across,
                     max_height,

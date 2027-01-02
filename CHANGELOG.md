@@ -3,6 +3,11 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.3.13
+
+Increase contrast for buttons on settings cards. Hover highlights the chooser
+only under the pointer. The full row still accepts clicks and taps.
+
 ## 0.3.12
 
 Keep floating tabs blurred and give menus, popovers, action pills and filmstrips

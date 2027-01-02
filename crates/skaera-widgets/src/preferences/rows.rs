@@ -642,7 +642,7 @@ impl ComboRow {
             .spoken_for(true)
             .popup(skaera::HasPopup::Listbox, open)
             .when(on_open.is_some(), |chooser| chooser.within(row.clone()))
-            .build(style)
+            .build(&style.on_card_button())
             .debug_selector(move || chooser_selector.to_string())
             .child(
                 canvas(
@@ -1039,7 +1039,7 @@ impl ButtonRow {
             _ => title.to_string(),
         };
         let built = built
-            .build(style)
+            .build(&style.on_card_button())
             .debug_selector(move || selector.to_string())
             .aria_description(context);
         frame()
