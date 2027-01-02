@@ -1,15 +1,17 @@
-//! Buttons: one [`Button`] with a role (what it does) and a size (where it
-//! sits), drawn as pills.
+//! A [`Button`] uses a rounded rectangle by default. Its role and size
+//! determine the corner radius. Reserve [`Button::pill`] for Play and Launch.
+//!
+//! Touch enlarges the hit area while keeping these visible sizes:
 //!
 //! - [`ButtonSize::Large`], 40 points high: a page's or a dialog's main
 //!   actions.
 //! - [`ButtonSize::Medium`], 32 points: filter chips and tabs.
 //! - [`ButtonSize::Small`], 34 points: a button on a settings row, and a
 //!   chooser with a chevron.
-//! - [`ButtonSize::Icon`], 36 points round: an icon alone, in a header or
-//!   toolbar; [`Button::chosen`] keeps it lit while what it toggles is on.
+//! - [`ButtonSize::Icon`] shows a 36-point rounded square in a header or
+//!   toolbar. [`Button::chosen`] keeps it lit while its action is active.
 //!
-//! Every one paints its fill with [`press_fill`], so it lightens under the
+//! The fill follows [`crate::press`]. It lightens under the
 //! pointer over [`crate::motion::HOVER_IN`] and back over
 //! [`crate::motion::HOVER_OUT`], fades a press in and out, and (large and
 //! medium) springs: the fill shrinks 6% on a press and overshoots a little
@@ -78,7 +80,7 @@ pub enum ButtonSize {
     Medium,
     /// 34 points: a button on a settings row, or a chooser.
     Small,
-    /// 36 points round, holding only an icon.
+    /// A 36-point rounded square holding only an icon.
     Icon,
 }
 
@@ -323,21 +325,22 @@ impl Button {
         self
     }
 
-    /// Corners of this radius rather than [`radius::BUTTON`]'s: for a
-    /// button that sits in a rounded surface's corner, concentric with it.
+    /// Override the default radius to align a button with a surrounding corner.
     pub fn corners(mut self, radius: f32) -> Self {
         self.corners = Some(radius);
         self
     }
 
-    /// Fully round ends, a capsule, for the one main action of a view (a
-    /// game's Play, Install or Update).
+    /// Give a Play or Launch action fully rounded ends. A Play tab keeps its
+    /// tab highlight. Use the default corners for Install, Update, Retry and Stop.
+    /// For a button inside floating navigation, use [`Button::in_pill`].
     pub fn pill(self) -> Self {
         self.corners(ROUND)
     }
 
-    /// The focus ring follows the highlight for flat actions and the
-    /// surface for filled buttons. Explicit corners take precedence.
+    /// Flat actions and icon buttons use 12-point corners. Filled buttons
+    /// use 10 points at small and medium sizes and 16 points at large sizes.
+    /// Use this value for the focus ring so it follows explicit corners too.
     pub fn radius(&self) -> f32 {
         self.corners.unwrap_or(match self.role {
             ButtonRole::Flat => radius::HIGHLIGHT,
@@ -349,11 +352,10 @@ impl Button {
         })
     }
 
-    /// A square as high as its size (34, 36 or 40 points), rounded as every
-    /// control is, holding its icon alone, flat until the pointer is over it
-    /// (give it another role after, such as [`Button::primary`], for one main
-    /// action beside a game's art). As every icon-only button's, its label is
-    /// its tooltip and what screen readers say.
+    /// Show the icon alone in a rounded square with a flat highlight.
+    /// The label supplies the tooltip and accessible name. Set another role
+    /// afterwards to change the fill, or use [`Button::floating`] for a
+    /// standalone floating control.
     pub fn circular(mut self) -> Self {
         self.circular = true;
         self.role = ButtonRole::Flat;

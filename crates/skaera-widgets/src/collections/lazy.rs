@@ -13,7 +13,7 @@
 //! it moves the scroll by as much, so what's on screen stays put.
 //!
 //! A built chunk is laid out on its own, at the width the list had last
-//! frame ([`Chunk`]), and stands in the page as one box of the height that
+//! frame, and stands in the page as one box of the height that
 //! gave. Laid out in the page's own tree, a row's text was measured again
 //! by every box of a page's thirty-deep flex chain each time a chunk came
 //! in: 400 times a name, 60 to 85 ms a frame, so a friends list stuttered

@@ -881,8 +881,7 @@ fn leading(toast: &Toast, style: &Style, window: &mut Window, cx: &mut App) -> O
     Some(icon(name, 20.).text_color(tint).into_any_element())
 }
 
-/// The button closing a toast: a glyph on a disc that shows under the
-/// pointer, inside a ring with the time it has `left`, if it says.
+/// Highlight the dismiss glyph with a rounded square. A ring can show time left.
 fn dismiss_button(
     id: ToastId,
     toasts: Entity<Toasts>,

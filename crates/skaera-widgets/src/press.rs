@@ -4,7 +4,7 @@
 //! [`motion::HOVER_OUT`], while a press fades in and out over
 //! [`motion::QUICK`]. What has a shape at rest springs as well; what only
 //! shows one under the pointer, and rows, change colour alone. Every press
-//! shows for [`MIN_PRESS`] at least, a quick tap or a key too. A button paints its
+//! stays visible for at least 70 ms, including a quick tap or key press. A button paints its
 //! fill with [`press_fill`] rather than as a background, so the fill can
 //! move while the label stays put (Skaera can't scale an element and its
 //! text).
@@ -411,7 +411,7 @@ pub fn press_fill(id: impl Into<String>, fill: Fill) -> impl IntoElement {
 /// [`press_fill`] with a hairline `rim` round the fill, drawn with it, so a
 /// press shrinks both together (a rim on the element itself would stay put
 /// as the fill shrank inside it, a ring round a pressed button). For glass,
-/// where controls carry a rim ([`Style::rim`]): give the element no border.
+/// let the rim supply the border.
 pub fn rimmed_press_fill(
     id: impl Into<String>,
     fill: Fill,

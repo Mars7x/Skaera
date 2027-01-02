@@ -2,7 +2,7 @@
 //! its overlay [`ScrollBar`], [`ListView`], [`GridView`] and [`ColumnView`]
 //! (with [`ColumnViewHeader`]), the [`selection`] they share, [`LazyRows`] for
 //! long lists in a page that scrolls as a whole, a [`PictureCard`], a cover's
-//! [`press_in`], and what a drag looks like ([`dnd`]: [`DragIcon`],
+//! [`press_in()`], and what a drag looks like ([`dnd`]: [`DragIcon`],
 //! [`drop_highlight`], [`DropZone`]), and a folder opening while a drag rests on it
 //! ([`spring_fill`]).
 //!

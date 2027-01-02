@@ -6,7 +6,7 @@
 //! has) and draws each one ([`Item`]). A selected item fills grey, in
 //! place. Items that draw their own look turn the fill off
 //! ([`GridView::fill`]`(None)`): Cubby's library covers sink in under a
-//! press instead ([`crate::collections::press_in`]) and carry no buttons or
+//! press instead ([`crate::collections::press_in()`]) and carry no buttons or
 //! marks. Keys and presses are as [`crate::ListView`]'s, the arrows moving
 //! by item and row.
 //!

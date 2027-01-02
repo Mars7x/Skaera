@@ -114,7 +114,8 @@ impl MenuButton {
         self
     }
 
-    /// Round at its ends, as [`Button::pill`]: a circle with an icon alone.
+    /// Use the same capsule shape as [`Button::pill`] for Play or Launch.
+    /// Ordinary menu buttons keep their rounded rectangles.
     pub fn pill(mut self) -> Self {
         self.pill = true;
         self
@@ -141,8 +142,7 @@ impl MenuButton {
         self
     }
 
-    /// An icon alone on a round button: its label is its tooltip, and what
-    /// screen readers say.
+    /// Show just the icon. The label supplies its tooltip and accessible name.
     pub fn icon(mut self, name: impl Into<SharedString>) -> Self {
         self.icon = Some(name.into());
         self
@@ -155,8 +155,7 @@ impl MenuButton {
         self
     }
 
-    /// Something of the app's in the round button in place of an icon: a
-    /// portrait. Give it a `label` too, as an icon's.
+    /// Replace the icon with custom content such as a portrait. Supply a label too.
     pub fn child(mut self, child: impl IntoElement) -> Self {
         self.custom = Some(child.into_any_element());
         self

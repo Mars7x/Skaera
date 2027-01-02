@@ -44,10 +44,10 @@ impl ActionBar {
         self
     }
 
-    /// A pill as wide as it's given, for a page's
-    /// [`floating_bar`](super::NavigationPage::floating_bar) in a narrow window. What's in
-    /// it is built in [`floating_palette`](super::floating_palette) and has round ends too
-    /// ([`Button::pill`](crate::Button::pill), [`ViewSwitcher::pill`](super::ViewSwitcher::pill)).
+    /// Float a full-width pill in a narrow window's
+    /// [`floating_bar`](super::NavigationPage::floating_bar). Use
+    /// [`floating_palette`](super::floating_palette) for its contents.
+    /// Ordinary actions keep their default corners.
     pub fn pill(mut self, pill: bool) -> Self {
         self.pill = pill;
         self

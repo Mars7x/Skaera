@@ -358,7 +358,7 @@ impl RenderOnce for Footnote {
 /// page, scrolling, with a [`Footnote`] at its foot if given.
 ///
 /// It needs the page's `width`, for its column's definite width (see
-/// [`column`]). Its element id and debug selector are `id`.
+/// [`column()`]). Its element id and debug selector are `id`.
 #[derive(IntoElement)]
 pub struct PreferencesPage {
     id: SharedString,

@@ -49,8 +49,7 @@ pub struct Colours {
     pub inset: u32,
     /// Filled boxes: badges, buttons at rest, placeholders.
     pub fill: u32,
-    /// What lights under the pointer on [`Colours::main`]
-    /// ([`Style::lit_on`]), and while it's pressed.
+    /// Hover and press fills over [`Colours::main`].
     pub hover: u32,
     pub pressed: u32,
     /// A chosen control: the sidebar's place, a filter pill.
@@ -63,8 +62,7 @@ pub struct Colours {
     pub error: u32,
     /// Lines between rows in a card, on a page of cards.
     pub rule: u32,
-    /// A window button's disc under the pointer, and pressed: steps above its
-    /// rest ([`Colours::fill`]).
+    /// Window control fills for hover and press, relative to [`Colours::fill`].
     pub window_button_hover: u32,
     pub window_button_pressed: u32,
     /// A switch's track when off.
@@ -256,7 +254,7 @@ pub struct Style {
     desktop_accent: u32,
     /// Whether this is the light palette.
     pub light: bool,
-    /// A window button's disc under the pointer, and pressed.
+    /// Window control fills for hover and press.
     pub window_button_hover: Hsla,
     pub window_button_pressed: Hsla,
     /// The accent under the pointer: 12% toward white.

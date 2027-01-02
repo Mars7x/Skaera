@@ -12,13 +12,12 @@
 //!   the window menu on a right click.
 //! - [`window_button`], [`round_button`] and [`close_button`]: the window
 //!   buttons, and [`ButtonLayout`], where the desktop puts them.
-//! - [`header_shadow`] and [`footer_shadow`]: the shadow a header or footer
-//!   casts while content has scrolled under it, low-level: pages, panes and
-//!   dialogs take theirs from [`crate::ToolbarView`].
+//! - [`header_shadow`] draws a shadow when content scrolls under a header.
+//!   Pages, panes and dialogs use [`crate::ToolbarView`].
 //!
 //! What the window does (move, minimize, maximize, the window menu, close)
 //! goes through [`perform`], which tests can record instead
-//! ([`record_actions`]): Skaera's test windows can do none of it.
+//! (`record_actions`): Skaera's test windows can do none of it.
 
 use crate::icons::icon;
 use crate::style::{Style, size};
@@ -181,7 +180,7 @@ pub enum WindowAction {
 }
 
 /// Does `action` to the window. Where tests asked for them to be recorded
-/// ([`record_actions`]), they're recorded instead.
+/// (`record_actions`), they're recorded instead.
 pub fn perform(action: WindowAction, window: &mut Window, cx: &mut App) {
     #[cfg(any(test, feature = "test-support"))]
     if cx.has_global::<Recorded>() {
@@ -371,7 +370,7 @@ impl ButtonLayout {
     }
 }
 
-/// How a round button looks beyond its glyph.
+/// Interaction and focus state for a window button.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Look {
     /// For a touchscreen: 48 points to press, not 36.
@@ -383,11 +382,10 @@ pub struct Look {
     pub still: bool,
 }
 
-/// A round window button: 36 points to press (48 to touch), showing a 24-point
-/// disc with a 16-point glyph. Under the pointer anywhere on the button the
-/// disc lightens; pressed, it darkens a step and springs, as any button with
-/// a shape does. The glyph dims while the window isn't active, as the desktop's own buttons do.
-/// Dragged, it moves the window as any button in a header does.
+/// A window control with a 16-point glyph on a 24-point rounded square.
+/// Its 8-point corners stay the same across hover and press. The full
+/// 36-point target (48 for touch) responds to clicks and window drags.
+/// The glyph dims when the window is inactive.
 pub fn round_button(
     id: impl Into<SharedString>,
     glyph: &'static str,
@@ -435,9 +433,8 @@ pub fn window_button(
     round_button(button.id(), glyph, label, look, style)
 }
 
-/// The window's close button, standardized for closing a dialog from its
-/// header, [`DIALOG_CLOSE_INSET`] from its corner: the same disc and glyph,
-/// under the dialog's own `id`. Give it the dialog's close with `on_click`.
+/// Use the window close control in a dialog header, [`DIALOG_CLOSE_INSET`]
+/// from its corner. Supply the dialog's own `id` and close handler.
 pub fn close_button(id: impl Into<SharedString>, look: Look, style: &Style) -> Stateful<Div> {
     round_button(id, "window-close", "Close", look, style)
 }
@@ -465,11 +462,7 @@ impl RenderOnce for Glyph {
 /// How wide a window button's tile is.
 const DISC: f32 = 24.;
 
-/// A window button's tile (option A, from mockups), [`DISC`] points across
-/// in the middle of its button: a soft tint of the text colour, as a
-/// phone's sheet's close, stronger under the pointer anywhere on the button
-/// and stronger still pressed. The same over every surface, art and blur
-/// included (a rim over blur was tried, and dropped).
+/// Center the tile in the full hit area and strengthen its tint on hover and press.
 fn disc(id: SharedString, style: &Style, still: bool) -> impl IntoElement {
     let tint = |amount: f32| style.text.opacity(amount);
     crate::press::drawn_press_fill(

@@ -20,7 +20,7 @@
 //! dialog its [`Phase`]; with reduced motion it comes and goes at once.
 //!
 //! The pieces a dialog is made of ([`panel`], [`title`], [`body`],
-//! [`footer`], [`tick_box`], [`centred`], [`sheet_backing`]) are here too,
+//! [`footer`], [`centred`], [`sheet_backing`]) are here too,
 //! for an app that lays one out itself.
 //!
 //! Screen readers hear a modal dialog (an alert dialog for [`AlertDialog`])

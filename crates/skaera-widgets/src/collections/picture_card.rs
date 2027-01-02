@@ -1,6 +1,6 @@
 //! A picture on a card, with a name and a line under it: a game, a world, an
 //! album. The card lights under the pointer, where it stays still. Pressing it
-//! opens what it's of, and it sinks in under the press ([`press_in`]). It can
+//! opens what it's of, and it sinks in under the press ([`press_in()`]). It can
 //! hold one button of its own, for the thing most often done without opening
 //! it (Play).
 //!

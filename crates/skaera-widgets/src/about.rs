@@ -24,7 +24,7 @@
 //! moves between the pages itself (from its own keys) makes the state and
 //! hands it over ([`AboutDialog::state`]).
 //!
-//! An app with a dialog surface of its own puts [`AboutDialog::build_body`]
+//! An app with a dialog surface of its own puts [`AboutDialog::build_body_with`]
 //! in it instead of the whole dialog.
 //!
 //! Screen readers hear a modal dialog called "About {name}", whose name,

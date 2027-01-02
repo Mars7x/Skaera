@@ -909,7 +909,7 @@ Window and pages:
 
 Controls:
 
-- [ ] A page or dialog has one accent button, and a view at most one capsule.
+- [ ] A page or dialog has one accent button. Reserve action capsules for Play or Launch, at most one per view.
 - [ ] Every icon-only button has a label, a tooltip and its keys.
 - [ ] Ticks fill in place, and a toggle group's fill slides.
 - [ ] A quick form shows only what is needed, and nothing typed is lost by
