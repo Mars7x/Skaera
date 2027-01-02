@@ -151,6 +151,7 @@ pub struct Button {
     mobile_header: bool,
     outlined: bool,
     form_header: bool,
+    compact_label: bool,
     /// It's a pill over the page by itself ([`Button::floating`]).
     floats: bool,
     tooltip: Option<crate::feedback::Tooltip>,
@@ -191,6 +192,7 @@ impl Button {
             mobile_header: false,
             outlined: false,
             form_header: false,
+            compact_label: false,
             floats: false,
             tooltip: None,
             shortcut: None,
@@ -248,7 +250,16 @@ impl Button {
     pub fn outlined(mut self) -> Self {
         self.outlined = true;
         self.springs = true;
-        self.flat().quiet().size(ButtonSize::Small).corners(radius::COMPACT)
+        self.flat()
+            .quiet()
+            .size(ButtonSize::Small)
+            .corners(radius::COMPACT)
+    }
+
+    /// Tighter sides for labelled choices in a dense row. Height stays unchanged.
+    pub fn compact_label(mut self) -> Self {
+        self.compact_label = true;
+        self
     }
 
     pub fn size(mut self, size: ButtonSize) -> Self {
@@ -472,7 +483,9 @@ impl Button {
             ButtonRole::Primary => style.on_accent.opacity(0.25),
             ButtonRole::Destructive => style.destructive.opacity(0.35),
             ButtonRole::White => skaera::black().opacity(0.2),
-            ButtonRole::Neutral | ButtonRole::Glass | ButtonRole::Flat => style.accent.opacity(0.55),
+            ButtonRole::Neutral | ButtonRole::Glass | ButtonRole::Flat => {
+                style.accent.opacity(0.55)
+            }
         }
     }
 
@@ -613,7 +626,15 @@ impl Button {
             let visible = ButtonSize::Small.metrics(false).0;
             (if self.touch { 44. } else { visible }, crate::style::space::L)
         } else {
-            self.size.metrics(self.touch)
+            let (height, padding) = self.size.metrics(self.touch);
+            (
+                height,
+                if self.compact_label {
+                    padding.min(crate::style::space::M)
+                } else {
+                    padding
+                },
+            )
         }
     }
 
@@ -1046,6 +1067,18 @@ mod tests {
         assert_eq!(clicks.get(), 1, "the disabled button clicked");
     }
 
+    #[test]
+    fn compact_labels_preserve_height_and_corners() {
+        for touch in [false, true] {
+            let button = || Button::new("choice").size(ButtonSize::Small).touch(touch);
+            let dense = button().compact_label();
+            assert_eq!(
+                dense.metrics(),
+                (button().metrics().0, crate::style::space::M)
+            );
+            assert_eq!(dense.radius(), button().radius());
+        }
+    }
     #[test]
     fn sizes_are_cubbys_pills() {
         assert_eq!(ButtonSize::Large.metrics(false), (40., 28.));

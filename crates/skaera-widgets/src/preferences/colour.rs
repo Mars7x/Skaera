@@ -68,6 +68,7 @@ pub struct ColourRow {
     on_custom: Option<Open>,
     ring: Option<Ring>,
     stacked: bool,
+    in_popover: bool,
 }
 
 impl ColourRow {
@@ -75,6 +76,7 @@ impl ColourRow {
     pub fn new(id: impl Into<SharedString>, title: impl Into<SharedString>, value: Hsla) -> Self {
         ColourRow {
             stacked: false,
+            in_popover: false,
             id: id.into(),
             title: title.into(),
             subtitle: None,
@@ -103,6 +105,12 @@ impl ColourRow {
     /// or a phone's width, where they don't fit beside it.
     pub fn stacked(mut self, stacked: bool) -> Self {
         self.stacked = stacked;
+        self
+    }
+
+    /// Use the popover's outer padding and wrap swatches below the title.
+    pub fn in_popover(mut self, in_popover: bool) -> Self {
+        self.in_popover = in_popover;
         self
     }
 
@@ -152,7 +160,9 @@ impl ColourRow {
             on_custom,
             ring,
             stacked,
+            in_popover,
         } = self;
+        let stacked = stacked || in_popover;
         let count = swatches.len() + 1;
         let swatch = |key: String,
                       name: SharedString,
@@ -267,19 +277,29 @@ impl ColourRow {
             .gap(px(4.))
             .when(stacked, |swatches| swatches.flex_wrap())
             .children(row_swatches);
-        let row = ActionRow::new(title)
-            .id(id.clone())
-            .when_some(subtitle, |row, subtitle| row.subtitle(subtitle));
-        let row = if stacked {
+        let row = if in_popover {
             div()
                 .flex()
                 .flex_col()
-                .child(row.build(style))
-                // The rings' room hangs out, the swatches under the title.
-                .child(swatch_row.mx(px(-RING - RING_GAP)).pb(px(12.)))
+                .gap(px(crate::style::space::M))
+                .child(super::rows::title_block(title, subtitle, style.muted))
+                .child(swatch_row.mx(px(-RING - RING_GAP)))
                 .into_any_element()
         } else {
-            row.suffix(swatch_row).build(style).into_any_element()
+            let row = ActionRow::new(title)
+                .id(id.clone())
+                .when_some(subtitle, |row, subtitle| row.subtitle(subtitle));
+            if stacked {
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(row.build(style))
+                    // The rings' room hangs out, the swatches under the title.
+                    .child(swatch_row.mx(px(-RING - RING_GAP)).pb(px(12.)))
+                    .into_any_element()
+            } else {
+                row.suffix(swatch_row).build(style).into_any_element()
+            }
         };
         let sliders = crate::motion::OpeningRows::new(SharedString::from(format!("{id}-sliders")));
         if !custom_open {
@@ -319,43 +339,46 @@ impl ColourRow {
             .flex()
             .flex_col()
             .child(row)
-            .child(sliders.row(
-                "sliders",
-                div()
-                    .when(!stacked, |sliders| sliders.px(px(16.)))
-                    .pb(px(12.))
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.))
-                    .text_color(style.text)
-                    .child(line(
-                        "Hue",
-                        slider("hue", "Hue", f64::from(value.h) * 360., 360., "°")
-                            .into_any_element(),
-                    ))
-                    .child(line(
-                        "Saturation",
-                        slider(
-                            "saturation",
+            .child(
+                sliders.row(
+                    "sliders",
+                    div()
+                        .when(!stacked, |sliders| sliders.px(px(16.)))
+                        .when(in_popover, |sliders| sliders.pt(px(12.)))
+                        .when(!in_popover, |sliders| sliders.pb(px(12.)))
+                        .flex()
+                        .flex_col()
+                        .gap(px(6.))
+                        .text_color(style.text)
+                        .child(line(
+                            "Hue",
+                            slider("hue", "Hue", f64::from(value.h) * 360., 360., "°")
+                                .into_any_element(),
+                        ))
+                        .child(line(
                             "Saturation",
-                            f64::from(value.s) * 100.,
-                            100.,
-                            "%",
-                        )
-                        .into_any_element(),
-                    ))
-                    .child(line(
-                        "Lightness",
-                        slider(
-                            "lightness",
+                            slider(
+                                "saturation",
+                                "Saturation",
+                                f64::from(value.s) * 100.,
+                                100.,
+                                "%",
+                            )
+                            .into_any_element(),
+                        ))
+                        .child(line(
                             "Lightness",
-                            f64::from(value.l) * 100.,
-                            100.,
-                            "%",
-                        )
-                        .into_any_element(),
-                    )),
-            ))
+                            slider(
+                                "lightness",
+                                "Lightness",
+                                f64::from(value.l) * 100.,
+                                100.,
+                                "%",
+                            )
+                            .into_any_element(),
+                        )),
+                ),
+            )
             .into_any_element()
     }
 }
@@ -387,6 +410,7 @@ mod tests {
     struct Tint {
         value: Hsla,
         open: bool,
+        popover: bool,
     }
 
     impl Render for Tint {
@@ -404,6 +428,7 @@ mod tests {
                 ColourRow::new("tint", "Bar colour", self.value)
                     .swatch("Teal", colour(180., 0.3, 0.5))
                     .swatch("Amber", colour(40., 0.7, 0.56))
+                    .in_popover(self.popover)
                     .custom_open(self.open)
                     .on_change(move |v, w, cx| pick(v, w, cx))
                     .on_custom(move |o, w, cx| open(o, w, cx))
@@ -414,6 +439,15 @@ mod tests {
 
     #[skaera::test]
     fn swatches_are_radios_and_a_colour_of_your_own_opens_sliders(cx: &mut TestAppContext) {
+        check_swatches(cx, false);
+    }
+
+    #[skaera::test]
+    fn popover_swatches_retain_keyboard_and_slider_access(cx: &mut TestAppContext) {
+        check_swatches(cx, true);
+    }
+
+    fn check_swatches(cx: &mut TestAppContext, popover: bool) {
         cx.update(|cx| {
             cx.set_global(Style::for_scheme(
                 "Inter".into(),
@@ -425,6 +459,7 @@ mod tests {
         let (tint, window) = cx.add_window_view(|_, _| Tint {
             value: colour(180., 0.3, 0.5),
             open: false,
+            popover,
         });
         window.simulate_resize(size(px(600.), px(400.)));
         window.run_until_parked();

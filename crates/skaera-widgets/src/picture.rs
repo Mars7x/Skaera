@@ -73,6 +73,8 @@ struct State {
     travelled: bool,
 }
 
+const MAX_ZOOM: f32 = 6.;
+
 impl State {
     fn limit(&mut self) {
         let bound = self.half * (self.zoom.max(1.) - 1.);
@@ -80,8 +82,13 @@ impl State {
         self.offset.y = self.offset.y.clamp(-bound.y, bound.y);
     }
     fn toggle_at(&mut self, at: Point<Pixels>) {
+        self.animate_to(if self.zoom > 1. { 1. } else { 2. }, at);
+    }
+    fn animate_to(&mut self, target: f32, at: Point<Pixels>) {
+        if target == self.zoom.max(1.) {
+            return;
+        }
         let (zoom, offset) = self.drawn.unwrap_or((self.zoom.max(1.), self.offset));
-        let target = if self.zoom > 1. { 1. } else { 2. };
         self.zoom_to(target, at);
         self.drawn = Some((zoom, offset));
         self.zoom_motion = Some(ZoomMotion {
@@ -116,7 +123,7 @@ impl State {
         }
     }
     fn scale(&mut self, scale: f32, at: Point<Pixels>) {
-        self.zoom_to((self.zoom.max(1.) * scale).clamp(1., 6.), at);
+        self.zoom_to((self.zoom.max(1.) * scale).clamp(1., MAX_ZOOM), at);
     }
     fn zoom_to(&mut self, target: f32, at: Point<Pixels>) {
         self.tap = None;
@@ -308,6 +315,26 @@ impl PictureView {
         let center = s.center;
         s.toggle_at(center);
     }
+    /// Double magnification about the viewport centre, up to the pinch limit.
+    pub fn zoom_in(&self) {
+        self.zoom_by(2.);
+    }
+    /// Halve magnification without going below fit.
+    pub fn zoom_out(&self) {
+        self.zoom_by(0.5);
+    }
+    fn zoom_by(&self, scale: f32) {
+        let mut state = self.0.borrow_mut();
+        let center = state.center;
+        let target = (state.zoom.max(1.) * scale).clamp(1., MAX_ZOOM);
+        state.animate_to(target, center);
+    }
+    /// Return to fit while preserving the visibility of viewer controls.
+    pub fn fit(&self) {
+        let mut state = self.0.borrow_mut();
+        let center = state.center;
+        state.animate_to(1., center);
+    }
     /// The child fills the viewport with its image fitted inside.
     pub fn build(
         &self,
@@ -490,6 +517,23 @@ impl PictureView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn directional_zoom_stays_bounded_and_preserves_chrome() {
+        let view = PictureView::default();
+        view.0.borrow_mut().immersive = true;
+        view.zoom_out();
+        assert!(!view.zoomed());
+        for expected in [2., 4., MAX_ZOOM, MAX_ZOOM] {
+            view.zoom_in();
+            assert_eq!(view.0.borrow().zoom, expected);
+        }
+        view.zoom_out();
+        assert_eq!(view.0.borrow().zoom, MAX_ZOOM / 2.);
+        view.fit();
+        view.fit();
+        assert!(!view.zoomed());
+        assert!(view.immersive());
+    }
     #[test]
     fn fit_and_reversal_start_from_the_visible_transform() {
         for zoom in [1.5, 2., 3., 6.] {

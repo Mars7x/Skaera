@@ -415,6 +415,9 @@ The `controls` and `inputs` examples show these.
 
 ### Button
 
+Use `compact_label` to fit adjacent choices in a dense row. It reduces side
+padding while retaining the standard height, corners and focus ring.
+
 ```rust
 Button::new("search")
     .icon("system-search")
@@ -685,6 +688,9 @@ page or group.
 
 ### ActionRow
 
+Use `detail` for passive content such as progress below the title and subtitle.
+Keep one activation target. Include meaningful progress in the accessible text.
+
 A row with a title and something at its end.
 
 - `prefix` goes before the title. `value` is muted text at the end, and `suffix`
@@ -775,6 +781,9 @@ Screen readers: a button that says whether it is open, and a switch if it has
 one.
 
 ### ColourRow
+
+Use `in_popover(true)` when the popover supplies outer padding. Swatches wrap
+below the title. Leave space for the selection ring without negative margins.
 
 A colour setting, with a round swatch for each colour. The last swatch is for a
 colour of the user's own. `on_custom` and `custom_open` show its sliders, and
@@ -1137,6 +1146,11 @@ heard apart.
 
 ### ScrolledWindow and ScrollBar
 
+For embedded content that handles its own scroll offsets, use `skaera::ScrollGlide`
+for wheel notches. Pass logical pixels to `input` and deliver the immediate part.
+Advance with `step` while `is_moving`. Apply `finish` once when motion is disabled.
+Cancel the glide on precise input or a change of surface.
+
 An area that scrolls, with a thin bar that takes no room.
 
 ```rust
@@ -1462,6 +1476,10 @@ files. Reset the strip when the order changes and omit it for a single image.
 The desktop rail is solid. The selected tile stays centred. Its 9-point corners sit inside a 12-point highlight. Use `preview` to show a cached still under
 the finger and during momentum without committing the selection or starting a video. Only the
 final choice opens a file. Use `busy` and `contains` to keep page gestures off the strip.
+
+Use `PictureView::zoom_in` and `zoom_out` for directional commands. They double
+or halve the target between fit and 6×. Use `fit` to reset magnification while
+keeping controls hidden or visible. Reserve `toggle` for a two-state gesture.
 
 `PictureView::immersive_surface` distinguishes a tap from a second tap, a
 swipe or a zoom. Hide the header and strip when `immersive` is true. Use

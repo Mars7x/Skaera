@@ -325,6 +325,10 @@ A form for adding something quickly starts small and grows:
 - A grid can contain cards. Let just one layer draw the interaction highlight.
 - Mark what is in use, such as the current wallpaper, with `Item::current`, and
   say it in words too.
+- A progress display under a row title belongs to that row. Keep one focus
+  stop and expose the progress in words. Give separate controls their own stops.
+- In a viewer, repeated Zoom In stops at the upper limit and Zoom Out stops
+  at fit. Neither command changes the visibility of controls.
 - Always use the shared scroll bar. It has no track and takes no room: a line 3 points
   wide that slides in from the edge as the page moves, and out when it rests. Under the
   pointer it widens to 5. It squashes against its end as the page bounces.

@@ -1,6 +1,6 @@
 [package]
 name = "skaera-ios"
-version = "0.3.15"
+version = "0.3.16"
 edition = "2024"
 rust-version.workspace = true
 description = "Skaera's platform on iOS: a UIKit window drawn with Metal, and touches, behind skaera-core's platform traits"

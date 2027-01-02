@@ -177,6 +177,7 @@ pub struct ActionRow {
     title: SharedString,
     subtitle: Option<SharedString>,
     subtitle_colour: Option<Hsla>,
+    detail: Option<AnyElement>,
     prefix: Vec<AnyElement>,
     value: Option<SharedString>,
     suffix: Vec<AnyElement>,
@@ -197,6 +198,7 @@ impl ActionRow {
             title,
             subtitle: None,
             subtitle_colour: None,
+            detail: None,
             prefix: Vec::new(),
             value: None,
             suffix: Vec::new(),
@@ -207,6 +209,13 @@ impl ActionRow {
             outside: false,
             stacked: false,
         }
+    }
+
+    /// Passive content below the title and subtitle, such as progress.
+    /// Keep the row as the only activation target.
+    pub fn detail(mut self, detail: impl IntoElement) -> Self {
+        self.detail = Some(detail.into_any_element());
+        self
     }
 
     /// Whether it's the row chosen in its list: filled grey (the fill fading
@@ -307,6 +316,7 @@ impl ActionRow {
             title,
             subtitle,
             subtitle_colour,
+            detail,
             prefix,
             value,
             suffix,
@@ -367,9 +377,15 @@ impl ActionRow {
             .relative()
             .children(lit)
             .map(|row| {
-                let start = prefix.into_iter().map(|prefix| div().flex_none().child(prefix));
-                let words =
-                    title_block(title.clone(), subtitle, subtitle_colour.unwrap_or(style.muted));
+                let start = prefix
+                    .into_iter()
+                    .map(|prefix| div().flex_none().child(prefix));
+                let words = title_block(
+                    title.clone(),
+                    subtitle,
+                    subtitle_colour.unwrap_or(style.muted),
+                )
+                .children(detail);
                 if stacked {
                     let line = || div().w_full().flex().items_center().gap(px(ROW_GAP));
                     row.flex_col()

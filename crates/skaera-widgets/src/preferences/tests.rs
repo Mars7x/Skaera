@@ -51,6 +51,13 @@ impl Render for Page {
                 )
                 .row(
                     ActionRow::new("Store page")
+                        .detail(
+                            div()
+                                .id("store-detail")
+                                .debug_selector(|| "store-detail".into())
+                                .h(px(8.))
+                                .w_full(),
+                        )
                         .on_click(move |_, _, _| clicked.borrow_mut().clicks += 1)
                         .build(&style),
                 )
@@ -183,6 +190,16 @@ fn chooser_hover_stays_local_but_the_title_still_presses_it(cx: &mut TestAppCont
 #[skaera::test]
 fn an_action_row_clicks(cx: &mut TestAppContext) {
     let (heard, _, window) = open(cx);
+    let detail = window.debug_bounds("store-detail").unwrap();
+    assert!(
+        window
+            .debug_bounds("Store page")
+            .unwrap()
+            .contains(&detail.center())
+    );
+    press(window, detail.center());
+    assert_eq!(heard.borrow().clicks, 1);
+    heard.borrow_mut().clicks = 0;
     let title = on_title(window, "Store page");
     press(window, title);
     assert_eq!(heard.borrow().clicks, 1);
@@ -706,7 +723,9 @@ fn a_row_is_dragged_to_its_place(cx: &mut TestAppContext) {
     // Most of the way over the last, that and the one between make room.
     cx.simulate_mouse_move(three + point(px(0.), px(4.)), left, Modifiers::default());
     cx.run_until_parked();
-    page.read_with(cx, |page, _| assert!(page.moves.is_empty(), "not till it's let go"));
+    page.read_with(cx, |page, _| {
+        assert!(page.moves.is_empty(), "not till it's let go")
+    });
     cx.simulate_mouse_up(three, MouseButton::Left, Modifiers::default());
     cx.run_until_parked();
     page.read_with(cx, |page, _| {
@@ -732,9 +751,7 @@ fn escape_puts_a_held_row_back(cx: &mut TestAppContext) {
     let (page, cx) = order(cx);
     let heard = std::rc::Rc::new(std::cell::Cell::new(0));
     let hears = heard.clone();
-    let _keys = cx.update(|_, cx| {
-        cx.observe_keystrokes(move |_, _, _| hears.set(hears.get() + 1))
-    });
+    let _keys = cx.update(|_, cx| cx.observe_keystrokes(move |_, _, _| hears.set(hears.get() + 1)));
     let middle = |cx: &mut VisualTestContext, name| cx.debug_bounds(name).unwrap().center();
     let (one, three) = (middle(cx, "one"), middle(cx, "three"));
     let left = Some(MouseButton::Left);

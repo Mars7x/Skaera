@@ -165,6 +165,40 @@ impl ScrollMomentum {
     }
 }
 
+/// Wheel notches for a surface that owns its scrolling, such as a web view.
+/// Use normal scroll containers for toolkit content.
+#[derive(Debug, Default)]
+pub struct ScrollGlide(WheelMotion);
+
+impl ScrollGlide {
+    /// Queue a line delta converted to logical pixels and return the immediate part.
+    pub fn input(&mut self, delta: Point<Pixels>, now: Instant) -> Point<Pixels> {
+        self.0.input(delta, now)
+    }
+
+    /// Return the next frame's distance while a glide is active.
+    pub fn step(&mut self, now: Instant) -> Option<Point<Pixels>> {
+        self.0.step(now)
+    }
+
+    /// Whether to request another frame.
+    pub fn is_moving(&self) -> bool {
+        self.0.is_moving()
+    }
+
+    /// Deliver all outstanding motion once when animations are disabled.
+    pub fn finish(&mut self) -> Point<Pixels> {
+        let pending = self.0.rest;
+        self.cancel();
+        point(px(pending.x), px(pending.y))
+    }
+
+    /// Drop the glide when precise input takes over or the surface changes.
+    pub fn cancel(&mut self) {
+        self.0.reset();
+    }
+}
+
 /// One scroll container's glide in progress.
 #[derive(Debug, Default)]
 pub(crate) struct WheelMotion {
@@ -557,6 +591,21 @@ pub(crate) fn on_device_pixels(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn wheel_glide_finishes_once_or_yields_to_precise_input() {
+        let mut glide = super::ScrollGlide::default();
+        let now = std::time::Instant::now();
+        let delta = crate::point(crate::px(120.), crate::px(-80.));
+        let first = glide.input(delta, now);
+        assert!(glide.is_moving());
+        assert_eq!(first + glide.finish(), delta);
+        assert_eq!(glide.finish(), Default::default());
+        glide.input(delta, now);
+        glide.cancel();
+        assert!(glide.step(now).is_none());
+        assert_eq!(glide.finish(), Default::default());
+    }
+
     use super::*;
     use crate::size;
     use std::time::Duration;

@@ -3,6 +3,13 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.3.16
+
+Picture viewers now support directional zoom and fit without changing the
+controls. Embedded surfaces can use the same wheel glide as ordinary lists.
+Action rows can display progress below the title. Compact label spacing and
+popover colour swatches remove the need for app-specific padding overrides.
+
 ## 0.3.15
 
 Large filled buttons now have 12-point corners. Compact actions keep 10.
