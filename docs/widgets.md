@@ -1094,6 +1094,10 @@ selected. A sorted column says which way.
 A picture on a card, with its name and a line under it, such as a game or a world.
 A press opens it.
 
+For a screenshot gallery where each thumbnail opens the image itself, use
+`GridView` items directly. Use a card when the artwork represents an item
+with its own details. A grid of cards can still use `GridView` for layout.
+
 ```rust
 PictureCard::new("open-pond", "Pond")
     .picture(img(picture).size_full(), 120.)
@@ -1111,6 +1115,9 @@ PictureCard::new("open-pond", "Pond")
   of the end as you say. Where a page grows out of it, `grows_from` takes its light along.
 - `end` holds one button, for what is most often done without opening it. Build it in
   `PictureCard::inside(&style)`, so that it goes lighter with the card.
+  For repeated Play or Launch actions use `ButtonSize::Medium` and keep the
+  button's own corners. Only the featured Play or Launch action uses `pill`.
+  Check that activating the button never also opens the card.
 - `fill` is a colour of its own, such as one from its picture. Its words are white or
   black, whichever is read best. Build its button in `PictureCard::inside_of(fill, &style)`,
   which is darker under white words and lighter under black ones. The card lights the

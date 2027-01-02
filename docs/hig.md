@@ -315,8 +315,13 @@ A form for adding something quickly starts small and grows:
   print.
 - Use `ListView`, `GridView` or `ColumnView` for many items. A selected item is
   filled grey, in place.
-- Show things known by their pictures, such as games and worlds, on `PictureCard`s. A
-  card has at most one button, and a press anywhere else opens it.
+- In a gallery, use a `GridView` item when pressing the thumbnail opens the
+  picture itself. Put less frequent actions in its context menu.
+- Use a `PictureCard` for a named item such as a game or world. Pressing the
+  card opens the item. It can also have one independent action such as Play.
+  Give that button standard compact corners, even when the featured Play
+  button on the same page is a pill.
+- A grid can contain cards. Let just one layer draw the interaction highlight.
 - Mark what is in use, such as the current wallpaper, with `Item::current`, and
   say it in words too.
 - Always use the shared scroll bar. It has no track and takes no room: a line 3 points
