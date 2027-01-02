@@ -185,7 +185,7 @@ impl PathBar {
             .px(px(4.))
             .flex()
             .items_center()
-            .rounded(px(radius::BUTTON))
+            .rounded(px(radius::FIELD))
             .bg(style.fill)
             .overflow_hidden();
         if let Some(field) = editing {
@@ -206,7 +206,7 @@ impl PathBar {
         let last = segments.len().saturating_sub(1);
         let segment_height = if touch { 40. } else { 28. };
         // Each segment concentric with the track, inside the room round it.
-        let corners = radius::HIGHLIGHT;
+        let corners = radius::FIELD - 4.;
         let mut row = div().flex_none().flex().items_center().gap(px(2.));
         for (index, segment) in segments.into_iter().enumerate() {
             if index > 0 {
@@ -348,7 +348,7 @@ impl PathBar {
                         let (content, room) = edge.get();
                         if content > room + 0.5 {
                             // Round at its start, as the track is.
-                            let round = px(radius::BUTTON);
+                            let round = px(radius::FIELD);
                             let start = Bounds::new(
                                 b.origin,
                                 extent(px(32.).min(b.size.width / 2.), b.size.height),

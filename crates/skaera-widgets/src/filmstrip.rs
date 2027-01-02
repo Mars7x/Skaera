@@ -416,7 +416,7 @@ impl Filmstrip {
                     .top(px((tall - high) / 2.))
                     .w(px(wide))
                     .h(px(high))
-                    .rounded(px(crate::style::radius::BUTTON))
+                    .rounded(px(crate::style::radius::HIGHLIGHT))
                     .bg(style.pressed),
             )
             .on_mouse_down(MouseButton::Left, move |e, w, cx| {
@@ -578,7 +578,7 @@ impl Filmstrip {
                         .w(px(width - 10.))
                         .h(px(h))
                         .overflow_hidden()
-                        .rounded(px(crate::style::radius::CONTROL))
+                        .rounded(px(crate::style::radius::HIGHLIGHT - 3.))
                         .opacity(if phone { 0.82 + 0.18 * active } else { 0.96 + 0.04 * active })
                         .hover(|d| d.opacity(1.))
                         .child(thumbnail)
@@ -598,7 +598,7 @@ impl Filmstrip {
             rail = rail.child(ring.control(
                 item,
                 ("media-thumbnail", i).into(),
-                crate::style::radius::BUTTON,
+                crate::style::radius::HIGHLIGHT,
                 cx,
             ));
         }

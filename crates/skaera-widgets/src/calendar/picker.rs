@@ -578,7 +578,7 @@ impl Calendar {
             .ml(-round)
             .right(relative(1. - middle(to)))
             .mr(-round)
-            .rounded(px(radius::HIGHLIGHT))
+            .rounded_full()
             .bg(style.selected);
         Some(div().absolute().inset_0().overflow_hidden().child(band))
     }
@@ -630,7 +630,7 @@ impl Calendar {
                 .left(relative(0.5))
                 .ml(px(-size / 2.))
                 .size(px(size))
-                .rounded(px(radius::HIGHLIGHT * near))
+                .rounded_full()
                 .bg(chosen.opacity((near * 2.).min(1.)));
             (near > 0.).then(|| circle.into_any_element())
         } else {
@@ -640,7 +640,7 @@ impl Calendar {
                 .left(relative(0.5))
                 .ml(px(-self.day_size / 2.))
                 .size(px(self.day_size))
-                .rounded(px(radius::HIGHLIGHT))
+                .rounded_full()
                 .bg(chosen);
             let chosen = SharedString::from(format!("{id}-chosen"));
             Some(crate::motion::reveal_still(chosen, selected, circle).pops().into_any_element())
@@ -691,7 +691,7 @@ impl Calendar {
                                 false => style.hover,
                             },
                             pressed: style.pressed,
-                            radius: radius::HIGHLIGHT,
+                            radius: self.day_size / 2.,
                             spring: false,
                         },
                         // What's felt is its circle coming.
@@ -724,7 +724,7 @@ impl Calendar {
                         day.when_some(self.ring.clone(), |day, ring| {
                             day.child(ring.marker(
                                 id.clone().into(),
-                                radius::HIGHLIGHT,
+                                self.day_size / 2.,
                                 self.focus.clone(),
                             ))
                         })

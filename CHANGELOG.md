@@ -3,6 +3,13 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.3.8
+
+Keep keyboard focus live while an opening dialog settles before showing its ring.
+Restore compact calendar events, round days, date ranges, badges and tags.
+Match path bars to search fields and inset the corners of segmented controls
+and filmstrip thumbnails. Preserve artwork and tinted surfaces under highlights.
+
 ## 0.3.7
 
 Toolbar highlights keep their desktop dimensions inside larger touch targets.

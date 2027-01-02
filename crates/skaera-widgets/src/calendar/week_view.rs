@@ -829,7 +829,7 @@ impl Week {
                     div()
                         .px(px(6.))
                         .py(px(1.))
-                        .rounded(px(radius::SMALL))
+                        .rounded_full()
                         .bg(fill)
                         .text_size(text::CAPTION.px())
                         .line_height(text::CAPTION.line_px())

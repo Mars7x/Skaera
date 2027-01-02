@@ -361,11 +361,17 @@ impl Style {
     /// The palette on `surface` rather than the page: what lights there,
     /// what's chosen and what's pressed are each as clear a step from it as
     /// they are from the page ([`HOVER_STEP`], [`CHOSEN_STEP`],
-    /// [`PRESSED_STEP`]). Over art, where they're translucent, and for a
-    /// surface that is, they stay as they are.
+    /// [`PRESSED_STEP`]) on neutral fills. Tinted or translucent surfaces
+    /// use [`Self::translucent_highlights`] to preserve the backdrop.
     pub fn on(&self, surface: Hsla) -> Style {
-        if self.hover.a < 1. || surface.a < 1. {
+        if self.hover.a < 1. {
             return self.clone();
+        }
+        if surface.a < 1. {
+            return self.translucent_highlights();
+        }
+        if surface.s > 0. && !self.high_contrast {
+            return Style { main: surface, ..self.translucent_highlights() };
         }
         Style {
             main: surface,
@@ -624,6 +630,20 @@ impl Style {
         }
     }
 
+    /// Keep the surface and text palette intact. Use neutral overlays for
+    /// flat controls over imagery, glass or a tinted background.
+    pub fn translucent_highlights(&self) -> Style {
+        if self.high_contrast {
+            return self.clone();
+        }
+        Style {
+            hover: self.text.opacity(0.09),
+            selected: self.text.opacity(0.13),
+            pressed: self.text.opacity(0.17),
+            ..self.clone()
+        }
+    }
+
     /// The palette over art's ambient colour: cards, fills and lines are
     /// translucent shades of the text colour, so they take on the colour
     /// beneath rather than sitting on it as grey.
@@ -637,14 +657,11 @@ impl Style {
             sidebar: shade(0.06),
             inset: shade(0.06),
             fill: shade(0.1),
-            hover: shade(0.09),
-            pressed: shade(0.17),
-            selected: shade(0.13),
             rule: shade(0.08),
             window_button_hover: shade(0.18),
             window_button_pressed: shade(0.26),
             switch_off: shade(0.24),
-            ..self.clone()
+            ..self.translucent_highlights()
         }
     }
 
@@ -1106,8 +1123,8 @@ pub mod radius {
     /// Shared window corners. Roles keep their names so callers can express
     /// intent. Drawing clamps corners to half the shortest side.
     pub const SURFACE: f32 = 20.;
-    /// List items and picture frames.
-    pub const CONTROL: f32 = SURFACE;
+    /// Dense content such as calendar events, list items and selection bands.
+    pub const CONTROL: f32 = 8.;
     /// Flat hover, press, selection and focus shapes.
     pub const HIGHLIGHT: f32 = 12.;
     /// Compatibility with 0.3.5. Use [`HIGHLIGHT`] for every control size.
@@ -1124,18 +1141,18 @@ pub mod radius {
     pub const ROW: f32 = HIGHLIGHT;
     /// A sheet's top corners.
     pub const SHEET: f32 = SURFACE;
-    /// Text and search fields, including password entries.
+    /// Path bars, text and search fields, including password entries.
     pub const FIELD: f32 = 12.;
     /// Docked and inline tab highlights, including hover and press.
     pub const TAB: f32 = HIGHLIGHT;
-    /// Window controls, badges and file tags.
+    /// Small square controls including window buttons.
     pub const SMALL: f32 = 8.;
     /// Compact actions such as Add and chips.
     pub const COMPACT: f32 = 10.;
     /// Large filled buttons. Leave straight edges at 40 points tall.
     pub const BUTTON: f32 = 16.;
     /// Floating strips, toasts and selection actions.
-    pub const STRIP: f32 = SURFACE;
+    pub const STRIP: f32 = 16.;
     /// Round at its ends, a pill (or a circle when it's as wide as it's
     /// tall): drawn clamped to half the shorter side.
     pub const PILL: f32 = 9999.;
@@ -1294,7 +1311,6 @@ mod tests {
                 style.on(style.inset),
                 raised.clone(),
                 raised.on(raised.sidebar),
-                style.shop(0x1b2838, None),
             ];
             for style in on {
                 let steps = [
@@ -1307,6 +1323,26 @@ mod tests {
                     assert!((by - step).abs() < 0.5, "{by} for {step} on {:?}", style.main);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn highlights_preserve_art_and_tinted_surfaces() {
+        for light in [true, false] {
+            let base = Style::for_scheme("Inter".into(), light, DEFAULT_ACCENT);
+            assert_eq!(base.sidebar.s, 0.);
+            if !light {
+                assert_eq!(base.main, hsla(0x000000));
+                assert_eq!(base.sidebar, hsla(0x0c0c0c));
+            }
+            for style in [base.over_art(), base.on_glass(), base.shop(0x1b2838, None),
+                          base.on(base.sidebar.opacity(0.5))] {
+                assert!(0. < style.hover.a && style.hover.a < style.selected.a);
+                assert!(style.selected.a < style.pressed.a && style.pressed.a < 1.);
+                assert_eq!(style.hover.s, 0.);
+            }
+            let high = base.with_high_contrast(true);
+            assert_eq!(high.translucent_highlights(), high);
         }
     }
 
@@ -1572,7 +1608,8 @@ fn corners_follow_the_control_role_across_input_modes() {
     assert_eq!([highlight(36.), highlight(40.), highlight(48.)], [12.; 3]);
     assert_eq!([control_highlight(false), control_highlight(true)], [12.; 2]);
     assert_eq!([SMALL, COMPACT, FIELD, BUTTON], [8., 10., 12., 16.]);
-    for r in [CONTROL, SHEET, STRIP, SURFACE] {
+    assert_eq!([CONTROL, STRIP], [8., 16.]);
+    for r in [SHEET, SURFACE] {
         assert_eq!(skaera::px(r), size::WINDOW_RADIUS);
     }
     assert!(PILL > SURFACE);

@@ -234,7 +234,7 @@ impl ActionRow {
     }
 
     /// A row for an inset group ([`super::PreferencesGroup::inset`]): its
-    /// own room at either side, shorter, and lit as a rounded pill.
+    /// own room at either side, shorter, with a rounded highlight.
     pub fn inset(mut self, inset: bool) -> Self {
         self.inset = inset;
         self
@@ -708,7 +708,7 @@ impl RenderOnce for ComboRow {
 }
 
 /// A row with a text field across it, under its title: the field is the
-/// app's [`TextInput`], in the same filled pill as an [`crate::Entry`], and
+/// app's [`TextInput`], in the same rounded field as an [`crate::Entry`], and
 /// a press anywhere on the pill puts the caret in it. Without a title, the
 /// subtitle alone says what the field is for. An error rings the pill in
 /// red, its message under it.

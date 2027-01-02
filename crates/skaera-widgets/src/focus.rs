@@ -416,6 +416,7 @@ struct State {
     /// How many dialogs have been laid out so far this frame; at paint, how
     /// many are open. A ring is drawn only on the top one.
     layer: u32,
+    dialog: Option<motion::Phase>,
     pace: Pace,
     /// The last arrow with nowhere to go, and when.
     bump: Option<(FocusDirection, Instant)>,
@@ -451,6 +452,7 @@ impl Ring {
         state.scrolled = None;
         state.edge = None;
         state.layer = 0;
+        state.dialog = None;
         state.handles.retain(|_, (_, used)| std::mem::take(used));
     }
 
@@ -587,7 +589,23 @@ impl Ring {
     pub fn raise(&self) -> impl IntoElement + use<> {
         let ring = self.clone();
         canvas(
-            move |_, _, _| ring.0.borrow_mut().layer += 1,
+            move |_, _, _| {
+                let mut state = ring.0.borrow_mut();
+                state.layer += 1;
+                state.dialog = None;
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_0()
+    }
+
+    // The overlay draws in window coordinates, outside the moving card.
+    // Associate its phase with the top layer during prepaint, after raise().
+    pub(crate) fn dialog_phase(&self, phase: motion::Phase) -> impl IntoElement + use<> {
+        let ring = self.clone();
+        canvas(
+            move |_, _, _| ring.0.borrow_mut().dialog = Some(phase),
             |_, _, _, _| {},
         )
         .absolute()
@@ -645,6 +663,7 @@ impl Ring {
                 // Heard even with no ring to move, or the next would.
                 let stopped = w.take_focus_stopped();
                 let top = s.layer;
+                let dialog = s.dialog;
                 // Unmarked, the focused tab stop takes it, where the window
                 // asks for that.
                 let unmarked = s
@@ -682,6 +701,14 @@ impl Ring {
                 motion::paint_moving(w, move |shapes| {
                     let mut s = ring.0.borrow_mut();
                     let now = motion::now();
+                    // Sample on paint too. A carried dialog can finish without a layout.
+                    if let Some(phase) = dialog.map(|phase| phase.now())
+                        && (phase.leaving || phase.t < 1.)
+                    {
+                        s.glide = None;
+                        s.fading = None;
+                        return !phase.leaving && phase.moving() && target.is_some();
+                    }
                     let Some((id, to)) = target.clone() else {
                         // Hidden, it goes in under its item.
                         let glide = s.glide.take();
@@ -1140,6 +1167,41 @@ mod tests {
         assert_eq!(line.item.top(), px(20. + 2. * 20. - 30.));
     }
 
+    #[skaera::test]
+    fn dialog_focus_is_immediate_but_the_ring_waits_for_the_card(cx: &mut skaera::TestAppContext) {
+        struct Editor(Ring, motion::Phase);
+        impl skaera::Render for Editor {
+            fn render(&mut self, _: &mut Window, cx: &mut skaera::Context<Self>) -> impl IntoElement {
+                self.0.begin();
+                let id = ElementId::from("name");
+                let field = self.0.control(skaera::div().id("name").h(px(36.)).w_full(), id.clone(), 12., cx);
+                let dialog = crate::Dialog::new("rename")
+                    .sheet(false)
+                    .phase(self.1)
+                    .focus_ring(&self.0)
+                    .initial_focus(&self.0.handle(id, cx))
+                    .child(field);
+                skaera::div().size_full().child(self.0.raise()).child(dialog)
+                    .child(self.0.overlay(true, false))
+            }
+        }
+        cx.disable_accessibility();
+        cx.update(|cx| cx.set_global(Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT)));
+        let ring = Ring::default();
+        let (editor, window) = cx.add_window_view(|_, _| Editor(ring.clone(), motion::Phase::new(0.4, false)));
+        window.run_until_parked();
+        window.update(|w, cx| assert!(ring.handle("name".into(), cx).is_focused(w)));
+        assert!(ring.trajectory().is_none());
+        for (phase, visible) in [(motion::Phase::SHOWN, true), (motion::Phase::new(0.8, true), false)] {
+            editor.update(window, |editor, cx| {
+                editor.1 = phase;
+                cx.notify();
+            });
+            window.run_until_parked();
+            assert_eq!(ring.trajectory().is_some(), visible);
+        }
+    }
+
     struct Chosen(Ring);
 
     impl skaera::Render for Chosen {
@@ -1172,7 +1234,7 @@ mod tests {
         let (at, _) = ring.trajectory().expect("a ring");
         assert_eq!((at.origin, at.bottom()), (track.origin, track.bottom()));
         let round = px(ring.corners().unwrap() + REACH);
-        let expected = px(crate::toggle_group::INNER + crate::toggle_group::EDGE).min(track.size.height / 2.);
+        let expected = px(12.);
         assert_eq!(round, expected, "as round as the track");
     }
 }

@@ -368,6 +368,7 @@ Screen readers: only the current page.
 ### PathBar
 
 The folders on the way to the one shown, in one track. Each is a `PathSegment`.
+The bar and its focus ring share the 12-point field radius with search.
 
 - `on_activate` opens a folder. `on_edit` asks for a field to type a location
   in, which the app gives to `editing`.
@@ -388,8 +389,8 @@ Screen readers: a toolbar with its buttons.
 
 ### ButtonPill
 
-Icon buttons in one pill, such as Search, Add and the menu in a phone's header. It is drawn
-as the floating bar along the foot is. Build its buttons with `in_pill`, in
+A floating group of icon buttons shares the bottom bar's pill shape.
+Regular toolbar icons keep their 12-point highlights at every width. Build its buttons with `in_pill`, in
 `floating_palette`. They spring under a press as the tabs do.
 
 One by itself, such as the calendars at the other end of that header, is a
@@ -427,7 +428,10 @@ Button::new("search")
   `Large`, `Medium`, `Small` and `Icon`.
 - `circular` makes a square button for an icon alone. Its label is its tooltip,
   with its `shortcut` after it. `tooltip` gives the tooltip other words.
-- `pill` gives it round ends, for a view's one main action.
+- Reserve `pill` for Play and Launch. Install, Update, Retry and Stop use
+  default corners. A Play tab keeps its tab highlight.
+- Use `style.translucent_highlights()` for flat buttons over a picture and
+  `style.on_glass()` when building the rows of a glass popover.
 - `chosen` keeps a flat button filled while it is on.
 - `popup` says that it opens a menu or dialog, and whether that is open.
 - `busy` shows a spinner. `progress` fills the button as work goes, and
@@ -1431,7 +1435,7 @@ Keep a `filmstrip::Filmstrip` for the lifetime of the viewer. Pass the selected
 index, count and a function that builds each visible `filmstrip::Tile` with a
 thumbnail, accessible name and optional duration. The app owns the ordered
 files. Reset the strip when the order changes and omit it for a single image.
-The selected tile stays centred. Use `preview` to show a cached still under
+The selected tile stays centred. Its 9-point corners sit inside a 12-point highlight. Use `preview` to show a cached still under
 the finger and during momentum without committing the selection or starting a video. Only the
 final choice opens a file. Use `busy` and `contains` to keep page gestures off the strip.
 
@@ -1509,7 +1513,10 @@ A window that shows a game asks for these. The `game` example shows them.
 Each window keeps one `focus::Ring`, which shows where the keyboard is.
 
 1. Call `ring.begin()` at the start of `render`.
-2. Give the ring to each control, in one of the ways below.
+2. Give the ring to each control, in one of the ways below. Pass the same
+   ring to `Dialog::focus_ring` and set `Dialog::phase` for an animated
+   dialog. Its initial field can receive keys while the ring waits for the
+   dialog to settle.
 3. Add `ring.overlay(keyboard, cx.animations_enabled())` as the window's last
    child. For `keyboard`, pass `window.focus_visible()`, which is true while the
    keyboard is in use, and turns false after 3 seconds with no key pressed.

@@ -668,7 +668,7 @@ fn day_number(
         div()
             .absolute()
             .inset_0()
-            .rounded(px(radius::SMALL))
+            .rounded_full()
             .bg(fill.unwrap_or(style.text)),
     )
     .pops();

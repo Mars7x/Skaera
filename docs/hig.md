@@ -192,14 +192,25 @@ edges, and a floating window has 18 points round it for its shadow.
 | Token | Points | For |
 | --- | --- | --- |
 | `radius::SURFACE` | 20 | Windows, menus, dialogs and groups |
-| `radius::FIELD` | 12 | Search fields, text inputs and password entries |
+| `radius::FIELD` | 12 | Path bars, search fields, text inputs and password entries |
 | `radius::HIGHLIGHT`, `radius::ROW`, `radius::TAB` | 12 | Flat buttons, toolbar icons, menu and sidebar rows, docked tabs and inline selections |
-| `radius::SMALL` | 8 | Window controls, tags and badges |
+| `radius::SMALL` | 8 | Window controls |
 | `radius::COMPACT` | 10 | Small and medium filled actions |
 | `radius::BUTTON` | 16 | Large filled actions |
-| `radius::CONTROL` | 20 | Bars, list items and picture frames |
-| `radius::STRIP`, `radius::SHEET` | 20 | Floating strips and sheets |
-| `radius::PILL` | round | Avatars, dots and radio buttons |
+| `radius::CONTROL` | 8 | Timed events, compact list items and selection bands |
+| `radius::STRIP` | 16 | Floating strips and toasts |
+| `radius::SHEET` | 20 | Sheets |
+| `radius::PILL` | round | Days, date ranges, time markers, tags, badges, avatars, dots and radio buttons |
+
+Choose the corners for the visible shape. A compact item inside a group
+should leave a straight edge and follow the curve of its container.
+
+- A segmented control has a 12-point track. Its selection and hover are inset
+  3 points and use 9-point corners. A path segment inset 4 points uses 8.
+- Filmstrip thumbnails have 9-point corners inside a 12-point selection.
+- A calendar range has round ends and the selected day is a circle. Calendar
+  events use 8-point corners so even short events read as blocks.
+- Keep count badges and short tags such as game sources and discounts pill-shaped.
 
 Text fields use 12-point corners for the fill, error border and focus ring.
 Use the same 12-point curve for hover, press, selection and focus on flat
@@ -498,7 +509,9 @@ are its main colours:
 
 ### Light and dark
 
-- Follow the desktop's light or dark style as it changes.
+- Follow the system light or dark style as it changes. Keep the dark page at
+  OLED black and the sidebar at `#0c0c0c`. Browse and settings groups use the
+  neutral sidebar fill in both schemes, independent of the accent colour.
 - Keep dark mode dark. Darken colours taken from art or a web page to match.
 - High contrast has its own palette, with stronger text and lines and nothing
   see-through. It overrides colours taken from art.
@@ -689,7 +702,7 @@ What a control does under a press depends on what it is.
   targets. A whole card or picture is so large that it lights over 160 ms
   (`LIGHT_IN`) and fades over 260 ms (`LIGHT_OUT`). Never change a colour at once
   with `.hover()` or `.active()`.
-- A highlight is as clear on every surface. It is a set step lighter than what is
+- On opaque neutral surfaces, a highlight is a set step lighter than what is
   behind it, or darker in the light style, measured by eye (CIE L*):
 
   | State | Step | Token |
@@ -700,6 +713,11 @@ What a control does under a press depends on what it is.
 
 - Those tokens are for the page. Take them from `Style::on(surface)` for a sidebar,
   a card or any other surface. `Style::raised` has them for what floats.
+- Over pictures, glass and tinted surfaces, preserve the background. Use
+  `Style::translucent_highlights()` for flat controls, `Style::over_art()` for
+  a whole palette or `Style::on_glass()` for popover contents. The text colour
+  overlays the backdrop at 9% for hover, 13% for selection and 17% for press.
+  High contrast keeps solid fills.
 - `Style::fill` is what a button or a field is filled with at rest. It is not a
   highlight.
 - A highlight has round corners and covers the row or inner button. On a card it
@@ -857,6 +875,8 @@ Everything can be reached from the keyboard.
   its item. It follows the item's corners.
 - The item also shows its hover state.
 - A search field shows its caret and no ring. Every other control has the ring.
+- Give a dialog keyboard focus immediately. Show its focus ring once the
+  opening motion settles and hide it as closing begins.
 - In a toggle group, the ring lies in the track's edge, close round its toggle.
 - On a card, the ring goes round the whole row that lights, following the card's
   corners at its ends.

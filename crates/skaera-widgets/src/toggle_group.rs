@@ -22,7 +22,7 @@ use crate::slide::Slide;
 /// Between the track's edge and its toggles.
 pub(crate) const EDGE: f32 = 3.;
 /// A toggle's corners: concentric with its track's, inside its edge.
-pub(crate) const INNER: f32 = radius::HIGHLIGHT;
+pub(crate) const INNER: f32 = radius::HIGHLIGHT - EDGE;
 use crate::style::{Style, radius, text};
 use skaera::prelude::*;
 use skaera::{App, Div, Haptic, SharedString, Stateful, Window, div, px};

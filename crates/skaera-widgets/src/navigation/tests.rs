@@ -1545,6 +1545,19 @@ fn path(cx: &mut TestAppContext) -> (skaera::Entity<Path>, &mut VisualTestContex
 }
 
 #[skaera::test]
+fn path_bar_paints_the_same_corners_as_search(cx: &mut TestAppContext) {
+    let (_, window) = path(cx);
+    let bounds = window.debug_bounds("path").unwrap();
+    window.update(|w, _| {
+        let scale = w.scale_factor();
+        let frame = bounds.scale(scale);
+        assert!(w.rendered_scene().quads().iter().any(|q| {
+            q.bounds == frame && (q.corner_radii.top_left.0 / scale - 12.).abs() < 0.01
+        }));
+    });
+}
+
+#[skaera::test]
 fn a_path_bars_folders_open_and_the_last_edits_the_location(cx: &mut TestAppContext) {
     let (view, window) = path(cx);
     let home = window.debug_bounds("path-0").unwrap();
