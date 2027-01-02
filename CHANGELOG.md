@@ -3,6 +3,10 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.3.6
+
+Flat controls use 12-point highlights on desktop and mobile, including larger touch targets. Floating pills keep their shape.
+
 ## 0.3.5
 
 Flat highlights use 20-point corners, falling back to 12 points when the shorter side is 40 points or less. Floating pills keep their shape.

@@ -166,7 +166,7 @@ impl Switcher {
         let corners = match look == Look::Bar {
             // Concentric with the pill they're in.
             true => height / 2.,
-            false => radius::highlight(height),
+            false => radius::TAB,
         };
         // The shown tab's fill slides from one to the next.
         let slide = Slide::tabs(items.iter().map(|item| !item.disabled).collect(), active);

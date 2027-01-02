@@ -73,7 +73,7 @@ pub const INSET_CARD_RADIUS: f32 = crate::style::radius::SURFACE;
 /// corners its highlight takes.
 pub const INSET_ROW_PADDING: f32 = 14.;
 pub const INSET_ROW_HEIGHT: f32 = 44.;
-pub const INSET_ROW_RADIUS: f32 = crate::style::radius::highlight(INSET_ROW_HEIGHT);
+pub const INSET_ROW_RADIUS: f32 = crate::style::radius::ROW;
 /// A row's least height, the room above and below its text, and the space
 /// between its parts.
 pub const ROW_HEIGHT: f32 = 60.;

@@ -292,7 +292,6 @@ fn flat_row(
     state: CheckState,
     label: Option<SharedString>,
     (colour, trail): (skaera::Hsla, f32),
-    touch: bool,
     disabled: bool,
     style: &Style,
 ) -> Stateful<Div> {
@@ -332,7 +331,7 @@ fn flat_row(
         .debug_selector(move || selector.to_string())
         .relative()
         .w_full()
-        .h(px(crate::style::size::control_height(touch)))
+        .h(px(crate::style::size::control_height(false)))
         .pl(px(crate::style::space::M))
         .pr(px(trail))
         .flex()
@@ -347,7 +346,7 @@ fn flat_row(
                 rest: clear,
                 hover: if disabled { clear } else { style.hover },
                 pressed: if disabled { clear } else { style.pressed },
-                radius: crate::style::radius::control_highlight(touch),
+                radius: crate::style::radius::ROW,
                 spring: false,
             },
         ))
@@ -547,7 +546,8 @@ impl CheckButton {
                     }))
             }));
         let mut check = match flat {
-            Some(flat) => flat_row(id.clone(), state, label.clone(), flat, touch, disabled, style),
+            Some(flat) => flat_row(id.clone(), state, label.clone(), flat, disabled, style)
+                .when(touch, |row| row.h(px(crate::style::size::control_height(true)))),
             None => boxed(id.clone(), selector),
         };
         if spoken_for {
@@ -587,7 +587,7 @@ impl CheckButton {
         // The ring round a labelled check is as round as a row's, not the
         // box's: round the label too, the box's corners read as square.
         let ring_radius = if flat.is_some() {
-            crate::style::radius::control_highlight(touch)
+            crate::style::radius::ROW
         } else if over_picture {
             ROUND
         } else if has_label {

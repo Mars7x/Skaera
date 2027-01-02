@@ -866,14 +866,14 @@ fn draw_row(
                 .items_center()
                 .gap(px(ROW_GAP))
                 // Concentric with the menu's corners.
-                .rounded(px(crate::style::radius::highlight(height)))
+                .rounded(px(crate::style::radius::ROW))
                 .child(crate::press::drawn_press_fill(
                     fill_id,
                     crate::press::Fill {
                         rest: style.hover.opacity(0.),
                         hover: style.hover,
                         pressed: if item.disabled { style.hover } else { style.pressed },
-                        radius: crate::style::radius::highlight(height),
+                        radius: crate::style::radius::ROW,
                         spring: false,
                     },
                     crate::press::Drawn {
@@ -983,7 +983,7 @@ fn draw_row(
                     div()
                         .absolute()
                         .inset_0()
-                        .rounded(px(crate::style::radius::highlight(height)))
+                        .rounded(px(crate::style::radius::ROW))
                         // The focus ring's accent, inside the row: a menu's
                         // rows reach its edges, where one outside is cut off.
                         .border(px(crate::focus::LINE))

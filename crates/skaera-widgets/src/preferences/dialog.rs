@@ -404,7 +404,7 @@ impl RenderOnce for PreferencesDialog {
             }
         });
         let ids: Vec<SharedString> = self.pages.iter().map(|page| page.id.clone()).collect();
-        let corners = if sheet { radius::PILL } else { radius::control_highlight(touch) };
+        let corners = if sheet { radius::PILL } else { radius::TAB };
         let body = self
             .build_body_with(&style, |index, entry| match &ring {
                 Some(ring) => ring.control(entry, ids[index].clone().into(), corners, cx),

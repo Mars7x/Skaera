@@ -806,7 +806,7 @@ impl AboutDialog {
             .flex()
             .items_center()
             .gap(px(space::XS))
-            .child(wrap(&id, button, radius::control_highlight(self.touch), cx))
+            .child(wrap(&id, button, radius::HIGHLIGHT, cx))
             .child(title(page.title()))
     }
 

@@ -156,15 +156,6 @@ struct Days {
     timed: OnceCell<Vec<Vec<Span>>>,
 }
 
-fn heading_height(few: bool) -> f32 {
-    let lines = if few {
-        text::BODY.line_px()
-    } else {
-        text::CAPTION.line_px() + text::TITLE_4.line_px()
-    };
-    f32::from(lines) + space::XS * 2.
-}
-
 impl Days {
     fn new(events: &Rc<[CalendarEvent]>, first: Date, count: usize) -> Days {
         let across = events.iter().enumerate().filter(|(_, event)| event.is_bar());
@@ -659,7 +650,12 @@ impl Week {
     /// across them, with a line under.
     fn over(&self, scale: f32) -> Stateful<Div> {
         let few = self.view.days <= FEW;
-        let heading = heading_height(few);
+        let line = f32::from;
+        let heading = match few {
+            true => line(text::BODY.line_px()),
+            false => line(text::CAPTION.line_px()) + line(text::TITLE_4.line_px()),
+        };
+        let heading = heading + space::XS * 2.;
         let end = self.end();
         let days = |page: &WeekPage| {
             let shown = page.clone();
@@ -1035,7 +1031,6 @@ impl WeekPage {
         };
         let size = if few { text::BODY } else { text::TITLE_4 };
         let quiet = plain_day(date, true, style);
-        let corners = radius::highlight(heading_height(few));
         let heading = div()
             .id(id.clone())
             .role(Role::Button)
@@ -1058,7 +1053,7 @@ impl WeekPage {
                     },
                     hover: style.hover,
                     pressed: style.pressed,
-                    radius: corners,
+                    radius: radius::HIGHLIGHT,
                     spring: false,
                 },
             ))
@@ -1080,7 +1075,7 @@ impl WeekPage {
                     .text_color(if today { red } else { quiet })
                     .child(number),
             );
-        self.stop(heading, to, id, corners, on_it)
+        self.stop(heading, to, id, radius::HIGHLIGHT, on_it)
     }
 
     /// Its days, headed, with `end` after the last.
