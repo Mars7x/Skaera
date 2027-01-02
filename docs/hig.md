@@ -193,9 +193,9 @@ edges, and a floating window has 18 points round it for its shadow.
 | --- | --- | --- |
 | `radius::SURFACE` | 20 | Windows, menus, dialogs and groups |
 | `radius::FIELD` | 12 | Path bars, search fields, text inputs and password entries |
-| `radius::HIGHLIGHT`, `radius::ROW`, `radius::TAB` | 12 | Flat buttons, toolbar icons, menu and sidebar rows, docked tabs and inline selections |
+| `radius::HIGHLIGHT`, `radius::ROW`, `radius::TAB` | 12 | Form header actions, flat buttons, toolbar icons, menu and sidebar rows, docked tabs and inline selections |
 | `radius::SMALL` | 8 | Minimize, Maximize and Restore |
-| `radius::COMPACT` | 10 | Small and medium filled actions |
+| `radius::COMPACT` | 10 | Small and medium filled actions outside form headers |
 | `radius::BUTTON` | 16 | Large filled actions |
 | `radius::CONTROL` | 8 | Timed events, compact list items and selection bands |
 | `radius::STRIP` | 16 | Floating strips and toasts |
@@ -243,8 +243,9 @@ reduced transparency or where the renderer cannot blur.
 
 | Button size | Pointer | Touch | For |
 | --- | --- | --- | --- |
-| `Large` | 40 | 48 | A page's or dialog's main actions |
+| `Large` | 40 | 48 | Page actions and answers at the foot of an alert |
 | `Icon` | 36 | 48 | An icon alone, in a header |
+| Form header | 34 | 44 | Cancel and the action opposite it |
 | `Small` | 34 | 40 | A button on a settings row |
 | `Medium` | 32 | 40 | Chips and tabs |
 
@@ -366,8 +367,15 @@ See [Media viewers](widgets.md#media-viewers) for the shared widgets.
 
 - A dialog is a card over the dimmed window, 420 points wide unless its content
   needs another size.
-- A form has Cancel at the start of its header and its action at the end. Other
-  dialogs have a close button, except as sheets.
+- A form has a flat Cancel at the start of its header and a filled action
+  at the end. Use the accent for the primary action and the destructive
+  appearance for irreversible actions. Both buttons are visibly 34 points
+  tall with 12-point corners and 16 points of horizontal padding per side.
+  Touch increases the target to 44 points. Hover, press and keyboard focus
+  follow the button shape. Keep the title short and centred. Show the
+  filename in the field and avoid repeating it in the title.
+- Keep filled answers together at the foot of a confirmation, including
+  Cancel. Other dialogs have a close button, except as sheets.
 - Escape, a press outside, Cancel and Close all close a dialog.
 - A question is an `AlertDialog`: a heading, what it means, and the answers
   along the foot. If an answer can't be undone, the keyboard starts on Cancel.

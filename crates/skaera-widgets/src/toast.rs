@@ -742,10 +742,10 @@ impl Strip {
                         if let Some(on_action) = &on_action {
                             on_action(&pressed, window, cx);
                         }
-                    })
-                    .build(style)
-                    .debug_selector(move || selector.to_string());
-                wrap(button, action.id.clone(), radius::COMPACT, cx)
+                    });
+                let corners = button.radius();
+                let button = button.build(style).debug_selector(move || selector.to_string());
+                wrap(button, action.id.clone(), corners, cx)
             })
             .collect::<Vec<_>>();
         let dismiss = queued.clone().filter(|_| toast.closes).map(|toasts| {

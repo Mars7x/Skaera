@@ -428,6 +428,12 @@ Button::new("search")
 - Roles are `primary`, `destructive`, `flat`, `glass`, `white` and, by default, neutral.
   `glass` and `white` are only for buttons that lie on a picture, `white` for the main one. Sizes are
   `Large`, `Medium`, `Small` and `Icon`.
+- For forms use `Dialog::cancel` and `Dialog::action`. When building a custom
+  header, use `Button::form_cancel()` and `Button::form_action()` with your
+  own labels. Both use a 34-point face, 12-point corners and 16-point side
+  padding. Set `touch(true)` for a 44-point target. Cancel is flat and the
+  primary action uses the accent. Pass `Button::radius()` to the focus ring.
+  Alert answers at the foot of the dialog keep their large filled style.
 - `circular` makes a square button for an icon alone. Its label is its tooltip,
   with its `shortcut` after it. `tooltip` gives the tooltip other words.
 - Reserve `pill` for Play and Launch. Install, Update, Retry and Stop use

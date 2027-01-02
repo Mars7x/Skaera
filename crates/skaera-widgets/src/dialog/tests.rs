@@ -606,6 +606,8 @@ fn a_form_has_cancel_and_its_action_in_its_header(cx: &mut TestAppContext) {
     // its end, the content under it.
     assert!(header.top() - card.top() <= px(1.));
     assert_eq!(header.size.height, px(size::header_height(false)));
+    assert_eq!(cancel.size.height, px(34.));
+    assert_eq!(action.size.height, cancel.size.height);
     assert!(cancel.center().x < card.center().x);
     assert!(action.center().x > card.center().x);
     assert!((cancel.center().y - header.center().y).abs() <= px(1.));

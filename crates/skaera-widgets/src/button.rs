@@ -149,6 +149,7 @@ pub struct Button {
     /// It springs under a press though it's flat ([`Button::in_pill`]).
     springs: bool,
     mobile_header: bool,
+    form_header: bool,
     /// It's a pill over the page by itself ([`Button::floating`]).
     floats: bool,
     tooltip: Option<crate::feedback::Tooltip>,
@@ -187,6 +188,7 @@ impl Button {
             circular: false,
             springs: false,
             mobile_header: false,
+            form_header: false,
             floats: false,
             tooltip: None,
             shortcut: None,
@@ -205,6 +207,17 @@ impl Button {
     /// The main action, in the accent.
     pub fn primary(self) -> Self {
         self.role(ButtonRole::Primary)
+    }
+
+    /// Leading Cancel in a form header. Supply the translated label separately.
+    pub fn form_cancel(self) -> Self {
+        self.form_action().flat()
+    }
+
+    /// Trailing form action. Set the role afterwards for a destructive response.
+    pub fn form_action(mut self) -> Self {
+        self.form_header = true;
+        self.primary().size(ButtonSize::Small).corners(radius::HIGHLIGHT)
     }
 
     /// An irreversible action.
@@ -586,12 +599,21 @@ impl Button {
         }
     }
 
+    fn metrics(&self) -> (f32, f32) {
+        if self.form_header {
+            let visible = ButtonSize::Small.metrics(false).0;
+            (if self.touch { 44. } else { visible }, crate::style::space::L)
+        } else {
+            self.size.metrics(self.touch)
+        }
+    }
+
     /// The button drawn in `style`, as a `Stateful<Div>` to go on with.
     pub fn build(self, style: &Style) -> Stateful<Div> {
         let floating = self.floats.then(|| floating_palette(style));
         let style = floating.as_ref().unwrap_or(style);
         let (fill, ink) = self.colours(style);
-        let (mut height, padding) = self.size.metrics(self.touch);
+        let (mut height, padding) = self.metrics();
         if self.mobile_header {
             // Keep the larger touch target even without a backing surface.
             height = (size::control_height(self.touch) + 2. * BUTTON_PILL_INSET).max(44.);
@@ -840,6 +862,23 @@ mod tests {
             assert_eq!(icon().floating().highlight_width(), None);
             assert_eq!(icon().flat().highlight_width(), touch.then_some(36.));
             assert_eq!(Button::new("label").mobile_header().highlight_width(), None);
+        }
+    }
+
+    #[test]
+    fn form_actions_share_their_shape_and_only_the_target_grows() {
+        let style = Style::for_scheme("Inter".into(), false, 0x3584e4);
+        for touch in [false, true] {
+            let cancel = Button::new("cancel").form_cancel().touch(touch);
+            let save = Button::new("save").form_action().touch(touch);
+            assert_eq!(cancel.colours(&style).0.rest.a, 0.);
+            assert_eq!(save.colours(&style).0.rest, style.accent);
+            for button in [cancel, save] {
+                assert_eq!(button.metrics(), (if touch { 44. } else { 34. }, 16.));
+                assert_eq!(button.painted_height().unwrap_or(button.metrics().0), 34.);
+                assert_eq!(button.colours(&style).0.radius, 12.);
+                assert_eq!(button.radius(), button.colours(&style).0.radius);
+            }
         }
     }
 

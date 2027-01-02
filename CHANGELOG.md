@@ -3,6 +3,12 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.3.14
+
+Standardize form headers with flat Cancel and a filled action, both 34 points
+tall with 12-point corners. Custom headers can use the same button builders.
+Dialog and toast action focus rings follow the button’s own corners.
+
 ## 0.3.13
 
 Increase contrast for buttons on settings cards. Hover highlights the chooser

@@ -37,7 +37,7 @@ mod tests;
 pub use alert::{AlertDialog, Choice, ComparedFile, Response, ResponseAppearance};
 pub use shortcuts::{ShortcutsDialog, ShortcutsItem, ShortcutsSection};
 
-use crate::button::{Button, ButtonSize};
+use crate::button::Button;
 use crate::collections::{ScrollBar, ScrolledWindow};
 use crate::focus::Ring;
 use crate::motion::{self, Glide, Phase};
@@ -745,22 +745,23 @@ impl Dialog {
             let selector = cancel_id.clone();
             let close = self.on_close.clone();
             let cancel = Button::new(cancel_id.clone())
-                .flat()
-                .size(ButtonSize::Small)
+                .form_cancel()
                 .touch(touch)
                 .label(label)
                 .on_click(move |_, window, cx| {
                     if let Some(close) = &close {
                         close(window, cx);
                     }
-                })
+                });
+            let corners = cancel.radius();
+            let cancel = cancel
                 .build(style)
                 .debug_selector(move || selector.to_string());
             let cancel = match self.cancel_focus.take() {
                 Some(focus) => cancel.track_focus(&focus),
                 None => cancel,
             };
-            start.push(wrap(cancel, cancel_id, radius::HIGHLIGHT, cx).into_any_element());
+            start.push(wrap(cancel, cancel_id, corners, cx).into_any_element());
         }
         start.append(&mut self.header_start);
         let mut end: Vec<AnyElement> = std::mem::take(&mut self.header_end);
@@ -768,8 +769,8 @@ impl Dialog {
             let on_action = self.on_action.clone();
             let selector = action.id.clone();
             let button = Button::new(action.id.clone())
+                .form_action()
                 .role(action.appearance.role())
-                .size(ButtonSize::Small)
                 .touch(touch)
                 .label(action.label)
                 .busy(action.busy)
@@ -778,10 +779,12 @@ impl Dialog {
                     if let Some(on_action) = &on_action {
                         on_action(window, cx);
                     }
-                })
+                });
+            let corners = button.radius();
+            let button = button
                 .build(style)
                 .debug_selector(move || selector.to_string());
-            end.push(wrap(button, action.id, radius::COMPACT, cx).into_any_element());
+            end.push(wrap(button, action.id, corners, cx).into_any_element());
         }
         if self.close_button {
             let close_id = SharedString::from(format!("{id}-close"));
