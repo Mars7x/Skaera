@@ -228,7 +228,7 @@ impl OrderedRows {
                 .right_0()
                 .top(px(*top))
                 .h(px(LINE))
-                .bg(style.rule)
+                .bg(style.card_rule())
         });
         let lines: Vec<_> = lines.collect();
         let mut over = None;
@@ -326,7 +326,7 @@ impl OrderedRows {
                 // stay between the places.
                 div()
                     .when(index > 0 && !moving, |row| {
-                        row.border_t_1().border_color(style.rule)
+                        row.border_t_1().border_color(style.card_rule())
                     })
                     .when(index > 0 && moving, |row| row.pt(px(LINE)))
                     .when(shift != 0., |row| row.relative().top(px(shift)))
@@ -444,12 +444,12 @@ impl Lifted {
             .rounded(px(LIT_RADIUS))
             .overflow_hidden()
             .opacity(self.lit)
-            .bg(style.sidebar)
+            .bg(style.card)
             .child(
                 div()
                     .size_full()
                     .rounded(px(LIT_RADIUS))
-                    .bg(style.on(style.sidebar).selected),
+                    .bg(style.on(style.card).selected),
             )
     }
 }

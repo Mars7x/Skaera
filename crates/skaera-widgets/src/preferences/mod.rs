@@ -1,7 +1,7 @@
 //! Preferences: headed groups of rows on rounded cards.
 //!
 //! - [`PreferencesGroup`]: a heading in small semibold muted type, then a
-//!   card ([`Style::sidebar`], [`radius::SURFACE`] corners, 20 points of
+//!   card ([`Style::card`], [`radius::SURFACE`] corners, 20 points of
 //!   room at its sides) holding rows with a hairline ([`Style::rule`])
 //!   between them.
 //! - The rows, each at least 60 points tall: a title in medium weight over
@@ -65,15 +65,14 @@ pub const PAGE_BOTTOM: f32 = 40.;
 pub const GROUP_GAP: f32 = 32.;
 /// The room at a group card's sides.
 pub const CARD_PADDING: f32 = 20.;
-/// An inset group's card ([`PreferencesGroup::inset`]): rounder, with a
-/// little room round its rows, which light as rounded pills inside it.
+/// The gap between a card and its row highlights on every side.
 pub const INSET_CARD_PADDING: f32 = 6.;
 pub const INSET_CARD_RADIUS: f32 = crate::style::radius::SURFACE;
 /// An inset row ([`ActionRow::inset`]): its own room, its height and the
 /// corners its highlight takes.
 pub const INSET_ROW_PADDING: f32 = 14.;
 pub const INSET_ROW_HEIGHT: f32 = 44.;
-pub const INSET_ROW_RADIUS: f32 = crate::style::radius::ROW;
+pub const INSET_ROW_RADIUS: f32 = INSET_CARD_RADIUS - INSET_CARD_PADDING;
 /// A row's least height, the room above and below its text, and the space
 /// between its parts.
 pub const ROW_HEIGHT: f32 = 60.;
@@ -119,7 +118,7 @@ pub fn column(width: f32) -> Div {
 /// at a time.
 pub fn parted(index: usize, row: impl IntoElement, style: &Style) -> AnyElement {
     div()
-        .when(index > 0, |line| line.border_t_1().border_color(style.rule))
+        .when(index > 0, |line| line.border_t_1().border_color(style.card_rule()))
         .child(row)
         .into_any_element()
 }
@@ -195,8 +194,7 @@ impl PreferencesGroup {
         self
     }
 
-    /// The curvier card for a short list of places to go, as About's: rounder,
-    /// with no lines between its rows, which light as rounded pills inside it.
+    /// A card without separators, padded around the rows as in About.
     /// Give it [`ActionRow::inset`] rows.
     pub fn inset(mut self, inset: bool) -> Self {
         self.inset = inset;
@@ -268,7 +266,7 @@ impl PreferencesGroup {
             })
             .overflow_hidden()
             .relative()
-            .bg(style.sidebar)
+            .bg(style.card)
             .flex()
             .flex_col()
             .children(rows.into_iter().map(motion::in_turn));

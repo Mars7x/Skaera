@@ -39,7 +39,7 @@ pub const DEFAULT_ACCENT: u32 = 0x3584e4;
 pub struct Colours {
     /// The window's page.
     pub main: u32,
-    /// The sidebar, and cards on the page.
+    /// The sidebar.
     pub sidebar: u32,
     /// A pane between the sidebar and the page, a shade between theirs.
     pub pane: u32,
@@ -214,8 +214,10 @@ pub struct Style {
     pub font: SharedString,
     /// The page.
     pub main: Hsla,
-    /// The sidebar, and cards on the page.
+    /// The sidebar.
     pub sidebar: Hsla,
+    /// The surface behind grouped settings rows, including file chooser groups.
+    pub card: Hsla,
     /// A pane between the sidebar and the page, a shade between theirs.
     pub pane: Hsla,
     /// Behind a dialog, over the window.
@@ -486,6 +488,7 @@ impl Style {
             font,
             main: hsla(c.main),
             sidebar: hsla(c.sidebar),
+            card: hsla(if light { 0xededed } else { 0x151515 }),
             pane: hsla(c.pane),
             scrim: skaera::black().opacity(Colours::scrim_opacity(light)),
             surface: hsla(c.surface),
@@ -611,6 +614,7 @@ impl Style {
         }
         Style {
             sidebar: hsla(0x1b1b1b),
+            card: hsla(0x1f1f1f),
             pane: hsla(0x171717),
             inset: hsla(0x1b1b1b),
             fill: hsla(0x232323),
@@ -627,6 +631,15 @@ impl Style {
             button_neutral: hsla(0x232323),
             button_neutral_hover: hsla(0x343434),
             ..raised
+        }
+    }
+
+    /// A quiet line between rows, composited over the card itself.
+    pub fn card_rule(&self) -> Hsla {
+        if self.high_contrast || self.rule.a < 1. {
+            self.rule
+        } else {
+            self.text.opacity(0.06)
         }
     }
 
@@ -668,6 +681,7 @@ impl Style {
         let shade = |amount: f32| self.text.opacity(amount);
         Style {
             sidebar: shade(0.06),
+            card: shade(0.09),
             inset: shade(0.06),
             fill: shade(0.1),
             window_button_hover: shade(0.18),
@@ -715,6 +729,7 @@ impl Style {
         let shade = |lift: u32| rgb(lifted(page, lift)).into();
         Style {
             main: rgb(page).into(),
+            card: shade(20),
             sidebar: behind.map_or_else(|| shade(10), |behind| rgb(behind).into()),
             inset: shade(15),
             fill: shade(20),
@@ -741,6 +756,7 @@ impl Style {
             font: to.font.clone(),
             main: mix(self.main, to.main),
             sidebar: mix(self.sidebar, to.sidebar),
+            card: mix(self.card, to.card),
             pane: mix(self.pane, to.pane),
             scrim: mix(self.scrim, to.scrim),
             surface: mix(self.surface, to.surface),
@@ -1320,9 +1336,11 @@ mod tests {
             let on = [
                 style.clone(),
                 style.on(style.sidebar),
+                style.on(style.card),
                 style.on(style.inset),
                 raised.clone(),
                 raised.on(raised.sidebar),
+                raised.on(raised.card),
             ];
             for style in on {
                 let steps = [
@@ -1355,6 +1373,22 @@ mod tests {
             }
             let high = base.with_high_contrast(true);
             assert_eq!(high.translucent_highlights(), high);
+        }
+    }
+
+    #[test]
+    fn cards_stand_apart_from_pages_and_keep_their_rules_visible() {
+        for light in [true, false] {
+            let base = Style::for_scheme("Inter".into(), light, DEFAULT_ACCENT);
+            for style in [base.clone(), base.raised()] {
+                assert_eq!(style.card.s, 0.);
+                let contrast = |a: Hsla, b: Hsla| if light { a.l - b.l } else { b.l - a.l };
+                assert!(contrast(style.main, style.card) > 0.03);
+                let line = style.card.blend(style.card_rule());
+                assert!(contrast(style.card, line) > 0.03);
+                assert_eq!(style.with_high_contrast(true).card_rule().a, 1.);
+            }
+            assert!(base.over_art().card.a < 1.);
         }
     }
 

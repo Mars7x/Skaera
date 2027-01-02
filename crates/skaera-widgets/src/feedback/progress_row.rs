@@ -254,7 +254,7 @@ impl ProgressRow {
                 .child(title_line.flex_1())
                 .children(detail_line)
         };
-        let on_card = style.on(style.sidebar);
+        let on_card = style.on(style.card);
         let animate = motion::animate(cx);
         let bar = (!done && state != ProgressState::Waiting)
             .then(|| bar(&id, &title, state, animate, style));

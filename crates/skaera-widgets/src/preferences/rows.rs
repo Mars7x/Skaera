@@ -56,7 +56,7 @@ pub(crate) fn frame() -> Div {
 /// [`super::PreferencesGroup`].
 pub fn row_fill(id: impl Into<String>, style: &Style) -> Div {
     // On a card, not the page.
-    let style = &style.on(style.sidebar);
+    let style = &style.on(style.card);
     lit_place()
         .child(press_fill(
             id,
@@ -95,8 +95,8 @@ pub(crate) fn lit_place() -> Div {
 
 /// How far what lights stays from the card's sides, and from the row's top
 /// and foot.
-pub(crate) const LIT_INSET: f32 = 6.;
-pub(crate) const LIT_GAP: f32 = 4.;
+pub(crate) const LIT_INSET: f32 = super::INSET_CARD_PADDING;
+pub(crate) const LIT_GAP: f32 = LIT_INSET;
 /// Its corners.
 pub(crate) const LIT_RADIUS: f32 = INSET_ROW_RADIUS;
 
@@ -337,7 +337,7 @@ impl ActionRow {
         // little clear of the card's edges; an inset row is its own size.
         // The fill goes first, under the text.
         let lit = activatable.then(|| {
-            let style = &style.on(style.sidebar);
+            let style = &style.on(style.card);
             if inset { div().absolute().inset_0() } else { lit_place() }
                 .child(press_fill(
                     format!("{id}-hover"),

@@ -3,6 +3,12 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.3.11
+
+Give grouped settings and file chooser rows their own neutral card colour.
+Keep the OLED page and sidebar unchanged. Derive the highlight radius from
+the card and its inset, with quiet translucent separators between rows.
+
 ## 0.3.10
 
 Draw Close as a 24-point circle in window and dialog headers. Keep the

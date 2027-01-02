@@ -591,7 +591,7 @@ impl CheckButton {
         } else if over_picture {
             ROUND
         } else if has_label {
-            INSET_ROW_RADIUS
+            crate::style::radius::ROW
         } else {
             CHECK_RADIUS
         };
@@ -737,7 +737,7 @@ impl CheckRow {
         // card as an action row's does (an inset one as a rounded pill);
         // first, so it's under the text.
         let lit = (!disabled).then(|| {
-            let style = &style.on(style.sidebar);
+            let style = &style.on(style.card);
             if inset { div().absolute().inset_0() } else { crate::preferences::lit_place() }
                 .child(press_fill(
                     format!("{id}-hover"),

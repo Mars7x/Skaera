@@ -500,7 +500,8 @@ are its main colours:
 | Role | Token | Dark | Light |
 | --- | --- | --- | --- |
 | The page | `main` | #000000 | #fafafa |
-| The sidebar, and cards on the page | `sidebar` | #0c0c0c | #efefef |
+| The sidebar | `sidebar` | #0c0c0c | #efefef |
+| Settings and file chooser groups | `card` | #151515 | #ededed |
 | Menus, popovers and dialogs | `surface` | #131313 | #f6f6f6 |
 | Inset cards and groups | `inset` | #0f0f0f | #f0f0f0 |
 | Buttons at rest, badges | `fill` | #1a1a1a | #e6e6e6 |
@@ -514,8 +515,10 @@ are its main colours:
 ### Light and dark
 
 - Follow the system light or dark style as it changes. Keep the dark page at
-  OLED black and the sidebar at `#0c0c0c`. Browse and settings groups use the
-  neutral sidebar fill in both schemes, independent of the accent colour.
+  OLED black and the sidebar at `#0c0c0c`. Use `Style::card` for grouped rows,
+  independent of the accent colour. In dark dialogs the card rises to
+  `#1f1f1f` against `#131313`. Use `Style::card_rule()` between rows. It
+  blends 6% of the text colour over a solid card and keeps high contrast solid.
 - Keep dark mode dark. Darken colours taken from art or a web page to match.
 - High contrast has its own palette, with stronger text and lines and nothing
   see-through. It overrides colours taken from art.
@@ -729,7 +732,9 @@ What a control does under a press depends on what it is.
 - `Style::fill` is what a button or a field is filled with at rest. It is not a
   highlight.
 - A highlight has round corners and covers the row or inner button. On a card it
-  stays 6 points clear of the sides, and the focus ring goes round it.
+  sits 6 points inside the 20-point corners on every side. The 14-point
+  highlight shares their centres. Use that outline for hover, selection,
+  press and the inner shape of the focus ring.
 - Text and icons that brighten do so with the fill behind them.
 - A finger's press comes in over 40 ms, as nothing was lit before it.
 - A press shows for at least 70 ms, however quick the tap. Enter and Space show

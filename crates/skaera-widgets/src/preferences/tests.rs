@@ -208,6 +208,38 @@ fn a_groups_rows_are_parted_by_hairlines_on_its_card(cx: &mut TestAppContext) {
     assert_eq!(second.top() - first.bottom(), px(1.));
 }
 
+#[skaera::test]
+fn grouped_highlights_share_the_cards_corner_centres(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT));
+        cx.set_animations_enabled(false);
+    });
+    let (_, window) = cx.add_window_view(|_, _| Ticked);
+    window.run_until_parked();
+    let card = window.debug_bounds("group-").unwrap();
+    let row = window.debug_bounds("Name").unwrap();
+    window.simulate_mouse_move(row.center(), None, Default::default());
+    window.run_until_parked();
+    window.update(|w, cx| {
+        let style = cx.global::<Style>();
+        let scale = w.scale_factor();
+        let scene = w.rendered_scene();
+        let bounds = card.scale(scale);
+        assert!(scene.fills().any(|(b, c)| b == bounds && c == style.card));
+        let outer = scene.quads().iter().find(|q| q.bounds == bounds).unwrap();
+        let (lit, tint) = scene.fills()
+            .find(|(b, c)| b.size.width.0 == bounds.size.width.0 - 12. * scale && c.a > 0.)
+            .expect("highlight on the first action row");
+        assert!((tint.l - style.on(style.card).hover.l).abs() < 0.001, "{tint:?}");
+        let inner = scene.quads().iter().find(|q| q.bounds == lit).unwrap();
+        let gap = outer.corner_radii.top_left.0 - inner.corner_radii.top_left.0;
+        assert_eq!(gap, 6. * scale);
+        assert_eq!(lit.left().0 - bounds.left().0, gap);
+        assert_eq!(lit.top().0 - bounds.top().0, gap);
+        assert_eq!(bounds.right().0 - lit.right().0, gap);
+    });
+}
+
 #[test]
 fn a_page_column_keeps_to_its_widest() {
     assert_eq!(column_width(400.), 360.);

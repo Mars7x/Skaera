@@ -660,8 +660,12 @@ subtitle as its description.
 ### PreferencesGroup
 
 A heading over a card of rows. `description` adds a line under the heading, and
-`header_suffix` something at its end. `inset` is a rounder card without lines,
-for rows made with `ActionRow::inset`.
+`header_suffix` something at its end. Use `inset` with `ActionRow::inset` for
+a group without lines.
+
+The group uses `Style::card`. Custom rows use `preferences::row_fill` and
+`Style::card_rule()` for separators. Row highlights sit 6 points inside the
+card and use the card radius minus that inset, currently 14 points.
 
 Screen readers: a list, named by its heading.
 

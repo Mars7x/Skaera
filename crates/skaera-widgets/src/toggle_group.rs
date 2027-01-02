@@ -620,7 +620,7 @@ mod tests {
             window.update(|window, cx| {
                 let scale = window.scale_factor();
                 let around = track.scale(scale);
-                let card = cx.global::<Style>().sidebar;
+                let card = cx.global::<Style>().card;
                 let (_, colour) = window
                     .rendered_scene()
                     .fills()

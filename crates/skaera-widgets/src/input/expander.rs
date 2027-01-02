@@ -226,7 +226,7 @@ impl ExpanderRow {
                 .flex_col()
                 .children(
                     rows.into_iter()
-                        .map(|row| div().border_t_1().border_color(style.rule).child(row)),
+                        .map(|row| div().border_t_1().border_color(style.card_rule()).child(row)),
                 )
                 .child(
                     canvas(
