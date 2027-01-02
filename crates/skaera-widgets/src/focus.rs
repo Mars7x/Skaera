@@ -408,6 +408,11 @@ impl Pace {
     }
 }
 
+struct Overlay {
+    keyboard: bool,
+    animations: bool,
+}
+
 #[derive(Default)]
 struct State {
     handles: HashMap<ElementId, (FocusHandle, bool)>,
@@ -416,7 +421,8 @@ struct State {
     /// How many dialogs have been laid out so far this frame; at paint, how
     /// many are open. A ring is drawn only on the top one.
     layer: u32,
-    dialog: Option<motion::Phase>,
+    /// The window supplies one draw per frame. The top surface gets first use.
+    overlay: Option<Overlay>,
     pace: Pace,
     /// The last arrow with nowhere to go, and when.
     bump: Option<(FocusDirection, Instant)>,
@@ -452,7 +458,7 @@ impl Ring {
         state.scrolled = None;
         state.edge = None;
         state.layer = 0;
-        state.dialog = None;
+        state.overlay = None;
         state.handles.retain(|_, (_, used)| std::mem::take(used));
     }
 
@@ -592,7 +598,6 @@ impl Ring {
             move |_, _, _| {
                 let mut state = ring.0.borrow_mut();
                 state.layer += 1;
-                state.dialog = None;
             },
             |_, _, _, _| {},
         )
@@ -600,26 +605,49 @@ impl Ring {
         .size_0()
     }
 
-    // The overlay draws in window coordinates, outside the moving card.
-    // Associate its phase with the top layer during prepaint, after raise().
-    pub(crate) fn dialog_phase(&self, phase: motion::Phase) -> impl IntoElement + use<> {
-        let ring = self.clone();
-        canvas(
-            move |_, _, _| ring.0.borrow_mut().dialog = Some(phase),
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .size_0()
+    /// Place last inside a moving focus layer after [`Self::raise`].
+    /// The ring then shares the surface's paint transform, even on frames
+    /// that only replay the retained picture.
+    pub fn local_overlay(&self) -> impl IntoElement + use<> {
+        self.surface_overlay(None)
     }
 
     /// The ring itself, placed last in the window so it draws over all:
     /// shown while `keyboard` says the keyboard is in use, its gap opening
     /// at each item when `animations` are on. Its colour is the [`Style`]'s accent.
     pub fn overlay(&self, keyboard: bool, animations: bool) -> impl IntoElement + use<> {
+        let drawn = self.surface_overlay(Some(Overlay { keyboard, animations }));
+        skaera::deferred(drawn).with_priority(1)
+    }
+
+    fn surface_overlay(&self, root: Option<Overlay>) -> impl IntoElement + use<> {
         let ring = self.clone();
-        let drawn = canvas(
-            |_, _, _| {},
-            move |_, _, w, cx| {
+        let layout = self.clone();
+        canvas(
+            move |_, _, _| {
+                let mut state = layout.0.borrow_mut();
+                if let Some(options) = root {
+                    state.overlay = Some(options);
+                    None
+                } else {
+                    Some((state.layer, state.target.as_ref().map(|(id, _)| id.clone())))
+                }
+            },
+            move |_, layer, w, cx| {
+                let mut state = ring.0.borrow_mut();
+                // A deferred popup may have registered its own target after
+                // this surface. Leave that ring for the window overlay.
+                if let Some((depth, marked)) = layer {
+                    if depth != state.layer || marked.as_ref() != state.target.as_ref().map(|(id, _)| id)
+                        || (marked.is_none() && w.focused_tab_stop().is_none())
+                    {
+                        return;
+                    }
+                }
+                let Some(Overlay { keyboard, animations }) = state.overlay.take() else {
+                    return;
+                };
+                drop(state);
                 let colour = cx.global::<Style>().accent;
                 // Never on the shadow round a floating window.
                 let window = Bounds::new(point(px(0.), px(0.)), w.viewport_size())
@@ -663,7 +691,6 @@ impl Ring {
                 // Heard even with no ring to move, or the next would.
                 let stopped = w.take_focus_stopped();
                 let top = s.layer;
-                let dialog = s.dialog;
                 // Unmarked, the focused tab stop takes it, where the window
                 // asks for that.
                 let unmarked = s
@@ -701,14 +728,6 @@ impl Ring {
                 motion::paint_moving(w, move |shapes| {
                     let mut s = ring.0.borrow_mut();
                     let now = motion::now();
-                    // Sample on paint too. A carried dialog can finish without a layout.
-                    if let Some(phase) = dialog.map(|phase| phase.now())
-                        && (phase.leaving || phase.t < 1.)
-                    {
-                        s.glide = None;
-                        s.fading = None;
-                        return !phase.leaving && phase.moving() && target.is_some();
-                    }
                     let Some((id, to)) = target.clone() else {
                         // Hidden, it goes in under its item.
                         let glide = s.glide.take();
@@ -802,10 +821,7 @@ impl Ring {
             },
         )
         .absolute()
-        .inset_0();
-        // As late as a popover, and after those placed before it, so it's
-        // over the cards whose controls it goes round.
-        skaera::deferred(drawn).with_priority(1)
+        .inset_0()
     }
 
     /// The ring's corners, from the item's centre outwards.
@@ -1168,13 +1184,13 @@ mod tests {
     }
 
     #[skaera::test]
-    fn dialog_focus_is_immediate_but_the_ring_waits_for_the_card(cx: &mut skaera::TestAppContext) {
+    fn dialog_ring_scales_with_its_field_from_the_first_frame(cx: &mut skaera::TestAppContext) {
         struct Editor(Ring, motion::Phase);
         impl skaera::Render for Editor {
             fn render(&mut self, _: &mut Window, cx: &mut skaera::Context<Self>) -> impl IntoElement {
                 self.0.begin();
                 let id = ElementId::from("name");
-                let field = self.0.control(skaera::div().id("name").h(px(36.)).w_full(), id.clone(), 12., cx);
+                let field = self.0.control(skaera::div().id("name").h(px(36.)).w_full().bg(skaera::rgb(0x123456)), id.clone(), 12., cx);
                 let dialog = crate::Dialog::new("rename")
                     .sheet(false)
                     .phase(self.1)
@@ -1191,15 +1207,58 @@ mod tests {
         let (editor, window) = cx.add_window_view(|_, _| Editor(ring.clone(), motion::Phase::new(0.4, false)));
         window.run_until_parked();
         window.update(|w, cx| assert!(ring.handle("name".into(), cx).is_focused(w)));
-        assert!(ring.trajectory().is_none());
-        for (phase, visible) in [(motion::Phase::SHOWN, true), (motion::Phase::new(0.8, true), false)] {
+        for phase in [motion::Phase::new(0.15, false), motion::Phase::new(0.5, false),
+                      motion::Phase::SHOWN, motion::Phase::new(0.8, true)] {
             editor.update(window, |editor, cx| {
                 editor.1 = phase;
                 cx.notify();
             });
             window.run_until_parked();
-            assert_eq!(ring.trajectory().is_some(), visible);
+            window.update(|w, cx| {
+                let accent = cx.global::<Style>().accent;
+                let quads = w.rendered_scene().quads();
+                let mut rings = quads.iter().filter(|q| q.border_widths.top.0 > 0.
+                    && q.border_color.a > 0. && q.border_color.h == accent.h);
+                let ring = rings.next().expect("visible focus ring");
+                let outline = ring.bounds;
+                assert!(rings.next().is_none(), "the root must not duplicate the local ring");
+                let colour = skaera::Hsla::from(skaera::rgb(0x123456));
+                let (field, fill) = w.rendered_scene().fills()
+                    .find(|(_, c)| c.h == colour.h && c.s == colour.s).expect("field");
+                assert_eq!(fill.a, ring.border_color.a);
+                let gap = REACH * field.size.height.0 / 36.;
+                for distance in [field.left().0 - outline.left().0, outline.right().0 - field.right().0,
+                                 field.top().0 - outline.top().0, outline.bottom().0 - field.bottom().0] {
+                    assert!((distance - gap).abs() < 1.1, "{field:?} {outline:?} {gap}");
+                }
+            });
         }
+    }
+
+    #[skaera::test]
+    fn a_deferred_target_stays_outside_the_moving_surface(cx: &mut skaera::TestAppContext) {
+        struct Popup(Ring);
+        impl skaera::Render for Popup {
+            fn render(&mut self, _: &mut Window, _: &mut skaera::Context<Self>) -> impl IntoElement {
+                self.0.begin();
+                let card = skaera::div().size_full().child(self.0.local_overlay());
+                let popup = skaera::div().absolute().left(px(40.)).top(px(60.))
+                    .w(px(100.)).h(px(36.)).child(self.0.marker("item".into(), 12., None));
+                skaera::div().size_full()
+                    .child(self.0.raise())
+                    .child(motion::layer(card).scaled(0.5))
+                    .child(skaera::deferred(popup))
+                    .child(self.0.overlay(true, false))
+            }
+        }
+        cx.disable_accessibility();
+        cx.update(|cx| cx.set_global(Style::for_scheme("Inter".into(), false, crate::style::DEFAULT_ACCENT)));
+        let (_, window) = cx.add_window_view(|_, _| Popup(Ring::default()));
+        window.run_until_parked();
+        window.update(|w, _| {
+            let ring = w.rendered_scene().quads().iter().find(|q| q.border_widths.top.0 > 0.).unwrap();
+            assert_eq!(ring.bounds.size.width.0, (100. + 2. * REACH) * w.scale_factor());
+        });
     }
 
     struct Chosen(Ring);

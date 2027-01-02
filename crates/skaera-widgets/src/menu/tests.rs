@@ -196,6 +196,24 @@ fn a_menu_button_drops_its_menu_just_below_end_edges_aligned(cx: &mut TestAppCon
 }
 
 #[skaera::test]
+fn a_menu_separates_sections_with_a_translucent_hairline(cx: &mut TestAppContext) {
+    let (_, _, window) = header(cx, 800., 20.);
+    click(window, "main");
+    let above = window.debug_bounds("main-menu-new-tab").unwrap().bottom();
+    let below = window.debug_bounds("main-menu-hidden").unwrap().top();
+    window.update(|w, cx| {
+        let scale = w.scale_factor();
+        let (_, colour) = w.rendered_scene().fills().find(|(bounds, _)| {
+            bounds.size.height.0 == scale && bounds.size.width.0 > 100. * scale
+                && bounds.top().0 >= f32::from(above) * scale
+                && bounds.bottom().0 <= f32::from(below) * scale
+        }).expect("one-point line between sections");
+        assert_eq!(colour, cx.global::<Style>().separator());
+        assert!(colour.a > 0. && colour.a < 1.);
+    });
+}
+
+#[skaera::test]
 fn a_menus_shortcuts_fit_inside_it(cx: &mut TestAppContext) {
     let (_, _, window) = header(cx, 800., 20.);
     click(window, "main");

@@ -567,6 +567,10 @@ least 4.5:1.
 
 ### Surfaces
 
+- Use `Style::separator()` between menu sections. Over glass, artwork or tint,
+  use 12% of the text colour for dividers and 8% for quieter rules. Keep
+  high-contrast lines solid.
+
 - Use translucent surfaces for floating pills, floating buttons, in-window menus
   and popovers. Leave the page around pills untouched, without a shadow
   or a fade to the edge of the window. Keep docked controls, window buttons and native popups solid.
@@ -875,8 +879,8 @@ Everything can be reached from the keyboard.
   its item. It follows the item's corners.
 - The item also shows its hover state.
 - A search field shows its caret and no ring. Every other control has the ring.
-- Give a dialog keyboard focus immediately. Show its focus ring once the
-  opening motion settles and hide it as closing begins.
+- Give a dialog keyboard focus immediately. Paint the ring inside the moving
+  surface so it scales, moves and fades with the focused control from the first frame.
 - In a toggle group, the ring lies in the track's edge, close round its toggle.
 - On a card, the ring goes round the whole row that lights, following the card's
   corners at its ends.

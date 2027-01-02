@@ -1515,8 +1515,9 @@ Each window keeps one `focus::Ring`, which shows where the keyboard is.
 1. Call `ring.begin()` at the start of `render`.
 2. Give the ring to each control, in one of the ways below. Pass the same
    ring to `Dialog::focus_ring` and set `Dialog::phase` for an animated
-   dialog. Its initial field can receive keys while the ring waits for the
-   dialog to settle.
+   dialog. Its initial field receives keys as it opens. The dialog places
+   `ring.local_overlay()` inside the card so the ring follows its motion.
+   Custom moving surfaces can do the same after `ring.raise()`.
 3. Add `ring.overlay(keyboard, cx.animations_enabled())` as the window's last
    child. For `keyboard`, pass `window.focus_visible()`, which is true while the
    keyboard is in use, and turns false after 3 seconds with no key pressed.

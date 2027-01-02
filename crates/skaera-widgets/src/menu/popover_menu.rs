@@ -825,7 +825,7 @@ fn draw_row(
             .px(px(10.))
             .flex()
             .items_center()
-            .child(div().h(px(1.)).w_full().bg(style.border))
+            .child(div().h(px(1.)).w_full().bg(style.separator()))
             .into_any_element(),
         Row::Heading(label) => div()
             .id(SharedString::from(format!("{}-heading-{at}", config.id)))

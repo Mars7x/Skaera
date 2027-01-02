@@ -3,6 +3,12 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.3.9
+
+Paint keyboard focus inside moving dialogs and sheets from the first frame.
+Use translucent menu separators and hairlines over glass, artwork and tint.
+Keep solid lines in high contrast.
+
 ## 0.3.8
 
 Keep keyboard focus live while an opening dialog settles before showing its ring.

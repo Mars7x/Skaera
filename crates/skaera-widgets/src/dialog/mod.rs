@@ -1040,7 +1040,6 @@ impl RenderOnce for Dialog {
                 skaera::Role::Dialog
             })
             .aria_modal(true)
-            .when_some(self.ring.as_ref(), |card, ring| card.child(ring.dialog_phase(phase)))
             .when_some(label, |card, label| card.aria_label(label))
             .when_some(self.description.clone(), |card, description| {
                 card.aria_description(description)
@@ -1271,6 +1270,8 @@ impl RenderOnce for Dialog {
             )
         });
 
+        // Paint inside the card so its transform and opacity apply to the ring too.
+        let card = card.when_some(self.ring.as_ref(), |card, ring| card.child(ring.local_overlay()));
         let mut scrim = Scrim::new(format!("{}-scrim", self.id)).floating(floating);
         if let Some(close) = self.on_close {
             scrim = scrim.on_press(move |window, cx| close(window, cx));

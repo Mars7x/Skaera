@@ -69,7 +69,7 @@ pub struct Colours {
     pub switch_off: u32,
     /// A switch's knob when off.
     pub knob_off: u32,
-    /// Lines round menus and between their sections.
+    /// The edge around floating controls.
     pub border: u32,
     /// The hairline between rows of a group.
     pub divider: u32,
@@ -274,7 +274,7 @@ pub struct Style {
     pub knob_off: Hsla,
     /// A thin edge round controls in high contrast; none elsewhere.
     pub rim: Option<Hsla>,
-    /// Lines round menus and between their sections.
+    /// The edge around floating controls.
     pub border: Hsla,
     /// The hairline between rows of a group.
     pub divider: Hsla,
@@ -630,13 +630,26 @@ impl Style {
         }
     }
 
+    /// A section divider that lets the surface beneath show through,
+    /// including where a menu spans different colours of a picture.
+    pub fn separator(&self) -> Hsla {
+        if self.high_contrast {
+            self.divider
+        } else {
+            self.text.opacity(0.12)
+        }
+    }
+
     /// Keep the surface and text palette intact. Use neutral overlays for
-    /// flat controls over imagery, glass or a tinted background.
+    /// flat controls and hairlines over imagery, glass or a tinted background.
     pub fn translucent_highlights(&self) -> Style {
         if self.high_contrast {
             return self.clone();
         }
         Style {
+            rule: self.text.opacity(0.08),
+            divider: self.separator(),
+            settings_divider: self.separator(),
             hover: self.text.opacity(0.09),
             selected: self.text.opacity(0.13),
             pressed: self.text.opacity(0.17),
@@ -657,7 +670,6 @@ impl Style {
             sidebar: shade(0.06),
             inset: shade(0.06),
             fill: shade(0.1),
-            rule: shade(0.08),
             window_button_hover: shade(0.18),
             window_button_pressed: shade(0.26),
             switch_off: shade(0.24),
@@ -1343,6 +1355,23 @@ mod tests {
             }
             let high = base.with_high_contrast(true);
             assert_eq!(high.translucent_highlights(), high);
+        }
+    }
+
+    #[test]
+    fn separators_follow_glass_and_tint_but_keep_high_contrast_solid() {
+        for light in [true, false] {
+            let base = Style::for_scheme("Inter".into(), light, DEFAULT_ACCENT);
+            let line = base.text.opacity(0.12);
+            assert_eq!(base.menu().separator(), line);
+            for palette in [base.on_glass(), base.over_art(), base.on(hsla(0x163427))] {
+                assert_eq!(palette.divider, line);
+                assert_eq!(palette.settings_divider, line);
+                assert_eq!(palette.rule, base.text.opacity(0.08));
+            }
+            let high = base.with_high_contrast(true);
+            assert_eq!(high.on_glass().separator(), high.divider);
+            assert_eq!(high.menu().separator().a, 1.);
         }
     }
 
