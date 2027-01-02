@@ -290,7 +290,7 @@ impl Element for Fitting {
 /// What stands beside something while there's any of it, as an icon beside a
 /// label: it grows in as it comes, and shrinks away as it goes, drawn as it
 /// last was.
-pub(crate) struct Tuck<T> {
+pub struct Tuck<T> {
     id: ElementId,
     now: Option<T>,
     /// The room between it and what it's beside: its own, so none is left as it
@@ -306,7 +306,7 @@ type Tucked<T> = (Option<T>, Glide);
 
 impl<T: Clone + 'static> Tuck<T> {
     /// `now`, drawn with `draw`, `gap` from what comes after it.
-    pub(crate) fn before(
+    pub fn before(
         id: impl Into<ElementId>,
         now: Option<T>,
         gap: f32,
@@ -323,7 +323,7 @@ impl<T: Clone + 'static> Tuck<T> {
     }
 
     /// The same, `gap` from what comes before it.
-    pub(crate) fn after(
+    pub fn after(
         id: impl Into<ElementId>,
         now: Option<T>,
         gap: f32,

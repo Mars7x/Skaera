@@ -638,10 +638,13 @@ fn the_menu_key_and_ctrl_m_open_a_context_menu(cx: &mut TestAppContext) {
 }
 
 #[test]
-fn menu_keys_are_the_menu_key_and_ctrl_m() {
+fn context_shortcuts_require_the_exact_modifiers() {
     let key = |source: &str| context::is_menu_key(&skaera::Keystroke::parse(source).unwrap());
     assert!(key("menu"));
     assert!(key("ctrl-m"));
+    assert!(key("shift-f10"));
+    assert!(!key("f10"));
+    assert!(!key("ctrl-shift-f10"));
     assert!(!key("m"));
     assert!(!key("ctrl-menu"));
 }

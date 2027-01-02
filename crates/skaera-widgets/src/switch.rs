@@ -98,6 +98,9 @@ pub struct Switch {
 }
 
 impl Switch {
+    /// Radius of the track and its keyboard highlight.
+    pub const RADIUS: f32 = 14.;
+
     /// The switch called `id`, on or off. A switch seen for the first time
     /// starts at rest; after that, a change slides.
     pub fn new(id: impl Into<SharedString>, on: bool) -> Self {
@@ -157,7 +160,7 @@ impl Switch {
         let knob_off = if raised { skaera::white() } else { style.knob_off };
         let (track_on, knob_on, text) = (style.accent, if raised { skaera::white() } else { style.knob_on }, style.text);
         let spring_id = ElementId::from(SharedString::from(format!("{id}-spring")));
-        let switch = div().id(id).w(px(56.)).h(px(28.)).flex_none().child(
+        let switch = div().id(id).w(px(56.)).h(px(2. * Self::RADIUS)).flex_none().child(
             canvas(
                 |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
                 move |bounds, hitbox, window, cx| {
@@ -216,14 +219,14 @@ impl Switch {
                                 BorderStyle::default(),
                             )
                         };
-                        shapes.paint_quad(fill(bounds, 14., motion::mix(track_off, track_on, progress)));
+                        shapes.paint_quad(fill(bounds, Self::RADIUS, motion::mix(track_off, track_on, progress)));
                         if hovered {
                             #[cfg(any(test, feature = "test-support"))]
                             TINTED.with(|tinted| tinted.set(tinted.get() + 1));
                         }
                         if tint > 0. {
                             let tint = HOVER_TINT * motion::ease_out(tint);
-                            shapes.paint_quad(fill(bounds, 14., text.opacity(tint)));
+                            shapes.paint_quad(fill(bounds, Self::RADIUS, text.opacity(tint)));
                         }
                         let (x, width) = thumb(progress);
                         let knob = Bounds::new(

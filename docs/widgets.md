@@ -436,7 +436,7 @@ Button::new("search")
   Alert answers at the foot of the dialog keep their large filled style.
 - `circular` makes a square button for an icon alone. Its label is its tooltip,
   with its `shortcut` after it. `tooltip` gives the tooltip other words.
-- Reserve `pill` for Play and Launch. Install, Update, Retry and Stop use
+- Reserve `pill` for the main Play or Launch action. Secondary Play buttons keep default corners. Install, Update, Retry and Stop use
   default corners. A Play tab keeps its tab highlight.
 - Use `style.translucent_highlights()` for flat buttons over a picture and
   `style.on_glass()` when building the rows of a glass popover.
@@ -843,7 +843,7 @@ Wraps something that has a context menu. `on_request` says where to open it.
 A finger held on it opens it too. For an item, such as a file, wrap that in a `Lift`,
 so that it rises as it is held.
 
-Keys: the Menu key or Ctrl+M.
+Use the Menu key, Shift+F10 or Ctrl+M.
 
 Screen readers: nothing of its own.
 
@@ -1610,3 +1610,23 @@ through gestures and animations.
   window can't do.
 - `Application::inaccessible()` turns screen-reader support off, to test without
   it.
+
+## Sharing interaction behaviour
+
+- Use `Button::build_with_ring` when the focus stop has the same identity as
+  the button. The focus contour follows size, role and explicit corners.
+  Compact filled buttons use 10 points and large ones use 12. Use
+  `Button::outlined` for optional actions. Its rim moves with the press.
+- Use `Style::on_card_button` for a neutral suffix on a group. Apply
+  `Style::with_resolved_accent` only for colours already adjusted for the surface.
+- Use `input::label_above` and `inline_error` for form-level text. Give each
+  live message a stable, unique ID. Use `Entry::error` for one field.
+- Prefer `MenuButton`. Custom triggers can attach `menu::measured_anchor`
+  or record bounds with `menu::measure_bounds` during prepaint.
+- Use `ScrolledWindow::max_height` for bounded content. A parent may call
+  `ScrolledWindow::forward_wheel` over its margins. `GridLayout::reveal`
+  keeps a focused row in sight on a scrolling page.
+- `PictureCard::background` places artwork beneath interaction feedback.
+  `fitting::Tuck` measures a moving neighbour and its gap.
+  `motion::Layer::carried` moves painted content with a live transform.
+- Use `CalendarClock::hour` and `WeekView::MIN_EVENT_MINUTES` in event previews.

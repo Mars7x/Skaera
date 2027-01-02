@@ -61,6 +61,20 @@ pub struct GridLayout {
 }
 
 impl GridLayout {
+    /// Bring a page grid row into view, preserving the page's leading padding.
+    pub fn reveal(&self, scroll: &ScrollHandle, index: usize, padding: f32) {
+        let room = scroll.viewport();
+        if room <= 0. { return; }
+        let row = self.cell_y(index);
+        let mut at = scroll.offset();
+        let bottom = row + self.pitch() + padding;
+        let shown = f32::from(at.y).clamp(-row, (room - bottom).max(-row)).min(0.);
+        if at.y != px(shown) {
+            at.y = px(shown);
+            scroll.set_offset(at);
+        }
+    }
+
     /// A list of rows `height` tall.
     pub fn list(height: f32) -> GridLayout {
         GridLayout {

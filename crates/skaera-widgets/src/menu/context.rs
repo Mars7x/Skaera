@@ -1,4 +1,4 @@
-//! What opens a context menu: a right click, or the Menu key or Ctrl+M while
+//! What opens a context menu: a right click, or the Menu key, Shift+F10 or Ctrl+M while
 //! something inside has the focus. A finger held on a touchscreen is a right
 //! click too; [`super::Lift`] has an item answer it as it's held.
 //!
@@ -70,10 +70,11 @@ impl Styled for ContextMenuArea {
     }
 }
 
-/// Whether `key` asks for a context menu: the Menu key, or Ctrl+M.
+/// Whether `key` asks for a context menu: the Menu key, Shift+F10 or Ctrl+M.
 pub fn is_menu_key(keystroke: &skaera::Keystroke) -> bool {
     let m = keystroke.modifiers;
     match keystroke.key.as_str() {
+        "f10" => m.shift && !m.control && !m.alt && !m.platform,
         "menu" => !m.control && !m.alt && !m.platform,
         "m" => m.control && !m.shift && !m.alt && !m.platform,
         _ => false,

@@ -1009,6 +1009,15 @@ impl ButtonRow {
         style: &Style,
         button: impl FnOnce(Stateful<Div>) -> Stateful<Div>,
     ) -> Stateful<Div> {
+        self.render_button(style, |built| button(built.build(&style.on_card_button())))
+    }
+
+    /// Bind the suffix to its own focus stop using its actual corners.
+    pub fn build_with_ring(self, style: &Style, ring: &crate::focus::Ring, cx: &App) -> Stateful<Div> {
+        self.render_button(style, |built| built.build_with_ring(&style.on_card_button(), ring, cx))
+    }
+
+    fn render_button(self, style: &Style, draw: impl FnOnce(Button) -> Stateful<Div>) -> Stateful<Div> {
         let ButtonRow {
             id,
             title,
@@ -1038,8 +1047,7 @@ impl ButtonRow {
             Some(subtitle) if !subtitle.is_empty() => format!("{title}, {subtitle}"),
             _ => title.to_string(),
         };
-        let built = built
-            .build(&style.on_card_button())
+        let built = draw(built)
             .debug_selector(move || selector.to_string())
             .aria_description(context);
         frame()
@@ -1047,7 +1055,7 @@ impl ButtonRow {
             .role(skaera::Role::ListItem)
             .aria_label(title.clone())
             .child(title_block(title, subtitle, style.muted))
-            .child(end().child(button(built)))
+            .child(end().child(built))
     }
 
     /// The row drawn in `style`.

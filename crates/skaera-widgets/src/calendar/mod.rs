@@ -423,7 +423,7 @@ impl CalendarClock {
     }
 
     /// An hour of the day, as down the side of a week: "09:00" or "9 am".
-    fn hour(self, hour: i8) -> String {
+    pub fn hour(self, hour: i8) -> String {
         match self {
             CalendarClock::TwentyFour => format!("{hour:02}:00"),
             CalendarClock::Twelve => {

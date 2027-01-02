@@ -190,7 +190,7 @@ pub(crate) fn name_field(
 }
 
 /// A field's label, over it: small, in semibold, in the text colour.
-pub(crate) fn label_above(label: SharedString, style: &Style) -> Div {
+pub fn label_above(label: SharedString, style: &Style) -> Div {
     div()
         .text_size(text::CAPTION.px())
         .line_height(text::CAPTION.line_px())
@@ -211,8 +211,14 @@ pub(crate) fn note_under(note: SharedString, colour: Hsla) -> Div {
 
 /// What's wrong with a field, under it. It's announced as soon as it's there.
 pub(crate) fn error_under(error: SharedString, style: &Style) -> Stateful<Div> {
+    inline_error("error", error, style)
+}
+
+/// A form-level error announced as an alert. Use Entry::error for a single field.
+pub fn inline_error(id: impl Into<skaera::ElementId>, error: impl Into<SharedString>, style: &Style) -> Stateful<Div> {
+    let error = error.into();
     note_under(error.clone(), style.error)
-        .id("error")
+        .id(id)
         .role(skaera::Role::Alert)
         .aria_live(skaera::Live::Assertive)
         .aria_label(error)

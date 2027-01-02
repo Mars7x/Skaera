@@ -143,6 +143,7 @@ pub use fitting::Fitting;
 pub use header_bar::HeaderBar;
 pub use icons::{FONT_FAMILY, icon};
 pub use input::{
+    inline_error,
     Adjustment, CheckButton, CheckRow, CheckState, Entry, ExpanderRow, LinkButton, PasswordEntry,
     RadioRow, Scale, SearchBar, SearchDelay, SearchEntry, SearchSlide, SpinButton, SpinRow,
 };

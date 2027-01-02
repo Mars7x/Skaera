@@ -15,9 +15,6 @@ use skaera::prelude::*;
 use skaera::{AnyElement, App, Div, SharedString, Stateful, StyleRefinement, Window, div, px};
 use std::rc::Rc;
 
-/// The room between the things on each side.
-const SIDE_GAP: f32 = 6.;
-
 /// The room at a header bar's either end: as much as above and below its
 /// buttons, so Close sits square in the window's corner, as far from the top
 /// as from the side; and in the same place in every header of every app.
@@ -68,6 +65,9 @@ pub struct HeaderBar {
 }
 
 impl HeaderBar {
+    /// Spacing between adjacent controls on each side of a desktop header.
+    pub const SIDE_GAP: f32 = 6.;
+
     /// Flat neighbours in the page header. Each action draws its own feedback.
     pub fn actions(id: impl Into<SharedString>, buttons: impl IntoIterator<Item = AnyElement>) -> Stateful<Div> {
         let id = id.into();
@@ -267,7 +267,7 @@ impl RenderOnce for HeaderBar {
         // The two sides share the room the title leaves equally (from no
         // width, never under their content's), so the title sits on the bar's
         // middle.
-        let side = || div().flex_1().flex().items_center().gap(px(SIDE_GAP));
+        let side = || div().flex_1().flex().items_center().gap(px(HeaderBar::SIDE_GAP));
         let start_side = side()
             .when(!start.is_empty(), |side| side.child(group(start)))
             .children(self.start);

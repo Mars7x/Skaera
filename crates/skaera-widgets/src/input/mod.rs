@@ -35,7 +35,7 @@ pub mod spin;
 mod tests;
 
 pub use check::{CheckButton, CheckRow, CheckState, RadioRow};
-pub use entry::{Entry, PasswordEntry};
+pub use entry::{Entry, PasswordEntry, inline_error, label_above};
 pub use expander::ExpanderRow;
 pub use link::LinkButton;
 pub use scale::Scale;

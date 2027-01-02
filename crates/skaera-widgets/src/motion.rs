@@ -910,7 +910,7 @@ impl Layer {
     /// Drawn as `now` says, and moved by itself while that says it's moving
     /// ([`Phase::along`]). Where it's laid out, and takes the pointer, is its
     /// place at rest meanwhile.
-    pub(crate) fn carried(mut self, now: Rc<dyn Fn() -> Float>) -> Self {
+    pub fn carried(mut self, now: Rc<dyn Fn() -> Float>) -> Self {
         let float = now();
         (self.scale, self.opacity, self.offset) = (float.scale, float.opacity, float.offset);
         self.now = Some(now);

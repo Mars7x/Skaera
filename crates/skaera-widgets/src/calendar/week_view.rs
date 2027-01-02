@@ -248,6 +248,9 @@ fn key_to(
 }
 
 impl WeekView {
+    /// Minimum displayed duration in minutes, including in calendar previews.
+    pub const MIN_EVENT_MINUTES: i32 = LEAST;
+
     /// Seven days from `first`, with `events` (at least those on them) and
     /// the keyboard on `cursor`. The view keeps `scroll` and `bar`, for the
     /// day being taller than its window.

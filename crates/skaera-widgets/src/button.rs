@@ -149,6 +149,7 @@ pub struct Button {
     /// It springs under a press though it's flat ([`Button::in_pill`]).
     springs: bool,
     mobile_header: bool,
+    outlined: bool,
     form_header: bool,
     /// It's a pill over the page by itself ([`Button::floating`]).
     floats: bool,
@@ -188,6 +189,7 @@ impl Button {
             circular: false,
             springs: false,
             mobile_header: false,
+            outlined: false,
             form_header: false,
             floats: false,
             tooltip: None,
@@ -240,6 +242,13 @@ impl Button {
     /// Unfilled until the pointer is over it or it's chosen.
     pub fn flat(self) -> Self {
         self.role(ButtonRole::Flat)
+    }
+
+    /// A compact optional action with a rim that follows the press.
+    pub fn outlined(mut self) -> Self {
+        self.outlined = true;
+        self.springs = true;
+        self.flat().quiet().size(ButtonSize::Small).corners(radius::COMPACT)
     }
 
     pub fn size(mut self, size: ButtonSize) -> Self {
@@ -344,7 +353,7 @@ impl Button {
         self
     }
 
-    /// Give a Play or Launch action fully rounded ends. A Play tab keeps its
+    /// Give the main Play or Launch action fully rounded ends. A Play tab keeps its
     /// tab highlight. Use the default corners for Install, Update, Retry and Stop.
     /// For a button inside floating navigation, use [`Button::in_pill`].
     pub fn pill(self) -> Self {
@@ -352,7 +361,7 @@ impl Button {
     }
 
     /// Flat actions and icon buttons use 12-point corners. Filled buttons
-    /// use 10 points at small and medium sizes and 16 points at large sizes.
+    /// use 10 points at small and medium sizes and 12 points at large sizes.
     /// Use this value for the focus ring so it follows explicit corners too.
     pub fn radius(&self) -> f32 {
         self.corners.unwrap_or(match self.role {
@@ -608,6 +617,13 @@ impl Button {
         }
     }
 
+    /// Bind the focus ring to the same identity and contour as the button.
+    pub fn build_with_ring(self, style: &Style, ring: &crate::focus::Ring, cx: &App) -> Stateful<Div> {
+        let id = ElementId::Name(self.id.clone());
+        let radius = self.radius();
+        ring.control(self.build(style), id, radius, cx)
+    }
+
     /// The button drawn in `style`, as a `Stateful<Div>` to go on with.
     pub fn build(self, style: &Style) -> Stateful<Div> {
         let floating = self.floats.then(|| floating_palette(style));
@@ -686,7 +702,7 @@ impl Button {
             ButtonRole::Flat => None,
             _ => Some(rim),
         });
-        let rim = rim.or(self.floats.then_some(style.border));
+        let rim = rim.or(self.floats.then_some(style.border)).or(self.outlined.then_some(style.rim.unwrap_or(style.edge)));
         if !self.spoken_for {
             // Its label is drawn as plain text, which screen readers don't
             // hear, so the button carries it.
@@ -905,7 +921,7 @@ mod tests {
         for touch in [false, true] {
             for (size, corners) in [
                 (ButtonSize::Small, 10.), (ButtonSize::Medium, 10.),
-                (ButtonSize::Large, 16.), (ButtonSize::Icon, 12.),
+                (ButtonSize::Large, 12.), (ButtonSize::Icon, 12.),
             ] {
                 let button = Button::new("save").primary().size(size).touch(touch);
                 assert_eq!(button.radius(), corners);

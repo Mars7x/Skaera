@@ -42,9 +42,11 @@ with the keyboard and screen readers included. An app does not draw its own
 buttons, rows, badges, cards or header shadows.
 
 Only the app's content may be drawn by hand, such as a game's art, a picture of
-a file or a QR code. Jellyfiche and Cubby check this with
-`scripts/check-nothing-custom.sh`. Copy the script into a new app, list what
-that app may draw itself, and run it with the tests.
+a file or a QR code. Keep a short register of custom content in the app.
+Give each exception a source location, reason and condition for removal.
+Keep its controls, keyboard input, accessibility and interaction feedback
+in Skaera. Check new drawing and input paths in Rust tests alongside the
+app. Review exceptions whenever another app needs the same behaviour.
 
 If a control is missing, add it to Skaera with a plain name, a screen-reader
 role and keys, and describe it in [widgets.md](widgets.md).
@@ -196,7 +198,7 @@ edges, and a floating window has 18 points round it for its shadow.
 | `radius::HIGHLIGHT`, `radius::ROW`, `radius::TAB` | 12 | Form header actions, flat buttons, toolbar icons, menu and sidebar rows, docked tabs and inline selections |
 | `radius::SMALL` | 8 | Minimize, Maximize and Restore |
 | `radius::COMPACT` | 10 | Small and medium filled actions outside form headers |
-| `radius::BUTTON` | 16 | Large filled actions |
+| `radius::BUTTON` | 12 | Large filled actions |
 | `radius::CONTROL` | 8 | Timed events, compact list items and selection bands |
 | `radius::STRIP` | 16 | Floating strips and toasts |
 | `radius::SHEET` | 20 | Sheets |
@@ -223,7 +225,13 @@ without enlarging the visible highlight. A 36-point toolbar icon button
 keeps its 36-point highlight inside a larger target. Keep the full menu anchor.
 
 Use rounded rectangles for actions including Save, Install, Retry and Stop.
-Reserve `Button::pill` for Play and Launch actions. A Play tab is still a tab.
+Reserve `Button::pill` for the main Play or Launch action. Play on a world
+or installation row uses the same compact rectangle as adjacent actions.
+A Play tab keeps its tab shape. Use 10-point corners on a 34-point filled
+button and 12 on a 40-point one. A button aligned 8 points inside a
+20-point window corner then follows its contour. For a selection inset
+inside a track, subtract the inset from the outer radius. Preserve the
+visible geometry when enlarging touch targets.
 Floating navigation, floating actions and switches keep their original shapes.
 
 A toast is a rounded rectangle at every size: it grows wider or taller, and its corners
@@ -846,7 +854,7 @@ Everything can be reached from the keyboard.
 | Ctrl+? | Keyboard shortcuts |
 
 - Never use F keys. Many laptops hide them behind Fn. Rename in Jellyfiche is Ctrl+R,
-  and a context menu is Ctrl+M or the Menu key.
+  and a context menu is Shift+F10, Ctrl+M or the Menu key.
 - The Keyboard shortcuts dialog lists every shortcut the menus show.
 - A window opens with the focus on what it's for, such as the first file or
   event, not on the whole window.
@@ -940,8 +948,7 @@ Everything can be reached from the keyboard.
 Design:
 
 - [ ] Changes to the interface start as mockups, and one option is chosen.
-- [ ] Every control is a Skaera widget, and `check-nothing-custom.sh` runs with
-      the tests.
+- [ ] Every control uses Skaera. App tests and documented exceptions cover custom drawing.
 - [ ] Every page, pane and dialog is a `ToolbarView`.
 - [ ] Colours, corners, spacing and type come from the tables on this page.
 

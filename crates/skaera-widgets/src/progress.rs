@@ -423,7 +423,7 @@ mod tests {
             skaera::size(px(200.), px(40.)),
         );
         let corner = |radius| track_of(bounds, radius).corner_radii.top_left;
-        assert_eq!(corner(crate::style::radius::BUTTON), px(16.));
+        assert_eq!(corner(crate::style::radius::BUTTON), px(12.));
         assert_eq!(corner(12.), px(12.));
         assert_eq!(corner(ROUND), px(20.), "a pill's ends are half circles");
     }

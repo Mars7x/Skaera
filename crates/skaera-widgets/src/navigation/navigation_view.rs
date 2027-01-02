@@ -31,7 +31,7 @@ use crate::button::{Button, ButtonSize};
 use crate::focus::Ring;
 use crate::motion;
 use crate::pixels::{Snapped, snapped};
-use crate::style::{Style, radius, text};
+use crate::style::{Style, text};
 use crate::{HeaderBar, TEXT_INPUT_CONTEXT};
 use skaera::prelude::*;
 use skaera::{
@@ -402,19 +402,18 @@ pub fn back_button(
 ) -> Stateful<Div> {
     let id: SharedString = id.into();
     let selector = id.clone();
-    let button = Button::new(id.clone())
+    let button = Button::new(id)
         .flat()
         .size(ButtonSize::Icon)
         .icon(SharedString::from(icon.to_owned()))
         .label("Back")
         .shortcut("alt-left")
         .touch(touch)
-        .build(style)
-        .debug_selector(move || selector.to_string());
+        .when(touch, Button::mobile_header);
     match ring {
-        Some(ring) => ring.control(button, ElementId::Name(id), radius::HIGHLIGHT, cx),
-        None => button,
-    }
+        Some(ring) => button.build_with_ring(style, ring, cx),
+        None => button.build(style),
+    }.debug_selector(move || selector.to_string())
 }
 
 /// How the view's pages are drawn: in what colours, sized for what, and

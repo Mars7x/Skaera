@@ -1,7 +1,7 @@
 //! Menus and popovers: [`MenuButton`], [`PopoverMenu`] (in the window, or as a
 //! native popup for a context menu), [`SplitButton`], [`Popover`] (a card
 //! opened from a widget) and [`ContextMenuArea`] (what opens a context menu: a
-//! right click, the Menu key or Ctrl+M, a long press).
+//! right click, the Menu key, Shift+F10 or Ctrl+M, a long press).
 //!
 //! A menu is built from a [`Menu`] model: [`MenuItem`]s with icons, shortcuts
 //! (drawn as key caps), checks and radios, sections between separators under
@@ -49,6 +49,18 @@ use skaera::{
     TouchHold, TouchHoldEvent, TouchPhase, Window, canvas, point, px,
 };
 use std::rc::Rc;
+
+/// Record a custom trigger's layout during prepaint. Place inside a relative parent.
+/// Prefer MenuButton for ordinary buttons that own their menu.
+pub fn measure_bounds(record: impl FnOnce(Bounds<Pixels>) + 'static) -> impl IntoElement {
+    canvas(move |drawn, _, _| record(drawn), |_, _, _, _| {}).absolute().inset_0()
+}
+
+/// Attach a measured menu origin without changing the trigger's size or hit area.
+pub fn measured_anchor(element: skaera::Stateful<skaera::Div>, bounds: &Rc<std::cell::Cell<Bounds<Pixels>>>) -> skaera::Stateful<skaera::Div> {
+    let bounds = bounds.clone();
+    element.relative().child(measure_bounds(move |drawn| bounds.set(drawn)))
+}
 
 skaera::actions!(
     menu,

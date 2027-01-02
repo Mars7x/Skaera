@@ -3,6 +3,16 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.3.15
+
+Large filled buttons now have 12-point corners. Compact actions keep 10.
+Buttons and settings rows can bind their own shape to the keyboard focus
+ring. The main launch action can still opt into a pill.
+
+Share bounded scrolling, grid reveal, margin wheel input, menu measurement,
+card artwork, form alerts, calendar preview metrics and measured transitions.
+Shift+F10 opens context menus alongside the Menu key and Ctrl+M.
+
 ## 0.3.14
 
 Standardize form headers with flat Cancel and a filled action, both 34 points

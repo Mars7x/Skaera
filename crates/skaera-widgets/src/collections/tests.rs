@@ -1941,3 +1941,39 @@ fn dragging_the_thumb_by_touch_shares_scroll_momentum_and_edge_pull(cx: &mut Tes
     assert!(scroll.offset_now().y < before, "a fast release flings");
     freeze_clock(None);
 }
+
+#[skaera::test]
+fn bounded_scroll_areas_fit_then_scroll_and_measure_their_trigger(cx: &mut TestAppContext) {
+    struct Areas(ScrollHandle, Rc<std::cell::Cell<skaera::Bounds<skaera::Pixels>>>);
+    impl Render for Areas {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let style = cx.global::<Style>();
+            let short_scroll = ScrollHandle::new();
+            let make = |name: &'static str, h| ScrolledWindow::new(name, if name == "short" { &short_scroll } else { &self.0 }, &ScrollBar::default())
+                .max_height(100.)
+                .child(div().h(px(h)).flex_none())
+                .build(style);
+            div().w(px(240.))
+                .child(crate::menu::measured_anchor(make("short", 40.), &self.1))
+                .child(make("tall", 400.))
+        }
+    }
+    set_style(cx, false, false);
+    let measured = Rc::new(std::cell::Cell::new(Default::default()));
+    let handle = ScrollHandle::new();
+    let (_, window) = cx.add_window_view(|_, _| Areas(handle.clone(), measured.clone()));
+    redraw(window);
+    let short = window.debug_bounds("short").unwrap();
+    assert_eq!(short.size.height, px(40.));
+    assert_eq!(short, measured.get());
+    assert_eq!(window.debug_bounds("tall").unwrap().size.height, px(100.));
+    let layout = GridLayout::fixed(2, 100., 40., 10.);
+    layout.reveal(&handle, 5, 10.);
+    assert_eq!(handle.offset().y, px(-60.));
+    layout.reveal(&handle, 3, 10.);
+    assert_eq!(handle.offset().y, px(-50.));
+    layout.reveal(&handle, 2, 10.);
+    assert_eq!(handle.offset().y, px(-50.));
+    layout.reveal(&handle, 0, 10.);
+    assert_eq!(handle.offset().y, px(0.));
+}

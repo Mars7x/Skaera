@@ -62,6 +62,7 @@ pub struct PictureCard {
     id: SharedString,
     name: SharedString,
     description: Option<SharedString>,
+    background: Option<AnyElement>,
     picture: Option<(AnyElement, Place)>,
     line: Option<AnyElement>,
     end: Option<AnyElement>,
@@ -90,6 +91,7 @@ impl PictureCard {
             id: id.into(),
             name: name.into(),
             description: None,
+            background: None,
             picture: None,
             line: None,
             end: None,
@@ -101,6 +103,12 @@ impl PictureCard {
             spot: None,
             on_click: None,
         }
+    }
+
+    /// Decorative artwork beneath the press feedback, clipped to the card.
+    pub fn background(mut self, artwork: impl IntoElement) -> Self {
+        self.background = Some(artwork.into_any_element());
+        self
     }
 
     /// Its picture, across the card and `height` tall. It's held to the
@@ -401,6 +409,7 @@ impl PictureCard {
             .w_full()
             .rounded(px(radius::SURFACE))
             .bg(fill)
+            .children(self.background.map(|art| div().absolute().inset_0().rounded(px(radius::SURFACE)).overflow_hidden().child(art)))
             .child(press)
             .children(under)
             .child(inside)

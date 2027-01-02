@@ -74,6 +74,7 @@ pub struct ScrolledWindow {
     bar: ScrollBar,
     content: Content,
     shadows: (bool, bool),
+    max_height: Option<f32>,
     horizontal: bool,
     palette: Option<Style>,
     focus: Option<FocusHandle>,
@@ -91,10 +92,31 @@ impl ScrolledWindow {
             bar: bar.clone(),
             content: Content::Children(Vec::new()),
             shadows: (true, true),
+            max_height: None,
             horizontal: false,
             palette: None,
             focus: None,
         }
+    }
+
+    /// Fit short content, scrolling once it reaches the limit.
+    pub fn max_height(mut self, height: f32) -> Self {
+        self.max_height = Some(height.max(0.));
+        self
+    }
+
+    /// Handle vertical wheel input over a surrounding margin exactly once.
+    pub fn forward_wheel(handle: &ScrollHandle, event: &skaera::ScrollWheelEvent, window: &mut Window, cx: &mut App) {
+        let delta = f32::from(event.delta.pixel_delta(window.line_height()).y);
+        if delta == 0. || handle.bounds().contains(&event.position) { return; }
+        cx.stop_propagation();
+        if event.delta.precise() {
+            let to = (Scrolled::offset(handle) + delta).clamp(-Scrolled::range(handle), 0.);
+            Scrolled::set_offset(handle, to);
+        } else {
+            handle.glide_by(point(px(0.), px(delta)));
+        }
+        window.refresh();
     }
 
     /// Adds a child, under any earlier one.
@@ -158,6 +180,7 @@ impl ScrolledWindow {
             content,
             shadows: (top, bottom),
             horizontal,
+            max_height,
             palette,
             focus,
         } = self;
@@ -167,7 +190,11 @@ impl ScrolledWindow {
         let body = match content {
             Content::Children(children) => div()
                 .id(ElementId::Name(part("content")))
-                .size_full()
+                .w_full()
+                .map(|area| match max_height {
+                    Some(h) => area.min_h_0().max_h(px(h)),
+                    None => area.h_full(),
+                })
                 .overflow_y_scroll()
                 .when(horizontal, |area| area.overflow_x_scroll())
                 .track_scroll(&scroll)
@@ -189,7 +216,11 @@ impl ScrolledWindow {
             .id(ElementId::Name(id.clone()))
             .debug_selector(move || selector.to_string())
             .relative()
-            .size_full()
+            .w_full()
+            .map(|area| match max_height {
+                Some(h) => area.flex().flex_col().max_h(px(h)),
+                None => area.h_full(),
+            })
             .min_h_0()
             .min_w_0()
             .overflow_hidden()

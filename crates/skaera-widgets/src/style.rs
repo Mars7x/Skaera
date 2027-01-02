@@ -636,7 +636,7 @@ impl Style {
 
     /// Neutral buttons in a group sit one step above the card. Preserve the
     /// surface-specific colours of tinted or translucent palettes.
-    pub(crate) fn on_card_button(&self) -> Style {
+    pub fn on_card_button(&self) -> Style {
         if self.card.a < 1. || self.card.s > 0. {
             return self.clone();
         }
@@ -830,7 +830,15 @@ impl Style {
 
     /// The same palette with another desktop accent.
     pub fn with_accent(&self, accent: u32) -> Style {
-        let chosen = muted_accent(accent, self.light);
+        self.accent_palette(accent, muted_accent(accent, self.light))
+    }
+
+    /// Use a colour already adjusted for this surface without muting it again.
+    pub fn with_resolved_accent(&self, chosen: u32) -> Style {
+        self.accent_palette(chosen, chosen)
+    }
+
+    fn accent_palette(&self, accent: u32, chosen: u32) -> Style {
         Style {
             accent: rgb(chosen).into(),
             accent_hover: rgb(blend(chosen, 0xffffff, 0.12)).into(),
@@ -1192,7 +1200,7 @@ pub mod radius {
     /// Compact actions such as Add and chips.
     pub const COMPACT: f32 = 10.;
     /// Large filled buttons. Leave straight edges at 40 points tall.
-    pub const BUTTON: f32 = 16.;
+    pub const BUTTON: f32 = 12.;
     /// Floating strips, toasts and selection actions.
     pub const STRIP: f32 = 16.;
     /// Round at its ends, a pill (or a circle when it's as wide as it's
@@ -1432,6 +1440,19 @@ mod tests {
             .shop(0x1b2838, None);
         assert!(!shop.light);
         assert_eq!(shop.main, hsla(0x1b2838));
+    }
+
+    #[test]
+    fn resolved_accent_is_applied_once() {
+        for light in [true, false] {
+            let base = Style::for_scheme("Inter".into(), light, DEFAULT_ACCENT);
+            let colour = 0x455adc;
+            let once = base.with_accent(colour);
+            let resolved = base.with_resolved_accent(muted_accent(colour, light));
+            assert_eq!(once.accent, resolved.accent);
+            assert_eq!(once.text_selection, resolved.text_selection);
+            assert_eq!(once.on_accent, resolved.on_accent);
+        }
     }
 
     #[test]
@@ -1684,7 +1705,8 @@ fn corners_follow_the_control_role_across_input_modes() {
     assert_eq!([HIGHLIGHT, ROW, TAB], [12.; 3]);
     assert_eq!([highlight(36.), highlight(40.), highlight(48.)], [12.; 3]);
     assert_eq!([control_highlight(false), control_highlight(true)], [12.; 2]);
-    assert_eq!([SMALL, COMPACT, FIELD, BUTTON], [8., 10., 12., 16.]);
+    assert_eq!([SMALL, COMPACT, FIELD, BUTTON], [8., 10., 12., 12.]);
+    assert_eq!(SURFACE - 8., BUTTON);
     assert_eq!([CONTROL, STRIP], [8., 16.]);
     for r in [SHEET, SURFACE] {
         assert_eq!(skaera::px(r), size::WINDOW_RADIUS);
