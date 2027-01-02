@@ -340,7 +340,10 @@ impl Button {
     /// surface for filled buttons. Explicit corners take precedence.
     pub fn radius(&self) -> f32 {
         self.corners.unwrap_or(match self.role {
-            ButtonRole::Flat => radius::HIGHLIGHT,
+            ButtonRole::Flat => {
+                let side = self.highlight_width().unwrap_or_else(|| self.metrics().0);
+                radius::highlight(side)
+            }
             _ => radius::BUTTON,
         })
     }
@@ -563,6 +566,18 @@ impl Button {
         (fill, if self.quiet { style.muted } else { ink })
     }
 
+    fn metrics(&self) -> (f32, f32) {
+        let (mut height, padding) = self.size.metrics(self.touch);
+        if self.mobile_header {
+            // Keep the larger touch target even without a backing surface.
+            height = (size::control_height(self.touch) + 2. * BUTTON_PILL_INSET).max(44.);
+        } else if self.floats {
+            // As high with words on it as with an icon alone, and as the pill beside it.
+            height = ButtonSize::Icon.metrics(self.touch).0 + 2. * BUTTON_PILL_INSET;
+        }
+        (height, padding)
+    }
+
     // The extra room around a header icon is for the finger and the
     // popover anchor. Only the inner control lights and springs.
     fn highlight_width(&self) -> Option<f32> {
@@ -575,14 +590,7 @@ impl Button {
         let floating = self.floats.then(|| floating_palette(style));
         let style = floating.as_ref().unwrap_or(style);
         let (fill, ink) = self.colours(style);
-        let (mut height, padding) = self.size.metrics(self.touch);
-        if self.mobile_header {
-            // Keep the larger touch target even without a backing surface.
-            height = (size::control_height(self.touch) + 2. * BUTTON_PILL_INSET).max(44.);
-        } else if self.floats {
-            // As high with words on it as with an icon alone, and as the pill beside it.
-            height = ButtonSize::Icon.metrics(self.touch).0 + 2. * BUTTON_PILL_INSET;
-        }
+        let (height, padding) = self.metrics();
         let icon_only = self.size == ButtonSize::Icon || self.circular;
         let icon_size = if self.circular && self.size == ButtonSize::Large {
             18.
@@ -836,7 +844,10 @@ mod tests {
                 let desktop = Button::new("add").flat().size(ButtonSize::Icon).colours(&style).0;
                 assert_eq!(desktop.radius, radius::TAB);
                 assert_eq!(fill.radius, desktop.radius);
-                assert_eq!(action().touch(true).radius(), radius::TAB);
+                assert_eq!(action().touch(true).radius(), 20.);
+                let opened = action().touch(true).popup(skaera::HasPopup::Menu, true);
+                assert_eq!(opened.colours(&style).0.radius, 20.);
+                assert_eq!(Button::new("small").flat().size(ButtonSize::Small).touch(true).radius(), 12.);
                 assert_eq!(action().popup(skaera::HasPopup::Menu, true).radius(), radius::TAB);
                 assert_eq!(Button::new("save").primary().radius(), radius::BUTTON);
                 assert_eq!(action().in_pill().radius(), ROUND);

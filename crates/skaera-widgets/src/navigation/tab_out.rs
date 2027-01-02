@@ -62,7 +62,7 @@ pub(super) fn tab(
         .right(px(-longer))
         .top(px(thinner))
         .bottom(px(thinner))
-        .rounded(px(radius::TAB))
+        .rounded(px(radius::highlight(look.height)))
         .bg(fill)
         .when(off > 0., |back| back.shadow(shadows));
     div()
@@ -215,11 +215,12 @@ pub(super) fn carry(
             let (look, dragged, open) = (look.clone(), dragged.clone(), open.clone());
             let _ = carrier.update(cx, |_, window, cx| {
                 let style = cx.global::<Style>().clone();
+                let corners = radius::highlight(look.height);
                 let cover = move |at: f32| {
                     let left = (1. - at * 1.6).clamp(0., 1.);
                     placed(&look, place, &style).opacity(left).into_any_element()
                 };
-                window.open_out(place, px(radius::TAB), cover, cx);
+                window.open_out(place, px(corners), cover, cx);
                 open(&dragged, window, cx);
                 window.activate_window();
             });

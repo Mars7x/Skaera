@@ -378,7 +378,7 @@ impl Calendar {
                     move || id.to_string()
                 });
             match &self.ring {
-                Some(ring) => ring.control(button, id.into(), radius::HIGHLIGHT, cx),
+                Some(ring) => ring.control(button, id.into(), radius::control_highlight(self.touch), cx),
                 None => button,
             }
         };

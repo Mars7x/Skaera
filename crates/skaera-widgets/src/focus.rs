@@ -658,7 +658,7 @@ impl Ring {
                         let radius = if stop.corners.max() > px(0.) {
                             stop.corners
                         } else {
-                            Corners::all(px(crate::style::radius::HIGHLIGHT))
+                            Corners::all(px(crate::style::radius::highlight(f32::from(stop.bounds.size.width.min(stop.bounds.size.height)))))
                         };
                         (
                             ElementId::FocusHandle(stop.focus),

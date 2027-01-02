@@ -1110,9 +1110,20 @@ pub mod radius {
     pub const SURFACE: f32 = 20.;
     /// List items and picture frames.
     pub const CONTROL: f32 = SURFACE;
-    /// Flat hover, press, selection and focus shapes.
+    /// Compact fallback for highlights whose shorter side is at most 40 points.
     pub const HIGHLIGHT: f32 = 12.;
-    /// Highlighted rows.
+    /// Use the window curve unless it would consume the entire short edge.
+    /// Measure the painted highlight, excluding any extra hit area.
+    pub const fn highlight(short_side: f32) -> f32 {
+        if short_side <= 2. * SURFACE { HIGHLIGHT } else { SURFACE }
+    }
+
+    /// A standard square icon or a full-width row of control height.
+    pub const fn control_highlight(touch: bool) -> f32 {
+        highlight(super::size::control_height(touch))
+    }
+
+    /// Compact highlighted rows.
     pub const ROW: f32 = HIGHLIGHT;
     /// A sheet's top corners.
     pub const SHEET: f32 = SURFACE;
@@ -1557,6 +1568,10 @@ mod tests {
 fn rectangular_surfaces_and_buttons_share_the_window_curve() {
     use radius::*;
     assert_eq!([HIGHLIGHT, ROW, TAB], [12.; 3]);
+    assert_eq!(highlight(36.), 12.);
+    assert_eq!(highlight(40.), 12.);
+    assert_eq!(highlight(41.), 20.);
+    assert_eq!(highlight(48.), 20.);
     for r in [CONTROL, SHEET, BUTTON, STRIP, SURFACE] {
         assert_eq!(skaera::px(r), size::WINDOW_RADIUS);
     }

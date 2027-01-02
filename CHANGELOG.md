@@ -3,6 +3,10 @@
 What changed in each release, newest first. While a release's number starts with 0, the
 middle number goes up when an app may have to change, and the last one when it doesn't.
 
+## 0.3.5
+
+Flat highlights use 20-point corners, falling back to 12 points when the shorter side is 40 points or less. Floating pills keep their shape.
+
 ## 0.3.4
 
 - Match flat toolbar buttons, menu triggers, rows and inline highlights to the 12-point docked tab curve. Preserve filled buttons, floating pills and touch targets.

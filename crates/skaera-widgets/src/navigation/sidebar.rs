@@ -399,6 +399,7 @@ fn row_fill(
     selected: bool,
     swiped: Option<f32>,
     disabled: bool,
+    touch: bool,
     style: &Style,
 ) -> impl IntoElement {
     let style = &style.on(style.sidebar);
@@ -407,7 +408,7 @@ fn row_fill(
         rest,
         hover: rest,
         pressed: rest,
-        radius: crate::style::radius::ROW,
+        radius: crate::style::radius::control_highlight(touch),
         spring: false,
     };
     let fill = match swiped {
@@ -481,7 +482,7 @@ fn row(
         .items_center()
         .gap(px(12.))
         // Concentric with the window's corners, as a group's rows are.
-        .rounded(px(crate::style::radius::ROW))
+        .rounded(px(crate::style::radius::control_highlight(touch)))
         .text_size(text::BODY.px())
         .font_weight(FontWeight::MEDIUM)
         .text_color(ink)
@@ -497,7 +498,7 @@ fn row(
                     let selector = format!("{count_id}-swiped");
                     fill.debug_selector(move || selector)
                 })
-                .child(row_fill(fill_id.clone(), selected, swiped, disabled, style)),
+                .child(row_fill(fill_id.clone(), selected, swiped, disabled, touch, style)),
         )
         .children(under.map(|under| div().absolute().inset_0().child(under)))
         .children(symbol.map(|name| {
